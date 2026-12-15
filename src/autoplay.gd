@@ -40,13 +40,14 @@ func _process(delta: float) -> void:
 	if wait > 0.0:
 		return
 	steps += 1
-	if steps > 3000:
+	if steps > 40000:
 		_status("STOP: too many steps")
 		get_tree().quit()
 		return
 	wait = 0.25
 	match nm:
 		"Title": cur._new()
+		"Intro": cur._done()
 		"CrewCreate":
 			cur._random_all()
 			cur._launch()
@@ -95,6 +96,10 @@ func _deck(cur) -> void:
 			for m in ["laser_1"]:
 				if s.install(m):
 					_status("bought " + m)
+		# upgrade before the end game, like a sensible captain
+		for m in [["laser_2", 7000.0], ["deflector_1", 6000.0], ["laser_3", 12000.0]]:
+			if s.credits > float(m[1]) and _better(s, m[0]) and s.install(m[0]):
+				_status("bought " + m[0])
 		s.buy_fuel(s.fuel_cap_t() - s.fuel_t)
 		_status("deck: trained, repaired, fuelled")
 		return
@@ -234,3 +239,12 @@ func _rover(cur) -> void:
 		cur._interact()
 		return
 	GameState.goto("StarMap")
+
+
+func _better(s, id: String) -> bool:
+	var t: Dictionary = s.module_table[id]
+	for old in s.modules:
+		var o: Dictionary = s.module_table[old]
+		if o.get("group", "") == t.get("group", "") and int(o.get("class", 0)) >= int(t.get("class", 0)):
+			return false
+	return true

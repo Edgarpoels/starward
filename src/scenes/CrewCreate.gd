@@ -140,7 +140,7 @@ func _launch() -> void:
 		s._sync(i)
 	GameState.story_start()
 	GameState.save_game(1)
-	GameState.goto("StarportDeck")
+	GameState.goto("Intro")
 
 func _process(delta: float) -> void:
 	t += delta

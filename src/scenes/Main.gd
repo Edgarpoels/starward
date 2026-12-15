@@ -8,6 +8,7 @@ const SCENES := {
 	"Title": "res://src/scenes/Title.tscn",
 	"CrewCreate": "res://src/scenes/CrewCreate.tscn",
 	"StarMap": "res://src/scenes/StarMap.tscn",
+	"Intro": "res://src/scenes/Intro.tscn",
 	"Ending": "res://src/scenes/Ending.tscn",
 	"StarportDeck": "res://src/scenes/StarportDeck.tscn",
 	"SpaceFlight": "res://src/scenes/SpaceFlight.tscn",
@@ -74,6 +75,8 @@ func _ready() -> void:
 	_goto("StarportDeck" if demo else "Title")
 	if "--createdemo" in args:
 		_goto("CrewCreate")
+	if "--introdemo" in args:
+		_goto("Intro")
 	if "--autoplay" in args:
 		_goto("Title")
 		var bot = load("res://src/autoplay.gd").new()
@@ -174,7 +177,7 @@ func _goto(scene_name: String) -> void:
 func _refresh_hud() -> void:
 	var s = GameState.ship
 	var where: String = "Earth Orbital Spaceport" if s.location == "earth" else str(GameState.galaxy.body(s.location).get("name", s.location))
-	if current and current.name in ["Title", "CrewCreate"]:
+	if current and current.name in ["Title", "CrewCreate", "Intro"]:
 		hud_label.text = "PROJECT STARWARD"
 		return
 	if s.star != "sol" and s.location == "":
@@ -188,7 +191,7 @@ func _refresh_hud() -> void:
 		"%.1f" % s.cargo_mass_t(), str(int(s.cargo_cap_t())), int(s.hull), where, clock]
 
 func _smoke() -> void:
-	for n in ["Title", "CrewCreate", "StarMap", "Ending", "StarportDeck", "SpaceFlight", "OrbitalScan", "RoverSurface", "Encounter", "StarportDeck"]:
+	for n in ["Title", "CrewCreate", "Intro", "StarMap", "Ending", "StarportDeck", "SpaceFlight", "OrbitalScan", "RoverSurface", "Encounter", "StarportDeck"]:
 		GameState.ship.location = "moon" if n != "StarportDeck" else "earth"
 		GameState.ctx = {"site": Vector2(0.4, 0.05)}
 		_goto(n)

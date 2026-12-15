@@ -55,6 +55,7 @@ var ship_tex: Texture2D
 var them_tex: Texture2D
 var them_h := 26.0              # how big they are drawn (bigger mass → bigger ship)
 var bolts: Array = []           # slow energy shots: {p, v, mj, mine, life}
+var stun_t := 0.0               # Pyre flagship stunned by the counter-pulse (seconds left)
 var close_t := 0.0              # how long both ships have been close and matched
 var cc: Control                 # close-combat cutaway, when grappled
 var spec_cd := 0.0              # special-ability cooldown
@@ -94,6 +95,10 @@ func _ready() -> void:
 	them["hull"] = float(c["hull_mj"])
 	them["shield"] = float(c["shield_mj"])
 	them["missiles"] = int(c["missiles"])
+	if GameState.ctx.get("ending", "") == "breakthrough":     # the Pyre flagship: heavier shields
+		them["shield"] = float(c["shield_mj"]) * 1.5
+		c = c.duplicate(true)
+		c["name"] = "Pyre-Swarm flagship"
 	trust = float(c["trust"])
 	hostile = false
 	silent = not bool(c["talks"])
@@ -123,6 +128,18 @@ func _parted() -> void:
 	_keys()
 
 func pyre_stunned() -> void:
+	if GameState.ctx.get("ending", "") == "breakthrough":
+		# the flagship cannot run: its shields fall and its guns jam for a while
+		them["shield"] = 0.0
+		them["up"] = false
+		stun_t = 60.0
+		c["crew"] = 4                    # the pulse knocks out most of her crew
+		them["cd"] = 60.0
+		them["mcd"] = 60.0
+		hostile = true
+		_say("The flagship's shields collapse; its engines and guns stall for about a minute, and most of her crew lie stunned! Match speed alongside, grapple and board it.")
+		_keys()
+		return
 	outcome = "left"
 	hostile = false
 	them["up"] = false
@@ -522,7 +539,10 @@ func _their_ai(delta: float) -> void:
 	var acc := float(c["accel"]) * (3.0 if burn_t > 0.0 else 1.0)
 	var top := float(c["top_speed"]) * (1.6 if burn_t > 0.0 else 1.0)
 	var want: Vector2
-	if outcome in ["left", "parted", "fled"]:
+	stun_t -= delta
+	if stun_t > 0.0:
+		want = Vector2.ZERO              # drifting, dead in space
+	elif outcome in ["left", "parted", "fled"]:
 		want = -to.normalized() * 60.0
 	elif hostile and bool(c["boarders"]):
 		# boarders match your speed and come alongside to grapple
@@ -751,7 +771,7 @@ func _demo() -> void:
 		5:
 			if hostile and not me["up"]: _toggle_shields()
 			if hostile and not me["armed"]: _toggle_arm()
-			var board := "--board" in OS.get_cmdline_user_args()
+			var board := "--board" in OS.get_cmdline_user_args() or stun_t > 0.0
 			if not board and GameState.ship.missiles > 0 and r > 150.0 and r < 420.0 and t - float(get_meta("mt", 0.0)) > 2.5:
 				set_meta("mt", t)
 				_fire_missile()

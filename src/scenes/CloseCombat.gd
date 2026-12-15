@@ -1491,6 +1491,15 @@ func _demo() -> void:
 				demo_step = 4
 				_board()
 		4:
+			# keep a boarding party over there until their crew is beaten
+			if enc and enc.autopilot and t - float(get_meta("board_t", 0.0)) > 8.0 and _alive(1) > 0:
+				set_meta("board_t", t)
+				var over := 0
+				for i in _my_crew():
+					if crew[i]["ship"] == 1 or int(crew[i]["to_ship"]) == 1:
+						over += 1
+				if over < 2:
+					_board()
 			# boarders in your ship? send your engineer to fight them; fire? vent it
 			for i in crew.size():
 				var m: Dictionary = crew[i]

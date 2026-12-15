@@ -30,6 +30,22 @@ Godot: `E:\Tools\Godot\Godot_v4.3-stable_win64.exe` (console build alongside for
 - No sound yet (Milestone 3: procedural PCM chimes).
 - Export presets not made (Milestone 3). JSON data must be included in the export filter (`*.json`).
 
+## Overnight build, 15–16 Dec 2026 (Fable, working alone — see docs/overnight-plan.md)
+- [x] Title screen (New career / Continue) and painted intro slides (Gemini)
+- [x] Commission your crew: 5 posts, 6 races, 4 painted portraits per race (Gemini), race colours,
+      skill ceilings and learning speeds, names, captain's name
+- [x] Officers have all 5 skills (levels, XP, race limits); Personnel shows faces and trains any skill
+- [x] Crew sprites rendered in Blender (4 directions × 8 walk frames, tinted uniform/skin/hair layers)
+- [x] Alien talk: words come through as alien syllables until learned; Comms skill and race speed;
+      a crewmate of that race translates fully; Krellid number sequences, Aethel binary, Pyre resonance
+- [x] Encounters: talkers hail first (INCOMING HAIL); silent ships close in, don't answer, then attack
+- [x] Story: the Kindling, 9 clues, Captain's Log, flare wave clock (Sol on day 450), 5 endings
+- [x] Star map: 6 regions, 36 stars (real ones near the Sun), FTL jumps (Pythagoras, fuel, days),
+      5 wormholes (Clan toll gate, Core Gate needs the Clan road), alien fuel sales, Science grants
+- [x] Planets round every star (made from templates), Forebear ruins and living colonies on the rover
+- [x] Autoplay test pilot (`-- --autoplay`) plays a whole career; used to find bugs and set balance
+- [x] 105 tests pass; smoke run clean
+
 ## Milestone 2 — next
 Galaxy map (Orion Spur, Perseus, Sagittarius, Core), charged FTL jumps, wormholes,
 proximity (≤100 km) FTL cutaway combat with Space pause, power routing, crew movement, O2/fire venting.
