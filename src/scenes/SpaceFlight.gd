@@ -8,8 +8,8 @@ const UI = preload("res://src/scenes/ui_kit.gd")
 const ART = preload("res://src/render/PixelArtGen.gd")
 const PE = preload("res://src/sim/PhysicsEconomy.gd")
 
-const TIME_SCALE := 3600.0     # ship seconds per real second
-const PX_PER_KMS := 5.0        # map pixels per second for each km/s
+const TIME_SCALE := 9000.0     # ship seconds per real second (2.5 h a second: travel stays brisk)
+const PX_PER_KMS := 11.0       # map pixels per second for each km/s
 const ORBIT_SPEED_MAX := 8.0   # km/s
 const BODY_PX := {"sun": 120, "earth": 42, "moon": 17, "mars": 30, "ceres": 16, "jupiter": 84, "europa": 18}
 const SHIP_PX := 30.0          # ship sprite height on the map
@@ -114,7 +114,7 @@ func _process(delta: float) -> void:
 	for ct in contacts:
 		var d: float = pos.distance_to(ct["p"])
 		if ct["hostile"] and d < 220.0:
-			ct["p"] += (pos - ct["p"]).normalized() * 14.0 * delta   # it has seen you and closes in
+			ct["p"] += (pos - ct["p"]).normalized() * 32.0 * delta   # it has seen you and closes in
 		if d < 26.0:
 			GameState.ctx["contact"] = ct["id"]
 			GameState.ctx["contact_key"] = ct["key"]

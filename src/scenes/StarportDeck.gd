@@ -65,7 +65,7 @@ func _process(delta: float) -> void:
 		if dir != 0.0:
 			face = dir
 			walk_t += delta
-		px = clampf(px + dir * 70.0 * delta, 20.0, DECK_W - 20.0)
+		px = clampf(px + dir * 160.0 * delta, 20.0, DECK_W - 20.0)
 	else:
 		if Input.is_key_pressed(KEY_ESCAPE):
 			_close()
@@ -318,14 +318,14 @@ func _demo(delta: float) -> void:
 		var target := float(DOORS[3]["x"])
 		if px < target - 1.0:
 			face = 1.0; demo_walking = true; walk_t += delta
-			px = minf(px + 70.0 * delta, target)
+			px = minf(px + 160.0 * delta, target)
 		elif t > 6.0:
 			_open("trade")
 	elif t > 10.5 and open_door != "":
 		_close()
 	elif t > 10.5:
 		face = -1.0; demo_walking = true; walk_t += delta
-		px = maxf(px - 70.0 * delta, 30.0)
+		px = maxf(px - 160.0 * delta, 30.0)
 	if t > 14.0:
 		get_tree().quit()
 

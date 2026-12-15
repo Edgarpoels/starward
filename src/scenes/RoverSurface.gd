@@ -98,7 +98,7 @@ func _process(delta: float) -> void:
 		var dd := _demo_dir()
 		if dd != Vector2.ZERO:
 			tv_angle = dd.angle()
-			tv = (tv + dd * 60.0 * delta).clamp(Vector2(14, 14), Vector2(626, 280))
+			tv = (tv + dd * 100.0 * delta).clamp(Vector2(14, 14), Vector2(626, 280))
 			if tracks.is_empty() or tracks[-1]["p"].distance_to(tv) > 5.0:
 				tracks.append({"p": tv, "a": tv_angle})
 	if not dialog.visible and mining < 0:
@@ -111,7 +111,7 @@ func _process(delta: float) -> void:
 			dir = dir.normalized()
 			tv_angle = dir.angle()
 			# lower gravity = more bounce and less grip, so the TV is a bit quicker
-			var speed := 55.0 + 25.0 * (1.0 - clampf(float(b["g"]) / 0.4, 0.0, 1.0))
+			var speed := 90.0 + 40.0 * (1.0 - clampf(float(b["g"]) / 0.4, 0.0, 1.0))
 			# thicker air = more drag, so the TV is slower (Mars barely, Venus a crawl)
 			speed /= 1.0 + float(b["rho"]) * 0.5
 			speed *= GameState.ship.wheel_speed()
@@ -123,7 +123,7 @@ func _process(delta: float) -> void:
 	if pulse_cd > 0.0:
 		pulse_cd -= delta
 	if pulse_r >= 0.0:
-		pulse_r += 220.0 * delta
+		pulse_r += 380.0 * delta
 		for d in deposits:
 			if not d["revealed"] and tv.distance_to(d["pos"]) <= pulse_r and pulse_r <= _scan_range() \
 					and (not d.get("buried", false) or s.deep_scan()):
@@ -131,7 +131,7 @@ func _process(delta: float) -> void:
 		if pulse_r > _scan_range():
 			pulse_r = -1.0
 	if mining >= 0:
-		mine_t += delta * (1.0 + 0.15 * (s.skill("Engineering") - 1)) * s.drill_speed()
+		mine_t += delta * 1.8 * (1.0 + 0.15 * (s.skill("Engineering") - 1)) * s.drill_speed()
 		if mine_t >= 1.2:
 			_finish_mine()
 	nearest_r = 999.0
@@ -190,7 +190,7 @@ func _finish_mine() -> void:
 		d["tonnes"] = float(d["tonnes"]) - got
 		if float(d["tonnes"]) <= 0.05:
 			deposits.remove_at(mining)
-		s.add_xp(2, 10.0)
+		s.xp_for("Engineering", 10.0)
 	mining = -1
 	GameState.notify()
 

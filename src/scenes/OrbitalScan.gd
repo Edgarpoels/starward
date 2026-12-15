@@ -93,7 +93,7 @@ func _console() -> void:
 		_key("LAND", page == "entry", _land_pressed, 60, bool(b["landable"])),
 		_key("LOGGED ✓" if logged else "LOG SURVEY", false, func():
 			s.logged.append(b["id"])
-			s.add_xp(0, 40.0)
+			s.xp_for("Science", 40.0)
 			GameState.say("Survey of %s logged. Report it at Operations." % b["name"])
 			_refresh(), 92, not logged),
 		_key("LEAVE ORBIT", false, func(): GameState.goto("SpaceFlight"), 96),

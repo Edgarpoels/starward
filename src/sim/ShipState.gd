@@ -31,6 +31,8 @@ var loan: float = 0.0
 var trips: int = 0
 var missiles: int = 0
 
+var captain: String = "Captain"
+var race_table: Dictionary = {}
 var module_table: Dictionary = {}
 var contract_table: Dictionary = {}
 var mineral_table: Dictionary = {}
@@ -42,13 +44,72 @@ func _init() -> void:
 		contract_table[c["id"]] = c
 	var el: Dictionary = Data.load_json("res://src/data/elements.json")
 	mineral_table = el["minerals"]
+	for r in Data.load_json("res://src/data/races.json"):
+		race_table[r["id"]] = r
 	crew = [
-		{"name": "Rin Calder", "role": "Science", "level": 1, "xp": 0.0},
-		{"name": "Tomas Vey", "role": "Navigation", "level": 1, "xp": 0.0},
-		{"name": "Priya Holm", "role": "Engineering", "level": 1, "xp": 0.0},
-		{"name": "Juno Adeyemi", "role": "Communications", "level": 1, "xp": 0.0},
-		{"name": "Ezra Lind", "role": "Medicine", "level": 1, "xp": 0.0},
+		make_officer("Rin Calder", "terran", 0, "Science"),
+		make_officer("Tomas Vey", "terran", 1, "Navigation"),
+		make_officer("Priya Holm", "terran", 2, "Engineering"),
+		make_officer("Juno Adeyemi", "terran", 3, "Communications"),
+		make_officer("Ezra Lind", "terran", 0, "Medicine"),
 	]
+
+# --- Officers ------------------------------------------------------------------
+# Every officer has all five skills as levels with XP; only the one for their
+# post (role) matters on duty. Each race has a ceiling per skill (cap ÷ 25) and
+# learns some skills faster than others.
+
+func make_officer(nm: String, race: String, portrait: int, role: String) -> Dictionary:
+	var sk := {}
+	for r in ROLES:
+		sk[r] = {"level": 1, "xp": 0.0}
+	var o := {"name": nm, "race": race, "portrait": portrait, "role": role, "skills": sk, "level": 1, "xp": 0.0}
+	return o
+
+func max_level(race: String, skill_name: String) -> int:
+	var r: Dictionary = race_table.get(race, race_table.get("terran", {}))
+	return maxi(1, int(float(r.get("caps", {}).get(skill_name, 180)) / 25.0))
+
+func learn_rate(race: String, skill_name: String) -> float:
+	var r: Dictionary = race_table.get(race, {})
+	return float(r.get("learn", {}).get(skill_name, 1.0))
+
+func officer(role: String) -> int:
+	for i in crew.size():
+		if crew[i]["role"] == role:
+			return i
+	return -1
+
+func _sync(i: int) -> void:
+	# "level" and "xp" on an officer always mirror the skill of their post
+	var c: Dictionary = crew[i]
+	_ensure_skills(c)
+	c["level"] = int(c["skills"][c["role"]]["level"])
+	c["xp"] = float(c["skills"][c["role"]]["xp"])
+
+func _ensure_skills(c: Dictionary) -> void:
+	if not c.has("skills"):
+		var sk := {}
+		for r in ROLES:
+			sk[r] = {"level": int(c.get("level", 1)) if r == c.get("role", "") else 1, "xp": float(c.get("xp", 0.0)) if r == c.get("role", "") else 0.0}
+		c["skills"] = sk
+	if not c.has("race"):
+		c["race"] = "terran"
+	if not c.has("portrait"):
+		c["portrait"] = 0
+
+func skill_xp(i: int, skill_name: String, xp: float) -> void:
+	var c: Dictionary = crew[i]
+	_ensure_skills(c)
+	var sk: Dictionary = c["skills"][skill_name]
+	var top := max_level(c["race"], skill_name)
+	sk["xp"] = float(sk["xp"]) + xp * learn_rate(c["race"], skill_name)
+	while int(sk["level"]) < top and float(sk["xp"]) >= PE.xp_next(int(sk["level"])):
+		sk["xp"] = float(sk["xp"]) - PE.xp_next(int(sk["level"]))
+		sk["level"] = int(sk["level"]) + 1
+	if int(sk["level"]) >= top:
+		sk["xp"] = minf(float(sk["xp"]), PE.xp_next(top))
+	_sync(i)
 
 # --- Ship numbers -----------------------------------------------------------
 
@@ -112,10 +173,11 @@ func total_mass_t() -> float:
 	return dry_mass_t() + fuel_t + cargo_mass_t()
 
 func skill(role: String) -> int:
-	for c in crew:
-		if c["role"] == role:
-			return int(c["level"])
-	return 1
+	var i := officer(role)
+	if i < 0:
+		return 1
+	_ensure_skills(crew[i])
+	return int(crew[i]["skills"][role]["level"])
 
 func cruise_burn_multiplier() -> float:
 	# a better Navigator plots tighter burns: 3% less fuel per level above 1
@@ -222,23 +284,36 @@ func repair() -> bool:
 	hull = 100.0
 	return true
 
-func train_cost(i: int) -> float:
-	return 200.0 * int(crew[i]["level"])
+func train_cost(i: int, skill_name: String = "") -> float:
+	var c: Dictionary = crew[i]
+	_ensure_skills(c)
+	var sn: String = skill_name if skill_name != "" else c["role"]
+	return 200.0 * int(c["skills"][sn]["level"])
 
-func train(i: int) -> bool:
-	var c := train_cost(i)
-	if c > credits:
+func can_train(i: int, skill_name: String = "") -> bool:
+	var c: Dictionary = crew[i]
+	_ensure_skills(c)
+	var sn: String = skill_name if skill_name != "" else c["role"]
+	return int(c["skills"][sn]["level"]) < max_level(c["race"], sn)
+
+func train(i: int, skill_name: String = "") -> bool:
+	# a training session at the Spaceport: 60 XP (times the race's learning rate)
+	var sn: String = skill_name if skill_name != "" else crew[i]["role"]
+	var c := train_cost(i, sn)
+	if c > credits or not can_train(i, sn):
 		return false
 	credits -= c
-	add_xp(i, 60.0)
+	skill_xp(i, sn, 60.0)
 	return true
 
 func add_xp(i: int, xp: float) -> void:
-	var c: Dictionary = crew[i]
-	c["xp"] = float(c["xp"]) + xp
-	while float(c["xp"]) >= PE.xp_next(int(c["level"])):
-		c["xp"] = float(c["xp"]) - PE.xp_next(int(c["level"]))
-		c["level"] = int(c["level"]) + 1
+	# on-the-job experience goes to the skill of the officer's post
+	if i < 0 or i >= crew.size():
+		return
+	skill_xp(i, crew[i]["role"], xp)
+
+func xp_for(role: String, xp: float) -> void:
+	add_xp(officer(role), xp)
 
 # --- Contracts and loans ----------------------------------------------------
 
@@ -313,7 +388,7 @@ func rescue_tow() -> void:
 # --- Save -------------------------------------------------------------------
 
 const SAVE_KEYS := ["credits", "fuel_t", "hull", "modules", "cargo", "crew", "location",
-		"logged", "active", "done", "loan", "trips", "missiles"]
+		"logged", "active", "done", "loan", "trips", "missiles", "captain"]
 
 func to_dict() -> Dictionary:
 	var d := {}
@@ -326,5 +401,8 @@ func from_dict(d: Dictionary) -> void:
 		if d.has(k):
 			set(k, d[k])
 	trips = int(trips)
-	for c in crew:
-		c["level"] = int(c["level"])
+	for i in crew.size():
+		_ensure_skills(crew[i])
+		for r in ROLES:
+			crew[i]["skills"][r]["level"] = int(crew[i]["skills"][r]["level"])
+		_sync(i)

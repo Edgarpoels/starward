@@ -5,6 +5,8 @@ extends Control
 
 const UI = preload("res://src/scenes/ui_kit.gd")
 const SCENES := {
+	"Title": "res://src/scenes/Title.tscn",
+	"CrewCreate": "res://src/scenes/CrewCreate.tscn",
 	"StarportDeck": "res://src/scenes/StarportDeck.tscn",
 	"SpaceFlight": "res://src/scenes/SpaceFlight.tscn",
 	"OrbitalScan": "res://src/scenes/OrbitalScan.tscn",
@@ -62,7 +64,14 @@ func _ready() -> void:
 	GameState.changed.connect(_refresh_hud)
 	GameState.toast.connect(_toast)
 	TelemetryExplain.card_requested.connect(_show_card)
-	_goto("StarportDeck")
+	var args := OS.get_cmdline_user_args()
+	var demo := false
+	for a in args:
+		if a.begins_with("--") and a != "--title":
+			demo = true
+	_goto("StarportDeck" if demo else "Title")
+	if "--createdemo" in args:
+		_goto("CrewCreate")
 	if "--roverdemo" in OS.get_cmdline_user_args():
 		GameState.ship.location = "moon"
 		GameState.ctx = {"site": Vector2(0.42, 0.08)}
@@ -148,12 +157,15 @@ func _goto(scene_name: String) -> void:
 func _refresh_hud() -> void:
 	var s = GameState.ship
 	var where: String = "Earth Orbital Spaceport" if s.location == "earth" else str(GameState.galaxy.body(s.location).get("name", s.location))
+	if current and current.name in ["Title", "CrewCreate"]:
+		hud_label.text = "PROJECT STARWARD"
+		return
 	hud_label.text = "%s   Fuel %s/%s t   Mass %s t   Cargo %s/%s t   Hull %d%%   %s" % [
 		TelemetryExplain.mu(s.credits), "%.1f" % s.fuel_t, str(int(s.fuel_cap_t())), "%.1f" % s.total_mass_t(),
 		"%.1f" % s.cargo_mass_t(), str(int(s.cargo_cap_t())), int(s.hull), where]
 
 func _smoke() -> void:
-	for n in ["StarportDeck", "SpaceFlight", "OrbitalScan", "RoverSurface", "Encounter", "StarportDeck"]:
+	for n in ["Title", "CrewCreate", "StarportDeck", "SpaceFlight", "OrbitalScan", "RoverSurface", "Encounter", "StarportDeck"]:
 		GameState.ship.location = "moon" if n != "StarportDeck" else "earth"
 		GameState.ctx = {"site": Vector2(0.4, 0.05)}
 		_goto(n)

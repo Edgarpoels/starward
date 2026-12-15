@@ -17,6 +17,7 @@ const PULSE_S := 0.5
 const LASER_CD := 1.0
 const FLEE_M := 560.0
 const MISSILE_ACC := 70.0       # m/s² steering push
+const PACE := 1.8              # the fight runs faster than real time
 const GRAPPLE_M := 70.0         # close enough to grapple and board
 const GRAPPLE_V := 8.0          # ... and moving together slower than this
 const CloseCombat = preload("res://src/scenes/CloseCombat.gd")
@@ -176,7 +177,7 @@ func _hail(tone: String) -> void:
 			_say("You: \"Leave now or be fired on.\"")
 	if c["id"] == "surveyor":
 		_say("Halley: \"Hello, Earth ship! Have our survey of the belt — rich ilmenite on Ceres.\"")
-		s.add_xp(0, 30.0)
+		s.xp_for("Communications", 30.0)
 		outcome = "parted"
 	elif trust >= 70.0:
 		_say("%s: \"%s\" They peel away." % [_lines()[0], _lines()[4]])
@@ -217,7 +218,7 @@ func _scan() -> void:
 		"laser": wt = "laser %d MW" % int(w["mw"])
 		"bolt": wt = "%s%s %d MJ at %d m/s" % [w["name"], (" ×%d" % int(w["n"])) if int(w.get("n", 1)) > 1 else "", int(w["mj"]), int(w["speed"])]
 	_say("Science: %s; shields %d MJ; cruise %d m/s; turns %d°/s; crew %d." % [wt, int(c["shield_mj"]), int(c["top_speed"]), int(c["turn_dps"]), int(c["crew"])])
-	GameState.ship.add_xp(0, 5.0)
+	GameState.ship.xp_for("Science", 5.0)
 	_keys()
 
 func _toggle_shields() -> void:
@@ -316,7 +317,12 @@ func _win(mult: float = 1.0, how: String = "destroyed") -> void:
 	var got := 0.0
 	if not (c["salvage"] as Dictionary).is_empty():
 		got = s.add_cargo(c["salvage"]["id"], float(c["salvage"]["t"]) * mult, 0.7)
-	s.add_xp(2, 25.0 * mult)
+	s.xp_for("Engineering", 25.0 * mult)
+	# after the fight the engineer patches the worst of the damage with salvaged plate
+	var patch := minf(100.0 - s.hull, 8.0 + 2.0 * s.skill("Engineering"))
+	if patch > 0.5:
+		s.hull += patch
+		_say("Engineering patches the hull: +%d%%. The crew rest and recover." % int(patch))
 	_say("%s %s. Salvage: %s%s." % [c["name"], how, TelemetryExplain.mu(money), (" and %.1f t of cargo" % got) if got > 0.0 else ""])
 	GameState.notify()
 	_keys()
@@ -374,6 +380,7 @@ func _process(delta: float) -> void:
 	if paused:
 		queue_redraw()
 		return
+	delta *= PACE
 	t += delta
 	var s = GameState.ship
 	if "--fightdemo" in OS.get_cmdline_user_args():

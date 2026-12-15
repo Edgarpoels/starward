@@ -14,7 +14,8 @@ const SYS := ["SHIELDS", "WEAPONS", "ENGINES", "O2"]       # systems that take p
 const MW_PER_BAR := 5.0
 const ROOM_HP := 3
 const MY_BARS := 8
-const WALK := 3.0                                          # tiles per second
+const WALK := 3.0                                          # tiles per second (of fight time)
+const PACE := 1.8                                          # fight time runs faster than real time
 const RACE_COL := {"sol": Color(0.9, 0.5, 0.35), "terran": Color(0.75, 0.85, 1.0), "krellid": Color(1.0, 0.7, 0.2),
 	"sylvari": Color(0.5, 1.0, 0.45), "vaurak": Color(0.9, 0.35, 0.3), "aethel": Color(0.7, 0.6, 1.0),
 	"oort": Color(0.7, 0.9, 1.0), "pyre": Color(1.0, 0.5, 0.1)}
@@ -75,6 +76,13 @@ var my_tex: Texture2D
 var their_tex: Texture2D
 var demo_step := 0
 var rt := 0.0                   # time that runs even while paused (demo timing)
+var cv: CanvasItem = self       # where the drawing helpers draw (world or HUD layer)
+var world: Node2D               # both ships: zooms and pans
+var hud: Control                # bars, log and power panel: never zooms
+var zoom := 1.0
+var zoom_to := 1.0
+var focus := Vector2(320, 128)  # world point at the middle of the view
+var focus_to := Vector2(320, 128)
 
 func setup(e) -> void:
 	enc = e
@@ -87,6 +95,21 @@ func _ready() -> void:
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	my_tex = enc.ship_tex
 	their_tex = enc.them_tex
+	world = Node2D.new()
+	world.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	world.draw.connect(_on_world_draw)
+	var clip := Control.new()                 # the zoomed view stays inside the battle area
+	clip.position = VIEW.position
+	clip.size = VIEW.size
+	clip.clip_contents = true
+	clip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(clip)
+	clip.add_child(world)
+	hud = Control.new()
+	hud.set_anchors_preset(Control.PRESET_FULL_RECT)
+	hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hud.draw.connect(_on_hud_draw)
+	add_child(hud)
 	lay.append(_make_deck("S", 0))
 	lay.append(_make_deck(RACE_DECK.get(String(c["race"]), "A"), 1))
 	var s = GameState.ship
@@ -112,7 +135,7 @@ func _ready() -> void:
 	_ai_power()
 	sides[1]["target"] = "WEAPONS"
 	_say("Locked in orbit round each other, %d m apart — neither ship can flee. Click one of their rooms to aim." % int(enc.me["p"].distance_to(enc.them["p"])))
-	_say("Click a crew member (or press 1–5), then click a room to send them there. Space pauses.")
+	_say("Click a crew member (or press 1–5), then a room. Mouse wheel or Z zooms in. Space pauses.")
 	_build_keys()
 
 func _add_crew(nm: String, team: int, rn: String, col: Color, race: String) -> void:
@@ -136,7 +159,7 @@ func _make_deck(key: String, side: int) -> Dictionary:
 	var flip := side == 1                       # their nose points left, at you
 	var fx := func(x: int) -> int: return W - 1 - x if flip else x
 	var area: Rect2 = AREA[side]
-	var T: float = floorf(minf(255.0 / W, 136.0 / H)) if side == 0 else clampf(floorf(minf(180.0 / W, 110.0 / H)), 10.0, 17.0)
+	var T: float = floorf(minf(280.0 / W, 150.0 / H)) if side == 0 else clampf(floorf(minf(180.0 / W, 110.0 / H)), 10.0, 17.0)
 	var o := area.get_center() - Vector2(W, H) * T * 0.5
 	o = Vector2(roundf(o.x), roundf(o.y))
 	var L := {"W": W, "H": H, "T": T, "o": o, "rooms": {}, "halls": [], "walk": {}, "adj": {}, "doors": [], "nb": {}, "console": {}, "cdir": {}, "tiles": {}}
@@ -347,6 +370,11 @@ func _input(event: InputEvent) -> void:
 		if event.keycode == KEY_SPACE and done == "" and not offer:
 			_toggle_pause()
 			get_viewport().set_input_as_handled()
+		elif event.keycode == KEY_Z:
+			if zoom_to > 1.01:
+				set_zoom(1.0, VIEW.get_center())
+			else:
+				set_zoom(2.5, _crew_pos(sel) if sel >= 0 else _deck_rect(0).get_center())
 		elif event.keycode >= KEY_1 and event.keycode <= KEY_5:
 			var n: int = event.keycode - KEY_1
 			var mine := _my_crew()
@@ -359,6 +387,12 @@ func _gui_input(event: InputEvent) -> void:
 	if done != "":
 		return
 	var p: Vector2 = event.position
+	if event.button_index == MOUSE_BUTTON_WHEEL_UP:
+		set_zoom(zoom_to + 0.5, _to_world(p))
+		return
+	if event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+		set_zoom(zoom_to - 0.5, _to_world(p) if zoom_to > 1.5 else VIEW.get_center())
+		return
 	if event.button_index == MOUSE_BUTTON_RIGHT:
 		sel = -1                                    # right-click lets go of a crew member
 		_build_keys()
@@ -370,9 +404,12 @@ func _gui_input(event: InputEvent) -> void:
 			if _pbtn(k, d).has_point(p):
 				_power(SYS[k], d)
 				return
+	if not VIEW.has_point(p):
+		return
+	p = _to_world(p)
 	# click on one of your crew to pick them up
 	for i in _my_crew():
-		if _crew_pos(i).distance_to(p) < float(lay[crew[i]["ship"]]["T"]) * 0.4:
+		if _crew_pos(i).distance_to(p) < float(lay[crew[i]["ship"]]["T"]) * 0.45:
 			_select(i)
 			return
 	for side in 2:
@@ -540,9 +577,11 @@ func _process(delta: float) -> void:
 	shots = shots.filter(func(x): return float(x["life"]) > 0.0)
 	if "--fightdemo" in OS.get_cmdline_user_args():
 		_demo()
+	_camera(delta)
 	if paused or done != "" or offer:
-		queue_redraw()
+		_redraw()
 		return
+	delta *= PACE
 	t += delta
 	miss_cd = maxf(0.0, miss_cd - delta)
 	for side in 2:
@@ -555,7 +594,38 @@ func _process(delta: float) -> void:
 	_check_end()
 	if int(t * 4.0) != int((t - delta) * 4.0):
 		_build_keys()
+	_redraw()
+
+func _redraw() -> void:
 	queue_redraw()
+	world.queue_redraw()
+	hud.queue_redraw()
+
+# --- camera: mouse wheel zooms at the pointer, Z zooms on the picked crew member ---
+
+const VIEW := Rect2(0, 20, 640, 212)        # the part of the screen the ships live in
+
+func _camera(delta: float) -> void:
+	if sel >= 0 and zoom_to > 1.01 and crew[sel]["hp"] > 0.0:
+		focus_to = _crew_pos(sel)                # follow them as they walk
+	var k := 1.0 - exp(-delta * 8.0)
+	zoom = lerpf(zoom, zoom_to, k)
+	focus = focus.lerp(focus_to, k)
+	if zoom_to <= 1.01:
+		focus_to = VIEW.get_center()
+	# keep the view inside the battle area
+	var half := VIEW.size / (2.0 * zoom)
+	focus.x = clampf(focus.x, VIEW.position.x + half.x, VIEW.end.x - half.x)
+	focus.y = clampf(focus.y, VIEW.position.y + half.y, VIEW.end.y - half.y)
+	world.scale = Vector2(zoom, zoom)
+	world.position = VIEW.get_center() - focus * zoom - VIEW.position
+
+func _to_world(p: Vector2) -> Vector2:
+	return (p - VIEW.position - world.position) / zoom
+
+func set_zoom(z: float, at: Vector2) -> void:
+	zoom_to = clampf(z, 1.0, 3.0)
+	focus_to = at
 
 func _side_step(side: int, delta: float) -> void:
 	var sd: Dictionary = sides[side]
@@ -846,20 +916,23 @@ func _crew_pos(i: int) -> Vector2:
 	return _px(m["ship"], m["pos"])
 
 func _draw() -> void:
-	var font := get_theme_default_font()
 	draw_rect(Rect2(0, 0, 640, 360), UI.SPACE)
 	draw_texture_rect(enc.backdrop, Rect2(Vector2(-100, -60), Vector2(860, 484)), false, Color(1, 1, 1, 0.35))
+
+func _on_world_draw() -> void:
+	cv = world
+	var font := get_theme_default_font()
 	# their ship sits in a target frame, like a gun-sight view
 	var rc: Color = RACE_COL.get(c["race"], UI.CREAM)
-	draw_rect(PANEL, Color(0.02, 0.03, 0.05, 0.55))
-	draw_rect(PANEL, Color(rc, 0.7), false, 1.5)
+	cv.draw_rect(PANEL, Color(0.02, 0.03, 0.05, 0.55))
+	cv.draw_rect(PANEL, Color(rc, 0.7), false, 1.5)
 	for k in 4:                                         # corner ticks
 		var cx := PANEL.position.x + (0.0 if k % 2 == 0 else PANEL.size.x)
 		var cy := PANEL.position.y + (0.0 if k < 2 else PANEL.size.y)
 		var sx := 1.0 if k % 2 == 0 else -1.0
 		var sy := 1.0 if k < 2 else -1.0
-		draw_line(Vector2(cx, cy), Vector2(cx + 12.0 * sx, cy), rc, 3.0)
-		draw_line(Vector2(cx, cy), Vector2(cx, cy + 12.0 * sy), rc, 3.0)
+		cv.draw_line(Vector2(cx, cy), Vector2(cx + 12.0 * sx, cy), rc, 3.0)
+		cv.draw_line(Vector2(cx, cy), Vector2(cx, cy + 12.0 * sy), rc, 3.0)
 	for side in 2:
 		_draw_ship(side, font)
 	# the two ships circle their shared centre of mass (the heavier sits closer)
@@ -875,16 +948,17 @@ func _draw() -> void:
 			var a0 := TAU * j / 36.0 + t * 0.15
 			var mp := bary + Vector2(cos(a0), sin(a0)) * rad
 			if j % 2 == 0 and not _deck_rect(0).grow(8.0).has_point(mp) and not _deck_rect(1).grow(8.0).has_point(mp):
-				draw_arc(bary, rad, a0, a0 + TAU / 72.0, 4, col, 2.5, true)
+				cv.draw_arc(bary, rad, a0, a0 + TAU / 72.0, 4, col, 2.5, true)
 		var ah := (PI if k == 0 else 0.0) + 0.9         # arrow: which way round they go
 		var ap := bary + Vector2(cos(ah), sin(ah)) * rad
 		var tg := Vector2(-sin(ah), cos(ah))
-		draw_line(ap, ap - tg * 6.0 + (ap - bary).normalized() * 4.0, col, 1.5)
-		draw_line(ap, ap - tg * 6.0 - (ap - bary).normalized() * 4.0, col, 1.5)
-	draw_line(bary - Vector2(5, 0), bary + Vector2(5, 0), UI.GOLD, 1.5)
-	draw_line(bary - Vector2(0, 5), bary + Vector2(0, 5), UI.GOLD, 1.5)
-	draw_rect(Rect2(bary + Vector2(-28, 7), Vector2(56, 9)), Color(0, 0, 0, 0.6))
-	draw_string(font, bary + Vector2(-25, 14), "centre of mass", HORIZONTAL_ALIGNMENT_LEFT, -1, 6, UI.GOLD)
+		cv.draw_line(ap, ap - tg * 6.0 + (ap - bary).normalized() * 4.0, col, 1.5)
+		cv.draw_line(ap, ap - tg * 6.0 - (ap - bary).normalized() * 4.0, col, 1.5)
+	cv.draw_line(bary - Vector2(5, 0), bary + Vector2(5, 0), UI.GOLD, 1.5)
+	cv.draw_line(bary - Vector2(0, 5), bary + Vector2(0, 5), UI.GOLD, 1.5)
+	if zoom < 1.3:
+		cv.draw_rect(Rect2(bary + Vector2(-28, 7), Vector2(56, 9)), Color(0, 0, 0, 0.6))
+	cv.draw_string(font, bary + Vector2(-25, 14), "centre of mass" if zoom < 1.3 else "", HORIZONTAL_ALIGNMENT_LEFT, -1, 6, UI.GOLD)
 	# crew on top of both decks
 	for i in crew.size():
 		if crew[i]["hp"] > 0.0:
@@ -897,12 +971,17 @@ func _draw() -> void:
 		var f := 1.0 - float(sh["life"]) / 0.5
 		var head: Vector2 = Vector2(sh["a"]).lerp(sh["b"], clampf(f * 1.6, 0.0, 1.0))
 		var tail: Vector2 = Vector2(sh["a"]).lerp(sh["b"], clampf(f * 1.6 - 0.25, 0.0, 1.0))
-		draw_line(tail, head, col, 3.0 if sh["missile"] else 2.0, true)
-		draw_circle(head, 2.5 if sh["missile"] else 1.8, Color.WHITE)
+		cv.draw_line(tail, head, col, 3.0 if sh["missile"] else 2.0, true)
+		cv.draw_circle(head, 2.5 if sh["missile"] else 1.8, Color.WHITE)
 	for bo in booms:
 		var sz := 30.0 * (1.3 - float(bo["life"]))
-		draw_texture_rect(enc.glow_tex, Rect2(bo["p"] - Vector2(sz, sz) * 0.5, Vector2(sz, sz)), false, Color(1, 1, 1, clampf(float(bo["life"]) * 1.6, 0.0, 1.0)))
-	_draw_hud(font)
+		cv.draw_texture_rect(enc.glow_tex, Rect2(bo["p"] - Vector2(sz, sz) * 0.5, Vector2(sz, sz)), false, Color(1, 1, 1, clampf(float(bo["life"]) * 1.6, 0.0, 1.0)))
+	cv = self
+
+func _on_hud_draw() -> void:
+	cv = hud
+	_draw_hud(get_theme_default_font())
+	cv = self
 
 func _draw_ship(side: int, font: Font) -> void:
 	var L: Dictionary = lay[side]
@@ -921,19 +1000,19 @@ func _draw_ship(side: int, font: Font) -> void:
 		for k in 49:
 			var an := TAU * k / 48.0
 			pts.append(deck.get_center() + Vector2(cos(an) * rx, sin(an) * ry))
-		draw_colored_polygon(pts, Color(0.35, 0.65, 1.0, a * 0.25))
-		draw_polyline(pts, Color(0.5, 0.8, 1.0, a * (0.8 + 0.2 * sin(t * 5.0))), 1.5, true)
+		cv.draw_colored_polygon(pts, Color(0.35, 0.65, 1.0, a * 0.25))
+		cv.draw_polyline(pts, Color(0.5, 0.8, 1.0, a * (0.8 + 0.2 * sin(t * 5.0))), 1.5, true)
 	# painted hull, nose towards the other ship
-	draw_set_transform(deck.get_center(), PI / 2.0 if side == 0 else -PI / 2.0, Vector2.ONE)
-	draw_texture_rect(tex, Rect2(-wid * 0.5, -len * 0.5, wid, len), false, Color(0.78, 0.78, 0.84))
-	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	cv.draw_set_transform(deck.get_center(), PI / 2.0 if side == 0 else -PI / 2.0, Vector2.ONE)
+	cv.draw_texture_rect(tex, Rect2(-wid * 0.5, -len * 0.5, wid, len), false, Color(0.78, 0.78, 0.84))
+	cv.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	# cutaway: dark plating under every room and corridor
 	var pieces: Array = []
 	for rn in L["rooms"]:
 		pieces.append(L["rooms"][rn])
 	pieces.append_array(L["halls"])
 	for r in pieces:
-		draw_rect(Rect2(L["o"] + Vector2(r.position) * T, Vector2(r.size) * T).grow(T * 0.2), WALL)
+		cv.draw_rect(Rect2(L["o"] + Vector2(r.position) * T, Vector2(r.size) * T).grow(T * 0.2), WALL)
 	# floor tiles: air tints them pink as it runs out; fire flickers
 	for tl in L["walk"]:
 		var rn: String = L["walk"][tl]
@@ -944,9 +1023,9 @@ func _draw_ship(side: int, font: Font) -> void:
 			col = FLOOR.lerp(Color(0.78, 0.36, 0.42), clampf((85.0 - float(r["o2"])) / 85.0, 0.0, 1.0))
 			if r["vent"]:
 				col = col.darkened(0.25)
-		draw_rect(tr.grow(-0.5), col)
-		draw_rect(tr.grow(-0.5), Color(0, 0, 0, 0.22), false, 1.0)
-		draw_line(tr.position + Vector2(1.5, 1.5), tr.position + Vector2(T - 2.0, 1.5), Color(1, 1, 1, 0.08), 1.0)
+		cv.draw_rect(tr.grow(-0.5), col)
+		cv.draw_rect(tr.grow(-0.5), Color(0, 0, 0, 0.22), false, 1.0)
+		cv.draw_line(tr.position + Vector2(1.5, 1.5), tr.position + Vector2(T - 2.0, 1.5), Color(1, 1, 1, 0.08), 1.0)
 	# room contents under the walls
 	for rn in sides[side]["rooms"]:
 		_draw_room(side, rn, font)
@@ -975,12 +1054,12 @@ func _draw_ship(side: int, font: Font) -> void:
 				var open := _door_open(side, tl, n)
 				var mid := (p0 + p1) * 0.5
 				var gap := 0.42 if open else 0.06
-				draw_line(p0, p0.lerp(p1, 0.12), WALL, 3.0)
-				draw_line(p1, p1.lerp(p0, 0.12), WALL, 3.0)
-				draw_line(p0.lerp(p1, 0.12), mid.lerp(p0, gap), DOOR, 2.5)
-				draw_line(p1.lerp(p0, 0.12), mid.lerp(p1, gap), DOOR, 2.5)
+				cv.draw_line(p0, p0.lerp(p1, 0.12), WALL, 3.0)
+				cv.draw_line(p1, p1.lerp(p0, 0.12), WALL, 3.0)
+				cv.draw_line(p0.lerp(p1, 0.12), mid.lerp(p0, gap), DOOR, 2.5)
+				cv.draw_line(p1.lerp(p0, 0.12), mid.lerp(p1, gap), DOOR, 2.5)
 			else:
-				draw_line(p0, p1, WALL, 3.0 if other == "" else 2.5)
+				cv.draw_line(p0, p1, WALL, 3.0 if other == "" else 2.5)
 
 func _door_at(side: int, a: Vector2i, b: Vector2i) -> bool:
 	for dr in lay[side]["doors"]:
@@ -1011,10 +1090,10 @@ func _draw_room(side: int, rn: String, font: Font) -> void:
 	var cd: Vector2i = L["cdir"][rn]
 	var cc := _px(side, Vector2(con)) + Vector2(cd) * T * 0.36
 	var cs := Vector2(T * 0.7, T * 0.22) if cd.y != 0 else Vector2(T * 0.22, T * 0.7)
-	draw_rect(Rect2(cc - cs * 0.5, cs), Color(0.12, 0.14, 0.17))
+	cv.draw_rect(Rect2(cc - cs * 0.5, cs), Color(0.12, 0.14, 0.17))
 	var glow := Color(0.4, 0.95, 0.9) if hp > 0 else Color(0.9, 0.2, 0.2)
 	glow.a = 0.7 + 0.3 * sin(t * 3.0 + rr.position.x)
-	draw_rect(Rect2(cc - cs * 0.35, cs * 0.7), glow)
+	cv.draw_rect(Rect2(cc - cs * 0.35, cs * 0.7), glow)
 	# damage: red hatching, one band per broken part
 	if hp < ROOM_HP:
 		var a := 0.18 + 0.12 * (ROOM_HP - hp)
@@ -1023,131 +1102,131 @@ func _draw_room(side: int, rn: String, font: Font) -> void:
 		while x < rr.size.x:
 			var p0 := rr.position + Vector2(maxf(x, 0.0), maxf(-x, 0.0))
 			var len := minf(rr.size.x - maxf(x, 0.0), rr.size.y - maxf(-x, 0.0))
-			draw_line(p0, p0 + Vector2(len, len), Color(0.95, 0.2, 0.15, a), 2.0)
+			cv.draw_line(p0, p0 + Vector2(len, len), Color(0.95, 0.2, 0.15, a), 2.0)
 			x += stepv
 	# vent: air streaming out to space
 	if r["vent"]:
 		for k in 6:
 			var fx := fmod(t * 1.6 + k * 0.37, 1.0)
 			var px := rr.position + Vector2(fmod(k * 0.53, 1.0) * rr.size.x, fx * rr.size.y)
-			draw_line(px, px + Vector2(0, 6), Color(0.85, 0.95, 1.0, 0.5 * (1.0 - fx)), 1.0)
+			cv.draw_line(px, px + Vector2(0, 6), Color(0.85, 0.95, 1.0, 0.5 * (1.0 - fx)), 1.0)
 	# breach: a hole in the floor plating
 	if r["breach"]:
 		var hc := _px(side, Vector2(r["hole"]))
-		draw_circle(hc, T * 0.28, Color(0.0, 0.0, 0.02))
+		cv.draw_circle(hc, T * 0.28, Color(0.0, 0.0, 0.02))
 		for k in 6:
 			var an := k * TAU / 6.0 + 0.4
-			draw_line(hc + Vector2(cos(an), sin(an)) * T * 0.25, hc + Vector2(cos(an), sin(an)) * T * 0.45, Color(0.1, 0.1, 0.12), 1.0)
-		draw_arc(hc, T * 0.3, 0, TAU, 14, Color(UI.DANGER, 0.6 + 0.4 * sin(t * 8.0)), 1.0)
+			cv.draw_line(hc + Vector2(cos(an), sin(an)) * T * 0.25, hc + Vector2(cos(an), sin(an)) * T * 0.45, Color(0.1, 0.1, 0.12), 1.0)
+		cv.draw_arc(hc, T * 0.3, 0, TAU, 14, Color(UI.DANGER, 0.6 + 0.4 * sin(t * 8.0)), 1.0)
 	# fire: flames on some tiles, more as it grows
 	var f := float(r["fire"])
 	if f > 0.0:
 		var tl: Array = L["tiles"][rn]
 		var n := int(ceil(f * tl.size()))
-		draw_rect(rr, Color(0.1, 0.05, 0.0, 0.25 * f))
+		cv.draw_rect(rr, Color(0.1, 0.05, 0.0, 0.25 * f))
 		for k in n:
 			var c0 := _px(side, Vector2(tl[(k * 3) % tl.size()]))
 			for j in 3:
 				var fl := sin(t * 13.0 + k * 2.1 + j * 1.7)
 				var bx := c0 + Vector2((j - 1) * T * 0.22, T * 0.25)
 				var h := T * (0.45 + 0.15 * fl) * (0.6 + 0.4 * f)
-				draw_colored_polygon(PackedVector2Array([bx + Vector2(-T * 0.14, 0), bx + Vector2(T * 0.14, 0), bx + Vector2(fl * 2.0, -h)]),
+				cv.draw_colored_polygon(PackedVector2Array([bx + Vector2(-T * 0.14, 0), bx + Vector2(T * 0.14, 0), bx + Vector2(fl * 2.0, -h)]),
 					Color(1.0, 0.45 + 0.15 * fl, 0.08, 0.9))
-				draw_colored_polygon(PackedVector2Array([bx + Vector2(-T * 0.07, 0), bx + Vector2(T * 0.07, 0), bx + Vector2(fl, -h * 0.55)]),
+				cv.draw_colored_polygon(PackedVector2Array([bx + Vector2(-T * 0.07, 0), bx + Vector2(T * 0.07, 0), bx + Vector2(fl, -h * 0.55)]),
 					Color(1.0, 0.9, 0.4, 0.9))
 	# selection / target marks
 	if side == 1 and sides[0]["target"] == rn:
-		draw_rect(rr.grow(1.0), Color(UI.DANGER, 0.7 + 0.3 * sin(t * 6.0)), false, 1.5)
+		cv.draw_rect(rr.grow(1.0), Color(UI.DANGER, 0.7 + 0.3 * sin(t * 6.0)), false, 1.5)
 		var cpt := rr.get_center()
-		draw_arc(cpt, T * 0.55, 0, TAU, 20, UI.DANGER, 1.2, true)
-		draw_line(cpt - Vector2(T * 0.8, 0), cpt - Vector2(T * 0.3, 0), UI.DANGER, 1.0)
-		draw_line(cpt + Vector2(T * 0.3, 0), cpt + Vector2(T * 0.8, 0), UI.DANGER, 1.0)
-		draw_line(cpt - Vector2(0, T * 0.8), cpt - Vector2(0, T * 0.3), UI.DANGER, 1.0)
-		draw_line(cpt + Vector2(0, T * 0.3), cpt + Vector2(0, T * 0.8), UI.DANGER, 1.0)
+		cv.draw_arc(cpt, T * 0.55, 0, TAU, 20, UI.DANGER, 1.2, true)
+		cv.draw_line(cpt - Vector2(T * 0.8, 0), cpt - Vector2(T * 0.3, 0), UI.DANGER, 1.0)
+		cv.draw_line(cpt + Vector2(T * 0.3, 0), cpt + Vector2(T * 0.8, 0), UI.DANGER, 1.0)
+		cv.draw_line(cpt - Vector2(0, T * 0.8), cpt - Vector2(0, T * 0.3), UI.DANGER, 1.0)
+		cv.draw_line(cpt + Vector2(0, T * 0.3), cpt + Vector2(0, T * 0.8), UI.DANGER, 1.0)
 	elif side == 0 and sel_room == rn:
-		draw_rect(rr.grow(1.0), UI.GOLD, false, 1.5)
+		cv.draw_rect(rr.grow(1.0), UI.GOLD, false, 1.5)
 	# name, air and working parts
 	var nm: String = NAMES.get(rn, rn) if side == 0 else rn
-	draw_string(font, rr.position + Vector2(2, 7), nm if rr.size.x >= 44.0 else SHORT.get(rn, rn.substr(0, 3)), HORIZONTAL_ALIGNMENT_LEFT, -1, 6, Color(UI.CREAM, 0.9))
+	cv.draw_string(font, rr.position + Vector2(2, 7), nm if rr.size.x >= 44.0 else SHORT.get(rn, rn.substr(0, 3)), HORIZONTAL_ALIGNMENT_LEFT, -1, 6, Color(UI.CREAM, 0.9))
 	if float(r["o2"]) < 75.0:
-		draw_string(font, rr.position + Vector2(2, rr.size.y - 2), "air %d%%" % int(r["o2"]), HORIZONTAL_ALIGNMENT_LEFT, -1, 6,
+		cv.draw_string(font, rr.position + Vector2(2, rr.size.y - 2), "air %d%%" % int(r["o2"]), HORIZONTAL_ALIGNMENT_LEFT, -1, 6,
 			UI.DANGER if float(r["o2"]) < 30.0 else Color(UI.PALE, 0.9))
 	for k in ROOM_HP:
-		draw_rect(Rect2(rr.end.x - 5.0 - k * 5.0, rr.position.y + 2.0, 3.5, 3.5), UI.LOGO if k < hp else UI.DANGER)
+		cv.draw_rect(Rect2(rr.end.x - 5.0 - k * 5.0, rr.position.y + 2.0, 3.5, 3.5), UI.LOGO if k < hp else UI.DANGER)
 
 func _draw_bay(rr: Rect2, T: float) -> void:
 	# hazard stripes on the front ramp, the lander parked inside, crates for the cargo
 	var ramp := Rect2(rr.end.x - T * 0.35, rr.position.y + T * 0.5, T * 0.3, rr.size.y - T)
-	draw_rect(ramp, Color(0.15, 0.15, 0.15))
+	cv.draw_rect(ramp, Color(0.15, 0.15, 0.15))
 	var y := ramp.position.y
 	while y < ramp.end.y:
-		draw_line(Vector2(ramp.position.x, y), Vector2(ramp.end.x, y + T * 0.2), Color(0.95, 0.8, 0.2, 0.8), 1.5)
+		cv.draw_line(Vector2(ramp.position.x, y), Vector2(ramp.end.x, y + T * 0.2), Color(0.95, 0.8, 0.2, 0.8), 1.5)
 		y += T * 0.35
 	var lc := rr.position + Vector2(rr.size.x * 0.58, rr.size.y * 0.38)
-	draw_circle(lc + Vector2(1, 2), T * 0.75, Color(0, 0, 0, 0.35))
+	cv.draw_circle(lc + Vector2(1, 2), T * 0.75, Color(0, 0, 0, 0.35))
 	for k in 4:
 		var an := PI / 4.0 + k * PI / 2.0
-		draw_line(lc, lc + Vector2(cos(an), sin(an)) * T * 0.95, Color(0.55, 0.57, 0.6), 2.0)
-		draw_circle(lc + Vector2(cos(an), sin(an)) * T * 0.95, T * 0.12, Color(0.3, 0.32, 0.35))
-	draw_circle(lc, T * 0.62, Color(0.78, 0.8, 0.82))
-	draw_circle(lc, T * 0.42, Color(0.62, 0.65, 0.7))
-	draw_circle(lc + Vector2(T * 0.15, -T * 0.1), T * 0.2, Color(0.35, 0.6, 0.85))
+		cv.draw_line(lc, lc + Vector2(cos(an), sin(an)) * T * 0.95, Color(0.55, 0.57, 0.6), 2.0)
+		cv.draw_circle(lc + Vector2(cos(an), sin(an)) * T * 0.95, T * 0.12, Color(0.3, 0.32, 0.35))
+	cv.draw_circle(lc, T * 0.62, Color(0.78, 0.8, 0.82))
+	cv.draw_circle(lc, T * 0.42, Color(0.62, 0.65, 0.7))
+	cv.draw_circle(lc + Vector2(T * 0.15, -T * 0.1), T * 0.2, Color(0.35, 0.6, 0.85))
 	var tonnes := 0.0
 	for cg in GameState.ship.cargo:
 		tonnes += float(cg.get("tonnes", 0.0))
 	var n := clampi(int(ceil(tonnes / 2.0)), 0, 6)
 	for k in n:
 		var cp := rr.position + Vector2(T * (0.2 + (k % 3) * 0.55), rr.size.y - T * (0.75 + (k / 3) * 0.55))
-		draw_rect(Rect2(cp, Vector2(T * 0.48, T * 0.48)), Color(0.55, 0.42, 0.25))
-		draw_rect(Rect2(cp, Vector2(T * 0.48, T * 0.48)), Color(0.3, 0.22, 0.12), false, 1.0)
-		draw_line(cp, cp + Vector2(T * 0.48, T * 0.48), Color(0.3, 0.22, 0.12), 1.0)
+		cv.draw_rect(Rect2(cp, Vector2(T * 0.48, T * 0.48)), Color(0.55, 0.42, 0.25))
+		cv.draw_rect(Rect2(cp, Vector2(T * 0.48, T * 0.48)), Color(0.3, 0.22, 0.12), false, 1.0)
+		cv.draw_line(cp, cp + Vector2(T * 0.48, T * 0.48), Color(0.3, 0.22, 0.12), 1.0)
 
 func _draw_icon(rn: String, p: Vector2, s: float, col: Color, side: int) -> void:
 	var fw := Vector2(1 if side == 0 else -1, 0)
 	match rn:
 		"BRIDGE":
-			draw_polyline(PackedVector2Array([p - fw * s * 0.6 + Vector2(0, -s * 0.8), p + fw * s * 0.6, p - fw * s * 0.6 + Vector2(0, s * 0.8)]), col, 2.0)
+			cv.draw_polyline(PackedVector2Array([p - fw * s * 0.6 + Vector2(0, -s * 0.8), p + fw * s * 0.6, p - fw * s * 0.6 + Vector2(0, s * 0.8)]), col, 2.0)
 		"WEAPONS":
-			draw_arc(p, s * 0.6, 0, TAU, 16, col, 1.5)
+			cv.draw_arc(p, s * 0.6, 0, TAU, 16, col, 1.5)
 			for dv in [Vector2(1, 0), Vector2(-1, 0), Vector2(0, 1), Vector2(0, -1)]:
-				draw_line(p + dv * s * 0.3, p + dv * s * 0.95, col, 1.5)
+				cv.draw_line(p + dv * s * 0.3, p + dv * s * 0.95, col, 1.5)
 		"SHIELDS":
-			draw_arc(p + Vector2(0, s * 0.4), s * 0.8, PI, TAU, 14, col, 2.0)
-			draw_arc(p + Vector2(0, s * 0.4), s * 0.45, PI, TAU, 10, col, 1.5)
+			cv.draw_arc(p + Vector2(0, s * 0.4), s * 0.8, PI, TAU, 14, col, 2.0)
+			cv.draw_arc(p + Vector2(0, s * 0.4), s * 0.45, PI, TAU, 10, col, 1.5)
 		"O2":
-			draw_arc(p + Vector2(-s * 0.3, s * 0.2), s * 0.38, 0, TAU, 12, col, 1.5)
-			draw_arc(p + Vector2(s * 0.35, -s * 0.3), s * 0.28, 0, TAU, 10, col, 1.5)
-			draw_arc(p + Vector2(s * 0.3, s * 0.45), s * 0.16, 0, TAU, 8, col, 1.2)
+			cv.draw_arc(p + Vector2(-s * 0.3, s * 0.2), s * 0.38, 0, TAU, 12, col, 1.5)
+			cv.draw_arc(p + Vector2(s * 0.35, -s * 0.3), s * 0.28, 0, TAU, 10, col, 1.5)
+			cv.draw_arc(p + Vector2(s * 0.3, s * 0.45), s * 0.16, 0, TAU, 8, col, 1.2)
 		"ENGINES":
 			for k in 2:
 				var b := p - fw * s * (0.2 + 0.5 * k)
-				draw_polyline(PackedVector2Array([b + fw * s * 0.4 + Vector2(0, -s * 0.6), b, b + fw * s * 0.4 + Vector2(0, s * 0.6)]), col, 2.0)
+				cv.draw_polyline(PackedVector2Array([b + fw * s * 0.4 + Vector2(0, -s * 0.6), b, b + fw * s * 0.4 + Vector2(0, s * 0.6)]), col, 2.0)
 		"MEDBAY":
-			draw_rect(Rect2(p - Vector2(s * 0.2, s * 0.65), Vector2(s * 0.4, s * 1.3)), col)
-			draw_rect(Rect2(p - Vector2(s * 0.65, s * 0.2), Vector2(s * 1.3, s * 0.4)), col)
+			cv.draw_rect(Rect2(p - Vector2(s * 0.2, s * 0.65), Vector2(s * 0.4, s * 1.3)), col)
+			cv.draw_rect(Rect2(p - Vector2(s * 0.65, s * 0.2), Vector2(s * 1.3, s * 0.4)), col)
 		"LAB":
-			draw_polyline(PackedVector2Array([p + Vector2(-s * 0.2, -s * 0.7), p + Vector2(-s * 0.2, -s * 0.1), p + Vector2(-s * 0.6, s * 0.6),
+			cv.draw_polyline(PackedVector2Array([p + Vector2(-s * 0.2, -s * 0.7), p + Vector2(-s * 0.2, -s * 0.1), p + Vector2(-s * 0.6, s * 0.6),
 				p + Vector2(s * 0.6, s * 0.6), p + Vector2(s * 0.2, -s * 0.1), p + Vector2(s * 0.2, -s * 0.7)]), col, 1.5)
 		"COMMS":
-			draw_line(p + Vector2(0, s * 0.7), p + Vector2(0, -s * 0.1), col, 1.5)
+			cv.draw_line(p + Vector2(0, s * 0.7), p + Vector2(0, -s * 0.1), col, 1.5)
 			for k in 2:
-				draw_arc(p + Vector2(0, -s * 0.1), s * (0.35 + 0.3 * k), -PI * 0.8, -PI * 0.2, 8, col, 1.5)
+				cv.draw_arc(p + Vector2(0, -s * 0.1), s * (0.35 + 0.3 * k), -PI * 0.8, -PI * 0.2, 8, col, 1.5)
 		"QUARTERS":
 			for k in 2:
-				draw_rect(Rect2(p + Vector2(-s * 0.7, -s * 0.6 + k * s * 0.7), Vector2(s * 1.4, s * 0.45)), col, false, 1.5)
+				cv.draw_rect(Rect2(p + Vector2(-s * 0.7, -s * 0.6 + k * s * 0.7), Vector2(s * 1.4, s * 0.45)), col, false, 1.5)
 		"BAY":
 			pass
 		"REACTOR":
-			draw_circle(p, s * 0.22, col)
+			cv.draw_circle(p, s * 0.22, col)
 			for k in 3:
 				var an := t * 0.8 + k * TAU / 3.0
-				draw_arc(p, s * 0.75, an, an + 0.9, 6, col, 2.0)
+				cv.draw_arc(p, s * 0.75, an, an + 0.9, 6, col, 2.0)
 
 func _draw_crew(i: int, font: Font) -> void:
 	var m: Dictionary = crew[i]
 	var side: int = m["to_ship"] if float(m["fly"]) > 0.0 else m["ship"]
 	var T: float = lay[side]["T"]
-	var r := T * 0.34
+	var r := T * 0.36
 	var p := _crew_pos(i)
 	var fw: Vector2 = Vector2(m["face"]).normalized() if Vector2(m["face"]).length() > 0.01 else Vector2.RIGHT
 	var walking := float(m["move"]) > 0.0
@@ -1155,15 +1234,15 @@ func _draw_crew(i: int, font: Font) -> void:
 	if act == "fight":
 		p += fw * sin(t * 14.0 + i) * r * 0.45
 	# side ring under the feet: green yours, red theirs
-	draw_circle(p + Vector2(0.8, 1.0), r * 1.15, Color(0, 0, 0, 0.35))
-	draw_arc(p, r * 1.2, 0, TAU, 14, Color(UI.LOGO if m["team"] == 0 else UI.DANGER, 0.8), 1.0)
+	cv.draw_circle(p + Vector2(0.8, 1.0), r * 1.15, Color(0, 0, 0, 0.35))
+	cv.draw_arc(p, r * 1.2, 0, TAU, 14, Color(UI.LOGO if m["team"] == 0 else UI.DANGER, 0.8), 1.0)
 	if float(m["fly"]) > 0.0:                          # crossing in a boarding pod
-		draw_circle(p, r * 1.6, Color(0.6, 0.65, 0.7))
-		draw_arc(p, r * 1.6, 0, TAU, 16, Color(0.2, 0.22, 0.25), 1.0)
-		draw_circle(p - Vector2(r * 1.9, 0) * (1.0 if int(m["to_ship"]) == 1 else -1.0), r * 0.6, Color(1.0, 0.7, 0.3, 0.8))
+		cv.draw_circle(p, r * 1.6, Color(0.6, 0.65, 0.7))
+		cv.draw_arc(p, r * 1.6, 0, TAU, 16, Color(0.2, 0.22, 0.25), 1.0)
+		cv.draw_circle(p - Vector2(r * 1.9, 0) * (1.0 if int(m["to_ship"]) == 1 else -1.0), r * 0.6, Color(1.0, 0.7, 0.3, 0.8))
 	_draw_person(p, fw, m, r, walking, t * 9.0 + i, act)
 	if i == sel:
-		draw_arc(p, r * 1.7, 0, TAU, 16, UI.GOLD, 1.5, true)
+		cv.draw_arc(p, r * 1.7, 0, TAU, 16, UI.GOLD, 1.5, true)
 	# what they are doing
 	match act:
 		"fight", "sabotage":
@@ -1171,24 +1250,24 @@ func _draw_crew(i: int, font: Font) -> void:
 				var sp := p + fw * r * 1.4
 				for k in 4:
 					var an := k * PI / 2.0 + t * 3.0
-					draw_line(sp, sp + Vector2(cos(an), sin(an)) * r * 0.8, Color(1, 0.95, 0.6), 1.0)
+					cv.draw_line(sp, sp + Vector2(cos(an), sin(an)) * r * 0.8, Color(1, 0.95, 0.6), 1.0)
 		"fix":
 			if fmod(t * 4.0 + i * 0.3, 1.0) < 0.5:
 				var sp := p + fw * r * 1.5
-				draw_circle(sp + Vector2(sin(t * 20.0), cos(t * 17.0)) * r * 0.4, 0.9, Color(1, 0.85, 0.3))
-				draw_circle(sp + Vector2(cos(t * 23.0), sin(t * 19.0)) * r * 0.5, 0.7, Color(1, 1, 0.7))
+				cv.draw_circle(sp + Vector2(sin(t * 20.0), cos(t * 17.0)) * r * 0.4, 0.9, Color(1, 0.85, 0.3))
+				cv.draw_circle(sp + Vector2(cos(t * 23.0), sin(t * 19.0)) * r * 0.5, 0.7, Color(1, 1, 0.7))
 		"fire":
 			for k in 3:
 				var fx := fmod(t * 3.0 + k * 0.33, 1.0)
 				var dv := fw.rotated((k - 1) * 0.35)
-				draw_circle(p + dv * r * (1.2 + fx * 2.2), 0.6 + fx * 1.4, Color(0.9, 0.95, 1.0, 0.8 * (1.0 - fx)))
+				cv.draw_circle(p + dv * r * (1.2 + fx * 2.2), 0.6 + fx * 1.4, Color(0.9, 0.95, 1.0, 0.8 * (1.0 - fx)))
 	# health bar when hurt or picked
 	if float(m["hp"]) < 99.0 or i == sel:
 		var w := T * 0.8
-		draw_rect(Rect2(p + Vector2(-w * 0.5, -r * 2.2), Vector2(w, 2)), Color(0, 0, 0, 0.7))
-		draw_rect(Rect2(p + Vector2(-w * 0.5, -r * 2.2), Vector2(w * float(m["hp"]) / 100.0, 2)), UI.LOGO if m["hp"] > 40.0 else UI.DANGER)
+		cv.draw_rect(Rect2(p + Vector2(-w * 0.5, -r * 2.2), Vector2(w, 2)), Color(0, 0, 0, 0.7))
+		cv.draw_rect(Rect2(p + Vector2(-w * 0.5, -r * 2.2), Vector2(w * float(m["hp"]) / 100.0, 2)), UI.LOGO if m["hp"] > 40.0 else UI.DANGER)
 	if i == sel:
-		draw_string(font, p + Vector2(-T * 0.5, r * 2.8 + 4.0), m["name"], HORIZONTAL_ALIGNMENT_LEFT, -1, 7, UI.GOLD)
+		cv.draw_string(font, p + Vector2(-T * 0.5, r * 2.8 + 4.0), m["name"], HORIZONTAL_ALIGNMENT_LEFT, -1, 7, UI.GOLD)
 
 func _draw_person(p: Vector2, fw: Vector2, m: Dictionary, r: float, walking: bool, ph: float, act: String) -> void:
 	var race: String = m["race"]
@@ -1200,41 +1279,41 @@ func _draw_person(p: Vector2, fw: Vector2, m: Dictionary, r: float, walking: boo
 			for k in 3:                             # six legs scuttling
 				var b := p + fw * r * (0.5 - k * 0.55)
 				var w := sin(ph + k) * r * 0.25 if walking else 0.0
-				draw_line(b, b + sd * r * 0.95 + fw * w, Color(0.35, 0.22, 0.08), 1.0)
-				draw_line(b, b - sd * r * 0.95 - fw * w, Color(0.35, 0.22, 0.08), 1.0)
-			draw_circle(p - fw * r * 0.7, r * 0.55, col.darkened(0.25))
-			draw_circle(p, r * 0.5, col)
-			draw_circle(p + fw * r * 0.65, r * 0.38, col.lightened(0.15))
-			draw_line(p + fw * r * 0.9 + sd * r * 0.15, p + fw * r * 1.3 + sd * r * 0.35, Color(0.3, 0.2, 0.05), 1.0)
-			draw_line(p + fw * r * 0.9 - sd * r * 0.15, p + fw * r * 1.3 - sd * r * 0.35, Color(0.3, 0.2, 0.05), 1.0)
+				cv.draw_line(b, b + sd * r * 0.95 + fw * w, Color(0.35, 0.22, 0.08), 1.0)
+				cv.draw_line(b, b - sd * r * 0.95 - fw * w, Color(0.35, 0.22, 0.08), 1.0)
+			cv.draw_circle(p - fw * r * 0.7, r * 0.55, col.darkened(0.25))
+			cv.draw_circle(p, r * 0.5, col)
+			cv.draw_circle(p + fw * r * 0.65, r * 0.38, col.lightened(0.15))
+			cv.draw_line(p + fw * r * 0.9 + sd * r * 0.15, p + fw * r * 1.3 + sd * r * 0.35, Color(0.3, 0.2, 0.05), 1.0)
+			cv.draw_line(p + fw * r * 0.9 - sd * r * 0.15, p + fw * r * 1.3 - sd * r * 0.35, Color(0.3, 0.2, 0.05), 1.0)
 		"sylvari":
-			draw_circle(p, r * 0.8, col.darkened(0.35))
+			cv.draw_circle(p, r * 0.8, col.darkened(0.35))
 			var hc := p + fw * r * 0.15
 			for k in 5:
 				var an := k * TAU / 5.0 + ph * 0.05
-				draw_circle(hc + Vector2(cos(an), sin(an)) * r * 0.42, r * 0.3, col)
-			draw_circle(hc, r * 0.25, Color(1.0, 0.9, 0.4))
+				cv.draw_circle(hc + Vector2(cos(an), sin(an)) * r * 0.42, r * 0.3, col)
+			cv.draw_circle(hc, r * 0.25, Color(1.0, 0.9, 0.4))
 		"vaurak":
-			draw_circle(p + sd * r * 0.6, r * 0.55, col.darkened(0.3))
-			draw_circle(p - sd * r * 0.6, r * 0.55, col.darkened(0.3))
-			draw_circle(p, r * 0.75, col.darkened(0.15))
+			cv.draw_circle(p + sd * r * 0.6, r * 0.55, col.darkened(0.3))
+			cv.draw_circle(p - sd * r * 0.6, r * 0.55, col.darkened(0.3))
+			cv.draw_circle(p, r * 0.75, col.darkened(0.15))
 			var hc := p + fw * r * 0.2
-			draw_circle(hc, r * 0.45, Color(0.45, 0.42, 0.4))
-			draw_line(hc + sd * r * 0.3, hc + sd * r * 0.75 - fw * r * 0.5, Color(0.9, 0.85, 0.7), 1.2)
-			draw_line(hc - sd * r * 0.3, hc - sd * r * 0.75 - fw * r * 0.5, Color(0.9, 0.85, 0.7), 1.2)
+			cv.draw_circle(hc, r * 0.45, Color(0.45, 0.42, 0.4))
+			cv.draw_line(hc + sd * r * 0.3, hc + sd * r * 0.75 - fw * r * 0.5, Color(0.9, 0.85, 0.7), 1.2)
+			cv.draw_line(hc - sd * r * 0.3, hc - sd * r * 0.75 - fw * r * 0.5, Color(0.9, 0.85, 0.7), 1.2)
 		"aethel":
-			draw_circle(p, r * 1.3, Color(col, 0.22 + 0.1 * sin(ph * 0.4)))
-			draw_circle(p, r * 0.65, col.lightened(0.3))
-			draw_circle(p + fw * r * 0.1, r * 0.28, Color.WHITE)
+			cv.draw_circle(p, r * 1.3, Color(col, 0.22 + 0.1 * sin(ph * 0.4)))
+			cv.draw_circle(p, r * 0.65, col.lightened(0.3))
+			cv.draw_circle(p + fw * r * 0.1, r * 0.28, Color.WHITE)
 		"oort":
-			draw_circle(p, r * 0.85, col.darkened(0.1))
-			draw_circle(p + fw * r * 0.3, r * 0.4, Color(0.08, 0.12, 0.3))
-			draw_circle(p + fw * r * 0.4 + sd * r * 0.12, r * 0.12, Color(0.8, 0.9, 1.0))
+			cv.draw_circle(p, r * 0.85, col.darkened(0.1))
+			cv.draw_circle(p + fw * r * 0.3, r * 0.4, Color(0.08, 0.12, 0.3))
+			cv.draw_circle(p + fw * r * 0.4 + sd * r * 0.12, r * 0.12, Color(0.8, 0.9, 1.0))
 		"pyre":
 			var fl := 1.0 + 0.15 * sin(ph * 1.3)
-			draw_circle(p, r * 0.9 * fl, Color(1.0, 0.35, 0.05, 0.85))
-			draw_circle(p + fw * r * 0.1, r * 0.55 * fl, Color(1.0, 0.7, 0.2))
-			draw_circle(p + fw * r * 0.15, r * 0.25, Color(1.0, 1.0, 0.8))
+			cv.draw_circle(p, r * 0.9 * fl, Color(1.0, 0.35, 0.05, 0.85))
+			cv.draw_circle(p + fw * r * 0.1, r * 0.55 * fl, Color(1.0, 0.7, 0.2))
+			cv.draw_circle(p + fw * r * 0.15, r * 0.25, Color(1.0, 1.0, 0.8))
 		_:
 			# a person seen from above: boots, arms, uniform with shoulder flashes, head and hair
 			var skin: Color = m["skin"]
@@ -1247,88 +1326,94 @@ func _draw_person(p: Vector2, fw: Vector2, m: Dictionary, r: float, walking: boo
 				"fight", "sabotage":
 					reach = r * 0.8 * maxf(0.0, sin(ph * 1.6))
 			if walking:
-				draw_circle(p + fw * step + sd * r * 0.32, r * 0.24, Color(0.12, 0.1, 0.1))
-				draw_circle(p - fw * step - sd * r * 0.32, r * 0.24, Color(0.12, 0.1, 0.1))
+				cv.draw_circle(p + fw * step + sd * r * 0.32, r * 0.24, Color(0.12, 0.1, 0.1))
+				cv.draw_circle(p - fw * step - sd * r * 0.32, r * 0.24, Color(0.12, 0.1, 0.1))
 			for sg in [1.0, -1.0]:
 				var hand: Vector2 = p + sd * r * 0.82 * sg + fw * (swing * sg + reach)
-				draw_line(p + sd * r * 0.62 * sg, hand, col.darkened(0.25), r * 0.36)
-				draw_circle(hand, r * 0.19, skin)
-			draw_circle(p + sd * r * 0.5, r * 0.4, col.darkened(0.1))
-			draw_circle(p - sd * r * 0.5, r * 0.4, col.darkened(0.1))
-			draw_circle(p, r * 0.58, col)
-			draw_line(p + sd * r * 0.75 - fw * r * 0.05, p + sd * r * 0.35 - fw * r * 0.05, UI.GOLD, 1.0)   # shoulder flashes
-			draw_line(p - sd * r * 0.75 - fw * r * 0.05, p - sd * r * 0.35 - fw * r * 0.05, UI.GOLD, 1.0)
+				cv.draw_line(p + sd * r * 0.62 * sg, hand, col.darkened(0.25), r * 0.36)
+				cv.draw_circle(hand, r * 0.19, skin)
+			cv.draw_circle(p + sd * r * 0.5, r * 0.4, col.darkened(0.1))
+			cv.draw_circle(p - sd * r * 0.5, r * 0.4, col.darkened(0.1))
+			cv.draw_circle(p, r * 0.58, col)
+			cv.draw_line(p + sd * r * 0.75 - fw * r * 0.05, p + sd * r * 0.35 - fw * r * 0.05, UI.GOLD, 1.0)   # shoulder flashes
+			cv.draw_line(p - sd * r * 0.75 - fw * r * 0.05, p - sd * r * 0.35 - fw * r * 0.05, UI.GOLD, 1.0)
 			var hc := p + fw * r * 0.1
-			draw_circle(hc, r * 0.4, skin)
+			cv.draw_circle(hc, r * 0.4, skin)
 			match int(m["style"]):
-				0: draw_circle(hc - fw * r * 0.1, r * 0.34, hair)                       # short
+				0: cv.draw_circle(hc - fw * r * 0.1, r * 0.34, hair)                       # short
 				1:
-					draw_circle(hc - fw * r * 0.08, r * 0.35, hair)                      # bun
-					draw_circle(hc - fw * r * 0.45, r * 0.18, hair)
-				2: draw_circle(hc - fw * r * 0.14, r * 0.28, hair.lerp(skin, 0.5))     # shaved
+					cv.draw_circle(hc - fw * r * 0.08, r * 0.35, hair)                      # bun
+					cv.draw_circle(hc - fw * r * 0.45, r * 0.18, hair)
+				2: cv.draw_circle(hc - fw * r * 0.14, r * 0.28, hair.lerp(skin, 0.5))     # shaved
 				3:
-					draw_circle(hc - fw * r * 0.12, r * 0.4, hair)                       # long
-					draw_circle(hc - fw * r * 0.5, r * 0.3, hair)
-			draw_circle(hc + fw * r * 0.33, r * 0.08, skin.darkened(0.25))              # nose: which way they face
+					cv.draw_circle(hc - fw * r * 0.12, r * 0.4, hair)                       # long
+					cv.draw_circle(hc - fw * r * 0.5, r * 0.3, hair)
+			cv.draw_circle(hc + fw * r * 0.33, r * 0.08, skin.darkened(0.25))              # nose: which way they face
 			# what is in their hands
 			var hp_: Vector2 = p + fw * (r * 0.9 + reach * 0.5)
 			match act:
 				"fix":
-					draw_line(hp_ - sd * r * 0.3, hp_ + sd * r * 0.3 + fw * r * 0.2, Color(0.7, 0.72, 0.75), 1.5)
+					cv.draw_line(hp_ - sd * r * 0.3, hp_ + sd * r * 0.3 + fw * r * 0.2, Color(0.7, 0.72, 0.75), 1.5)
 				"fire":
-					draw_rect(Rect2(hp_ - Vector2(r * 0.2, r * 0.2), Vector2(r * 0.4, r * 0.4)), Color(0.85, 0.15, 0.1))
+					cv.draw_rect(Rect2(hp_ - Vector2(r * 0.2, r * 0.2), Vector2(r * 0.4, r * 0.4)), Color(0.85, 0.15, 0.1))
 
 func _draw_hud(font: Font) -> void:
 	var s = GameState.ship
 	# your hull bar and shields, top left
-	draw_string(font, Vector2(8, 14), "CLOSE COMBAT — locked in orbit", HORIZONTAL_ALIGNMENT_LEFT, -1, 10, UI.GOLD)
+	cv.draw_string(font, Vector2(8, 14), "CLOSE COMBAT — locked in orbit", HORIZONTAL_ALIGNMENT_LEFT, -1, 10, UI.GOLD)
 	if paused:
-		draw_string(font, Vector2(170, 14), "❚❚ PAUSED — give orders", HORIZONTAL_ALIGNMENT_LEFT, -1, 10, UI.GOLD)
+		cv.draw_string(font, Vector2(170, 14), "❚❚ PAUSED — give orders", HORIZONTAL_ALIGNMENT_LEFT, -1, 10, UI.GOLD)
 	var hull_f := clampf(float(s.hull) / 100.0, 0.0, 1.0)
-	draw_string(font, Vector2(64, 30), "HULL", HORIZONTAL_ALIGNMENT_LEFT, -1, 7, UI.CREAM)
-	draw_rect(Rect2(86, 24, 120, 7), Color(0, 0, 0, 0.6))
-	draw_rect(Rect2(86, 24, 120 * hull_f, 7), UI.LOGO if hull_f > 0.4 else UI.DANGER)
-	draw_string(font, Vector2(212, 30), "%d%%  shields %d/%d MJ  dodge %d%%" % [int(s.hull), int(sides[0]["shield"]), int(_shield_max(0)), int(_dodge(0) * 100.0)],
+	cv.draw_string(font, Vector2(64, 30), "HULL", HORIZONTAL_ALIGNMENT_LEFT, -1, 7, UI.CREAM)
+	cv.draw_rect(Rect2(86, 24, 120, 7), Color(0, 0, 0, 0.6))
+	cv.draw_rect(Rect2(86, 24, 120 * hull_f, 7), UI.LOGO if hull_f > 0.4 else UI.DANGER)
+	cv.draw_string(font, Vector2(212, 30), "%d%%  shields %d/%d MJ  dodge %d%%" % [int(s.hull), int(sides[0]["shield"]), int(_shield_max(0)), int(_dodge(0) * 100.0)],
 		HORIZONTAL_ALIGNMENT_LEFT, -1, 7, UI.CREAM)
-	draw_string(font, Vector2(64, 226), "Guns %s %d%% → %s" % ["laser %d MW" % int(s.laser_mw()) if s.laser_mw() > 0.0 else "none", int(float(sides[0]["charge"]) * 100.0),
+	cv.draw_string(font, Vector2(64, 226), "Guns %s %d%% → %s" % ["laser %d MW" % int(s.laser_mw()) if s.laser_mw() > 0.0 else "none", int(float(sides[0]["charge"]) * 100.0),
 		("their " + sides[0]["target"]) if sides[0]["target"] != "" else "no target"], HORIZONTAL_ALIGNMENT_LEFT, 336, 7, UI.CREAM)
 	# their name, hull and guns in the frame
 	var rc: Color = RACE_COL.get(c["race"], UI.CREAM)
-	draw_string(font, PANEL.position + Vector2(6, 11), c["name"], HORIZONTAL_ALIGNMENT_LEFT, PANEL.size.x - 12, 8, rc)
+	cv.draw_string(font, PANEL.position + Vector2(6, 11), c["name"], HORIZONTAL_ALIGNMENT_LEFT, PANEL.size.x - 12, 8, rc)
 	var th := clampf(float(enc.them["hull"]) / float(c["hull_mj"]), 0.0, 1.0)
-	draw_rect(Rect2(PANEL.position + Vector2(6, 15), Vector2(110, 5)), Color(0, 0, 0, 0.6))
-	draw_rect(Rect2(PANEL.position + Vector2(6, 15), Vector2(110 * th, 5)), UI.LOGO if th > 0.4 else UI.DANGER)
-	draw_string(font, PANEL.position + Vector2(120, 20), "%d/%d MJ  sh %d" % [int(maxf(0.0, float(enc.them["hull"]))), int(c["hull_mj"]), int(sides[1]["shield"])],
+	cv.draw_rect(Rect2(PANEL.position + Vector2(6, 15), Vector2(110, 5)), Color(0, 0, 0, 0.6))
+	cv.draw_rect(Rect2(PANEL.position + Vector2(6, 15), Vector2(110 * th, 5)), UI.LOGO if th > 0.4 else UI.DANGER)
+	cv.draw_string(font, PANEL.position + Vector2(120, 20), "%d/%d MJ  sh %d" % [int(maxf(0.0, float(enc.them["hull"]))), int(c["hull_mj"]), int(sides[1]["shield"])],
 		HORIZONTAL_ALIGNMENT_LEFT, -1, 6, UI.CREAM)
-	draw_string(font, PANEL.position + Vector2(6, PANEL.size.y - 4), "Crew %d   guns %d%% → your %s   dodge %d%%" % [_alive(1), int(float(sides[1]["charge"]) * 100.0), sides[1]["target"], int(_dodge(1) * 100.0)],
+	cv.draw_string(font, PANEL.position + Vector2(6, PANEL.size.y - 4), "Crew %d   guns %d%% → your %s   dodge %d%%" % [_alive(1), int(float(sides[1]["charge"]) * 100.0), sides[1]["target"], int(_dodge(1) * 100.0)],
 		HORIZONTAL_ALIGNMENT_LEFT, PANEL.size.x - 12, 6, UI.CREAM)
 	# reactor: bars stacked under each system, − / + beside them
-	draw_rect(Rect2(4, 232, 190, 50), Color(UI.INK, 0.85))
-	draw_string(font, Vector2(8, 240), "REACTOR  %d of %d bars in use (%d MW each)" % [_used(0), _avail(0), int(MW_PER_BAR)], HORIZONTAL_ALIGNMENT_LEFT, -1, 6, UI.GOLD)
+	cv.draw_rect(Rect2(4, 232, 190, 50), Color(UI.INK, 0.85))
+	cv.draw_string(font, Vector2(8, 240), "REACTOR  %d of %d bars in use (%d MW each)" % [_used(0), _avail(0), int(MW_PER_BAR)], HORIZONTAL_ALIGNMENT_LEFT, -1, 6, UI.GOLD)
 	for k in SYS.size():
 		var sy: String = SYS[k]
 		var x := 8.0 + k * 46.0
 		for b in 4:
 			var on: bool = b < int(sides[0]["power"][sy])
 			var works: bool = b < _eff(0, sy)
-			draw_rect(Rect2(x, 268.0 - b * 7.0, 22.0, 5.5), (UI.LOGO if works else UI.GOLD) if on else Color(UI.MID, 0.35))
-		draw_string(font, Vector2(x, 281), sy, HORIZONTAL_ALIGNMENT_LEFT, -1, 6, UI.PALE)
+			cv.draw_rect(Rect2(x, 268.0 - b * 7.0, 22.0, 5.5), (UI.LOGO if works else UI.GOLD) if on else Color(UI.MID, 0.35))
+		cv.draw_string(font, Vector2(x, 281), sy, HORIZONTAL_ALIGNMENT_LEFT, -1, 6, UI.PALE)
 		for d in [-1, 1]:
 			var br := _pbtn(k, d)
-			draw_rect(br, UI.DEEP)
-			draw_rect(br, UI.GOLD, false, 1.0)
-			draw_string(font, br.position + Vector2(3.0, 10), "−" if d < 0 else "+", HORIZONTAL_ALIGNMENT_LEFT, -1, 9, UI.CREAM)
+			cv.draw_rect(br, UI.DEEP)
+			cv.draw_rect(br, UI.GOLD, false, 1.0)
+			cv.draw_string(font, br.position + Vector2(3.0, 10), "−" if d < 0 else "+", HORIZONTAL_ALIGNMENT_LEFT, -1, 9, UI.CREAM)
 	# ship's log
-	draw_rect(Rect2(198, 232, 438, 50), Color(UI.INK, 0.8))
+	cv.draw_rect(Rect2(198, 232, 438, 50), Color(UI.INK, 0.8))
 	var ly := 243.0
 	for l in log_lines:
-		draw_string(font, Vector2(204, ly), l, HORIZONTAL_ALIGNMENT_LEFT, 428, 7, UI.CREAM)
+		cv.draw_string(font, Vector2(204, ly), l, HORIZONTAL_ALIGNMENT_LEFT, 428, 7, UI.CREAM)
 		ly += 11.0
-	UI.strip().draw(get_canvas_item(), Rect2(0, 284, 640, 50))
+	UI.strip().draw(cv.get_canvas_item(), Rect2(0, 284, 640, 50))
 
 # --- demo (recorded) -------------------------------------------------------
 
 func _demo() -> void:
+	if t > 7.5 and not has_meta("zoomed"):
+		set_meta("zoomed", true)
+		set_zoom(2.6, sides[0]["rooms"]["SHIELDS"]["rect"].get_center())
+	if t > 13.5 and not has_meta("unzoomed"):
+		set_meta("unzoomed", true)
+		set_zoom(1.0, VIEW.get_center())
 	if offer:
 		if not has_meta("offer_t"):
 			set_meta("offer_t", rt)

@@ -1,0 +1,96 @@
+extends RefCounted
+## Shared crew pieces: race data, painted portraits (Gemini, 4 per race) and
+## drawing an officer's portrait in its race-coloured frame with skill bars.
+
+const UI = preload("res://src/scenes/ui_kit.gd")
+const Data = preload("res://src/sim/Data.gd")
+
+const ROLES := ["Science", "Navigation", "Engineering", "Communications", "Medicine"]
+const POST := {"Science": "SCIENCE OFFICER", "Navigation": "NAVIGATOR", "Engineering": "ENGINEER",
+	"Communications": "COMMS OFFICER", "Medicine": "DOCTOR"}
+const POST_JOB := {
+	"Science": "Reads scanners and spectra: finds minerals, judges purity, studies life and flaring stars.",
+	"Navigation": "Flies the ship: leaner fuel burns, steadier FTL jumps and safer wormhole exits; dodges fire.",
+	"Engineering": "Keeps the ship alive: repairs in and after fights, cheaper refits, faster mining.",
+	"Communications": "Talks to aliens: learns their languages faster and reads what they really mean.",
+	"Medicine": "Heals the crew: runs the medbay, treats injuries and studies alien life safely."}
+const NAMES := {
+	"terran": ["Rin Calder", "Tomas Vey", "Priya Holm", "Juno Adeyemi", "Ezra Lind", "Mara Quill", "Dev Okafor", "Lena Sato", "Kofi Brandt", "Ana Reyes", "Sam Ito", "Noor Haddad"],
+	"krellid": ["Tik-Ka-Ix", "Krr-Seven", "Zzt-Ama", "Chk-Tor", "Ix-Rr-Ka", "Tikka-Nine"],
+	"sylvari": ["Aelwyn", "Thilora", "Faelis", "Seliath", "Orawyn", "Liswen"],
+	"vaurak": ["Grak Vor-Dun", "Ushtor", "Krag Rekoth", "Dunagrak", "Torvush", "Reka Oth"],
+	"aethel": ["Lumen-011", "Phi Velaa", "Tri-Ix", "Aalum", "Vel-10", "Ixphi"],
+	"oort": ["Oolu", "Whamoo", "Nooble", "Lulee", "Boowha", "Ulnoo"]}
+
+static var _races: Dictionary = {}
+static var _tex: Dictionary = {}
+
+static func races() -> Dictionary:
+	if _races.is_empty():
+		for r in Data.load_json("res://src/data/races.json"):
+			_races[r["id"]] = r
+	return _races
+
+static func crew_races() -> Array:
+	var out := []
+	for id in ["terran", "krellid", "sylvari", "vaurak", "aethel", "oort"]:
+		out.append(id)
+	return out
+
+static func race(id: String) -> Dictionary:
+	return races().get(id, races().get("terran", {}))
+
+static func colour(id: String) -> Color:
+	return Color(String(race(id).get("colour", "#ffffff")))
+
+static func portrait(race_id: String, idx: int) -> Texture2D:
+	var key := "%s_%d" % [race_id, idx % 4]
+	if not _tex.has(key):
+		var path := "res://assets/portraits/%s.png" % key
+		_tex[key] = load(path) if ResourceLoader.exists(path) else null
+	return _tex[key]
+
+static func max_level(race_id: String, skill: String) -> int:
+	return maxi(1, int(float(race(race_id).get("caps", {}).get(skill, 180)) / 25.0))
+
+static func draw_portrait(ci: CanvasItem, rect: Rect2, race_id: String, idx: int, lit: bool = false) -> void:
+	var col := colour(race_id)
+	ci.draw_rect(rect.grow(2.0), Color(col, 0.9 if lit else 0.55))
+	ci.draw_rect(rect, Color(col.darkened(0.75), 1.0))
+	var tx := portrait(race_id, idx)
+	if tx:
+		ci.draw_texture_rect(tx, rect, false)
+	else:
+		ci.draw_circle(rect.get_center(), rect.size.x * 0.3, col)
+	if lit:
+		ci.draw_rect(rect.grow(3.0), UI.GOLD, false, 1.5)
+
+static func draw_skills(ci: CanvasItem, font: Font, at: Vector2, w: float, officer: Dictionary, show_caps: bool = true) -> void:
+	# one row per skill: name, level pips up to the race ceiling, the post's skill in gold
+	var race_id: String = officer.get("race", "terran")
+	var sk: Dictionary = officer.get("skills", {})
+	var y := at.y
+	for r in ROLES:
+		var lvl: int = int(sk.get(r, {}).get("level", 1)) if not sk.is_empty() else 1
+		var top := max_level(race_id, r)
+		var on_post: bool = officer.get("role", "") == r
+		ci.draw_string(font, Vector2(at.x, y + 6), r.substr(0, 3).to_upper(), HORIZONTAL_ALIGNMENT_LEFT, -1, 6, UI.GOLD if on_post else UI.PALE)
+		var px := at.x + 20.0
+		var pw := (w - 22.0) / 10.0
+		for k in 10:
+			var r2 := Rect2(px + k * pw, y + 1, pw - 1.0, 5)
+			if k < lvl:
+				ci.draw_rect(r2, UI.GOLD if on_post else UI.LOGO)
+			elif k < top and show_caps:
+				ci.draw_rect(r2, Color(colour(race_id), 0.28))
+			else:
+				ci.draw_rect(r2, Color(0, 0, 0, 0.35))
+		y += 8.0
+
+static func random_name(race_id: String, rng: RandomNumberGenerator, taken: Array = []) -> String:
+	var list: Array = NAMES.get(race_id, NAMES["terran"])
+	for k in 20:
+		var n: String = list[rng.randi() % list.size()]
+		if not n in taken:
+			return n
+	return list[0]

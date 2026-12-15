@@ -3,6 +3,7 @@ extends Node
 
 const ShipStateScript = preload("res://src/sim/ShipState.gd")
 const GalaxyScript = preload("res://src/sim/GalaxyGenerator.gd")
+const StoryScript = preload("res://src/sim/StoryState.gd")
 
 signal changed
 signal goto_requested(scene_name: String)
@@ -10,6 +11,7 @@ signal toast(text: String)
 
 var ship
 var galaxy
+var story
 var ctx: Dictionary = {}   # hand-over between scenes (landing site, flight position...)
 
 func _init() -> void:
@@ -18,7 +20,12 @@ func _init() -> void:
 func new_game(p_seed: int = 1991) -> void:
 	ship = ShipStateScript.new()
 	galaxy = GalaxyScript.new(p_seed)
+	story = StoryScript.new()
 	ctx = {}
+
+func story_start() -> void:
+	# the commission: day 0, the briefing waits at Operations
+	story.set_flag("commissioned")
 
 func goto(scene_name: String) -> void:
 	goto_requested.emit(scene_name)
@@ -37,7 +44,7 @@ func save_game(slot: int = 1) -> bool:
 	var f := FileAccess.open(save_path(slot), FileAccess.WRITE)
 	if f == null:
 		return false
-	f.store_string(JSON.stringify({"version": 1, "seed": galaxy.galaxy_seed, "ship": ship.to_dict()}, "\t"))
+	f.store_string(JSON.stringify({"version": 1, "seed": galaxy.galaxy_seed, "ship": ship.to_dict(), "story": story.to_dict()}, "\t"))
 	return true
 
 func has_save(slot: int = 1) -> bool:
@@ -51,5 +58,7 @@ func load_game(slot: int = 1) -> bool:
 		return false
 	new_game(int(d.get("seed", 1991)))
 	ship.from_dict(d["ship"])
+	if d.has("story"):
+		story.from_dict(d["story"])
 	changed.emit()
 	return true
