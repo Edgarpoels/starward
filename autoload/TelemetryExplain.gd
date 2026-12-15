@@ -32,6 +32,9 @@ static func mu(x: float) -> String:
 func show_card(kind: String, n: Dictionary = {}) -> void:
 	card_requested.emit(build(kind, n))
 
+func show_custom(title: String, equation: String, lines: Array) -> void:
+	card_requested.emit({"title": title, "equation": equation, "lines": lines})
+
 func build(kind: String, n: Dictionary) -> Dictionary:
 	match kind:
 		"rocketry": return _rocketry(n)
@@ -65,6 +68,9 @@ func build(kind: String, n: Dictionary) -> Dictionary:
 		"fire": return _fire(n)
 		"boarding": return _boarding(n)
 		"orbit_lock": return _orbit_lock(n)
+		"language": return _language(n)
+		"ftl": return _ftl(n)
+		"wave": return _wave(n)
 	return {"title": kind, "equation": "", "lines": []}
 
 func _rocketry(n: Dictionary) -> Dictionary:
@@ -428,3 +434,48 @@ func _orbit_lock(n: Dictionary) -> Dictionary:
 			"Their gravity alone is far too weak to hold you: one lap would take %s hours." % f1(lap_h),
 			"So both ships fire thrusters to keep the circle and keep each other in gun range.",
 			"Neither can flee: to run you must turn your engines away and show them your back."]}
+
+func _language(n: Dictionary) -> Dictionary:
+	var k: float = n.get("known", 0.2)
+	var race: String = n.get("race", "the aliens")
+	var s = GameState.ship
+	var lv: int = s.skill("Communications") if s else 1
+	var per := 0.05 * (0.6 + 0.2 * lv)
+	var talks := 0
+	var x := k
+	while x < 0.8 and talks < 500:
+		x = minf(1.0, x + per * (1.0 - x * 0.5))
+		talks += 1
+	return {"title": "Learning %s words" % race, "equation": "new words = 5% × (0.6 + 0.2 × Comms level) × (1 − known ÷ 2)",
+		"lines": [
+			"You understand %s%% of their words. Words you don't know come through as their own sounds." % f1(k * 100.0),
+			"Each line they say teaches your Comms officer: at level %d that is %s%% of the list, a little less as the list fills up." % [lv, f1(per * 100.0)],
+			"About %d more lines to reach 80%%, when you can follow almost everything." % talks,
+			"Numbers are the same in every language, so number codes are the fastest way in.",
+			"An officer of their own race understands them perfectly."]}
+
+func _wave(n: Dictionary) -> Dictionary:
+	var ly: float = n.get("ly", 450.0)
+	var speed: float = n.get("speed", 0.5)
+	var left: float = n.get("days_left", 900.0)
+	return {"title": "When does the flare wave reach Sol?", "equation": "time = distance ÷ speed",
+		"lines": [
+			"The wave front is about %s light years from Sol." % f1(ly),
+			"It moves %s light years a day (measured from flares at known distances and dates)." % f1(speed),
+			"%s ÷ %s = %s days left." % [f1(ly), f1(speed), f1(left)],
+			"A light year is the distance light travels in a year: 9.46 million million km.",
+			"So the wave is hundreds of times faster than light — no natural flare could do that."]}
+
+func _ftl(n: Dictionary) -> Dictionary:
+	var ly: float = n.get("ly", 6.0)
+	var fuel: float = n.get("fuel", 1.8)
+	var days: float = n.get("days", 2.0)
+	var rng: float = n.get("range", 8.6)
+	return {"title": "An FTL jump", "equation": "distance = √(Δx² + Δy²)",
+		"lines": [
+			"On the chart the jump is the long side of a right-angled triangle: Pythagoras gives %s light years." % f1(ly),
+			"The drive burns about 0.3 t of fuel a light year (a better navigator plots leaner jumps): %s t." % f1(fuel),
+			"Half a day to charge the drive, then a quarter of a day a light year: %s days." % f1(days),
+			"Your drive reaches %s ly in one jump. Farther stars need hops, or a wormhole." % f1(rng),
+			"Light itself would take %s years to make this trip." % f1(ly),
+			"Every day you spend, the flare wave comes 14 light years closer to Sol."]}

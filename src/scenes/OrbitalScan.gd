@@ -41,14 +41,14 @@ const INFO_RECT := Rect2(172, 2, 462, 176)
 func _ready() -> void:
 	b = GameState.galaxy.body(GameState.ship.location)
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-	globe_tex = load("res://assets/map/%s.png" % b["id"])
+	globe_tex = load("res://assets/map/%s.png" % b.get("tex", b["id"]))
 	backdrop = load("res://assets/map/backdrop.jpg")
-	var hp := "res://assets/surface/%s_horizon.jpg" % b["id"]
+	var hp := "res://assets/surface/%s_horizon.jpg" % b.get("tex", b["id"])
 	horizon = load(hp) if ResourceLoader.exists(hp) else load("res://assets/surface/moon_horizon.jpg")
 	lander = load("res://assets/surface/lander_side.png")
 	ship_tex = load("res://assets/map/ship.png")
 	lander_top = load("res://assets/surface/lander_top.png")
-	var gp := "res://assets/surface/%s_ground.jpg" % b["id"]
+	var gp := "res://assets/surface/%s_ground.jpg" % b.get("tex", b["id"])
 	ground_tex = load(gp) if ResourceLoader.exists(gp) else load("res://assets/surface/moon_ground.jpg")
 	var gt := GradientTexture2D.new()
 	gt.fill = GradientTexture2D.FILL_RADIAL
@@ -96,7 +96,7 @@ func _console() -> void:
 			s.xp_for("Science", 40.0)
 			GameState.say("Survey of %s logged. Report it at Operations." % b["name"])
 			_refresh(), 92, not logged),
-		_key("LEAVE ORBIT", false, func(): GameState.goto("SpaceFlight"), 96),
+		_key("LEAVE ORBIT", false, func(): GameState.goto("SpaceFlight" if s.star == "sol" else "StarMap"), 96),
 	]
 	_place(UI.row(keys), Vector2(14, 293))
 

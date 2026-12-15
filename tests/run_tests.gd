@@ -6,6 +6,8 @@ extends SceneTree
 const PE = preload("res://src/sim/PhysicsEconomy.gd")
 const GalaxyScript = preload("res://src/sim/GalaxyGenerator.gd")
 const ShipScript = preload("res://src/sim/ShipState.gd")
+const StoryScript = preload("res://src/sim/StoryState.gd")
+const ChartScript = preload("res://src/sim/StarChart.gd")
 
 var passes := 0
 var fails := 0
@@ -16,6 +18,7 @@ func _init() -> void:
 	_ship()
 	_full_loop()
 	_upgrades()
+	_story()
 	print("RESULT passes=%d fails=%d" % [passes, fails])
 	quit(1 if fails > 0 else 0)
 
@@ -234,3 +237,48 @@ func _combat() -> void:
 	check("laser full power inside 120 m", absf(PE.laser_hit_mj(10.0, 100.0) - 5.0) < 0.001)
 	check("laser at 240 m lands a quarter", absf(PE.laser_hit_mj(10.0, 240.0) - 1.25) < 0.001)
 	check("laser beyond 480 m does nothing", PE.laser_hit_mj(10.0, 500.0) == 0.0)
+
+func _story() -> void:
+	# languages: nothing known -> all alien; everything known -> plain; numbers always plain
+	var syl := ["tk", "kra", "ix"]
+	var line := "The wave moves 14 light years every day."
+	check("garble none", StoryScript.garble(line, "krellid", 1.0, syl) == line)
+	var g0 := StoryScript.garble(line, "krellid", 0.0, syl)
+	check("garble all", g0 != line and "14" in g0, g0)
+	check("garble stable", StoryScript.garble(line, "krellid", 0.5, syl) == StoryScript.garble(line, "krellid", 0.5, syl))
+	var st := StoryScript.new()
+	var before := st.understands("sylvari")
+	st.learn("sylvari", 0.1)
+	check("lexicon grows", st.understands("sylvari") > before)
+	for k in 400:
+		st.learn("sylvari", 0.1)
+	check("lexicon caps at 1", st.understands("sylvari") <= 1.0)
+	check("clue once", st.add_clue("forebears") and not st.add_clue("forebears"))
+	check("clock", near(st.days_left(), 900.0, 0.01))
+	# ciphers: the answer is among the options and the explanation is there
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7
+	for kind in ["sequence", "binary", "resonance"]:
+		for k in 5:
+			var c := StoryScript.cipher(kind, rng)
+			check("cipher %s has answer" % kind, int(c["a"]) in c["opts"], str(c))
+	# the chart: Pythagoras, the wave reaches Sol on day 900, Core flared before day 0
+	var ch := ChartScript.new()
+	var d := ch.dist_ly("sol", "alpha_cen")
+	check("alpha cen ~4.4 ly", near(d, 4.37, 0.1), str(d))
+	check("wave at Sol day 900", near(ch.sol_day(), 900.0, 1.0), str(ch.sol_day()))
+	check("core already flaring", ch.flaring("swarmnest", 0.0))
+	check("perseus not yet", not ch.flaring("veil", 800.0))
+	var jc := ch.jump_cost("sol", "sirius", 1)
+	check("jump fuel", near(jc["fuel"], jc["ly"] * 0.3, 0.01))
+	check("planets made", ch.planets("tau_ceti").size() == 3)
+	check("ruin placed", ch.planets("old_lantern")[0].get("ruin", "") == "forebears")
+	# officers: race ceilings stop training; XP goes to the post's skill
+	var s := ShipScript.new()
+	s.credits = 1e7
+	s.crew[0] = s.make_officer("Test", "vaurak", 0, "Science")
+	for k in 200:
+		s.train(0)
+	check("vaurak science ceiling", s.skill("Science") == s.max_level("vaurak", "Science"), str(s.skill("Science")))
+	s.xp_for("Science", 50.0)
+	check("level mirrors skill", int(s.crew[0]["level"]) == s.skill("Science"))

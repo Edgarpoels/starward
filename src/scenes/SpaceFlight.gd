@@ -60,6 +60,9 @@ func _ready() -> void:
 	])
 	bar.position = Vector2(614, 309)
 	add_child(bar)
+	var sm := UI.button("STAR MAP (M)", func(): GameState.ship.star = "sol"; GameState.goto("StarMap"), 90)
+	sm.position = Vector2(520, 262)
+	add_child(sm)
 	out_of_fuel_btn = UI.button("Out of fuel — call a rescue tow (900 MU)", func():
 		GameState.ship.rescue_tow()
 		GameState.say("Towed back to Earth. The bill has been charged.")
@@ -153,6 +156,9 @@ func _prompt() -> String:
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode in [KEY_E, KEY_ENTER]:
 		_enter()
+	elif event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_M:
+		GameState.ship.star = "sol"
+		GameState.goto("StarMap")
 
 func _enter() -> void:
 	if near_id == "" or vel.length() > ORBIT_SPEED_MAX:

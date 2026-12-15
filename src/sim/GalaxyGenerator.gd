@@ -4,6 +4,7 @@ extends RefCounted
 
 const Data = preload("res://src/sim/Data.gd")
 const PE = preload("res://src/sim/PhysicsEconomy.gd")
+const StarChart = preload("res://src/sim/StarChart.gd")
 
 const MAP_SCALE := 400.0   # flight-map pixels per sqrt(AU)
 
@@ -11,6 +12,7 @@ var galaxy_seed: int = 1991
 var bodies: Dictionary = {}
 var order: Array = []
 var minerals: Dictionary = {}
+var chart: StarChart = StarChart.new()
 
 func _init(p_seed: int = 1991) -> void:
 	galaxy_seed = p_seed
@@ -28,7 +30,30 @@ func _init(p_seed: int = 1991) -> void:
 	minerals = el["minerals"]
 
 func body(id: String) -> Dictionary:
+	if not bodies.has(id):
+		_make_star_bodies(id.substr(0, id.rfind("_")))
 	return bodies.get(id, {})
+
+func star_bodies(star_id: String) -> Array:
+	# the planets of another star, made the first time they are needed
+	_make_star_bodies(star_id)
+	var out := []
+	for b in chart.planets(star_id):
+		out.append(bodies[b["id"]])
+	return out
+
+func _make_star_bodies(star_id: String) -> void:
+	if star_id == "" or chart.star(star_id).is_empty():
+		return
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(star_id) ^ galaxy_seed
+	for b in chart.planets(star_id):
+		if bodies.has(b["id"]):
+			continue
+		b["g"] = PE.surface_gravity_g(float(b["mass_kg"]), float(b["radius_m"]))
+		b["g_ms2"] = PE.surface_gravity_ms2(float(b["mass_kg"]), float(b["radius_m"]))
+		b["angle"] = rng.randf_range(0.0, TAU)
+		bodies[b["id"]] = b
 
 func map_pos(id: String) -> Vector2:
 	var b: Dictionary = bodies[id]

@@ -7,6 +7,8 @@ const UI = preload("res://src/scenes/ui_kit.gd")
 const SCENES := {
 	"Title": "res://src/scenes/Title.tscn",
 	"CrewCreate": "res://src/scenes/CrewCreate.tscn",
+	"StarMap": "res://src/scenes/StarMap.tscn",
+	"Ending": "res://src/scenes/Ending.tscn",
 	"StarportDeck": "res://src/scenes/StarportDeck.tscn",
 	"SpaceFlight": "res://src/scenes/SpaceFlight.tscn",
 	"OrbitalScan": "res://src/scenes/OrbitalScan.tscn",
@@ -160,12 +162,18 @@ func _refresh_hud() -> void:
 	if current and current.name in ["Title", "CrewCreate"]:
 		hud_label.text = "PROJECT STARWARD"
 		return
-	hud_label.text = "%s   Fuel %s/%s t   Mass %s t   Cargo %s/%s t   Hull %d%%   %s" % [
-		TelemetryExplain.mu(s.credits), "%.1f" % s.fuel_t, str(int(s.fuel_cap_t())), "%.1f" % s.total_mass_t(),
-		"%.1f" % s.cargo_mass_t(), str(int(s.cargo_cap_t())), int(s.hull), where]
+	if s.star != "sol" and s.location == "":
+		where = GameState.galaxy.chart.star(s.star).get("name", s.star)
+	var st = GameState.story
+	var clock := ""
+	if st:
+		clock = "   Day %d · wave at Sol in %d d" % [int(st.day), int(st.days_left())] if st.days_left() > 0.0 else "   Day %d · the Long Night" % int(st.day)
+	hud_label.text = "%s   Fuel %s/%s t   Cargo %s/%s t   Hull %d%%   %s%s" % [
+		TelemetryExplain.mu(s.credits), "%.1f" % s.fuel_t, str(int(s.fuel_cap_t())),
+		"%.1f" % s.cargo_mass_t(), str(int(s.cargo_cap_t())), int(s.hull), where, clock]
 
 func _smoke() -> void:
-	for n in ["Title", "CrewCreate", "StarportDeck", "SpaceFlight", "OrbitalScan", "RoverSurface", "Encounter", "StarportDeck"]:
+	for n in ["Title", "CrewCreate", "StarMap", "Ending", "StarportDeck", "SpaceFlight", "OrbitalScan", "RoverSurface", "Encounter", "StarportDeck"]:
 		GameState.ship.location = "moon" if n != "StarportDeck" else "earth"
 		GameState.ctx = {"site": Vector2(0.4, 0.05)}
 		_goto(n)

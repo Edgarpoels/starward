@@ -1,0 +1,392 @@
+extends Control
+## The star map: the region you are in, its stars, your jump range, wormholes,
+## and the flare wave creeping out from the Galactic Core. Click a star to see
+## the jump: distance (Pythagoras on the chart), fuel and days. Arriving can
+## bring a contact. In a system you can scan the star and orbit its planets.
+
+const UI = preload("res://src/scenes/ui_kit.gd")
+const CK = preload("res://src/scenes/crew_kit.gd")
+
+const MAP := Rect2(8, 22, 440, 226)
+const SPEC_COL := {"O": Color(0.6, 0.7, 1.0), "B": Color(0.7, 0.8, 1.0), "A": Color(0.9, 0.93, 1.0), "F": Color(1.0, 0.98, 0.9),
+	"G": Color(1.0, 0.92, 0.65), "K": Color(1.0, 0.75, 0.45), "M": Color(1.0, 0.55, 0.4), "B9": Color(0.7, 0.8, 1.0)}
+const SPEC_TEMP := {"O": 35000, "B": 20000, "A": 9000, "F": 7000, "G": 5800, "K": 4500, "M": 3200}
+
+var chart
+var region := "sol"
+var sel := ""
+var t := 0.0
+var side: VBoxContainer
+var keys: HBoxContainer
+var rng := RandomNumberGenerator.new()
+var backdrop: Texture2D
+var demo_t := 0.0
+
+func _ready() -> void:
+	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	chart = GameState.galaxy.chart
+	rng.seed = Time.get_ticks_usec()
+	backdrop = load("res://assets/map/backdrop.jpg")
+	var s = GameState.ship
+	region = chart.star(s.star).get("region", "sol")
+	s.location = ""
+	sel = s.star
+	_build()
+	_check_clock()
+
+func _here() -> String:
+	return GameState.ship.star
+
+func _build() -> void:
+	if side:
+		side.queue_free()
+	if keys:
+		keys.queue_free()
+	var s = GameState.ship
+	var st = GameState.story
+	side = VBoxContainer.new()
+	side.add_theme_constant_override("separation", 3)
+	side.position = Vector2(458, 24)
+	side.custom_minimum_size = Vector2(176, 0)
+	add_child(side)
+	var here := _here()
+	var target: Dictionary = chart.star(sel)
+	_line(target.get("name", "?"), UI.GOLD, 11)
+	var reg: Dictionary = chart.region_of(sel)
+	_line("%s star, about %s K.  %s" % [target.get("type", "?"), _temp(String(target.get("type", "G"))), "Owners: " + CK.race(target.get("owner", "terran")).get("name", "?")], UI.PALE, 7)
+	if target.has("real"):
+		_line(target["real"], UI.CREAM, 7)
+	if target.get("type", "") != "BH":
+		var fd: float = chart.flare_day(sel)
+		if chart.flaring(sel, st.day):
+			_line("FLARING since day %d." % int(maxf(fd, -999)) if fd >= 0.0 else "FLARING — it flared before you set out.", UI.DANGER, 8)
+		else:
+			_line("The wave reaches it on day %d." % int(fd), UI.PALE, 7)
+	if sel == here:
+		_at_star()
+	else:
+		var c: Dictionary = chart.jump_cost(here, sel, s.skill("Navigation"))
+		var rng_ly: float = chart.jump_range(s.skill("Navigation"))
+		var dx: float = chart.pos(sel).x - chart.pos(here).x
+		var dy: float = chart.pos(sel).y - chart.pos(here).y
+		_line("Distance √(%.1f² + %.1f²) = %.1f ly" % [absf(dx), absf(dy), c["ly"]], UI.CREAM, 8)
+		_line("Jump: %.1f t fuel, %.1f days.  Your range: %.1f ly." % [c["fuel"], c["days"], rng_ly], UI.CREAM, 8)
+		var ok: bool = c["ly"] <= rng_ly and c["fuel"] <= s.fuel_t
+		var b := UI.button("JUMP" if ok else ("Out of range" if c["ly"] > rng_ly else "Not enough fuel"), func(): _jump(sel), 160)
+		b.disabled = not ok
+		side.add_child(b)
+		side.add_child(UI.row([UI.help(func(): TelemetryExplain.show_card("ftl", {"ly": c["ly"], "fuel": c["fuel"], "days": c["days"], "range": rng_ly}))]))
+	keys = UI.row([
+		UI.button("Captain's Log", _log, 110),
+		UI.help(func(): TelemetryExplain.show_card("wave", {"ly": maxf(0.0, 26000.0 - chart.wave_radius(st.day)), "speed": float(chart.wave["speed_ly_day"]), "days_left": st.days_left()})),
+	])
+	keys.position = Vector2(232, 306)
+	add_child(keys)
+	queue_redraw()
+
+func _at_star() -> void:
+	var s = GameState.ship
+	var st = GameState.story
+	var here := _here()
+	var star: Dictionary = chart.star(here)
+	_line("You are here.", UI.LOGO, 8)
+	if here == "sol":
+		side.add_child(UI.button("Fly in the Sol system", func(): GameState.goto("SpaceFlight"), 160))
+	if star.get("kindling", false):
+		_kindling()
+		return
+	if star.get("type", "") != "BH" and here != "sol":
+		var flaring: bool = chart.flaring(here, st.day)
+		var done: bool = here in st.flares_scanned
+		var b := UI.button("Scan the star" + (" ✓" if done else ""), _scan_star, 160)
+		b.disabled = done
+		side.add_child(b)
+	var w: Dictionary = chart.wormhole_at(here)
+	if not w.is_empty():
+		var other: String = chart.wormhole_other(w, here)
+		var label := "Enter the %s → %s (%d days)" % [w["name"], chart.star(other)["name"], int(w["days"])]
+		var wb := UI.button(label, func(): _wormhole(w), 172)
+		wb.add_theme_font_size_override("font_size", 7)
+		if w.has("needs_clue") and not st.has_clue(w["needs_clue"]):
+			wb.disabled = true
+			_line("The gate is there, but you do not know a safe path through it.", UI.PALE, 7)
+		if float(w["fuel"]) > s.fuel_t:
+			wb.disabled = true
+		side.add_child(wb)
+	if here != "sol":
+		for b in GameState.galaxy.star_bodies(here):
+			var body: Dictionary = b
+			var tag := ""
+			if body.get("life", false):
+				tag += " · life?"
+			if body.has("ruin"):
+				tag += " · structures?"
+			var pb := UI.button("Orbit %s  (%.2f g)%s" % [body["name"], float(body["g"]), tag], func(): _orbit(body["id"]), 172)
+			pb.add_theme_font_size_override("font_size", 7)
+			pb.alignment = HORIZONTAL_ALIGNMENT_LEFT
+			side.add_child(pb)
+
+func _kindling() -> void:
+	var st = GameState.story
+	var s = GameState.ship
+	var p: Dictionary = st.path_progress()
+	_line("The Kindling: a ring of Forebear machines round the black hole, pulsing.", UI.CREAM, 7)
+	if st.flag("payload"):
+		side.add_child(UI.button("Deploy the damping payload", func(): _end("cure"), 172))
+	var co: Dictionary = p["coalition"]
+	if co["languages"] >= co["languages_need"] and co["allies"] >= co["allies_need"] and co["clues"] >= co["clues_need"]:
+		side.add_child(UI.button("Call the Coalition fleets", func(): _end("coalition"), 172))
+	if st.has_clue("resonance") and p["breakthrough"]["clues"] >= 3:
+		side.add_child(UI.button("Attack the Pyre flagship", func():
+			GameState.ctx = {"contact": "pyre_late", "contact_key": "flagship", "ending": "breakthrough"}
+			GameState.goto("Encounter"), 172))
+	if side.get_child_count() < 4:
+		_line("You cannot stop it yet. Read the Captain's Log for what each way needs.", UI.PALE, 7)
+
+func _line(text: String, col: Color, size: int) -> void:
+	var l := UI.label(text, col, size)
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.custom_minimum_size = Vector2(176, 0)
+	side.add_child(l)
+
+func _temp(ty: String) -> String:
+	if ty == "BH":
+		return "—"
+	return str(SPEC_TEMP.get(ty.substr(0, 1), 5000))
+
+# --- actions ---------------------------------------------------------------------
+
+func _jump(to: String) -> void:
+	var s = GameState.ship
+	var c: Dictionary = chart.jump_cost(_here(), to, s.skill("Navigation"))
+	s.fuel_t -= c["fuel"]
+	_arrive(to, float(c["days"]), "FTL jump: %.1f ly in %.1f days." % [c["ly"], c["days"]])
+	s.xp_for("Navigation", 10.0 + c["ly"])
+
+func _wormhole(w: Dictionary) -> void:
+	var s = GameState.ship
+	var st = GameState.story
+	if w.get("toll", false) and float(st.standing.get("vaurak", 0.0)) < 20.0:
+		GameState.say("Clan warships guard the gate: pay their toll or fight through.")
+		GameState.ctx = {"contact": "vaurak_middle", "contact_key": "gate"}
+		GameState.goto("Encounter")
+		return
+	s.fuel_t -= float(w["fuel"])
+	var other: String = chart.wormhole_other(w, _here())
+	_arrive(other, float(w["days"]), "Through the %s." % w["name"])
+
+func _arrive(to: String, days: float, msg: String) -> void:
+	var s = GameState.ship
+	var st = GameState.story
+	st.pass_days(days)
+	s.star = to
+	sel = to
+	region = chart.star(to).get("region", "sol")
+	GameState.say(msg + " Arrived at %s." % chart.star(to)["name"])
+	if not st.flag("first_jump"):
+		st.set_flag("first_jump")
+	GameState.save_game(1)
+	if _check_clock():
+		return
+	var who: String = chart.encounter_for(to, rng, st.day)
+	if who != "" and not "--mapdemo" in OS.get_cmdline_user_args():
+		GameState.ctx = {"contact": who, "contact_key": "%s@%d" % [to, int(st.day)]}
+		GameState.goto("Encounter")
+		return
+	if to == "sol":
+		GameState.goto("SpaceFlight")
+		return
+	_build()
+
+func _check_clock() -> bool:
+	var st = GameState.story
+	if st.days_left() <= 0.0 and not st.flag("long_night"):
+		st.set_flag("long_night")
+		GameState.ctx = {"ending": "long_night"}
+		GameState.goto("Ending")
+		return true
+	return false
+
+func _scan_star() -> void:
+	var st = GameState.story
+	var s = GameState.ship
+	var here := _here()
+	st.pass_days(0.5)
+	s.xp_for("Science", 15.0)
+	if not chart.flaring(here, st.day):
+		GameState.say("Science: a steady %s star. Light curve normal. No flare yet — the wave arrives on day %d." % [chart.star(here)["type"], int(chart.flare_day(here))])
+		_build()
+		return
+	st.flares_scanned.append(here)
+	var n: int = st.flares_scanned.size()
+	GameState.say("Science: flare recorded (%d so far). Its light curve is saved to the Log." % n)
+	var regs := {}
+	for id in st.flares_scanned:
+		regs[chart.star(id)["region"]] = true
+	if n >= 3 and st.add_clue("flare_curves"):
+		GameState.say("★ New clue: the flares are identical — something is making them.")
+	if regs.size() >= 2 and st.add_clue("wave_speed"):
+		GameState.say("★ New clue: the speed of the flare wave.")
+	if n >= 5 and st.add_clue("wave_origin"):
+		GameState.say("★ New clue: the wave starts at the Galactic Core.")
+	_build()
+
+func _orbit(id: String) -> void:
+	var s = GameState.ship
+	s.location = id
+	GameState.save_game(1)
+	GameState.goto("OrbitalScan")
+
+func _end(kind: String) -> void:
+	GameState.ctx = {"ending": kind}
+	GameState.goto("Ending")
+
+func _log() -> void:
+	var st = GameState.story
+	var p: Dictionary = st.path_progress()
+	var lines: Array = []
+	for c in st.data.get("clues", []):
+		lines.append(("★ " + c["title"]) if st.has_clue(c["id"]) else "·  (not found yet)")
+	var cu: Dictionary = p["cure"]
+	var co: Dictionary = p["coalition"]
+	lines.append("")
+	lines.append("Cure: flares %d/%d, samples %d/%d, core clues %d/%d, then build the payload at Operations." % [cu["flares"], cu["flares_need"], cu["samples"], cu["samples_need"], cu["clues"], cu["clues_need"]])
+	lines.append("Coalition: languages %d/%d, allies %d/%d, core clues %d/%d." % [co["languages"], co["languages_need"], co["allies"], co["allies_need"], co["clues"], co["clues_need"]])
+	lines.append("Ark: net worth %s of 250,000 MU." % TelemetryExplain.mu(GameState.ship.credits))
+	lines.append("Breakthrough: Pyre resonance %s, core clues %d/3, then defeat the flagship." % ["✓" if st.has_clue("resonance") else "✗", p["breakthrough"]["clues"]])
+	TelemetryExplain.show_custom("Captain's Log — day %d" % int(st.day), "%d of 9 clues" % st.clues.size(), lines)
+
+# --- drawing ----------------------------------------------------------------------
+
+func _to_px(p: Vector2) -> Vector2:
+	return MAP.position + Vector2(p.x * 8.6, (p.y - 4.0) * 8.6)
+
+func _gui_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		var best := ""
+		var bd := 14.0
+		for id in chart.in_region(region):
+			var d: float = _to_px(chart.pos(id)).distance_to(event.position)
+			if d < bd:
+				bd = d
+				best = id
+		if best != "":
+			sel = best
+			_build()
+
+func _process(delta: float) -> void:
+	t += delta
+	if "--mapdemo" in OS.get_cmdline_user_args():
+		_demo(delta)
+	queue_redraw()
+
+func _draw() -> void:
+	var font := get_theme_default_font()
+	var st = GameState.story
+	var s = GameState.ship
+	draw_rect(Rect2(Vector2.ZERO, size), Color(0.02, 0.03, 0.05))
+	if backdrop:
+		draw_texture_rect(backdrop, MAP, false, Color(1, 1, 1, 0.35))
+	draw_rect(MAP, Color(0.4, 0.6, 0.5, 0.5), false, 1.0)
+	var reg: Dictionary = chart.regions[region]
+	draw_string(font, MAP.position + Vector2(6, 12), reg["name"].to_upper(), HORIZONTAL_ALIGNMENT_LEFT, -1, 10, UI.GOLD)
+	draw_string(font, MAP.position + Vector2(6, 23), reg["about"], HORIZONTAL_ALIGNMENT_LEFT, 420, 7, UI.PALE)
+	# grid: 5 ly squares
+	for k in range(0, 52, 5):
+		var x := _to_px(Vector2(k, 4)).x
+		draw_line(Vector2(x, MAP.position.y + 28), Vector2(x, MAP.end.y), Color(0.4, 0.6, 0.5, 0.1))
+	draw_string(font, MAP.end - Vector2(80, 4), "grid: 5 light years", HORIZONTAL_ALIGNMENT_LEFT, -1, 6, UI.PALE)
+	var here := _here()
+	var hp := _to_px(chart.pos(here))
+	if chart.star(here).get("region", "") == region:
+		var rr: float = chart.jump_range(s.skill("Navigation")) * 8.6
+		draw_circle(hp, rr, Color(0.25, 0.65, 0.4, 0.08))
+		draw_arc(hp, rr, 0, TAU, 64, Color(UI.LOGO, 0.6), 1.0)
+		var fr: float = minf(chart.jump_range(s.skill("Navigation")), s.fuel_t / chart.FUEL_PER_LY) * 8.6
+		if fr < rr:
+			draw_arc(hp, fr, 0, TAU, 64, Color(UI.GOLD, 0.6), 1.0)
+	# wormhole links leaving the region
+	for w in chart.wormholes:
+		for end in [w["a"], w["b"]]:
+			if chart.star(end).get("region", "") == region:
+				var p := _to_px(chart.pos(end))
+				for k in 3:
+					draw_arc(p, 9.0 + k * 3.0 + fmod(t * 6.0, 3.0), t * 2.0 + k, t * 2.0 + k + 4.0, 12, Color(0.6, 0.5, 1.0, 0.6 - k * 0.15), 1.0)
+				var other: String = chart.wormhole_other(w, end)
+				draw_string(font, p + Vector2(10, 14), "→ " + chart.regions[chart.star(other)["region"]]["name"].split(" ")[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 6, Color(0.75, 0.65, 1.0))
+	# stars
+	for id in chart.in_region(region):
+		var stt: Dictionary = chart.star(id)
+		var p := _to_px(chart.pos(id))
+		var ty: String = stt["type"]
+		var col: Color = SPEC_COL.get(ty.substr(0, 1), Color.WHITE)
+		if ty == "BH":
+			draw_circle(p, 9.0, Color(0.9, 0.5, 0.2, 0.4))
+			draw_circle(p, 6.0, Color.BLACK)
+			draw_arc(p, 9.0, 0, TAU, 24, Color(1.0, 0.7, 0.3), 1.5)
+		else:
+			var flaring: bool = chart.flaring(id, st.day)
+			if flaring:
+				var pulse := 0.5 + 0.5 * sin(t * 4.0 + p.x)
+				draw_circle(p, 8.0 + pulse * 4.0, Color(1.0, 0.3, 0.1, 0.25))
+			draw_circle(p, 6.0, Color(col, 0.25))
+			draw_circle(p, 3.2 if ty[0] in ["O", "B", "A"] else 2.6, col)
+		draw_arc(p, 5.5, 0, TAU, 16, Color(CK.colour(stt.get("owner", "terran")), 0.7), 1.0)
+		draw_string(font, p + Vector2(7, -3), stt["name"], HORIZONTAL_ALIGNMENT_LEFT, -1, 7, UI.CREAM if id != sel else UI.GOLD)
+		if id in st.flares_scanned:
+			draw_string(font, p + Vector2(7, 6), "scanned", HORIZONTAL_ALIGNMENT_LEFT, -1, 6, UI.LOGO)
+		if id == sel:
+			draw_arc(p, 9.0, 0, TAU, 20, UI.GOLD, 1.5)
+		if id == here:
+			draw_rect(Rect2(p + Vector2(-3, -12), Vector2(6, 4)), UI.LOGO)
+	if sel != here and chart.star(sel).get("region", "") == region and chart.star(here).get("region", "") == region:
+		var a := _to_px(chart.pos(here))
+		var b := _to_px(chart.pos(sel))
+		draw_dashed_line(a, b, UI.GOLD, 1.0, 4.0)
+		draw_line(a, Vector2(b.x, a.y), Color(UI.GOLD, 0.35), 1.0)
+		draw_line(Vector2(b.x, a.y), b, Color(UI.GOLD, 0.35), 1.0)
+	_draw_galaxy(font)
+
+func _draw_galaxy(font: Font) -> void:
+	# the whole galaxy, face on: the Core, the regions, and the flare wave as a circle
+	var st = GameState.story
+	var c := Vector2(70, 296)
+	var sc := 52.0 / 34000.0
+	draw_rect(Rect2(8, 252, 216, 80), Color(0, 0, 0, 0.5))
+	for k in 5:
+		draw_arc(c, (8 + k * 9) * 1.0, k * 1.3, k * 1.3 + 2.6, 20, Color(0.6, 0.6, 0.8, 0.18), 3.0)
+	var wr: float = chart.wave_radius(st.day) * sc
+	draw_circle(c, wr, Color(1.0, 0.35, 0.1, 0.12))
+	draw_arc(c, wr, 0, TAU, 48, Color(1.0, 0.4, 0.1, 0.8), 1.0)
+	draw_circle(c, 3.0, Color(1.0, 0.85, 0.5))
+	for rid in chart.regions:
+		var r: Dictionary = chart.regions[rid]
+		var a := deg_to_rad(float(r["angle"]) - 90.0)
+		var p := c + Vector2(cos(a), sin(a)) * float(r["core_ly"]) * sc
+		draw_circle(p, 3.0 if rid == region else 2.0, UI.GOLD if rid == region else Color(CK.colour(r["owner"]), 0.9))
+	draw_string(font, Vector2(130, 266), "THE GALAXY", HORIZONTAL_ALIGNMENT_LEFT, -1, 7, UI.GOLD)
+	draw_string(font, Vector2(130, 278), "Wave: %d ly from Core" % int(chart.wave_radius(st.day)), HORIZONTAL_ALIGNMENT_LEFT, -1, 6, Color(1.0, 0.6, 0.4))
+	draw_string(font, Vector2(130, 288), "Sol: 26,000 ly", HORIZONTAL_ALIGNMENT_LEFT, -1, 6, UI.PALE)
+	draw_string(font, Vector2(130, 298), "Day %d of 900" % int(st.day), HORIZONTAL_ALIGNMENT_LEFT, -1, 6, UI.PALE)
+
+func _demo(delta: float) -> void:
+	demo_t += delta
+	var plan := [[1.5, "alpha_cen"], [3.0, "J"], [5.0, "barnard"], [6.5, "J"], [8.5, "sol"]]
+	var step := int(get_meta("ds", 0))
+	if step < plan.size() and demo_t > plan[step][0]:
+		set_meta("ds", step + 1)
+		if plan[step][1] == "J":
+			_jump(sel)
+		else:
+			sel = plan[step][1]
+			_build()
+	if demo_t > 11.0:
+		get_tree().quit()
+
+func smoke_test() -> void:
+	sel = "alpha_cen"
+	_build()
+	_jump("alpha_cen")
+	_scan_star()
+	_log()
+	queue_redraw()

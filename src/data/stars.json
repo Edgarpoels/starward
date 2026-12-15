@@ -1,0 +1,66 @@
+{
+ "wave": {"r0_ly": 13000, "speed_ly_day": 14.44, "note": "The flare wave front: radius from the Galactic Core on day 0 and its speed. It reaches Sol (26,000 ly) on day 900."},
+ "regions": [
+  {"id": "sol", "name": "Sol neighbourhood", "core_ly": 26000, "owner": "terran", "angle": 90, "tier": "early",
+   "about": "Our own corner of the Orion Spur: real stars within 12 light years of the Sun."},
+  {"id": "spur", "name": "Orion Spur — beyond the Flux", "core_ly": 26400, "owner": "krellid", "angle": 100, "tier": "early",
+   "about": "Past the Continuum Flux wormhole: Krellid hives and Oort comet camps."},
+  {"id": "perseus", "name": "Perseus Nebulae", "core_ly": 32000, "owner": "aethel", "angle": 125, "tier": "middle",
+   "about": "The outer arm. The flare wave will reach it last. Aethel observatories watch the sky."},
+  {"id": "sagittarius", "name": "Sagittarius–Carina Arm", "core_ly": 19000, "owner": "sylvari", "angle": 70, "tier": "middle",
+   "about": "Green worlds of the Sylvari Chorus. The wave arrives here around day 420."},
+  {"id": "scutum", "name": "Scutum–Centaurus Arm", "core_ly": 12000, "owner": "vaurak", "angle": 40, "tier": "late",
+   "about": "Already burning. The Vaurak Clans hold the gate wormholes to the Core."},
+  {"id": "core", "name": "The Galactic Core", "core_ly": 300, "owner": "pyre", "angle": 0, "tier": "late",
+   "about": "Crowded old stars round Sagittarius A*. The Pyre-Swarm nests here, round the Kindling."}
+ ],
+ "stars": [
+  {"id": "sol", "name": "Sol", "region": "sol", "x": 30, "y": 18, "type": "G2", "owner": "terran", "planets": 0, "home": true},
+  {"id": "alpha_cen", "name": "Alpha Centauri", "region": "sol", "x": 26.9, "y": 21.0, "type": "G2", "owner": "terran", "planets": 2, "life": 0, "real": "4.37 ly away: the nearest star system to the Sun (three stars)."},
+  {"id": "barnard", "name": "Barnard's Star", "region": "sol", "x": 35.5, "y": 15.6, "type": "M4", "owner": "terran", "planets": 1, "real": "5.96 ly. A small red dwarf moving fast across our sky."},
+  {"id": "wolf359", "name": "Wolf 359", "region": "sol", "x": 23.0, "y": 14.4, "type": "M6", "owner": "krellid", "planets": 1, "real": "7.9 ly. One of the dimmest stars near the Sun."},
+  {"id": "sirius", "name": "Sirius", "region": "sol", "x": 37.5, "y": 22.4, "type": "A1", "owner": "terran", "planets": 2, "real": "8.6 ly. The brightest star in Earth's night sky, with a white dwarf partner."},
+  {"id": "eps_eri", "name": "Epsilon Eridani", "region": "sol", "x": 20.0, "y": 22.6, "type": "K2", "owner": "terran", "planets": 3, "real": "10.5 ly. A young star with a dusty debris disc."},
+  {"id": "tau_ceti", "name": "Tau Ceti", "region": "sol", "x": 38.8, "y": 9.5, "type": "G8", "owner": "oort", "planets": 3, "life": 1, "real": "11.9 ly. A Sun-like star with several planets."},
+  {"id": "procyon", "name": "Procyon", "region": "sol", "x": 41.2, "y": 16.0, "type": "F5", "owner": "terran", "planets": 2, "real": "11.5 ly. Twice as bright as it looks big: an ageing star."},
+
+  {"id": "vessa", "name": "Vessa Gate", "region": "spur", "x": 10, "y": 18, "type": "K1", "owner": "oort", "planets": 1},
+  {"id": "krell_prime", "name": "Hivewell", "region": "spur", "x": 18, "y": 11, "type": "K5", "owner": "krellid", "planets": 3, "life": 1},
+  {"id": "tessaract", "name": "Six Sides", "region": "spur", "x": 24, "y": 20, "type": "G5", "owner": "krellid", "planets": 2},
+  {"id": "driftmere", "name": "Driftmere", "region": "spur", "x": 15, "y": 27, "type": "M2", "owner": "oort", "planets": 2},
+  {"id": "old_lantern", "name": "Old Lantern", "region": "spur", "x": 30, "y": 26, "type": "K0", "owner": "krellid", "planets": 2, "ruin": "forebears"},
+  {"id": "kessi", "name": "Kessi", "region": "spur", "x": 32, "y": 13, "type": "F8", "owner": "krellid", "planets": 2},
+  {"id": "cinder", "name": "Cinder Halo", "region": "spur", "x": 40, "y": 19, "type": "M0", "owner": "oort", "planets": 1},
+  {"id": "shardgate", "name": "Shardgate", "region": "spur", "x": 47, "y": 10, "type": "B9", "owner": "aethel", "planets": 1},
+  {"id": "greenway", "name": "Greenway", "region": "spur", "x": 48, "y": 26, "type": "G1", "owner": "sylvari", "planets": 2, "life": 1},
+
+  {"id": "prism", "name": "Prism Deep", "region": "perseus", "x": 12, "y": 16, "type": "B5", "owner": "aethel", "planets": 1},
+  {"id": "lumen", "name": "Lumenhall", "region": "perseus", "x": 20, "y": 24, "type": "A3", "owner": "aethel", "planets": 2, "observatory": true},
+  {"id": "veil", "name": "The Veil", "region": "perseus", "x": 28, "y": 12, "type": "A0", "owner": "aethel", "planets": 2},
+  {"id": "frostharbour", "name": "Frost Harbour", "region": "perseus", "x": 34, "y": 26, "type": "M3", "owner": "oort", "planets": 2},
+  {"id": "archive", "name": "Archive of Glass", "region": "perseus", "x": 42, "y": 18, "type": "F0", "owner": "aethel", "planets": 3, "ruin": "array_fault_ruin"},
+
+  {"id": "sylvan", "name": "Chorus Bloom", "region": "sagittarius", "x": 14, "y": 20, "type": "G2", "owner": "sylvari", "planets": 3, "life": 2},
+  {"id": "verdant", "name": "Verdance", "region": "sagittarius", "x": 22, "y": 12, "type": "G0", "owner": "sylvari", "planets": 2, "life": 1},
+  {"id": "ashroot", "name": "Ashroot", "region": "sagittarius", "x": 29, "y": 24, "type": "K3", "owner": "sylvari", "planets": 2, "life": 1},
+  {"id": "carina_eta", "name": "Carina Blaze", "region": "sagittarius", "x": 37, "y": 15, "type": "O9", "owner": "sylvari", "planets": 1},
+  {"id": "tollmark", "name": "Tollmark", "region": "sagittarius", "x": 45, "y": 22, "type": "K7", "owner": "vaurak", "planets": 1},
+
+  {"id": "clanhold", "name": "Clanhold", "region": "scutum", "x": 12, "y": 18, "type": "K4", "owner": "vaurak", "planets": 3},
+  {"id": "ironmaw", "name": "Ironmaw", "region": "scutum", "x": 20, "y": 10, "type": "M1", "owner": "vaurak", "planets": 2},
+  {"id": "embersea", "name": "Embersea", "region": "scutum", "x": 26, "y": 24, "type": "G4", "owner": "vaurak", "planets": 2, "life": 1},
+  {"id": "scorch", "name": "Scorchfield", "region": "scutum", "x": 34, "y": 14, "type": "F2", "owner": "pyre", "planets": 1},
+  {"id": "lastgate", "name": "Last Gate", "region": "scutum", "x": 44, "y": 20, "type": "K2", "owner": "vaurak", "planets": 1},
+
+  {"id": "coreward", "name": "Coreward Drift", "region": "core", "x": 14, "y": 18, "type": "K0", "owner": "pyre", "planets": 1},
+  {"id": "swarmnest", "name": "Swarm Nest", "region": "core", "x": 24, "y": 10, "type": "M0", "owner": "pyre", "planets": 2},
+  {"id": "kindling", "name": "The Kindling (Sgr A*)", "region": "core", "x": 34, "y": 20, "type": "BH", "owner": "pyre", "planets": 0, "kindling": true}
+ ],
+ "wormholes": [
+  {"a": "sol", "b": "vessa", "name": "Continuum Flux", "days": 2, "fuel": 1.0},
+  {"a": "shardgate", "b": "prism", "name": "Shard Wormhole", "days": 3, "fuel": 1.5},
+  {"a": "greenway", "b": "sylvan", "name": "Rootway", "days": 3, "fuel": 1.5},
+  {"a": "tollmark", "b": "clanhold", "name": "Clan Gate", "days": 3, "fuel": 1.5, "toll": true},
+  {"a": "lastgate", "b": "coreward", "name": "Core Gate", "days": 4, "fuel": 2.0, "needs_clue": "toll_way"}
+ ]
+}

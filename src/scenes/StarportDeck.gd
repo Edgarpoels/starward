@@ -163,6 +163,38 @@ func _text(text: String, colour: Color = UI.CREAM) -> Label:
 
 func _ops() -> void:
 	var s = GameState.ship
+	var st = GameState.story
+	_title("Operations — the flares")
+	if not st.flag("briefed"):
+		st.set_flag("briefed")
+	_text("Briefing: stars are flaring one after another, in a wave spreading from the Galactic Core. Science says it reaches Sol on day 900 — %d days from now. Find out why, and stop it. Every scan, contact and ruin goes in the Captain's Log." % int(st.days_left()), UI.CREAM)
+	var p: Dictionary = st.path_progress()
+	var cu: Dictionary = p["cure"]
+	var row: Array = [UI.button("Captain's Log", func():
+		var lines: Array = []
+		for c in st.data.get("clues", []):
+			lines.append(("★ %s — %s" % [c["title"], c["text"]]) if st.has_clue(c["id"]) else "·  (not found yet)")
+		TelemetryExplain.show_custom("Captain's Log — day %d" % int(st.day), "%d of 9 clues" % st.clues.size(), lines), 110)]
+	if cu["flares"] >= cu["flares_need"] and cu["samples"] >= cu["samples_need"] and cu["clues"] >= cu["clues_need"] and not st.flag("payload"):
+		var pb := UI.button("Build the damping payload (50,000 MU)", func():
+			if s.credits >= 50000.0:
+				s.credits -= 50000.0
+				st.set_flag("payload")
+				GameState.say("The damping payload is loaded. Take it to the Kindling at the Core.")
+			else:
+				GameState.say("Not enough MU yet.")
+			_refresh(), 230)
+		row.append(pb)
+	if st.has_clue("ark_rumour"):
+		var ab := UI.button("Fund Project Ark (250,000 MU)", func():
+			if s.credits >= 250000.0:
+				s.credits -= 250000.0
+				GameState.ctx = {"ending": "monopoly"}
+				GameState.goto("Ending")
+			else:
+				GameState.say("Project Ark needs 250,000 MU. You have %s." % TelemetryExplain.mu(s.credits)), 200)
+		row.append(ab)
+	panel_box.add_child(UI.row(row))
 	_title("Operations — contracts")
 	for id in s.contract_table:
 		var c: Dictionary = s.contract_table[id]
@@ -308,6 +340,11 @@ func _airlock() -> void:
 		GameState.goto("SpaceFlight"), 220)
 	b.disabled = s.fuel_t < 1.0
 	panel_box.add_child(b)
+	var j := UI.button("Open the star map (FTL jumps)", func():
+		s.start_trip()
+		GameState.goto("StarMap"), 220)
+	j.disabled = s.fuel_t < 1.0
+	panel_box.add_child(j)
 	if GameState.has_save(1):
 		panel_box.add_child(UI.button("Load last autosave", func(): GameState.load_game(1); GameState.goto("StarportDeck")))
 

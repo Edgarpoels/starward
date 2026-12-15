@@ -79,6 +79,11 @@ var rt := 0.0                   # time that runs even while paused (demo timing)
 var cv: CanvasItem = self       # where the drawing helpers draw (world or HUD layer)
 var world: Node2D               # both ships: zooms and pans
 var hud: Control                # bars, log and power panel: never zooms
+# Crew sprites (Blender renders, art/pipeline/build_crew_sprites.py): tintable layers,
+# 8 walk frames x 4 facings (down, right, up, left). Humanoid races share the body.
+const SPRITE_RACES := ["human", "sylvari", "vaurak", "aethel"]
+const RACE_SKIN := {"sylvari": Color(0.45, 0.72, 0.35), "vaurak": Color(0.72, 0.35, 0.28), "aethel": Color(0.75, 0.6, 1.0)}
+var spr: Dictionary = {}
 var zoom := 1.0
 var zoom_to := 1.0
 var focus := Vector2(320, 128)  # world point at the middle of the view
@@ -93,6 +98,7 @@ func _ready() -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	_load_sprites()
 	my_tex = enc.ship_tex
 	their_tex = enc.them_tex
 	world = Node2D.new()
@@ -126,7 +132,8 @@ func _ready() -> void:
 	sides[1]["power"] = {"SHIELDS": 0, "WEAPONS": 0, "ENGINES": 0, "O2": 0}
 	sides[1]["shield"] = float(enc.them["shield"]) if enc.them["up"] else 0.0
 	for m in s.crew:
-		_add_crew(String(m["name"]).split(" ")[0], 0, HOME.get(m["role"], "O2"), ROLE_COL.get(m["role"], UI.LOGO), "human")
+		var rc := String(m.get("race", "terran"))
+		_add_crew(String(m["name"]).split(" ")[0], 0, HOME.get(m["role"], "O2"), ROLE_COL.get(m["role"], UI.LOGO), "human" if rc == "terran" else rc)
 	var posts := ["BRIDGE", "WEAPONS", "SHIELDS", "ENGINES", "O2", "REACTOR", "WEAPONS", "SHIELDS"]
 	var race := String(c["race"])
 	for i in mini(int(c["crew"]), 8):
@@ -137,6 +144,47 @@ func _ready() -> void:
 	_say("Locked in orbit round each other, %d m apart — neither ship can flee. Click one of their rooms to aim." % int(enc.me["p"].distance_to(enc.them["p"])))
 	_say("Click a crew member (or press 1–5), then a room. Mouse wheel or Z zooms in. Space pauses.")
 	_build_keys()
+
+func _load_sprites() -> void:
+	for n in ["uniform", "skin", "fixed", "hair0", "hair1", "hair3"]:
+		var path := "res://assets/crew/%s.png" % n
+		if ResourceLoader.exists(path):
+			spr[n] = load(path)
+
+func _draw_sprite(p: Vector2, fw: Vector2, m: Dictionary, r: float, walking: bool, ph: float) -> bool:
+	if not spr.has("uniform"):
+		return false
+	var row := 0
+	if absf(fw.x) > absf(fw.y):
+		row = 1 if fw.x > 0.0 else 3
+	else:
+		row = 0 if fw.y > 0.0 else 2
+	var fr := int(floor(fposmod(ph, TAU) / TAU * 8.0)) % 8 if walking else 0
+	var fs: float = spr["uniform"].get_height() / 4.0
+	var src := Rect2(fr * fs, row * fs, fs, fs)
+	var sz := r * 4.6
+	var dst := Rect2(p - Vector2(sz * 0.5, sz * 0.62), Vector2(sz, sz))
+	var race: String = m["race"]
+	var skin: Color = RACE_SKIN.get(race, m["skin"])
+	cv.draw_texture_rect_region(spr["uniform"], dst, src, m["col"])
+	cv.draw_texture_rect_region(spr["skin"], dst, src, skin)
+	cv.draw_texture_rect_region(spr["fixed"], dst, src, Color.WHITE)
+	var style := int(m["style"])
+	var hair: Color = m["hair"]
+	if race == "sylvari":
+		style = 0
+		hair = Color(0.3, 0.6, 0.2)
+	elif race in ["vaurak", "aethel"]:
+		style = 2
+	if style != 2 and spr.has("hair%d" % style):
+		cv.draw_texture_rect_region(spr["hair%d" % style], dst, src, hair)
+	if race == "vaurak":                                    # horns
+		var hc := dst.position + Vector2(sz * 0.5, sz * 0.2)
+		cv.draw_line(hc + Vector2(-r * 0.35, 0), hc + Vector2(-r * 0.6, -r * 0.5), Color(0.9, 0.85, 0.7), maxf(1.0, r * 0.15))
+		cv.draw_line(hc + Vector2(r * 0.35, 0), hc + Vector2(r * 0.6, -r * 0.5), Color(0.9, 0.85, 0.7), maxf(1.0, r * 0.15))
+	elif race == "aethel":                                  # inner glow
+		cv.draw_circle(dst.position + Vector2(sz * 0.5, sz * 0.24), r * 0.5, Color(0.9, 0.8, 1.0, 0.25 + 0.1 * sin(ph * 0.4)))
+	return true
 
 func _add_crew(nm: String, team: int, rn: String, col: Color, race: String) -> void:
 	var k := crew.size()
@@ -1274,6 +1322,8 @@ func _draw_person(p: Vector2, fw: Vector2, m: Dictionary, r: float, walking: boo
 	var col: Color = m["col"]
 	var sd := Vector2(-fw.y, fw.x)
 	var step := sin(ph) * r * 0.5 if walking else 0.0
+	if race in SPRITE_RACES and _draw_sprite(p, fw, m, r, walking, ph):
+		return
 	match race:
 		"krellid":
 			for k in 3:                             # six legs scuttling

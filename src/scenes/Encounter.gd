@@ -21,6 +21,7 @@ const PACE := 1.8              # the fight runs faster than real time
 const GRAPPLE_M := 70.0         # close enough to grapple and board
 const GRAPPLE_V := 8.0          # ... and moving together slower than this
 const CloseCombat = preload("res://src/scenes/CloseCombat.gd")
+const TalkPanel = preload("res://src/scenes/TalkPanel.gd")
 
 ## What each race says when hailed: speaker, three talk lines, leave, angry.
 const RACE_LINES := {
@@ -66,6 +67,10 @@ var paused := false
 var hail_box: HBoxContainer
 var info: Label
 var demo_step := 0
+var talk: Control               # the comms panel, while talking
+var silent := false             # a ship that will not answer: it closes in, then attacks
+var hail_in := -1.0             # seconds until their hail comes in
+var warned := false
 
 func _ready() -> void:
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
@@ -88,15 +93,38 @@ func _ready() -> void:
 	them["shield"] = float(c["shield_mj"])
 	them["missiles"] = int(c["missiles"])
 	trust = float(c["trust"])
-	hostile = not bool(c["talks"])
+	hostile = false
+	silent = not bool(c["talks"])
 	var s = GameState.ship
 	me["shield"] = s.shield_mj()
 	info = UI.label("", UI.CREAM, 8)
 	info.position = Vector2(470, 14)
 	add_child(info)
-	_say("Contact! An unknown ship on the scanner.")
-	if not bool(c["talks"]):
-		_say("It turns towards you. No reply on any channel.")
+	_say("Sensors: contact at %d m, closing at %d m/s." % [int(me["p"].distance_to(them["p"])), int((them["v"] - me["v"]).length())])
+	if silent:
+		_say("No transponder. It does not answer our hail.")
+	else:
+		hail_in = 1.6
+	_keys()
+
+func _open_talk() -> void:
+	if talk or outcome != "":
+		return
+	talk = TalkPanel.new()
+	talk.setup(self, String(c.get("race", "sol")))
+	add_child(talk)
+	_keys()
+
+func _parted() -> void:
+	outcome = "parted"
+	_say("They go on their way.")
+	_keys()
+
+func pyre_stunned() -> void:
+	outcome = "left"
+	hostile = false
+	them["up"] = false
+	_say("The Swarm ship drifts away, stunned by your counter-pulse.")
 	_keys()
 
 # --- console ---------------------------------------------------------------
@@ -119,7 +147,7 @@ func _keys() -> void:
 	var done := outcome != ""
 	keys_box = UI.row([
 		_key("SCAN", scanned, _scan, 50, not done),
-		_key("HAIL", false, _hail_menu, 46, not done and bool(c["talks"]) and not hostile),
+		_key("HAIL", false, _hail_menu, 46, not done and talk == null and (not hostile or c.get("race", "") == "pyre")),
 		_key("SHIELDS " + ("UP" if me["up"] else "DOWN"), me["up"], _toggle_shields, 92, not done and s.shield_mj() > 0.0),
 		_key("ARMED" if me["armed"] else "ARM", me["armed"], _toggle_arm, 54, not done and (s.laser_mw() > 0.0 or s.missiles > 0)),
 		_key("LASER", false, _fire_laser, 54, not done and me["armed"] and s.laser_mw() > 0.0),
@@ -149,16 +177,10 @@ func _keys() -> void:
 	helps_box = helps
 
 func _hail_menu() -> void:
-	if hail_box:
+	if silent and c.get("race", "") != "pyre":
+		_say("Comms: hailing on all channels... no reply.")
 		return
-	hail_box = UI.row([
-		UI.label("Say:", UI.PALE, 9),
-		UI.button("Friendly", func(): _hail("friendly")),
-		UI.button("Firm", func(): _hail("firm")),
-		UI.button("Hostile", func(): _hail("hostile")),
-	])
-	hail_box.position = Vector2(14, 256)
-	add_child(hail_box)
+	_open_talk()
 
 func _hail(tone: String) -> void:
 	hails += 1
@@ -341,6 +363,18 @@ func _leave() -> void:
 		GameState.say("Towed back to Earth for repairs. The tow has been charged.")
 		GameState.goto("StarportDeck")
 		return
+	if outcome == "won" and GameState.ctx.get("ending", "") == "breakthrough":
+		GameState.ctx = {"ending": "breakthrough"}
+		GameState.goto("Ending")
+		return
+	if outcome == "won" and c.get("race", "") == "vaurak" and GameState.ctx.get("contact_key", "") == "gate":
+		GameState.story.stand("vaurak", 25.0)      # the Clan respects strength
+		GameState.say("The Clan respects a winner. The gate is open to you.")
+	elif outcome in ["parted", "left"] and GameState.ctx.get("contact_key", "") == "gate":
+		GameState.story.stand("vaurak", 20.0)
+	if GameState.ship.star != "sol":
+		GameState.goto("StarMap")
+		return
 	var met: Array = GameState.ctx.get("met", [])
 	met.append(GameState.ctx.get("contact_key", ""))
 	GameState.ctx["met"] = met
@@ -377,10 +411,18 @@ func _process(delta: float) -> void:
 				get_tree().quit()
 		queue_redraw()
 		return
-	if paused:
+	if paused or talk:
 		queue_redraw()
 		return
 	delta *= PACE
+	if hail_in > 0.0:
+		hail_in -= delta
+		if hail_in <= 0.0 and outcome == "" and not hostile:
+			_say("Comms: INCOMING HAIL!")
+			_open_talk()
+	if silent and not hostile and outcome == "" and (t > 7.0 or me["p"].distance_to(them["p"]) < 330.0):
+		_say("Sensors: their shields are up and weapons charging — they are attacking!")
+		_go_hostile()
 	t += delta
 	var s = GameState.ship
 	if "--fightdemo" in OS.get_cmdline_user_args():
@@ -694,7 +736,10 @@ func _demo() -> void:
 		1:
 			if t > 4.0: demo_step = 2; _hail_menu()
 		2:
-			if t > 5.5: demo_step = 3; _hail("friendly")
+			if t > 5.5:
+				demo_step = 3
+				if talk: talk._close()
+				_hail("friendly")
 		3:
 			if t > 8.5: demo_step = 4; _toggle_shields()
 		4:
@@ -725,6 +770,9 @@ func _demo() -> void:
 func smoke_test() -> void:
 	_scan()
 	_hail_menu()
+	if talk:
+		talk.smoke_test()
+		talk._close()
 	_hail("friendly")
 	_toggle_shields()
 	_toggle_arm()

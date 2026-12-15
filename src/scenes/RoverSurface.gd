@@ -33,6 +33,9 @@ var hud: Label
 var dialog: PanelContainer
 var dialog_box: VBoxContainer
 var nearest_r := 999.0
+var find_pos := Vector2(-999, -999)     # Forebear ruin or living colony, if this world has one
+var find_kind := ""
+var find_done := false
 
 func _ready() -> void:
 	b = GameState.galaxy.body(GameState.ship.location)
@@ -40,7 +43,7 @@ func _ready() -> void:
 	if site.x < 0.0:
 		site = Vector2(0.5, 0.5)
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-	var gp := "res://assets/surface/%s_ground.jpg" % b["id"]
+	var gp := "res://assets/surface/%s_ground.jpg" % b.get("tex", b["id"])
 	ground = load(gp) if ResourceLoader.exists(gp) else load("res://assets/surface/moon_ground.jpg")
 	rover_tex = load("res://assets/surface/rover_top.png")
 	lander_tex = load("res://assets/surface/lander_top.png")
@@ -52,6 +55,17 @@ func _ready() -> void:
 	gt.gradient = gr
 	glow_tex = gt
 	deposits = GameState.galaxy.site_deposits(b["id"], site, 640.0, 334.0)
+	if b.has("ruin"):
+		find_kind = "ruin"
+	elif b.get("life", false):
+		find_kind = "life"
+	if find_kind != "":
+		var fr := RandomNumberGenerator.new()
+		fr.seed = hash(b["id"])
+		find_pos = Vector2(fr.randf_range(90, 560), fr.randf_range(60, 260))
+		if find_pos.distance_to(lander_pos) < 90.0:
+			find_pos.x = 560.0 if find_pos.x > lander_pos.x else 90.0
+		GameState.say("Sensors: %s on the surface!" % ("regular structures — ruins?" if find_kind == "ruin" else "movement and warmth — something alive?"))
 	hud = UI.label("", UI.CREAM, 9)
 	hud.position = Vector2(14, 304)
 	add_child(hud)
@@ -154,11 +168,39 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event.keycode in [KEY_E, KEY_ENTER]:
 		_interact()
 
+func _find() -> void:
+	find_done = true
+	var st = GameState.story
+	var s = GameState.ship
+	if find_kind == "life":
+		if not b["id"] in st.samples:
+			st.samples.append(b["id"])
+		s.xp_for("Medicine", 30.0)
+		s.xp_for("Science", 20.0)
+		GameState.say("The Doctor seals a sample of living cells (%d samples). They are already adapting to the flares' radiation." % st.samples.size())
+	else:
+		s.xp_for("Science", 40.0)
+		match String(b["ruin"]):
+			"forebears":
+				if st.add_clue("forebears"):
+					GameState.say("★ New clue: Forebear ruins! Carvings of a ring of machines round a dark star, breathing fire into old suns.")
+				else:
+					GameState.say("More Forebear carvings: the same ring of machines.")
+			"array_fault_ruin":
+				st.set_flag("fault_ruin")
+				if st.has_clue("forebears") and st.add_clue("array_fault"):
+					GameState.say("★ New clue: an aiming dial on the ruin's wall, set 0.3° off its mark. The Kindling's aim has drifted!")
+				else:
+					GameState.say("A Forebear aiming dial, set 0.3° off its mark. What does it aim? (Learn about the Forebears first.)")
+
 func _interact() -> void:
 	if mining >= 0:
 		return
 	if tv.distance_to(lander_pos) < 22.0:
 		_launch_dialog()
+		return
+	if find_kind != "" and not find_done and tv.distance_to(find_pos) < 26.0:
+		_find()
 		return
 	for i in deposits.size():
 		var d: Dictionary = deposits[i]
@@ -235,8 +277,30 @@ func _draw() -> void:
 		var a := 0.05 + 0.18 * float(i) / tracks.size()
 		draw_circle(tr["p"] + n, 1.6, Color(0, 0, 0, a))
 		draw_circle(tr["p"] - n, 1.6, Color(0, 0, 0, a))
-	# blue thermal glow around revealed deposits (brighter = more tonnes)
 	var font := get_theme_default_font()
+	if find_kind == "ruin":
+		# a broken ring of Forebear pillars round a dark disc
+		draw_circle(find_pos + Vector2(2, 3), 24.0, Color(0, 0, 0, 0.3))
+		draw_circle(find_pos, 13.0, Color(0.08, 0.07, 0.1))
+		draw_arc(find_pos, 13.0, 0, TAU, 32, Color(1.0, 0.6, 0.25, 0.4 + 0.3 * sin(t * 2.0)), 1.5)
+		for k in 9:
+			var an := k * TAU / 9.0
+			var pp := find_pos + Vector2(cos(an), sin(an) * 0.8) * 21.0
+			var h := 6.0 if k % 3 else 2.5
+			draw_rect(Rect2(pp - Vector2(2.5, h), Vector2(5, h + 2)), Color(0.62, 0.6, 0.55))
+			draw_rect(Rect2(pp - Vector2(2.5, h), Vector2(5, 1.5)), Color(0.82, 0.8, 0.74))
+		if not find_done:
+			draw_string(font, find_pos + Vector2(-40, -30), "Forebear ruins — drive in, E", HORIZONTAL_ALIGNMENT_CENTER, 80, 7, UI.GOLD)
+	elif find_kind == "life":
+		for k in 14:
+			var an := k * 2.4
+			var pp := find_pos + Vector2(cos(an), sin(an)) * (4.0 + k * 1.3)
+			var g := 0.5 + 0.5 * sin(t * 3.0 + k)
+			draw_circle(pp, 3.5 - k * 0.12, Color(0.3, 0.75 + g * 0.2, 0.55, 0.85))
+			draw_circle(pp, 1.2, Color(0.8, 1.0, 0.7, g))
+		if not find_done:
+			draw_string(font, find_pos + Vector2(-40, -26), "Living colony — drive in, E", HORIZONTAL_ALIGNMENT_CENTER, 80, 7, UI.GOLD)
+	# blue thermal glow around revealed deposits (brighter = more tonnes)
 	for d in deposits:
 		if d["revealed"]:
 			var md: Dictionary = GameState.galaxy.minerals[d["id"]]

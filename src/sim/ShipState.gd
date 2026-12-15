@@ -32,6 +32,7 @@ var trips: int = 0
 var missiles: int = 0
 
 var captain: String = "Captain"
+var star: String = "sol"           # which star system the ship is in
 var race_table: Dictionary = {}
 var module_table: Dictionary = {}
 var contract_table: Dictionary = {}
@@ -383,12 +384,13 @@ func rescue_tow() -> void:
 		loan += TOW_COST - maxf(credits, 0.0)
 		credits = 0.0
 	fuel_t = maxf(fuel_t, 5.0)
+	star = "sol"
 	location = "earth"
 
 # --- Save -------------------------------------------------------------------
 
 const SAVE_KEYS := ["credits", "fuel_t", "hull", "modules", "cargo", "crew", "location",
-		"logged", "active", "done", "loan", "trips", "missiles", "captain"]
+		"logged", "active", "done", "loan", "trips", "missiles", "captain", "star"]
 
 func to_dict() -> Dictionary:
 	var d := {}
