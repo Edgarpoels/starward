@@ -65,3 +65,23 @@ make is listed here so it can be changed in the morning.
 ### Testing
 - The autoplay bot (`-- --autoplay`) skips the landing and mining mini-games (it drives the rover
   straight to ruins and life) and saves to a separate test slot, never the real save.
+
+## Playtest results (autoplay bot, 13 full runs)
+- Final run: Title → crew → intro → Sol → Continuum Flux → Krellid, Aethel, Sylvari, Vaurak
+  regions → Clan Gate → Core Gate → the Kindling → resonance stun → board the flagship →
+  **Breakthrough ending on day 112 of 450**, 8 of 9 clues, hull 100%.
+- Bugs found and fixed by playing: unarmed ship lost to drones; no money outside Sol; bot loops;
+  language learned far too fast (63% after one talk); Core Gate unreachable (needed the Clan road);
+  regions not connected at starting range; flagship impossible (800 MJ hull, 14 crew); flagship
+  still firing inside close combat while stunned; won boarding fights never continued (test
+  pilot only); intro could read past its last slide; crash flying in Sol after the star map.
+- Not yet proved by the bot (it doesn't trade or mine): **Cure** (payload costs 50,000 MU — the bot
+  had about 19,000 by day 112), **Coalition** (5 languages; the bot reached about 50% in its
+  best), **Monopoly** (250,000 MU looks too high: the bot earned about 170 MU a day).
+  These three need a human play-test and probably cheaper targets.
+- The bot plays about 4× faster than a person, so a human career is roughly 300–450 days: the
+  450-day clock should feel tight but fair.
+
+## Videos and stills (docs/)
+intro.mp4, alien-talk.mp4, star-map.mp4, boarding-fight-inside.mp4, crew-create.png,
+alien-talk.png, star-map.png
