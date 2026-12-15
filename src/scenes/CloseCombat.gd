@@ -684,11 +684,12 @@ func _side_step(side: int, delta: float) -> void:
 				sd["power"][sy] = int(sd["power"][sy]) - 1
 				break
 	# shields recharge in MW (= MJ per second)
-	var base_mw: float = GameState.ship.shield_mw() if side == 0 else float(c["shield_mw"])
+	var stunned: bool = side == 1 and enc != null and float(enc.stun_t) > 0.0
+	var base_mw: float = GameState.ship.shield_mw() if side == 0 else (0.0 if stunned else float(c["shield_mw"]))
 	var smax := _shield_max(side)
 	sd["shield"] = minf(smax, float(sd["shield"]) + base_mw * _eff(side, "SHIELDS") / 2.0 * (1.25 if _manned(side, "SHIELDS") else 1.0) * delta)
 	# weapons charge, then fire at the target room
-	if _eff(side, "WEAPONS") > 0 and _shot_mj(side) > 0.0:
+	if _eff(side, "WEAPONS") > 0 and _shot_mj(side) > 0.0 and not stunned:
 		sd["charge"] = minf(1.0, float(sd["charge"]) + _eff(side, "WEAPONS") * 0.25 / _shot_cd(side) * (1.2 if _manned(side, "WEAPONS") else 1.0) * delta)
 		if float(sd["charge"]) >= 1.0 and sd["target"] != "":
 			sd["charge"] = 0.0

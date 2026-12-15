@@ -428,6 +428,12 @@ func _process(delta: float) -> void:
 			if end_t > 4.0:
 				print("FIGHT ", outcome, " hull ", int(GameState.ship.hull), " their hull ", int(them["hull"]), " log ", log_lines, " cc ", cc.log_lines)
 				get_tree().quit()
+		if autopilot:
+			if outcome != "":
+				_auto(delta)
+			elif cc_t > 400.0:
+				print("AUTO close combat stalled: their crew %d, hull %d" % [cc._alive(1), int(them["hull"])])
+				outcome = "fled"
 		queue_redraw()
 		return
 	if paused or talk:
