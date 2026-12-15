@@ -1,0 +1,1413 @@
+extends Control
+## Close combat, FTL-style. Two ships locked in orbit round each other (neither
+## can flee), seen from above as
+## cutaways: tiled decks, walls, doors, consoles and crew who walk room to room.
+## Share the reactor between shields, weapons, engines and oxygen; move crew
+## between rooms to man stations, fight fires and repair; vent rooms to space;
+## pick an enemy room for your guns; board them. Space pauses (orders still work).
+## Knock out enough and they surrender.
+
+const UI = preload("res://src/scenes/ui_kit.gd")
+
+const ROOMS := ["BRIDGE", "WEAPONS", "SHIELDS", "O2", "ENGINES", "REACTOR"]
+const SYS := ["SHIELDS", "WEAPONS", "ENGINES", "O2"]       # systems that take power
+const MW_PER_BAR := 5.0
+const ROOM_HP := 3
+const MY_BARS := 8
+const WALK := 3.0                                          # tiles per second
+const RACE_COL := {"sol": Color(0.9, 0.5, 0.35), "terran": Color(0.75, 0.85, 1.0), "krellid": Color(1.0, 0.7, 0.2),
+	"sylvari": Color(0.5, 1.0, 0.45), "vaurak": Color(0.9, 0.35, 0.3), "aethel": Color(0.7, 0.6, 1.0),
+	"oort": Color(0.7, 0.9, 1.0), "pyre": Color(1.0, 0.5, 0.1)}
+const HOME := {"Navigation": "BRIDGE", "Communications": "WEAPONS", "Science": "SHIELDS", "Medicine": "MEDBAY", "Engineering": "ENGINES"}
+const NAMES := {"BRIDGE": "COCKPIT", "BAY": "LOADING BAY", "QUARTERS": "BUNKS"}
+const SHORT := {"BRIDGE": "BRG", "WEAPONS": "WPN", "SHIELDS": "SHD", "O2": "O2", "ENGINES": "ENG", "REACTOR": "RCT"}
+const ROLE_COL := {"Navigation": Color(0.95, 0.78, 0.3), "Communications": Color(0.7, 0.55, 0.95), "Science": Color(0.35, 0.75, 0.95),
+	"Medicine": Color(0.45, 0.85, 0.5), "Engineering": Color(0.95, 0.55, 0.25)}
+# deck plans, drawn nose-right; [x, y, w, h] in tiles; doors join two tiles
+const DECKS := {
+	# your ship: engines are the hub in the middle, loading bay at the front, cockpit top right
+	"S": {"W": 16, "H": 8, "halls": [[0, 4, 6, 1], [9, 4, 3, 1]],
+		"rooms": {"LAB": [0, 1, 3, 3], "REACTOR": [3, 1, 3, 3], "QUARTERS": [6, 0, 3, 3], "WEAPONS": [9, 1, 3, 3], "BRIDGE": [12, 0, 3, 3],
+			"MEDBAY": [0, 5, 3, 3], "O2": [3, 5, 3, 2], "ENGINES": [6, 3, 3, 3], "COMMS": [6, 6, 3, 2], "SHIELDS": [9, 5, 3, 3], "BAY": [12, 3, 4, 4]},
+		"doors": [[1, 3, 1, 4], [2, 2, 3, 2], [4, 3, 4, 4], [1, 5, 1, 4], [2, 5, 3, 5], [4, 5, 4, 4], [5, 4, 6, 4], [7, 2, 7, 3],
+			[7, 5, 7, 6], [8, 4, 9, 4], [10, 3, 10, 4], [10, 5, 10, 4], [11, 1, 12, 1], [11, 4, 12, 4], [13, 2, 13, 3], [11, 6, 12, 6]]},
+	"A": {"W": 15, "H": 8, "halls": [[3, 3, 10, 2]],
+		"rooms": {"ENGINES": [0, 2, 3, 4], "REACTOR": [3, 1, 3, 2], "O2": [3, 5, 3, 2], "SHIELDS": [7, 1, 3, 2], "WEAPONS": [7, 5, 3, 2], "BRIDGE": [13, 3, 2, 2]},
+		"doors": [[2, 3, 3, 3], [2, 4, 3, 4], [4, 2, 4, 3], [4, 5, 4, 4], [8, 2, 8, 3], [8, 5, 8, 4], [12, 3, 13, 3], [12, 4, 13, 4]]},
+	"B": {"W": 12, "H": 8, "halls": [[2, 4, 8, 1]],
+		"rooms": {"ENGINES": [0, 3, 2, 3], "REACTOR": [3, 1, 2, 3], "O2": [3, 5, 2, 3], "WEAPONS": [6, 1, 2, 3], "SHIELDS": [6, 5, 2, 3], "BRIDGE": [10, 3, 2, 3]},
+		"doors": [[1, 4, 2, 4], [3, 3, 3, 4], [3, 5, 3, 4], [6, 3, 6, 4], [6, 5, 6, 4], [9, 4, 10, 4]]},
+	"C": {"W": 8, "H": 6, "halls": [],
+		"rooms": {"ENGINES": [0, 1, 2, 4], "REACTOR": [2, 0, 2, 3], "O2": [2, 3, 2, 3], "SHIELDS": [4, 0, 2, 3], "WEAPONS": [4, 3, 2, 3], "BRIDGE": [6, 1, 2, 4]},
+		"doors": [[1, 1, 2, 1], [1, 4, 2, 4], [3, 2, 3, 3], [3, 1, 4, 1], [3, 4, 4, 4], [5, 2, 5, 3], [5, 1, 6, 1], [5, 4, 6, 4]]},
+}
+const RACE_DECK := {"sol": "A", "terran": "A", "vaurak": "A", "aethel": "B", "oort": "B", "krellid": "C", "sylvari": "C", "pyre": "C"}
+const AREA := [Rect2(62, 40, 340, 178), Rect2(408, 40, 226, 176)]
+const PANEL := Rect2(404, 24, 232, 206)
+const FLOOR := Color(0.36, 0.4, 0.45)
+const HALL_FLOOR := Color(0.27, 0.3, 0.34)
+const WALL := Color(0.06, 0.07, 0.09)
+const DOOR := Color(0.9, 0.78, 0.3)
+const DIRS := [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]
+
+var enc                         # the Encounter that started the fight
+var c: Dictionary
+var t := 0.0
+var paused := false
+var done := ""
+var rng := RandomNumberGenerator.new()
+var sides: Array = []           # 0 = you, 1 = them
+var lay: Array = []             # deck plan per side (tiles, doors, paths, pixels)
+var crew: Array = []            # {name, team, ship, room, hp, tile, pos, path, dest, to_ship, to_room, move, fly}
+var sel := -1                   # selected crew index (yours)
+var sel_room := ""              # your room picked for venting
+var log_lines: Array = []
+var booms: Array = []           # {p, life}
+var shots: Array = []           # {a, b, life, mine, missile}
+var keys_box: HBoxContainer
+var crew_box: VBoxContainer
+var offer := false              # surrender offer on screen
+var offered := false
+var ai_t := 0.0
+var boarded := false
+var miss_cd := 0.0
+var my_tex: Texture2D
+var their_tex: Texture2D
+var demo_step := 0
+var rt := 0.0                   # time that runs even while paused (demo timing)
+
+func setup(e) -> void:
+	enc = e
+	c = e.c
+	rng.seed = 11
+
+func _ready() -> void:
+	set_anchors_preset(Control.PRESET_FULL_RECT)
+	mouse_filter = Control.MOUSE_FILTER_STOP
+	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	my_tex = enc.ship_tex
+	their_tex = enc.them_tex
+	lay.append(_make_deck("S", 0))
+	lay.append(_make_deck(RACE_DECK.get(String(c["race"]), "A"), 1))
+	var s = GameState.ship
+	for i in 2:
+		var rooms := {}
+		for rn in lay[i]["rooms"]:
+			rooms[rn] = {"hp": ROOM_HP, "o2": 100.0, "fire": 0.0, "breach": false, "vent": false, "fix": 0.0, "burn": 0.0,
+				"rect": _room_px(i, rn), "hole": Vector2i.ZERO}
+		sides.append({"rooms": rooms, "power": {}, "bars": 0, "shield": 0.0, "charge": 0.0, "target": ""})
+	sides[0]["bars"] = MY_BARS
+	sides[0]["power"] = {"SHIELDS": 2, "WEAPONS": 3, "ENGINES": 2, "O2": 1}
+	sides[0]["shield"] = float(enc.me["shield"])
+	sides[1]["bars"] = int(c["reactor"])
+	sides[1]["power"] = {"SHIELDS": 0, "WEAPONS": 0, "ENGINES": 0, "O2": 0}
+	sides[1]["shield"] = float(enc.them["shield"]) if enc.them["up"] else 0.0
+	for m in s.crew:
+		_add_crew(String(m["name"]).split(" ")[0], 0, HOME.get(m["role"], "O2"), ROLE_COL.get(m["role"], UI.LOGO), "human")
+	var posts := ["BRIDGE", "WEAPONS", "SHIELDS", "ENGINES", "O2", "REACTOR", "WEAPONS", "SHIELDS"]
+	var race := String(c["race"])
+	for i in mini(int(c["crew"]), 8):
+		_add_crew("%s %d" % [race.capitalize(), i + 1], 1, posts[i], RACE_COL.get(race, UI.DANGER),
+			"human" if race in ["sol", "terran"] else race)
+	_ai_power()
+	sides[1]["target"] = "WEAPONS"
+	_say("Locked in orbit round each other, %d m apart — neither ship can flee. Click one of their rooms to aim." % int(enc.me["p"].distance_to(enc.them["p"])))
+	_say("Click a crew member (or press 1–5), then click a room to send them there. Space pauses.")
+	_build_keys()
+
+func _add_crew(nm: String, team: int, rn: String, col: Color, race: String) -> void:
+	var k := crew.size()
+	var skins := [Color(0.95, 0.78, 0.62), Color(0.78, 0.56, 0.4), Color(0.55, 0.36, 0.24), Color(0.4, 0.26, 0.17), Color(0.88, 0.68, 0.52)]
+	var hairs := [Color(0.15, 0.1, 0.06), Color(0.55, 0.3, 0.12), Color(0.85, 0.7, 0.35), Color(0.08, 0.08, 0.1), Color(0.6, 0.6, 0.62)]
+	var m := {"skin": skins[(k * 3) % 5], "hair": hairs[(k * 2 + 1) % 5], "style": k % 4, "name": nm, "team": team, "ship": team, "room": rn, "hp": 100.0, "move": 0.0, "fly": 0.0,
+		"path": [], "col": col, "race": race, "act": "", "face": Vector2(1 if team == 0 else -1, 0), "to_ship": team, "to_room": rn}
+	crew.append(m)
+	var tl := _pick_tile(team, rn, crew.size() - 1)
+	m["tile"] = tl
+	m["dest"] = tl
+	m["pos"] = Vector2(tl)
+
+# --- deck plans ---------------------------------------------------------------
+
+func _make_deck(key: String, side: int) -> Dictionary:
+	var d: Dictionary = DECKS[key]
+	var W: int = d["W"]
+	var H: int = d["H"]
+	var flip := side == 1                       # their nose points left, at you
+	var fx := func(x: int) -> int: return W - 1 - x if flip else x
+	var area: Rect2 = AREA[side]
+	var T: float = floorf(minf(255.0 / W, 136.0 / H)) if side == 0 else clampf(floorf(minf(180.0 / W, 110.0 / H)), 10.0, 17.0)
+	var o := area.get_center() - Vector2(W, H) * T * 0.5
+	o = Vector2(roundf(o.x), roundf(o.y))
+	var L := {"W": W, "H": H, "T": T, "o": o, "rooms": {}, "halls": [], "walk": {}, "adj": {}, "doors": [], "nb": {}, "console": {}, "cdir": {}, "tiles": {}}
+	for rn in d["rooms"]:
+		var a: Array = d["rooms"][rn]
+		var x0: int = (W - a[0] - a[2]) if flip else a[0]
+		var r := Rect2i(x0, a[1], a[2], a[3])
+		L["rooms"][rn] = r
+		var tl := []
+		for y in range(r.position.y, r.end.y):
+			for x in range(r.position.x, r.end.x):
+				L["walk"][Vector2i(x, y)] = rn
+				tl.append(Vector2i(x, y))
+		L["tiles"][rn] = tl
+	for a in d["halls"]:
+		var x0: int = (W - a[0] - a[2]) if flip else a[0]
+		var r := Rect2i(x0, a[1], a[2], a[3])
+		L["halls"].append(r)
+		for y in range(r.position.y, r.end.y):
+			for x in range(r.position.x, r.end.x):
+				L["walk"][Vector2i(x, y)] = "HALL"
+	for a in d["doors"]:
+		L["doors"].append([Vector2i(fx.call(a[0]), a[1]), Vector2i(fx.call(a[2]), a[3])])
+	# who can step where: same room (or hall), or through a door
+	for tl in L["walk"]:
+		var nbrs := []
+		for dv in DIRS:
+			var n: Vector2i = tl + dv
+			if L["walk"].has(n) and L["walk"][n] == L["walk"][tl]:
+				nbrs.append(n)
+		L["adj"][tl] = nbrs
+	for dr in L["doors"]:
+		L["adj"][dr[0]].append(dr[1])
+		L["adj"][dr[1]].append(dr[0])
+	# rooms that share a wall (fire spreads through walls)
+	for rn in L["rooms"]:
+		var nb := []
+		for tl in L["tiles"][rn]:
+			for dv in DIRS:
+				var o2: String = L["walk"].get(tl + dv, "")
+				if o2 != "" and o2 != "HALL" and o2 != rn and not o2 in nb:
+					nb.append(o2)
+		L["nb"][rn] = nb
+	# each station's console sits on the wall farthest from the doors
+	for rn in L["rooms"]:
+		var best: Vector2i = L["tiles"][rn][0]
+		var best_d := -1.0
+		for tl in L["tiles"][rn]:
+			var dmin := 99.0
+			for dr in L["doors"]:
+				for e in dr:
+					if L["walk"].get(e, "") == rn:
+						dmin = minf(dmin, Vector2(tl - e).length())
+			if dmin > best_d:
+				best_d = dmin
+				best = tl
+		L["console"][rn] = best
+		var cd := Vector2i(0, -1)
+		for dv in [Vector2i(0, -1), Vector2i(0, 1), Vector2i(1 if not flip else -1, 0), Vector2i(-1 if not flip else 1, 0)]:
+			if L["walk"].get(best + dv, "") != rn:
+				cd = dv
+				break
+		L["cdir"][rn] = cd
+	return L
+
+func _room_px(side: int, rn: String) -> Rect2:
+	var L: Dictionary = lay[side]
+	var r: Rect2i = L["rooms"][rn]
+	return Rect2(L["o"] + Vector2(r.position) * L["T"], Vector2(r.size) * L["T"])
+
+func _px(side: int, tp: Vector2) -> Vector2:
+	var L: Dictionary = lay[side]
+	return L["o"] + (tp + Vector2(0.5, 0.5)) * float(L["T"])
+
+func _deck_rect(side: int) -> Rect2:
+	var L: Dictionary = lay[side]
+	return Rect2(L["o"], Vector2(L["W"], L["H"]) * float(L["T"]))
+
+func _taken(side: int, i: int) -> Dictionary:
+	var out := {}
+	for j in crew.size():
+		var o: Dictionary = crew[j]
+		if j == i or o["hp"] <= 0.0:
+			continue
+		if float(o["move"]) > 0.0:
+			if int(o["to_ship"]) == side:
+				out[o["dest"]] = true
+		elif int(o["ship"]) == side:
+			out[o["tile"]] = true
+	return out
+
+func _pick_tile(side: int, rn: String, i: int) -> Vector2i:
+	var L: Dictionary = lay[side]
+	var taken := _taken(side, i)
+	var m: Dictionary = crew[i]
+	var con: Vector2i = L["console"][rn]
+	if int(m["team"]) == side and not taken.has(con):
+		return con                              # crew on their own ship go to the console
+	for tl in L["tiles"][rn]:
+		if not taken.has(tl):
+			return tl
+	return L["tiles"][rn][rng.randi() % L["tiles"][rn].size()]
+
+func _path(side: int, a: Vector2i, goal: Vector2i) -> Array:
+	if a == goal:
+		return []
+	var adj: Dictionary = lay[side]["adj"]
+	var prev := {a: a}
+	var q := [a]
+	var qi := 0
+	while qi < q.size():
+		var cur: Vector2i = q[qi]
+		qi += 1
+		if cur == goal:
+			break
+		for n in adj.get(cur, []):
+			if not prev.has(n):
+				prev[n] = cur
+				q.append(n)
+	if not prev.has(goal):
+		return [goal]
+	var out := []
+	var x: Vector2i = goal
+	while x != a:
+		out.push_front(x)
+		x = prev[x]
+	return out
+
+# --- keys --------------------------------------------------------------------
+
+func _build_keys() -> void:
+	if keys_box:
+		keys_box.queue_free()
+	if crew_box:
+		crew_box.queue_free()
+	var s = GameState.ship
+	var fin := done != ""
+	if fin:
+		keys_box = UI.row([])
+	elif offer:
+		keys_box = UI.row([
+			UI.label("They offer to surrender:", UI.GOLD, 9),
+			UI.button("ACCEPT", _accept, 70),
+			UI.button("REFUSE", _refuse, 70),
+		])
+	else:
+		keys_box = UI.row([
+			_key("MISSILE ×%d" % s.missiles, false, _fire_missile, 76, not fin and s.missiles > 0),
+			_key("BOARD", false, _board, 52, not fin),
+			_key("RECALL", false, _recall, 56, not fin),
+			_key("VENT " + (sel_room if sel_room != "" else "room"), sel_room != "" and sides[0]["rooms"][sel_room]["vent"], _vent, 96, not fin and sel_room != ""),
+			_key("PAUSED" if paused else "PAUSE", paused, _toggle_pause, 58, not fin),
+			UI.help(func(): TelemetryExplain.show_card("power", {"bars": MY_BARS, "mw_per_bar": MW_PER_BAR})),
+			UI.help(func(): TelemetryExplain.show_card("fire", {})),
+			UI.help(func(): TelemetryExplain.show_card("boarding", {})),
+			UI.help(func(): TelemetryExplain.show_card("orbit_lock", {"m1": _mass(0), "m2": _mass(1), "d": _gap()})),
+		])
+	keys_box.position = Vector2(8, 293)
+	add_child(keys_box)
+	crew_box = VBoxContainer.new()
+	crew_box.add_theme_constant_override("separation", 2)
+	var n := 0
+	for i in crew.size():
+		var m: Dictionary = crew[i]
+		if m["team"] != 0:
+			continue
+		n += 1
+		var idx := i
+		var where := " ✈" if float(m["fly"]) > 0.0 else (" ⚔" if int(m["ship"]) == 1 else "")
+		var b := _key("%d %s %d%s" % [n, m["name"], int(maxf(m["hp"], 0.0)), where], sel == i, func(): _select(idx), 54, m["hp"] > 0.0 and not fin)
+		b.add_theme_font_size_override("font_size", 7)
+		crew_box.add_child(b)
+	crew_box.position = Vector2(4, 44)
+	add_child(crew_box)
+
+func _pbtn(k: int, d: int) -> Rect2:
+	return Rect2(8.0 + k * 46.0 + 26.0, 246.0 if d > 0 else 264.0, 12.0, 12.0)
+
+func _key(text: String, lit: bool, cb: Callable, w: float, enabled: bool = true) -> Button:
+	var k := UI.button(text, cb, w)
+	k.focus_mode = Control.FOCUS_NONE
+	if lit:
+		k.add_theme_stylebox_override("normal", UI.key(true))
+		k.add_theme_color_override("font_color", UI.INK)
+	k.disabled = not enabled
+	return k
+
+# --- orders -----------------------------------------------------------------
+
+func _power(sy: String, d: int) -> void:
+	var p: Dictionary = sides[0]["power"]
+	if d > 0 and _used(0) >= _avail(0):
+		_say("No spare power. Take a bar from another system first.")
+		return
+	p[sy] = clampi(int(p[sy]) + d, 0, 4)
+	_build_keys()
+
+func _select(i: int) -> void:
+	sel = -1 if sel == i else i
+	_build_keys()
+
+func _toggle_pause() -> void:
+	paused = not paused
+	_build_keys()
+
+func _input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo:
+		if event.keycode == KEY_SPACE and done == "" and not offer:
+			_toggle_pause()
+			get_viewport().set_input_as_handled()
+		elif event.keycode >= KEY_1 and event.keycode <= KEY_5:
+			var n: int = event.keycode - KEY_1
+			var mine := _my_crew()
+			if n < mine.size():
+				_select(mine[n])
+
+func _gui_input(event: InputEvent) -> void:
+	if not (event is InputEventMouseButton and event.pressed):
+		return
+	if done != "":
+		return
+	var p: Vector2 = event.position
+	if event.button_index == MOUSE_BUTTON_RIGHT:
+		sel = -1                                    # right-click lets go of a crew member
+		_build_keys()
+		return
+	if event.button_index != MOUSE_BUTTON_LEFT:
+		return
+	for k in SYS.size():
+		for d in [-1, 1]:
+			if _pbtn(k, d).has_point(p):
+				_power(SYS[k], d)
+				return
+	# click on one of your crew to pick them up
+	for i in _my_crew():
+		if _crew_pos(i).distance_to(p) < float(lay[crew[i]["ship"]]["T"]) * 0.4:
+			_select(i)
+			return
+	for side in 2:
+		for rn in sides[side]["rooms"]:
+			if (sides[side]["rooms"][rn]["rect"] as Rect2).has_point(p):
+				_click_room(side, rn)
+				return
+
+func _click_room(side: int, rn: String) -> void:
+	if sel >= 0 and crew[sel]["hp"] > 0.0:
+		_move(sel, side, rn)
+		_say("%s → %s%s" % [crew[sel]["name"], "their " if side == 1 else "", rn])
+		sel = -1
+	elif side == 1:
+		sides[0]["target"] = rn
+		_say("Guns aimed at their %s." % rn)
+	else:
+		sel_room = "" if sel_room == rn else rn
+	_build_keys()
+
+func _move(i: int, side: int, rn: String) -> void:
+	var m: Dictionary = crew[i]
+	if float(m["fly"]) > 0.0 and int(m["to_ship"]) == side:
+		m["to_room"] = rn                           # already crossing: just land somewhere else
+		m["dest"] = _pick_tile(side, rn, i)
+		return
+	m["to_ship"] = side
+	m["to_room"] = rn
+	m["dest"] = _pick_tile(side, rn, i)
+	if side != int(m["ship"]) or float(m["fly"]) > 0.0:
+		# across to the other ship in a boarding pod
+		m["from_px"] = _crew_pos(i)
+		m["fly"] = 2.0
+		m["path"] = []
+		m["move"] = 1.0
+		return
+	m["path"] = _path(side, m["tile"], m["dest"])
+	if m["path"].is_empty():
+		m["room"] = rn
+		m["move"] = 0.0
+	else:
+		m["move"] = 1.0
+
+func _board() -> void:
+	var tgt: String = sides[0]["target"] if sides[0]["target"] != "" else "WEAPONS"
+	var sent := []
+	if sel >= 0:
+		sent.append(sel)
+	else:
+		for i in _my_crew():
+			if crew[i]["ship"] == 0 and crew[i]["room"] != "BRIDGE" and sent.size() < 2:
+				sent.append(i)
+	for i in sent:
+		_move(i, 1, tgt)
+	sel = -1
+	_say("Boarding party (%d) crossing to their %s!" % [sent.size(), tgt])
+	_build_keys()
+
+func _recall() -> void:
+	for i in _my_crew():
+		if crew[i]["ship"] == 1 or int(crew[i]["to_ship"]) == 1:
+			_move(i, 0, "O2")
+	_say("Boarders recalled.")
+
+func _vent() -> void:
+	if sel_room == "":
+		return
+	var r: Dictionary = sides[0]["rooms"][sel_room]
+	r["vent"] = not r["vent"]
+	_say(("%s VENTED to space: the air rushes out." if r["vent"] else "%s sealed again — the oxygen system refills it.") % sel_room)
+	_build_keys()
+
+func _fire_missile() -> void:
+	var s = GameState.ship
+	if s.missiles <= 0 or miss_cd > 0.0 or done != "":
+		return
+	if sides[0]["target"] == "":
+		_say("Pick a target room first (click one of their rooms).")
+		return
+	if _eff(0, "WEAPONS") < 1:
+		_say("WEAPONS has no power — missiles cannot launch.")
+		return
+	s.missiles -= 1
+	miss_cd = 2.0
+	_shoot(0, sides[0]["target"], s.missile_mj(), true)
+	_build_keys()
+
+func _accept() -> void:
+	offer = false
+	paused = false
+	_finish("surrendered")
+
+func _refuse() -> void:
+	offer = false
+	paused = false
+	_say("You refuse. The fight goes on.")
+	_build_keys()
+
+# --- systems ----------------------------------------------------------------
+
+func _my_crew() -> Array:
+	var out := []
+	for i in crew.size():
+		if crew[i]["team"] == 0 and crew[i]["hp"] > 0.0:
+			out.append(i)
+	return out
+
+func _alive(team: int) -> int:
+	var n := 0
+	for m in crew:
+		if m["team"] == team and m["hp"] > 0.0:
+			n += 1
+	return n
+
+func _avail(side: int) -> int:
+	# a damaged reactor makes less power: 2 bars lost per broken part
+	return maxi(0, int(sides[side]["bars"]) - 2 * (ROOM_HP - int(sides[side]["rooms"]["REACTOR"]["hp"])))
+
+func _used(side: int) -> int:
+	var n := 0
+	for sy in SYS:
+		n += int(sides[side]["power"][sy])
+	return n
+
+func _eff(side: int, sy: String) -> int:
+	# a room can only use as many bars as it has working parts
+	return mini(int(sides[side]["power"][sy]), int(sides[side]["rooms"][sy]["hp"]) + 1 if int(sides[side]["rooms"][sy]["hp"]) > 0 else 0)
+
+func _manned(side: int, rn: String) -> bool:
+	for m in crew:
+		if m["team"] == side and m["ship"] == side and m["room"] == rn and m["hp"] > 0.0 and float(m["move"]) <= 0.0:
+			return true
+	return false
+
+func _shield_max(side: int) -> float:
+	var base: float = GameState.ship.shield_mj() if side == 0 else float(c["shield_mj"])
+	return base * minf(1.0, _eff(side, "SHIELDS") / 3.0)
+
+func _dodge(side: int) -> float:
+	if not _manned(side, "BRIDGE"):
+		return 0.0
+	return _eff(side, "ENGINES") * 0.06 + (0.05 if _manned(side, "ENGINES") else 0.0)
+
+func _shot_mj(side: int) -> float:
+	if side == 0:
+		return GameState.ship.laser_mw() * 0.5       # full-power pulse at point-blank range
+	var w: Dictionary = c["weapon"]
+	match String(w["kind"]):
+		"laser": return float(w["mw"]) * 0.5
+		"bolt": return float(w["mj"]) * int(w.get("n", 1))
+	return 0.0
+
+func _shot_cd(side: int) -> float:
+	return 1.0 if side == 0 else float(c["weapon"].get("cd", 1.3))
+
+# --- simulation ------------------------------------------------------------
+
+func _process(delta: float) -> void:
+	rt += delta
+	for bo in booms:
+		bo["life"] = float(bo["life"]) - delta
+	booms = booms.filter(func(x): return float(x["life"]) > 0.0)
+	for sh in shots:
+		sh["life"] = float(sh["life"]) - delta
+	shots = shots.filter(func(x): return float(x["life"]) > 0.0)
+	if "--fightdemo" in OS.get_cmdline_user_args():
+		_demo()
+	if paused or done != "" or offer:
+		queue_redraw()
+		return
+	t += delta
+	miss_cd = maxf(0.0, miss_cd - delta)
+	for side in 2:
+		_side_step(side, delta)
+	_crew_step(delta)
+	ai_t -= delta
+	if ai_t <= 0.0:
+		ai_t = 1.0
+		_ai()
+	_check_end()
+	if int(t * 4.0) != int((t - delta) * 4.0):
+		_build_keys()
+	queue_redraw()
+
+func _side_step(side: int, delta: float) -> void:
+	var sd: Dictionary = sides[side]
+	# not enough power (reactor hit)? switch off bars, oxygen first
+	while _used(side) > _avail(side):
+		for sy in ["O2", "ENGINES", "WEAPONS", "SHIELDS"]:
+			if int(sd["power"][sy]) > 0:
+				sd["power"][sy] = int(sd["power"][sy]) - 1
+				break
+	# shields recharge in MW (= MJ per second)
+	var base_mw: float = GameState.ship.shield_mw() if side == 0 else float(c["shield_mw"])
+	var smax := _shield_max(side)
+	sd["shield"] = minf(smax, float(sd["shield"]) + base_mw * _eff(side, "SHIELDS") / 2.0 * (1.25 if _manned(side, "SHIELDS") else 1.0) * delta)
+	# weapons charge, then fire at the target room
+	if _eff(side, "WEAPONS") > 0 and _shot_mj(side) > 0.0:
+		sd["charge"] = minf(1.0, float(sd["charge"]) + _eff(side, "WEAPONS") * 0.25 / _shot_cd(side) * (1.2 if _manned(side, "WEAPONS") else 1.0) * delta)
+		if float(sd["charge"]) >= 1.0 and sd["target"] != "":
+			sd["charge"] = 0.0
+			_shoot(side, sd["target"], _shot_mj(side), false)
+	# air, fire and breaches in every room
+	var o2_eff := _eff(side, "O2")
+	for rn in sd["rooms"]:
+		var r: Dictionary = sd["rooms"][rn]
+		var o2: float = r["o2"]
+		if r["vent"]:
+			o2 -= 35.0 * delta
+		elif r["breach"]:
+			o2 -= 10.0 * delta
+		elif o2_eff > 0:
+			o2 += o2_eff * 5.0 * delta
+		else:
+			o2 -= 0.8 * delta
+		if float(r["fire"]) > 0.0:
+			o2 -= 3.0 * float(r["fire"]) * delta       # fire eats oxygen
+			if o2 < 15.0:
+				r["fire"] = maxf(0.0, float(r["fire"]) - 0.6 * delta)
+			else:
+				r["fire"] = minf(1.0, float(r["fire"]) + 0.06 * delta)
+				r["burn"] = float(r["burn"]) + float(r["fire"]) * delta / 7.0
+				if float(r["burn"]) >= 1.0:
+					r["burn"] = 0.0
+					r["hp"] = maxi(0, int(r["hp"]) - 1)
+				var nbs: Array = lay[side]["nb"][rn]
+				if float(r["fire"]) > 0.6 and not nbs.is_empty() and rng.randf() < 0.03 * delta * 10.0:
+					var nb: String = nbs[rng.randi() % nbs.size()]
+					if float(sd["rooms"][nb]["fire"]) <= 0.0 and float(sd["rooms"][nb]["o2"]) > 20.0:
+						sd["rooms"][nb]["fire"] = 0.2
+						_say("Fire spreads through the wall into %s%s!" % ["your " if side == 0 else "their ", nb])
+		r["o2"] = clampf(o2, 0.0, 100.0)
+
+func _walk(m: Dictionary, delta: float) -> void:
+	var step := WALK * delta
+	if float(sides[m["ship"]]["rooms"].get(m["room"], {"o2": 100.0})["o2"]) < 30.0:
+		step *= 0.7                                 # short of breath
+	var path: Array = m["path"]
+	while step > 0.0 and not path.is_empty():
+		var nx := Vector2(path[0])
+		var d: Vector2 = nx - m["pos"]
+		var L := d.length()
+		if L <= step:
+			m["pos"] = nx
+			m["tile"] = path[0]
+			path.pop_front()
+			step -= L
+		else:
+			m["pos"] = m["pos"] + d / L * step
+			m["face"] = d / L
+			step = 0.0
+	if path.is_empty():
+		m["room"] = m["to_room"]
+		m["move"] = 0.0
+
+func _crew_step(delta: float) -> void:
+	for i in crew.size():
+		var m: Dictionary = crew[i]
+		if m["hp"] <= 0.0:
+			continue
+		m["act"] = ""
+		if float(m["move"]) > 0.0:
+			if float(m["fly"]) > 0.0:
+				m["fly"] = float(m["fly"]) - delta
+				if float(m["fly"]) <= 0.0:
+					m["fly"] = 0.0
+					m["ship"] = m["to_ship"]
+					m["room"] = m["to_room"]
+					m["tile"] = m["dest"]
+					m["pos"] = Vector2(m["dest"])
+					m["path"] = []
+					m["move"] = 0.0
+					booms.append({"p": _crew_pos(i), "life": 0.3})
+			else:
+				_walk(m, delta)
+			continue
+		var r: Dictionary = sides[m["ship"]]["rooms"][m["room"]]
+		# enemies in the same room fight
+		var foes := []
+		for o in crew:
+			if o["team"] != m["team"] and o["hp"] > 0.0 and o["ship"] == m["ship"] and o["room"] == m["room"] and float(o["move"]) <= 0.0:
+				foes.append(o)
+		if not foes.is_empty():
+			var f: Dictionary = foes[0]
+			m["act"] = "fight"
+			m["face"] = (Vector2(f["pos"]) - Vector2(m["pos"])).normalized() if Vector2(f["pos"]) != Vector2(m["pos"]) else m["face"]
+			f["hp"] = float(f["hp"]) - 9.0 * delta
+			if f["hp"] <= 0.0:
+				_say("%s is down%s." % [f["name"], " (hurt, will recover)" if f["team"] == 0 else ""])
+				booms.append({"p": _px(f["ship"], f["pos"]), "life": 0.4})
+		elif m["ship"] == m["team"]:
+			# on your own ship: put out fires, then mend the room, else work the console
+			var cd: Vector2i = lay[m["ship"]]["cdir"][m["room"]]
+			if float(r["fire"]) > 0.0:
+				m["act"] = "fire"
+				r["fire"] = maxf(0.0, float(r["fire"]) - 0.22 * delta)
+			elif r["breach"] or int(r["hp"]) < ROOM_HP:
+				m["act"] = "fix"
+				m["face"] = Vector2(cd)
+				r["fix"] = float(r["fix"]) + delta / 4.0
+				if float(r["fix"]) >= 1.0:
+					r["fix"] = 0.0
+					if r["breach"]:
+						r["breach"] = false
+					else:
+						r["hp"] = int(r["hp"]) + 1
+			elif m["room"] == "MEDBAY" and int(r["hp"]) > 0 and float(m["hp"]) < 100.0:
+				m["act"] = "heal"
+				m["hp"] = minf(100.0, float(m["hp"]) + 6.0 * delta)
+			elif m["tile"] == lay[m["ship"]]["console"][m["room"]]:
+				m["act"] = "station"
+				m["face"] = Vector2(cd)
+		else:
+			m["act"] = "sabotage"                   # boarders smash what they can reach
+		if float(r["fire"]) > 0.0:
+			m["hp"] = float(m["hp"]) - 4.0 * float(r["fire"]) * delta
+		if float(r["o2"]) < 15.0:
+			m["hp"] = float(m["hp"]) - 7.0 * delta
+			if m["hp"] <= 0.0:
+				_say("%s ran out of air%s." % [m["name"], " (rescued later)" if m["team"] == 0 else ""])
+
+func _shoot(side: int, rn: String, mj: float, missile: bool) -> void:
+	var o := 1 - side
+	var od: Dictionary = sides[o]
+	var r: Dictionary = od["rooms"][rn]
+	var rr: Rect2 = r["rect"]
+	var from_r: Rect2 = sides[side]["rooms"]["WEAPONS"]["rect"]
+	var hit := rr.get_center() + Vector2(rng.randf_range(-0.3, 0.3) * rr.size.x, rng.randf_range(-0.3, 0.3) * rr.size.y)
+	var who := "Your" if side == 0 else "Their"
+	if rng.randf() < _dodge(o):
+		shots.append({"a": from_r.get_center(), "b": hit + Vector2(0, -40 if hit.y > 128 else 40), "life": 0.5, "mine": side == 0, "missile": missile})
+		_say("%s %s missed — %s." % [who, "missile" if missile else "shot", "they dodged" if side == 0 else "you dodged"])
+		return
+	shots.append({"a": from_r.get_center(), "b": hit, "life": 0.5, "mine": side == 0, "missile": missile})
+	var soak := 0.0
+	if not missile:                     # missiles are solid: energy shields cannot stop them
+		soak = minf(float(od["shield"]), mj)
+		od["shield"] = float(od["shield"]) - soak
+	var rest := mj - soak
+	if rest <= 0.0:
+		_say("%s shot: shields soaked all %.1f MJ." % [who, mj])
+		return
+	booms.append({"p": hit, "life": 0.6})
+	if o == 0:
+		GameState.ship.damage_mj(rest)
+	else:
+		enc.them["hull"] = float(enc.them["hull"]) - rest
+	# a shot knocks out one part of the room; a missile two
+	var broke := mini(int(r["hp"]), 2 if missile else 1)
+	r["hp"] = int(r["hp"]) - broke
+	var extra := ""
+	if rng.randf() < 0.3 and float(r["o2"]) > 20.0:
+		r["fire"] = maxf(float(r["fire"]), 0.3)
+		extra = ", FIRE"
+	if (missile or String(c["weapon"].get("kind", "")) == "bolt" and side == 1) and rng.randf() < 0.25:
+		r["breach"] = true
+		var tl: Array = lay[o]["tiles"][rn]
+		r["hole"] = tl[rng.randi() % tl.size()]
+		extra += ", hull BREACH"
+	for m in crew:
+		if m["ship"] == o and m["room"] == rn and m["hp"] > 0.0 and float(m["move"]) <= 0.0:
+			m["hp"] = float(m["hp"]) - 12.0
+	_say("%s %s hit %s %s: %.1f MJ%s%s." % [who, "missile" if missile else "shot", "their" if side == 0 else "your", rn, rest,
+		(" (shields took %.1f)" % soak) if soak > 0.0 else "", extra])
+
+func _check_end() -> void:
+	if done != "":
+		return
+	if float(enc.them["hull"]) <= 0.0:
+		_finish("won")
+	elif GameState.ship.hull <= 0.0 or _alive(0) == 0:
+		_finish("lost")
+	elif _alive(1) == 0:
+		var aboard := false
+		for i in _my_crew():
+			if crew[i]["ship"] == 1:
+				aboard = true
+		if aboard:
+			_finish("captured")
+	elif not offered and int(c["crew"]) > 0:
+		var hull_low := float(enc.them["hull"]) < 0.25 * float(c["hull_mj"])
+		var crew_low := _alive(1) <= maxi(1, mini(int(c["crew"]), 8) / 3)
+		var toothless := int(sides[1]["rooms"]["WEAPONS"]["hp"]) == 0 and int(sides[1]["rooms"]["SHIELDS"]["hp"]) == 0
+		if hull_low or crew_low or toothless:
+			offered = true
+			offer = true
+			_say("%s: \"Enough! We surrender. Take what you want.\"" % enc._lines()[0] if bool(c["talks"]) else "Their ship powers down its guns: surrender.")
+			_build_keys()
+
+func _finish(how: String) -> void:
+	done = how
+	if how == "won":
+		for m in crew:
+			if m["team"] == 0 and m["ship"] == 1 and m["hp"] > 0.0:
+				m["hp"] = 1.0
+				_say("%s jumped back across as their ship broke up!" % m["name"])
+	_build_keys()
+	enc.close_done(how)
+
+# --- enemy brain -------------------------------------------------------------
+
+func _ai_power() -> void:
+	var sd: Dictionary = sides[1]
+	var left := _avail(1)
+	var want := {"WEAPONS": 3, "SHIELDS": 3 if float(c["shield_mj"]) > 0.0 else 0, "ENGINES": 1, "O2": 1}
+	for sy in ["WEAPONS", "SHIELDS", "O2", "ENGINES"]:
+		var n: int = mini(int(want[sy]), left)
+		sd["power"][sy] = n
+		left -= n
+	sd["power"]["ENGINES"] = int(sd["power"]["ENGINES"]) + mini(left, 2)
+
+func _ai() -> void:
+	_ai_power()
+	var sd: Dictionary = sides[1]
+	if rng.randf() < 0.15:
+		sd["target"] = ["WEAPONS", "SHIELDS", "BRIDGE", "O2", "ENGINES"][rng.randi() % 5]
+	var free := []
+	for i in crew.size():
+		var m: Dictionary = crew[i]
+		if m["team"] == 1 and m["hp"] > 0.0 and float(m["move"]) <= 0.0 and m["ship"] == 1:
+			free.append(i)
+	# boarders in their ship? send defenders
+	for i in _my_crew():
+		if crew[i]["ship"] == 1 and float(crew[i]["move"]) <= 0.0:
+			var rn: String = crew[i]["room"]
+			for k in mini(2, free.size()):
+				var j: int = free.pop_back()
+				if crew[j]["room"] != rn:
+					_move(j, 1, rn)
+			break
+	# fires and damage: one crew each
+	for rn in ROOMS:
+		var r: Dictionary = sd["rooms"][rn]
+		if (float(r["fire"]) > 0.0 or int(r["hp"]) < ROOM_HP or r["breach"]) and not free.is_empty() and not _manned(1, rn):
+			_move(free.pop_back(), 1, rn)
+	# boarding party (races that like to board)
+	if bool(c["boarders"]) and not boarded and t > 6.0 and free.size() >= 2:
+		boarded = true
+		var tgt := "WEAPONS" if rng.randf() < 0.6 else "SHIELDS"
+		for k in 2:
+			_move(free.pop_back(), 0, tgt)
+		_say("Boarders! Two of them are cutting into your %s room." % tgt)
+	# boarders on your ship whose room has no air come home
+	for i in crew.size():
+		var m: Dictionary = crew[i]
+		if m["team"] == 1 and m["hp"] > 0.0 and m["ship"] == 0 and float(m["move"]) <= 0.0 and float(sides[0]["rooms"][m["room"]]["o2"]) < 25.0:
+			_move(i, 1, "O2")
+
+# --- drawing -----------------------------------------------------------------
+
+func _say(text: String) -> void:
+	if "--fightdemo" in OS.get_cmdline_user_args():
+		print("  cc %5.1f  %s" % [t, text])
+	log_lines.append(text)
+	if log_lines.size() > 4:
+		log_lines.pop_front()
+
+func _mass(side: int) -> float:
+	return GameState.ship.total_mass_t() if side == 0 else float(c["mass_t"])
+
+func _gap() -> float:
+	return enc.me["p"].distance_to(enc.them["p"])
+
+func _crew_pos(i: int) -> Vector2:
+	var m: Dictionary = crew[i]
+	if float(m["fly"]) > 0.0:
+		var a: Vector2 = m["from_px"]
+		var b := _px(m["to_ship"], Vector2(m["dest"]))
+		var f := clampf(1.0 - float(m["fly"]) / 2.0, 0.0, 1.0)
+		return a.lerp(b, f) + Vector2(0, -sin(f * PI) * 34.0)
+	return _px(m["ship"], m["pos"])
+
+func _draw() -> void:
+	var font := get_theme_default_font()
+	draw_rect(Rect2(0, 0, 640, 360), UI.SPACE)
+	draw_texture_rect(enc.backdrop, Rect2(Vector2(-100, -60), Vector2(860, 484)), false, Color(1, 1, 1, 0.35))
+	# their ship sits in a target frame, like a gun-sight view
+	var rc: Color = RACE_COL.get(c["race"], UI.CREAM)
+	draw_rect(PANEL, Color(0.02, 0.03, 0.05, 0.55))
+	draw_rect(PANEL, Color(rc, 0.7), false, 1.5)
+	for k in 4:                                         # corner ticks
+		var cx := PANEL.position.x + (0.0 if k % 2 == 0 else PANEL.size.x)
+		var cy := PANEL.position.y + (0.0 if k < 2 else PANEL.size.y)
+		var sx := 1.0 if k % 2 == 0 else -1.0
+		var sy := 1.0 if k < 2 else -1.0
+		draw_line(Vector2(cx, cy), Vector2(cx + 12.0 * sx, cy), rc, 3.0)
+		draw_line(Vector2(cx, cy), Vector2(cx, cy + 12.0 * sy), rc, 3.0)
+	for side in 2:
+		_draw_ship(side, font)
+	# the two ships circle their shared centre of mass (the heavier sits closer)
+	var c0 := _deck_rect(0).get_center()
+	var c1 := _deck_rect(1).get_center()
+	var bary := c0.lerp(c1, _mass(1) / (_mass(0) + _mass(1)))
+	var ra := bary.distance_to(c0)
+	var rb := bary.distance_to(c1)
+	for k in 2:
+		var rad := ra if k == 0 else rb
+		var col := Color(UI.LOGO if k == 0 else rc, 0.85)
+		for j in 36:                                    # dashed circle, dashes drifting round
+			var a0 := TAU * j / 36.0 + t * 0.15
+			var mp := bary + Vector2(cos(a0), sin(a0)) * rad
+			if j % 2 == 0 and not _deck_rect(0).grow(8.0).has_point(mp) and not _deck_rect(1).grow(8.0).has_point(mp):
+				draw_arc(bary, rad, a0, a0 + TAU / 72.0, 4, col, 2.5, true)
+		var ah := (PI if k == 0 else 0.0) + 0.9         # arrow: which way round they go
+		var ap := bary + Vector2(cos(ah), sin(ah)) * rad
+		var tg := Vector2(-sin(ah), cos(ah))
+		draw_line(ap, ap - tg * 6.0 + (ap - bary).normalized() * 4.0, col, 1.5)
+		draw_line(ap, ap - tg * 6.0 - (ap - bary).normalized() * 4.0, col, 1.5)
+	draw_line(bary - Vector2(5, 0), bary + Vector2(5, 0), UI.GOLD, 1.5)
+	draw_line(bary - Vector2(0, 5), bary + Vector2(0, 5), UI.GOLD, 1.5)
+	draw_rect(Rect2(bary + Vector2(-28, 7), Vector2(56, 9)), Color(0, 0, 0, 0.6))
+	draw_string(font, bary + Vector2(-25, 14), "centre of mass", HORIZONTAL_ALIGNMENT_LEFT, -1, 6, UI.GOLD)
+	# crew on top of both decks
+	for i in crew.size():
+		if crew[i]["hp"] > 0.0:
+			_draw_crew(i, font)
+	# shots and hits
+	for sh in shots:
+		var col := Color(0.5, 1.0, 0.6) if sh["mine"] else Color(1.0, 0.4, 0.3)
+		if sh["missile"]:
+			col = UI.CREAM
+		var f := 1.0 - float(sh["life"]) / 0.5
+		var head: Vector2 = Vector2(sh["a"]).lerp(sh["b"], clampf(f * 1.6, 0.0, 1.0))
+		var tail: Vector2 = Vector2(sh["a"]).lerp(sh["b"], clampf(f * 1.6 - 0.25, 0.0, 1.0))
+		draw_line(tail, head, col, 3.0 if sh["missile"] else 2.0, true)
+		draw_circle(head, 2.5 if sh["missile"] else 1.8, Color.WHITE)
+	for bo in booms:
+		var sz := 30.0 * (1.3 - float(bo["life"]))
+		draw_texture_rect(enc.glow_tex, Rect2(bo["p"] - Vector2(sz, sz) * 0.5, Vector2(sz, sz)), false, Color(1, 1, 1, clampf(float(bo["life"]) * 1.6, 0.0, 1.0)))
+	_draw_hud(font)
+
+func _draw_ship(side: int, font: Font) -> void:
+	var L: Dictionary = lay[side]
+	var T: float = L["T"]
+	var deck := _deck_rect(side)
+	var tex: Texture2D = my_tex if side == 0 else their_tex
+	var len := deck.size.x * 1.22
+	var wid := deck.size.y * 1.5
+	# shield bubble
+	var smax := _shield_max(side)
+	if float(sides[side]["shield"]) > 0.5:
+		var a := 0.2 + 0.4 * float(sides[side]["shield"]) / maxf(smax, 1.0)
+		var rx := len * 0.58
+		var ry := minf(wid * 0.6, 92.0 if side == 0 else 96.0)
+		var pts := PackedVector2Array()
+		for k in 49:
+			var an := TAU * k / 48.0
+			pts.append(deck.get_center() + Vector2(cos(an) * rx, sin(an) * ry))
+		draw_colored_polygon(pts, Color(0.35, 0.65, 1.0, a * 0.25))
+		draw_polyline(pts, Color(0.5, 0.8, 1.0, a * (0.8 + 0.2 * sin(t * 5.0))), 1.5, true)
+	# painted hull, nose towards the other ship
+	draw_set_transform(deck.get_center(), PI / 2.0 if side == 0 else -PI / 2.0, Vector2.ONE)
+	draw_texture_rect(tex, Rect2(-wid * 0.5, -len * 0.5, wid, len), false, Color(0.78, 0.78, 0.84))
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	# cutaway: dark plating under every room and corridor
+	var pieces: Array = []
+	for rn in L["rooms"]:
+		pieces.append(L["rooms"][rn])
+	pieces.append_array(L["halls"])
+	for r in pieces:
+		draw_rect(Rect2(L["o"] + Vector2(r.position) * T, Vector2(r.size) * T).grow(T * 0.2), WALL)
+	# floor tiles: air tints them pink as it runs out; fire flickers
+	for tl in L["walk"]:
+		var rn: String = L["walk"][tl]
+		var tr := Rect2(L["o"] + Vector2(tl) * T, Vector2(T, T))
+		var col := HALL_FLOOR
+		if rn != "HALL":
+			var r: Dictionary = sides[side]["rooms"][rn]
+			col = FLOOR.lerp(Color(0.78, 0.36, 0.42), clampf((85.0 - float(r["o2"])) / 85.0, 0.0, 1.0))
+			if r["vent"]:
+				col = col.darkened(0.25)
+		draw_rect(tr.grow(-0.5), col)
+		draw_rect(tr.grow(-0.5), Color(0, 0, 0, 0.22), false, 1.0)
+		draw_line(tr.position + Vector2(1.5, 1.5), tr.position + Vector2(T - 2.0, 1.5), Color(1, 1, 1, 0.08), 1.0)
+	# room contents under the walls
+	for rn in sides[side]["rooms"]:
+		_draw_room(side, rn, font)
+	# walls and doors on every tile edge between two different spaces
+	for tl in L["walk"]:
+		for dv in DIRS:
+			var n: Vector2i = tl + dv
+			var other: String = L["walk"].get(n, "")
+			if other == L["walk"][tl]:
+				continue
+			var door := _door_at(side, tl, n)
+			if other != "" and (dv.x < 0 or dv.y < 0):
+				continue                            # inner edges drawn once
+			var p0: Vector2
+			var p1: Vector2
+			var o: Vector2 = L["o"]
+			if dv.x != 0:
+				var x: float = o.x + (tl.x + (1 if dv.x > 0 else 0)) * T
+				p0 = Vector2(x, o.y + tl.y * T)
+				p1 = Vector2(x, o.y + (tl.y + 1) * T)
+			else:
+				var y: float = o.y + (tl.y + (1 if dv.y > 0 else 0)) * T
+				p0 = Vector2(o.x + tl.x * T, y)
+				p1 = Vector2(o.x + (tl.x + 1) * T, y)
+			if door:
+				var open := _door_open(side, tl, n)
+				var mid := (p0 + p1) * 0.5
+				var gap := 0.42 if open else 0.06
+				draw_line(p0, p0.lerp(p1, 0.12), WALL, 3.0)
+				draw_line(p1, p1.lerp(p0, 0.12), WALL, 3.0)
+				draw_line(p0.lerp(p1, 0.12), mid.lerp(p0, gap), DOOR, 2.5)
+				draw_line(p1.lerp(p0, 0.12), mid.lerp(p1, gap), DOOR, 2.5)
+			else:
+				draw_line(p0, p1, WALL, 3.0 if other == "" else 2.5)
+
+func _door_at(side: int, a: Vector2i, b: Vector2i) -> bool:
+	for dr in lay[side]["doors"]:
+		if (dr[0] == a and dr[1] == b) or (dr[0] == b and dr[1] == a):
+			return true
+	return false
+
+func _door_open(side: int, a: Vector2i, b: Vector2i) -> bool:
+	var mid := (Vector2(a) + Vector2(b)) * 0.5
+	for m in crew:
+		if m["hp"] > 0.0 and int(m["ship"]) == side and float(m["fly"]) <= 0.0 and Vector2(m["pos"]).distance_to(mid) < 0.9:
+			return true
+	return false
+
+func _draw_room(side: int, rn: String, font: Font) -> void:
+	var L: Dictionary = lay[side]
+	var T: float = L["T"]
+	var r: Dictionary = sides[side]["rooms"][rn]
+	var rr: Rect2 = r["rect"]
+	var hp := int(r["hp"])
+	var icol := UI.LOGO if hp == ROOM_HP else (UI.GOLD if hp > 0 else UI.DANGER)
+	# system mark painted on the floor
+	_draw_icon(rn, rr.get_center(), T * 0.42, Color(icol, 0.55), side)
+	if rn == "BAY":
+		_draw_bay(rr, T)
+	# console against the wall
+	var con: Vector2i = L["console"][rn]
+	var cd: Vector2i = L["cdir"][rn]
+	var cc := _px(side, Vector2(con)) + Vector2(cd) * T * 0.36
+	var cs := Vector2(T * 0.7, T * 0.22) if cd.y != 0 else Vector2(T * 0.22, T * 0.7)
+	draw_rect(Rect2(cc - cs * 0.5, cs), Color(0.12, 0.14, 0.17))
+	var glow := Color(0.4, 0.95, 0.9) if hp > 0 else Color(0.9, 0.2, 0.2)
+	glow.a = 0.7 + 0.3 * sin(t * 3.0 + rr.position.x)
+	draw_rect(Rect2(cc - cs * 0.35, cs * 0.7), glow)
+	# damage: red hatching, one band per broken part
+	if hp < ROOM_HP:
+		var a := 0.18 + 0.12 * (ROOM_HP - hp)
+		var stepv := T * 0.5
+		var x := -rr.size.y
+		while x < rr.size.x:
+			var p0 := rr.position + Vector2(maxf(x, 0.0), maxf(-x, 0.0))
+			var len := minf(rr.size.x - maxf(x, 0.0), rr.size.y - maxf(-x, 0.0))
+			draw_line(p0, p0 + Vector2(len, len), Color(0.95, 0.2, 0.15, a), 2.0)
+			x += stepv
+	# vent: air streaming out to space
+	if r["vent"]:
+		for k in 6:
+			var fx := fmod(t * 1.6 + k * 0.37, 1.0)
+			var px := rr.position + Vector2(fmod(k * 0.53, 1.0) * rr.size.x, fx * rr.size.y)
+			draw_line(px, px + Vector2(0, 6), Color(0.85, 0.95, 1.0, 0.5 * (1.0 - fx)), 1.0)
+	# breach: a hole in the floor plating
+	if r["breach"]:
+		var hc := _px(side, Vector2(r["hole"]))
+		draw_circle(hc, T * 0.28, Color(0.0, 0.0, 0.02))
+		for k in 6:
+			var an := k * TAU / 6.0 + 0.4
+			draw_line(hc + Vector2(cos(an), sin(an)) * T * 0.25, hc + Vector2(cos(an), sin(an)) * T * 0.45, Color(0.1, 0.1, 0.12), 1.0)
+		draw_arc(hc, T * 0.3, 0, TAU, 14, Color(UI.DANGER, 0.6 + 0.4 * sin(t * 8.0)), 1.0)
+	# fire: flames on some tiles, more as it grows
+	var f := float(r["fire"])
+	if f > 0.0:
+		var tl: Array = L["tiles"][rn]
+		var n := int(ceil(f * tl.size()))
+		draw_rect(rr, Color(0.1, 0.05, 0.0, 0.25 * f))
+		for k in n:
+			var c0 := _px(side, Vector2(tl[(k * 3) % tl.size()]))
+			for j in 3:
+				var fl := sin(t * 13.0 + k * 2.1 + j * 1.7)
+				var bx := c0 + Vector2((j - 1) * T * 0.22, T * 0.25)
+				var h := T * (0.45 + 0.15 * fl) * (0.6 + 0.4 * f)
+				draw_colored_polygon(PackedVector2Array([bx + Vector2(-T * 0.14, 0), bx + Vector2(T * 0.14, 0), bx + Vector2(fl * 2.0, -h)]),
+					Color(1.0, 0.45 + 0.15 * fl, 0.08, 0.9))
+				draw_colored_polygon(PackedVector2Array([bx + Vector2(-T * 0.07, 0), bx + Vector2(T * 0.07, 0), bx + Vector2(fl, -h * 0.55)]),
+					Color(1.0, 0.9, 0.4, 0.9))
+	# selection / target marks
+	if side == 1 and sides[0]["target"] == rn:
+		draw_rect(rr.grow(1.0), Color(UI.DANGER, 0.7 + 0.3 * sin(t * 6.0)), false, 1.5)
+		var cpt := rr.get_center()
+		draw_arc(cpt, T * 0.55, 0, TAU, 20, UI.DANGER, 1.2, true)
+		draw_line(cpt - Vector2(T * 0.8, 0), cpt - Vector2(T * 0.3, 0), UI.DANGER, 1.0)
+		draw_line(cpt + Vector2(T * 0.3, 0), cpt + Vector2(T * 0.8, 0), UI.DANGER, 1.0)
+		draw_line(cpt - Vector2(0, T * 0.8), cpt - Vector2(0, T * 0.3), UI.DANGER, 1.0)
+		draw_line(cpt + Vector2(0, T * 0.3), cpt + Vector2(0, T * 0.8), UI.DANGER, 1.0)
+	elif side == 0 and sel_room == rn:
+		draw_rect(rr.grow(1.0), UI.GOLD, false, 1.5)
+	# name, air and working parts
+	var nm: String = NAMES.get(rn, rn) if side == 0 else rn
+	draw_string(font, rr.position + Vector2(2, 7), nm if rr.size.x >= 44.0 else SHORT.get(rn, rn.substr(0, 3)), HORIZONTAL_ALIGNMENT_LEFT, -1, 6, Color(UI.CREAM, 0.9))
+	if float(r["o2"]) < 75.0:
+		draw_string(font, rr.position + Vector2(2, rr.size.y - 2), "air %d%%" % int(r["o2"]), HORIZONTAL_ALIGNMENT_LEFT, -1, 6,
+			UI.DANGER if float(r["o2"]) < 30.0 else Color(UI.PALE, 0.9))
+	for k in ROOM_HP:
+		draw_rect(Rect2(rr.end.x - 5.0 - k * 5.0, rr.position.y + 2.0, 3.5, 3.5), UI.LOGO if k < hp else UI.DANGER)
+
+func _draw_bay(rr: Rect2, T: float) -> void:
+	# hazard stripes on the front ramp, the lander parked inside, crates for the cargo
+	var ramp := Rect2(rr.end.x - T * 0.35, rr.position.y + T * 0.5, T * 0.3, rr.size.y - T)
+	draw_rect(ramp, Color(0.15, 0.15, 0.15))
+	var y := ramp.position.y
+	while y < ramp.end.y:
+		draw_line(Vector2(ramp.position.x, y), Vector2(ramp.end.x, y + T * 0.2), Color(0.95, 0.8, 0.2, 0.8), 1.5)
+		y += T * 0.35
+	var lc := rr.position + Vector2(rr.size.x * 0.58, rr.size.y * 0.38)
+	draw_circle(lc + Vector2(1, 2), T * 0.75, Color(0, 0, 0, 0.35))
+	for k in 4:
+		var an := PI / 4.0 + k * PI / 2.0
+		draw_line(lc, lc + Vector2(cos(an), sin(an)) * T * 0.95, Color(0.55, 0.57, 0.6), 2.0)
+		draw_circle(lc + Vector2(cos(an), sin(an)) * T * 0.95, T * 0.12, Color(0.3, 0.32, 0.35))
+	draw_circle(lc, T * 0.62, Color(0.78, 0.8, 0.82))
+	draw_circle(lc, T * 0.42, Color(0.62, 0.65, 0.7))
+	draw_circle(lc + Vector2(T * 0.15, -T * 0.1), T * 0.2, Color(0.35, 0.6, 0.85))
+	var tonnes := 0.0
+	for cg in GameState.ship.cargo:
+		tonnes += float(cg.get("tonnes", 0.0))
+	var n := clampi(int(ceil(tonnes / 2.0)), 0, 6)
+	for k in n:
+		var cp := rr.position + Vector2(T * (0.2 + (k % 3) * 0.55), rr.size.y - T * (0.75 + (k / 3) * 0.55))
+		draw_rect(Rect2(cp, Vector2(T * 0.48, T * 0.48)), Color(0.55, 0.42, 0.25))
+		draw_rect(Rect2(cp, Vector2(T * 0.48, T * 0.48)), Color(0.3, 0.22, 0.12), false, 1.0)
+		draw_line(cp, cp + Vector2(T * 0.48, T * 0.48), Color(0.3, 0.22, 0.12), 1.0)
+
+func _draw_icon(rn: String, p: Vector2, s: float, col: Color, side: int) -> void:
+	var fw := Vector2(1 if side == 0 else -1, 0)
+	match rn:
+		"BRIDGE":
+			draw_polyline(PackedVector2Array([p - fw * s * 0.6 + Vector2(0, -s * 0.8), p + fw * s * 0.6, p - fw * s * 0.6 + Vector2(0, s * 0.8)]), col, 2.0)
+		"WEAPONS":
+			draw_arc(p, s * 0.6, 0, TAU, 16, col, 1.5)
+			for dv in [Vector2(1, 0), Vector2(-1, 0), Vector2(0, 1), Vector2(0, -1)]:
+				draw_line(p + dv * s * 0.3, p + dv * s * 0.95, col, 1.5)
+		"SHIELDS":
+			draw_arc(p + Vector2(0, s * 0.4), s * 0.8, PI, TAU, 14, col, 2.0)
+			draw_arc(p + Vector2(0, s * 0.4), s * 0.45, PI, TAU, 10, col, 1.5)
+		"O2":
+			draw_arc(p + Vector2(-s * 0.3, s * 0.2), s * 0.38, 0, TAU, 12, col, 1.5)
+			draw_arc(p + Vector2(s * 0.35, -s * 0.3), s * 0.28, 0, TAU, 10, col, 1.5)
+			draw_arc(p + Vector2(s * 0.3, s * 0.45), s * 0.16, 0, TAU, 8, col, 1.2)
+		"ENGINES":
+			for k in 2:
+				var b := p - fw * s * (0.2 + 0.5 * k)
+				draw_polyline(PackedVector2Array([b + fw * s * 0.4 + Vector2(0, -s * 0.6), b, b + fw * s * 0.4 + Vector2(0, s * 0.6)]), col, 2.0)
+		"MEDBAY":
+			draw_rect(Rect2(p - Vector2(s * 0.2, s * 0.65), Vector2(s * 0.4, s * 1.3)), col)
+			draw_rect(Rect2(p - Vector2(s * 0.65, s * 0.2), Vector2(s * 1.3, s * 0.4)), col)
+		"LAB":
+			draw_polyline(PackedVector2Array([p + Vector2(-s * 0.2, -s * 0.7), p + Vector2(-s * 0.2, -s * 0.1), p + Vector2(-s * 0.6, s * 0.6),
+				p + Vector2(s * 0.6, s * 0.6), p + Vector2(s * 0.2, -s * 0.1), p + Vector2(s * 0.2, -s * 0.7)]), col, 1.5)
+		"COMMS":
+			draw_line(p + Vector2(0, s * 0.7), p + Vector2(0, -s * 0.1), col, 1.5)
+			for k in 2:
+				draw_arc(p + Vector2(0, -s * 0.1), s * (0.35 + 0.3 * k), -PI * 0.8, -PI * 0.2, 8, col, 1.5)
+		"QUARTERS":
+			for k in 2:
+				draw_rect(Rect2(p + Vector2(-s * 0.7, -s * 0.6 + k * s * 0.7), Vector2(s * 1.4, s * 0.45)), col, false, 1.5)
+		"BAY":
+			pass
+		"REACTOR":
+			draw_circle(p, s * 0.22, col)
+			for k in 3:
+				var an := t * 0.8 + k * TAU / 3.0
+				draw_arc(p, s * 0.75, an, an + 0.9, 6, col, 2.0)
+
+func _draw_crew(i: int, font: Font) -> void:
+	var m: Dictionary = crew[i]
+	var side: int = m["to_ship"] if float(m["fly"]) > 0.0 else m["ship"]
+	var T: float = lay[side]["T"]
+	var r := T * 0.34
+	var p := _crew_pos(i)
+	var fw: Vector2 = Vector2(m["face"]).normalized() if Vector2(m["face"]).length() > 0.01 else Vector2.RIGHT
+	var walking := float(m["move"]) > 0.0
+	var act: String = m["act"]
+	if act == "fight":
+		p += fw * sin(t * 14.0 + i) * r * 0.45
+	# side ring under the feet: green yours, red theirs
+	draw_circle(p + Vector2(0.8, 1.0), r * 1.15, Color(0, 0, 0, 0.35))
+	draw_arc(p, r * 1.2, 0, TAU, 14, Color(UI.LOGO if m["team"] == 0 else UI.DANGER, 0.8), 1.0)
+	if float(m["fly"]) > 0.0:                          # crossing in a boarding pod
+		draw_circle(p, r * 1.6, Color(0.6, 0.65, 0.7))
+		draw_arc(p, r * 1.6, 0, TAU, 16, Color(0.2, 0.22, 0.25), 1.0)
+		draw_circle(p - Vector2(r * 1.9, 0) * (1.0 if int(m["to_ship"]) == 1 else -1.0), r * 0.6, Color(1.0, 0.7, 0.3, 0.8))
+	_draw_person(p, fw, m, r, walking, t * 9.0 + i, act)
+	if i == sel:
+		draw_arc(p, r * 1.7, 0, TAU, 16, UI.GOLD, 1.5, true)
+	# what they are doing
+	match act:
+		"fight", "sabotage":
+			if fmod(t * 5.0 + i * 0.7, 1.0) < 0.35:
+				var sp := p + fw * r * 1.4
+				for k in 4:
+					var an := k * PI / 2.0 + t * 3.0
+					draw_line(sp, sp + Vector2(cos(an), sin(an)) * r * 0.8, Color(1, 0.95, 0.6), 1.0)
+		"fix":
+			if fmod(t * 4.0 + i * 0.3, 1.0) < 0.5:
+				var sp := p + fw * r * 1.5
+				draw_circle(sp + Vector2(sin(t * 20.0), cos(t * 17.0)) * r * 0.4, 0.9, Color(1, 0.85, 0.3))
+				draw_circle(sp + Vector2(cos(t * 23.0), sin(t * 19.0)) * r * 0.5, 0.7, Color(1, 1, 0.7))
+		"fire":
+			for k in 3:
+				var fx := fmod(t * 3.0 + k * 0.33, 1.0)
+				var dv := fw.rotated((k - 1) * 0.35)
+				draw_circle(p + dv * r * (1.2 + fx * 2.2), 0.6 + fx * 1.4, Color(0.9, 0.95, 1.0, 0.8 * (1.0 - fx)))
+	# health bar when hurt or picked
+	if float(m["hp"]) < 99.0 or i == sel:
+		var w := T * 0.8
+		draw_rect(Rect2(p + Vector2(-w * 0.5, -r * 2.2), Vector2(w, 2)), Color(0, 0, 0, 0.7))
+		draw_rect(Rect2(p + Vector2(-w * 0.5, -r * 2.2), Vector2(w * float(m["hp"]) / 100.0, 2)), UI.LOGO if m["hp"] > 40.0 else UI.DANGER)
+	if i == sel:
+		draw_string(font, p + Vector2(-T * 0.5, r * 2.8 + 4.0), m["name"], HORIZONTAL_ALIGNMENT_LEFT, -1, 7, UI.GOLD)
+
+func _draw_person(p: Vector2, fw: Vector2, m: Dictionary, r: float, walking: bool, ph: float, act: String) -> void:
+	var race: String = m["race"]
+	var col: Color = m["col"]
+	var sd := Vector2(-fw.y, fw.x)
+	var step := sin(ph) * r * 0.5 if walking else 0.0
+	match race:
+		"krellid":
+			for k in 3:                             # six legs scuttling
+				var b := p + fw * r * (0.5 - k * 0.55)
+				var w := sin(ph + k) * r * 0.25 if walking else 0.0
+				draw_line(b, b + sd * r * 0.95 + fw * w, Color(0.35, 0.22, 0.08), 1.0)
+				draw_line(b, b - sd * r * 0.95 - fw * w, Color(0.35, 0.22, 0.08), 1.0)
+			draw_circle(p - fw * r * 0.7, r * 0.55, col.darkened(0.25))
+			draw_circle(p, r * 0.5, col)
+			draw_circle(p + fw * r * 0.65, r * 0.38, col.lightened(0.15))
+			draw_line(p + fw * r * 0.9 + sd * r * 0.15, p + fw * r * 1.3 + sd * r * 0.35, Color(0.3, 0.2, 0.05), 1.0)
+			draw_line(p + fw * r * 0.9 - sd * r * 0.15, p + fw * r * 1.3 - sd * r * 0.35, Color(0.3, 0.2, 0.05), 1.0)
+		"sylvari":
+			draw_circle(p, r * 0.8, col.darkened(0.35))
+			var hc := p + fw * r * 0.15
+			for k in 5:
+				var an := k * TAU / 5.0 + ph * 0.05
+				draw_circle(hc + Vector2(cos(an), sin(an)) * r * 0.42, r * 0.3, col)
+			draw_circle(hc, r * 0.25, Color(1.0, 0.9, 0.4))
+		"vaurak":
+			draw_circle(p + sd * r * 0.6, r * 0.55, col.darkened(0.3))
+			draw_circle(p - sd * r * 0.6, r * 0.55, col.darkened(0.3))
+			draw_circle(p, r * 0.75, col.darkened(0.15))
+			var hc := p + fw * r * 0.2
+			draw_circle(hc, r * 0.45, Color(0.45, 0.42, 0.4))
+			draw_line(hc + sd * r * 0.3, hc + sd * r * 0.75 - fw * r * 0.5, Color(0.9, 0.85, 0.7), 1.2)
+			draw_line(hc - sd * r * 0.3, hc - sd * r * 0.75 - fw * r * 0.5, Color(0.9, 0.85, 0.7), 1.2)
+		"aethel":
+			draw_circle(p, r * 1.3, Color(col, 0.22 + 0.1 * sin(ph * 0.4)))
+			draw_circle(p, r * 0.65, col.lightened(0.3))
+			draw_circle(p + fw * r * 0.1, r * 0.28, Color.WHITE)
+		"oort":
+			draw_circle(p, r * 0.85, col.darkened(0.1))
+			draw_circle(p + fw * r * 0.3, r * 0.4, Color(0.08, 0.12, 0.3))
+			draw_circle(p + fw * r * 0.4 + sd * r * 0.12, r * 0.12, Color(0.8, 0.9, 1.0))
+		"pyre":
+			var fl := 1.0 + 0.15 * sin(ph * 1.3)
+			draw_circle(p, r * 0.9 * fl, Color(1.0, 0.35, 0.05, 0.85))
+			draw_circle(p + fw * r * 0.1, r * 0.55 * fl, Color(1.0, 0.7, 0.2))
+			draw_circle(p + fw * r * 0.15, r * 0.25, Color(1.0, 1.0, 0.8))
+		_:
+			# a person seen from above: boots, arms, uniform with shoulder flashes, head and hair
+			var skin: Color = m["skin"]
+			var hair: Color = m["hair"]
+			var swing := sin(ph) * r * 0.4 if walking else 0.0
+			var reach := 0.0
+			match act:
+				"station", "fix", "fire", "heal":
+					reach = r * 0.55
+				"fight", "sabotage":
+					reach = r * 0.8 * maxf(0.0, sin(ph * 1.6))
+			if walking:
+				draw_circle(p + fw * step + sd * r * 0.32, r * 0.24, Color(0.12, 0.1, 0.1))
+				draw_circle(p - fw * step - sd * r * 0.32, r * 0.24, Color(0.12, 0.1, 0.1))
+			for sg in [1.0, -1.0]:
+				var hand: Vector2 = p + sd * r * 0.82 * sg + fw * (swing * sg + reach)
+				draw_line(p + sd * r * 0.62 * sg, hand, col.darkened(0.25), r * 0.36)
+				draw_circle(hand, r * 0.19, skin)
+			draw_circle(p + sd * r * 0.5, r * 0.4, col.darkened(0.1))
+			draw_circle(p - sd * r * 0.5, r * 0.4, col.darkened(0.1))
+			draw_circle(p, r * 0.58, col)
+			draw_line(p + sd * r * 0.75 - fw * r * 0.05, p + sd * r * 0.35 - fw * r * 0.05, UI.GOLD, 1.0)   # shoulder flashes
+			draw_line(p - sd * r * 0.75 - fw * r * 0.05, p - sd * r * 0.35 - fw * r * 0.05, UI.GOLD, 1.0)
+			var hc := p + fw * r * 0.1
+			draw_circle(hc, r * 0.4, skin)
+			match int(m["style"]):
+				0: draw_circle(hc - fw * r * 0.1, r * 0.34, hair)                       # short
+				1:
+					draw_circle(hc - fw * r * 0.08, r * 0.35, hair)                      # bun
+					draw_circle(hc - fw * r * 0.45, r * 0.18, hair)
+				2: draw_circle(hc - fw * r * 0.14, r * 0.28, hair.lerp(skin, 0.5))     # shaved
+				3:
+					draw_circle(hc - fw * r * 0.12, r * 0.4, hair)                       # long
+					draw_circle(hc - fw * r * 0.5, r * 0.3, hair)
+			draw_circle(hc + fw * r * 0.33, r * 0.08, skin.darkened(0.25))              # nose: which way they face
+			# what is in their hands
+			var hp_: Vector2 = p + fw * (r * 0.9 + reach * 0.5)
+			match act:
+				"fix":
+					draw_line(hp_ - sd * r * 0.3, hp_ + sd * r * 0.3 + fw * r * 0.2, Color(0.7, 0.72, 0.75), 1.5)
+				"fire":
+					draw_rect(Rect2(hp_ - Vector2(r * 0.2, r * 0.2), Vector2(r * 0.4, r * 0.4)), Color(0.85, 0.15, 0.1))
+
+func _draw_hud(font: Font) -> void:
+	var s = GameState.ship
+	# your hull bar and shields, top left
+	draw_string(font, Vector2(8, 14), "CLOSE COMBAT — locked in orbit", HORIZONTAL_ALIGNMENT_LEFT, -1, 10, UI.GOLD)
+	if paused:
+		draw_string(font, Vector2(170, 14), "❚❚ PAUSED — give orders", HORIZONTAL_ALIGNMENT_LEFT, -1, 10, UI.GOLD)
+	var hull_f := clampf(float(s.hull) / 100.0, 0.0, 1.0)
+	draw_string(font, Vector2(64, 30), "HULL", HORIZONTAL_ALIGNMENT_LEFT, -1, 7, UI.CREAM)
+	draw_rect(Rect2(86, 24, 120, 7), Color(0, 0, 0, 0.6))
+	draw_rect(Rect2(86, 24, 120 * hull_f, 7), UI.LOGO if hull_f > 0.4 else UI.DANGER)
+	draw_string(font, Vector2(212, 30), "%d%%  shields %d/%d MJ  dodge %d%%" % [int(s.hull), int(sides[0]["shield"]), int(_shield_max(0)), int(_dodge(0) * 100.0)],
+		HORIZONTAL_ALIGNMENT_LEFT, -1, 7, UI.CREAM)
+	draw_string(font, Vector2(64, 226), "Guns %s %d%% → %s" % ["laser %d MW" % int(s.laser_mw()) if s.laser_mw() > 0.0 else "none", int(float(sides[0]["charge"]) * 100.0),
+		("their " + sides[0]["target"]) if sides[0]["target"] != "" else "no target"], HORIZONTAL_ALIGNMENT_LEFT, 336, 7, UI.CREAM)
+	# their name, hull and guns in the frame
+	var rc: Color = RACE_COL.get(c["race"], UI.CREAM)
+	draw_string(font, PANEL.position + Vector2(6, 11), c["name"], HORIZONTAL_ALIGNMENT_LEFT, PANEL.size.x - 12, 8, rc)
+	var th := clampf(float(enc.them["hull"]) / float(c["hull_mj"]), 0.0, 1.0)
+	draw_rect(Rect2(PANEL.position + Vector2(6, 15), Vector2(110, 5)), Color(0, 0, 0, 0.6))
+	draw_rect(Rect2(PANEL.position + Vector2(6, 15), Vector2(110 * th, 5)), UI.LOGO if th > 0.4 else UI.DANGER)
+	draw_string(font, PANEL.position + Vector2(120, 20), "%d/%d MJ  sh %d" % [int(maxf(0.0, float(enc.them["hull"]))), int(c["hull_mj"]), int(sides[1]["shield"])],
+		HORIZONTAL_ALIGNMENT_LEFT, -1, 6, UI.CREAM)
+	draw_string(font, PANEL.position + Vector2(6, PANEL.size.y - 4), "Crew %d   guns %d%% → your %s   dodge %d%%" % [_alive(1), int(float(sides[1]["charge"]) * 100.0), sides[1]["target"], int(_dodge(1) * 100.0)],
+		HORIZONTAL_ALIGNMENT_LEFT, PANEL.size.x - 12, 6, UI.CREAM)
+	# reactor: bars stacked under each system, − / + beside them
+	draw_rect(Rect2(4, 232, 190, 50), Color(UI.INK, 0.85))
+	draw_string(font, Vector2(8, 240), "REACTOR  %d of %d bars in use (%d MW each)" % [_used(0), _avail(0), int(MW_PER_BAR)], HORIZONTAL_ALIGNMENT_LEFT, -1, 6, UI.GOLD)
+	for k in SYS.size():
+		var sy: String = SYS[k]
+		var x := 8.0 + k * 46.0
+		for b in 4:
+			var on: bool = b < int(sides[0]["power"][sy])
+			var works: bool = b < _eff(0, sy)
+			draw_rect(Rect2(x, 268.0 - b * 7.0, 22.0, 5.5), (UI.LOGO if works else UI.GOLD) if on else Color(UI.MID, 0.35))
+		draw_string(font, Vector2(x, 281), sy, HORIZONTAL_ALIGNMENT_LEFT, -1, 6, UI.PALE)
+		for d in [-1, 1]:
+			var br := _pbtn(k, d)
+			draw_rect(br, UI.DEEP)
+			draw_rect(br, UI.GOLD, false, 1.0)
+			draw_string(font, br.position + Vector2(3.0, 10), "−" if d < 0 else "+", HORIZONTAL_ALIGNMENT_LEFT, -1, 9, UI.CREAM)
+	# ship's log
+	draw_rect(Rect2(198, 232, 438, 50), Color(UI.INK, 0.8))
+	var ly := 243.0
+	for l in log_lines:
+		draw_string(font, Vector2(204, ly), l, HORIZONTAL_ALIGNMENT_LEFT, 428, 7, UI.CREAM)
+		ly += 11.0
+	UI.strip().draw(get_canvas_item(), Rect2(0, 284, 640, 50))
+
+# --- demo (recorded) -------------------------------------------------------
+
+func _demo() -> void:
+	if offer:
+		if not has_meta("offer_t"):
+			set_meta("offer_t", rt)
+		elif rt - float(get_meta("offer_t")) > 2.5:
+			_accept()
+		return
+	match demo_step:
+		0:
+			if t > 1.0:
+				demo_step = 1
+				_click_room(1, "SHIELDS")
+				_fire_missile()
+		1:
+			if t > 3.5:
+				demo_step = 2
+				_power("ENGINES", -1)
+				_power("WEAPONS", 1)
+				_click_room(1, "WEAPONS")
+		2:
+			if t > 6.0:
+				demo_step = 3
+				_fire_missile()
+		3:
+			if t > 5.0:
+				demo_step = 4
+				_board()
+		4:
+			# boarders in your ship? send your engineer to fight them; fire? vent it
+			for i in crew.size():
+				var m: Dictionary = crew[i]
+				if m["team"] == 1 and m["hp"] > 0.0 and m["ship"] == 0 and float(m["move"]) <= 0.0 and not get_meta("fought", false):
+					set_meta("fought", true)
+					for j in _my_crew():
+						if crew[j]["room"] != "BRIDGE" and crew[j]["ship"] == 0 and float(crew[j]["move"]) <= 0.0 and sel < 0:
+							_select(j)
+							_click_room(0, m["room"])
+			for rn in sides[0]["rooms"]:
+				var r: Dictionary = sides[0]["rooms"][rn]
+				if float(r["fire"]) > 0.4 and not r["vent"] and not _manned(0, rn) and not get_meta("vented", false):
+					set_meta("vented", true)
+					sel_room = rn
+					_vent()
+					set_meta("vent_t", t)
+			if get_meta("vented", false) and t - float(get_meta("vent_t", 0.0)) > 5.0 and sel_room != "" and sides[0]["rooms"][sel_room]["vent"]:
+				_vent()
+			if t > 14.0 and not paused and not has_meta("pause_t"):
+				_toggle_pause()
+				set_meta("pause_t", t)
+	if paused and has_meta("pause_t") and not has_meta("unpaused"):
+		if not has_meta("pause_real"):
+			set_meta("pause_real", rt)
+		elif rt - float(get_meta("pause_real")) > 2.0:
+			set_meta("unpaused", true)
+			_toggle_pause()
+
+func smoke_test() -> void:
+	_click_room(1, "WEAPONS")
+	_power("SHIELDS", 1)
+	_fire_missile()
+	_select(_my_crew()[0])
+	_click_room(0, "O2")
+	_board()
+	sel_room = "O2"
+	_vent()
+	_toggle_pause()
+	_toggle_pause()
+	for k in 60:
+		_process(0.1)
+	# every deck plan must let crew reach every room
+	for key in DECKS:
+		var L := _make_deck(key, 1)
+		var start: Vector2i = L["tiles"]["BRIDGE"][0]
+		var seen := {start: true}
+		var q := [start]
+		while not q.is_empty():
+			for n in L["adj"][q.pop_back()]:
+				if not seen.has(n):
+					seen[n] = true
+					q.append(n)
+		if seen.size() != L["walk"].size():
+			push_error("deck %s: %d of %d tiles cannot be reached" % [key, L["walk"].size() - seen.size(), L["walk"].size()])
+	print("CLOSE_COMBAT_SMOKE ok, crew walking: ", crew.filter(func(m): return float(m["move"]) > 0.0).size())

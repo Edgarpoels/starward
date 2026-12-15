@@ -1,0 +1,176 @@
+extends Control
+## Root router: persistent bridge HUD on top, the active scene on the stage,
+## the [?] telemetry card and short messages on top of everything.
+## Run with  -- --smoke  to visit every scene headless and quit.
+
+const UI = preload("res://src/scenes/ui_kit.gd")
+const SCENES := {
+	"StarportDeck": "res://src/scenes/StarportDeck.tscn",
+	"SpaceFlight": "res://src/scenes/SpaceFlight.tscn",
+	"OrbitalScan": "res://src/scenes/OrbitalScan.tscn",
+	"RoverSurface": "res://src/scenes/RoverSurface.tscn",
+	"Encounter": "res://src/scenes/Encounter.tscn",
+}
+const STAGE_RECT := Rect2(0, 16, 640, 334)
+
+var stage: Control
+var hud_label: Label
+var card: PanelContainer
+var card_title: Label
+var card_eq: Label
+var card_body: Label
+var toast_label: Label
+var toast_time := 0.0
+var current: Node
+
+func _ready() -> void:
+	theme = UI.make_theme()
+	var bg := ColorRect.new()
+	bg.color = UI.SPACE
+	bg.size = Vector2(640, 360)
+	add_child(bg)
+	stage = Control.new()
+	stage.position = STAGE_RECT.position
+	stage.size = STAGE_RECT.size
+	stage.clip_contents = true
+	add_child(stage)
+	var hud := Panel.new()
+	hud.add_theme_stylebox_override("panel", UI.strip())
+	hud.size = Vector2(640, 17)
+	add_child(hud)
+	hud_label = UI.label("", UI.GOLD, 10)
+	hud_label.position = Vector2(12, 1)
+	hud.add_child(hud_label)
+	var foot := ColorRect.new()
+	foot.color = UI.GREEN
+	foot.position = Vector2(0, 350)
+	foot.size = Vector2(640, 10)
+	add_child(foot)
+	var credit := UI.label("PROJECT STARWARD  ·  Made by DNEP Education", UI.PALE, 7)
+	credit.position = Vector2(6, -1)
+	foot.add_child(credit)
+	_build_card()
+	toast_label = UI.label("", UI.PAPER, 10)
+	toast_label.position = Vector2(0, 300)
+	toast_label.size = Vector2(640, 14)
+	toast_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	toast_label.add_theme_color_override("font_outline_color", UI.INK)
+	toast_label.add_theme_constant_override("outline_size", 4)
+	add_child(toast_label)
+
+	GameState.goto_requested.connect(_goto)
+	GameState.changed.connect(_refresh_hud)
+	GameState.toast.connect(_toast)
+	TelemetryExplain.card_requested.connect(_show_card)
+	_goto("StarportDeck")
+	if "--roverdemo" in OS.get_cmdline_user_args():
+		GameState.ship.location = "moon"
+		GameState.ctx = {"site": Vector2(0.42, 0.08)}
+		_goto("RoverSurface")
+	if "--surfdemo" in OS.get_cmdline_user_args():   # recorded orbit + landing + rover demo
+		GameState.ship.location = "mars" if "--mars" in OS.get_cmdline_user_args() else "moon"
+		for arg in OS.get_cmdline_user_args():
+			if arg.begins_with("--body="):
+				GameState.ship.location = arg.substr(7)
+		_goto("OrbitalScan")
+	if "--portdemo" in OS.get_cmdline_user_args():
+		_toast("")
+	if "--mapdemo" in OS.get_cmdline_user_args():   # recorded flight demo
+		GameState.ship.location = "earth"
+		_goto("SpaceFlight")
+	if "--fightdemo" in OS.get_cmdline_user_args():   # recorded encounter demo
+		var s = GameState.ship
+		s.credits = 30000.0
+		for m in ["laser_2", "missile_2", "deflector_2", "armour_2"]:
+			s.install(m)
+		s.credits = 3000.0
+		var cid := "drone" if "--drone" in OS.get_cmdline_user_args() else "raiders"
+		for a in OS.get_cmdline_user_args():
+			if a.begins_with("--contact="):
+				cid = a.substr(10)
+		GameState.ctx = {"contact": cid}
+		_goto("Encounter")
+	if "--smoke" in OS.get_cmdline_user_args() or "--shots" in OS.get_cmdline_user_args():
+		_smoke.call_deferred()
+
+func _build_card() -> void:
+	card = PanelContainer.new()
+	card.position = Vector2(100, 40)
+	card.custom_minimum_size = Vector2(440, 0)
+	card.visible = false
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 4)
+	card.add_child(v)
+	card_title = UI.label("", UI.GOLD, 12)
+	card_eq = UI.label("", UI.PALE, 11)
+	card_body = UI.label("", UI.CREAM, 10)
+	card_body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	card_body.custom_minimum_size = Vector2(420, 0)
+	v.add_child(card_title)
+	v.add_child(card_eq)
+	v.add_child(card_body)
+	var note := UI.label("Live numbers from your ship. Nothing here is marked.", Color(UI.PALE, 0.7), 8)
+	v.add_child(note)
+	v.add_child(UI.button("Close", func(): card.visible = false, 80))
+	add_child(card)
+
+func _show_card(c: Dictionary) -> void:
+	card_title.text = c.get("title", "")
+	card_eq.text = c.get("equation", "")
+	var lines: Array = c.get("lines", [])
+	card_body.text = "\n".join(lines.map(func(s): return "• " + str(s)))
+	card.reset_size()
+	card.visible = true
+
+func _toast(text: String) -> void:
+	toast_label.text = text
+	toast_time = 3.0
+
+func _process(delta: float) -> void:
+	if toast_time > 0.0:
+		toast_time -= delta
+		if toast_time <= 0.0:
+			toast_label.text = ""
+	if card.visible and Input.is_key_pressed(KEY_ESCAPE):
+		card.visible = false
+
+func _goto(scene_name: String) -> void:
+	if current:
+		current.queue_free()
+	card.visible = false
+	var inst: Node = load(SCENES[scene_name]).instantiate()
+	if inst is Control:
+		inst.size = STAGE_RECT.size
+	stage.add_child(inst)
+	current = inst
+	_refresh_hud()
+
+func _refresh_hud() -> void:
+	var s = GameState.ship
+	var where: String = "Earth Orbital Spaceport" if s.location == "earth" else str(GameState.galaxy.body(s.location).get("name", s.location))
+	hud_label.text = "%s   Fuel %s/%s t   Mass %s t   Cargo %s/%s t   Hull %d%%   %s" % [
+		TelemetryExplain.mu(s.credits), "%.1f" % s.fuel_t, str(int(s.fuel_cap_t())), "%.1f" % s.total_mass_t(),
+		"%.1f" % s.cargo_mass_t(), str(int(s.cargo_cap_t())), int(s.hull), where]
+
+func _smoke() -> void:
+	for n in ["StarportDeck", "SpaceFlight", "OrbitalScan", "RoverSurface", "Encounter", "StarportDeck"]:
+		GameState.ship.location = "moon" if n != "StarportDeck" else "earth"
+		GameState.ctx = {"site": Vector2(0.4, 0.05)}
+		_goto(n)
+		for i in 20:
+			await get_tree().process_frame
+		if current.has_method("smoke_test"):
+			current.smoke_test()
+			for i in 5:
+				await get_tree().process_frame
+		if "--shots" in OS.get_cmdline_user_args():
+			await RenderingServer.frame_post_draw
+			DirAccess.make_dir_recursive_absolute("res://shots")
+			get_viewport().get_texture().get_image().save_png("res://shots/%s.png" % n)
+		print("SMOKE_OK ", n)
+	for k in ["rocketry", "gravity", "descent", "flux", "spectrum", "electrolysis", "trade", "interest", "xp", "scanner", "ascent", "orbit", "entry", "heat", "chute", "chance", "radar", "twr", "upgrade", "laser", "shields", "missile", "newton", "posture", "orbit_minerals", "handling", "bolt", "power", "fire", "boarding", "orbit_lock"]:
+		TelemetryExplain.show_card(k, {"mass_t": 60.0, "fuel_t": 30.0, "thrust_kn": 20.0, "ve": 120000.0, "body": GameState.galaxy.body("moon"), "rho": 0.02, "v": -30.0, "mass_kg": 60000.0, "g_ms2": 3.7, "au": 1.5, "atmosphere": {"CO2": 95}, "water_t": 5.0, "name": "Ice", "tonnes": 2.0, "purity": 0.8, "price": 35.0, "loan": 5000.0, "r": 60.0, "radius_m": 1.7e6, "angle": 3.0, "v0": 1670.0, "q": 100.0, "gload": 2.0, "limit": 600.0, "runs": 12, "ok": 9, "foot": 150.0, "module": GameState.ship.module_table["engine_3"], "ship_t": 60.0, "mw": 10.0, "mj": 60.0, "their_mw": 8.0, "armour": 0.2, "dv": 550.0, "acc": 3.0, "rich": 0.6})
+		print("CARD_OK ", k)
+	await get_tree().process_frame
+	print("SMOKE_DONE")
+	get_tree().quit(0)

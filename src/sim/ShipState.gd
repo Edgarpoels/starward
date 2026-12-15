@@ -1,0 +1,330 @@
+extends RefCounted
+## Everything that is saved: money, fuel, ship, cargo, crew, contracts.
+## Pure rules, no SceneTree, so tests can run the whole loop headless.
+
+const PE = preload("res://src/sim/PhysicsEconomy.gd")
+const Data = preload("res://src/sim/Data.gd")
+
+const BASE_DRY_T := 30.0
+const BASE_FUEL_CAP_T := 30.0
+const BASE_CARGO_CAP_T := 20.0
+const CRUISE_THRUST_KN := 20.0     # fusion cruise drive
+const CRUISE_VE := 120000.0        # m/s exhaust speed of the cruise drive
+const RETRO_THRUST_KN := 450.0     # nuclear-thermal landing / ascent engine
+const RETRO_VE := 9000.0           # m/s
+const LOAN_RATE := 0.02            # per trip
+const FUEL_PRICE := 25.0           # MU per tonne at Earth
+const TOW_COST := 900.0
+const ROLES := ["Science", "Navigation", "Engineering", "Communications", "Medicine"]
+
+var credits: float = 3000.0
+var fuel_t: float = 30.0
+var hull: float = 100.0
+var modules: Array = []
+var cargo: Array = []        # [{id, tonnes, purity}]
+var crew: Array = []
+var location: String = "earth"
+var logged: Array = []
+var active: Array = []
+var done: Array = []
+var loan: float = 0.0
+var trips: int = 0
+var missiles: int = 0
+
+var module_table: Dictionary = {}
+var contract_table: Dictionary = {}
+var mineral_table: Dictionary = {}
+
+func _init() -> void:
+	for m in Data.load_json("res://src/data/modules.json"):
+		module_table[m["id"]] = m
+	for c in Data.load_json("res://src/data/contracts.json"):
+		contract_table[c["id"]] = c
+	var el: Dictionary = Data.load_json("res://src/data/elements.json")
+	mineral_table = el["minerals"]
+	crew = [
+		{"name": "Rin Calder", "role": "Science", "level": 1, "xp": 0.0},
+		{"name": "Tomas Vey", "role": "Navigation", "level": 1, "xp": 0.0},
+		{"name": "Priya Holm", "role": "Engineering", "level": 1, "xp": 0.0},
+		{"name": "Juno Adeyemi", "role": "Communications", "level": 1, "xp": 0.0},
+		{"name": "Ezra Lind", "role": "Medicine", "level": 1, "xp": 0.0},
+	]
+
+# --- Ship numbers -----------------------------------------------------------
+
+func _mod_sum(key: String) -> float:
+	var t := 0.0
+	for id in modules:
+		t += float(module_table[id].get(key, 0.0))
+	return t
+
+func dry_mass_t() -> float: return BASE_DRY_T + _mod_sum("dry_t")
+func fuel_cap_t() -> float: return BASE_FUEL_CAP_T + _mod_sum("fuel_cap_t")
+func cargo_cap_t() -> float: return BASE_CARGO_CAP_T + _mod_sum("cargo_cap_t")
+func retro_thrust_kn() -> float: return RETRO_THRUST_KN + _mod_sum("thrust_kn")
+func scan_bonus_px() -> float: return _mod_sum("scan_px")
+func scanner_class() -> int: return fitted_class("scanner")
+func deep_scan() -> bool: return _mod_sum("deep") > 0.0
+func heat_limit_kw() -> float: return 600.0 + _mod_sum("heat_kw")
+func has_chute() -> bool: return _mod_sum("chute") > 0.0
+func chute_cda() -> float: return _mod_sum("chute")
+func radar_m() -> float: return 900.0 + _mod_sum("radar_m")
+func armour() -> float: return _mod_sum("armour")
+func drill_speed() -> float: return 1.0 + _mod_sum("drill_x")
+func wheel_speed() -> float: return 1.0 + _mod_sum("wheel_x")
+func damage(pc: float) -> void:
+	hull = maxf(0.0, hull - pc * (1.0 - armour()))
+
+const HULL_MJ := 200.0   # energy that takes the hull from 100% to 0% with no armour
+const MISSILE_LOAD := 4
+func shield_mj() -> float: return _mod_sum("shield_mj")
+func shield_mw() -> float: return _mod_sum("shield_mw")
+func laser_mw() -> float: return _mod_sum("laser_mw")
+func missile_mj() -> float: return _mod_sum("missile_mj")
+func missile_dv() -> float: return _mod_sum("missile_dv")
+func damage_mj(mj: float) -> void:
+	# hits are energy (MJ); armour turns some of it aside
+	damage(mj / HULL_MJ * 100.0)
+
+func fitted_class(group: String) -> int:
+	# class 1 is the standard kit every ship starts with (no parachute at all: class 0)
+	var c := 0 if group in ["chute", "deflector", "laser", "missile"] else 1
+	for id in modules:
+		if module_table[id].get("group", "") == group:
+			c = maxi(c, int(module_table[id]["class"]))
+	return c
+
+func trade_in(id: String) -> float:
+	# half the price of whatever this replaces in the same group
+	var g: String = module_table[id].get("group", "")
+	for old in modules:
+		if module_table[old].get("group", "") == g:
+			return roundf(float(module_table[old]["price"]) * 0.5)
+	return 0.0
+
+func cargo_mass_t() -> float:
+	var t := 0.0
+	for lot in cargo:
+		t += float(lot["tonnes"])
+	return t
+
+func total_mass_t() -> float:
+	return dry_mass_t() + fuel_t + cargo_mass_t()
+
+func skill(role: String) -> int:
+	for c in crew:
+		if c["role"] == role:
+			return int(c["level"])
+	return 1
+
+func cruise_burn_multiplier() -> float:
+	# a better Navigator plots tighter burns: 3% less fuel per level above 1
+	return maxf(0.7, 1.0 - 0.03 * (skill("Navigation") - 1))
+
+func cruise_delta_v_ms() -> float:
+	var m := total_mass_t()
+	return PE.delta_v(CRUISE_VE, m, m - fuel_t)
+
+func burn_cruise(dt_real_s: float) -> float:
+	# fuel (t) burned by the cruise drive for dt seconds of ship time
+	var kg := PE.fuel_flow(CRUISE_THRUST_KN * 1000.0, CRUISE_VE) * dt_real_s * cruise_burn_multiplier()
+	var t := minf(kg / 1000.0, fuel_t)
+	fuel_t -= t
+	return t
+
+func ascent_fuel_t(g_ms2: float, radius_m: float) -> float:
+	var dv := PE.orbital_speed(g_ms2, radius_m)
+	return PE.fuel_for_delta_v(dv, RETRO_VE, total_mass_t() * 1000.0) / 1000.0
+
+# --- Trade ------------------------------------------------------------------
+
+func buy_fuel(t: float) -> float:
+	t = minf(t, fuel_cap_t() - fuel_t)
+	t = minf(t, floorf(credits / FUEL_PRICE * 10.0) / 10.0)
+	if t <= 0.0:
+		return 0.0
+	credits -= t * FUEL_PRICE
+	fuel_t += t
+	return t
+
+func add_cargo(id: String, tonnes: float, purity: float) -> float:
+	var added := minf(tonnes, cargo_cap_t() - cargo_mass_t())
+	if added <= 0.0:
+		return 0.0
+	cargo.append({"id": id, "tonnes": snappedf(added, 0.1), "purity": purity})
+	return added
+
+func lot_value(lot: Dictionary) -> float:
+	return PE.assay_value(float(lot["tonnes"]), float(lot["purity"]), float(mineral_table[lot["id"]]["price"]))
+
+func sell_lot(i: int) -> float:
+	if i < 0 or i >= cargo.size():
+		return 0.0
+	var v := lot_value(cargo[i])
+	credits += v
+	cargo.remove_at(i)
+	return v
+
+func held(item: String) -> float:
+	var t := 0.0
+	for lot in cargo:
+		if lot["id"] == item:
+			t += float(lot["tonnes"])
+	return t
+
+func refine_ice() -> float:
+	# water ice -> electrolysis -> H2 + O2 propellant (mass is conserved)
+	var made := 0.0
+	var i := 0
+	while i < cargo.size():
+		var lot: Dictionary = cargo[i]
+		var space := fuel_cap_t() - fuel_t
+		if lot["id"] != "water_ice" or space <= 0.0:
+			i += 1
+			continue
+		var water := PE.pure_mass(float(lot["tonnes"]), float(lot["purity"]))
+		var use := minf(water, space)
+		fuel_t += use
+		made += use
+		if use >= water - 0.0001:
+			cargo.remove_at(i)
+		else:
+			lot["tonnes"] = snappedf(float(lot["tonnes"]) * (1.0 - use / water), 0.1)
+			i += 1
+	return made
+
+# --- Yard and crew ----------------------------------------------------------
+
+func install(id: String) -> bool:
+	if id in modules or not module_table.has(id):
+		return false
+	var price := float(module_table[id]["price"]) - trade_in(id)
+	if price > credits:
+		return false
+	credits -= price
+	var g: String = module_table[id].get("group", "")
+	for old in modules.duplicate():
+		if g != "" and module_table[old].get("group", "") == g:
+			modules.erase(old)
+	modules.append(id)
+	if g == "missile":
+		missiles = MISSILE_LOAD
+	return true
+
+func repair_cost() -> float:
+	return roundf((100.0 - hull) * 15.0 * maxf(0.5, 1.0 - 0.05 * (skill("Engineering") - 1)))
+
+func repair() -> bool:
+	var c := repair_cost()
+	if c <= 0.0 or c > credits:
+		return false
+	credits -= c
+	hull = 100.0
+	return true
+
+func train_cost(i: int) -> float:
+	return 200.0 * int(crew[i]["level"])
+
+func train(i: int) -> bool:
+	var c := train_cost(i)
+	if c > credits:
+		return false
+	credits -= c
+	add_xp(i, 60.0)
+	return true
+
+func add_xp(i: int, xp: float) -> void:
+	var c: Dictionary = crew[i]
+	c["xp"] = float(c["xp"]) + xp
+	while float(c["xp"]) >= PE.xp_next(int(c["level"])):
+		c["xp"] = float(c["xp"]) - PE.xp_next(int(c["level"]))
+		c["level"] = int(c["level"]) + 1
+
+# --- Contracts and loans ----------------------------------------------------
+
+func accept(id: String) -> bool:
+	if id in active or id in done or not contract_table.has(id):
+		return false
+	active.append(id)
+	return true
+
+func can_complete(id: String) -> bool:
+	if not id in active:
+		return false
+	var c: Dictionary = contract_table[id]
+	if c["type"] == "survey":
+		return c["body"] in logged
+	return held(c["item"]) >= float(c["tonnes"]) - 0.0001
+
+func complete(id: String) -> bool:
+	if not can_complete(id):
+		return false
+	var c: Dictionary = contract_table[id]
+	if c["type"] == "deliver":
+		var need := float(c["tonnes"])
+		var i := 0
+		while i < cargo.size() and need > 0.0001:
+			if cargo[i]["id"] == c["item"]:
+				var t := float(cargo[i]["tonnes"])
+				if t <= need + 0.0001:
+					need -= t
+					cargo.remove_at(i)
+					continue
+				cargo[i]["tonnes"] = snappedf(t - need, 0.1)
+				need = 0.0
+			i += 1
+	credits += float(c["reward"])
+	active.erase(id)
+	done.append(id)
+	return true
+
+func take_loan(amount: float = 5000.0) -> void:
+	loan += amount
+	credits += amount
+
+func repay() -> bool:
+	var due := ceilf(loan)
+	if due <= 0.0 or due > credits:
+		return false
+	credits -= due
+	loan = 0.0
+	return true
+
+func start_trip() -> void:
+	trips += 1
+	# restock the missile rack at the Spaceport, 60 MU a missile
+	if missile_mj() > 0.0:
+		var need := MISSILE_LOAD - missiles
+		var afford := mini(need, int(credits / 60.0))
+		missiles += afford
+		credits -= afford * 60.0
+	if loan > 0.0:
+		loan = PE.compound(loan, LOAN_RATE, 1)
+
+func rescue_tow() -> void:
+	if credits >= TOW_COST:
+		credits -= TOW_COST
+	else:
+		loan += TOW_COST - maxf(credits, 0.0)
+		credits = 0.0
+	fuel_t = maxf(fuel_t, 5.0)
+	location = "earth"
+
+# --- Save -------------------------------------------------------------------
+
+const SAVE_KEYS := ["credits", "fuel_t", "hull", "modules", "cargo", "crew", "location",
+		"logged", "active", "done", "loan", "trips", "missiles"]
+
+func to_dict() -> Dictionary:
+	var d := {}
+	for k in SAVE_KEYS:
+		d[k] = get(k)
+	return JSON.parse_string(JSON.stringify(d))
+
+func from_dict(d: Dictionary) -> void:
+	for k in SAVE_KEYS:
+		if d.has(k):
+			set(k, d[k])
+	trips = int(trips)
+	for c in crew:
+		c["level"] = int(c["level"])

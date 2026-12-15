@@ -1,0 +1,6 @@
+[
+  {"id":"moon_ice","title":"Lunar ice for the Spaceport","type":"deliver","item":"water_ice","tonnes":8,"reward":1400,"text":"Bring 8 t of water ice from the Moon's poles."},
+  {"id":"mars_survey","title":"Mars colony site survey","type":"survey","body":"mars","reward":1800,"text":"Scan Mars from orbit and log a colony survey."},
+  {"id":"ceres_metal","title":"Ceres nickel-iron samples","type":"deliver","item":"nickel_iron","tonnes":5,"reward":2200,"text":"Bring 5 t of nickel-iron from Ceres."},
+  {"id":"europa_survey","title":"Europa ocean survey","type":"survey","body":"europa","reward":2600,"text":"Scan Europa from orbit and log a survey of its ice shell."}
+]

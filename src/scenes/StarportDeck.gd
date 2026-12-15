@@ -1,0 +1,335 @@
+extends Control
+## Earth Orbital Spaceport (LEO): a side-scrolling deck with 5 doors.
+## Walk with A/D or the arrow keys, press E / Enter / Up at a door, or click it.
+
+const UI = preload("res://src/scenes/ui_kit.gd")
+const ART = preload("res://src/render/PixelArtGen.gd")
+
+# Painted deck (Gemini art: art/gemini/port/deck.jpg) shown 304 px tall; doors sit at fixed fractions of it.
+const DECK_H := 304.0
+const DECK_W := 820.0
+const FLOOR_Y := 245.0          # feet line on the walkway
+const DOOR_TOP := 140.0
+const SIGN_Y := 121.0
+const ASTRO_H := 72.0
+const WALK_FRAMES := 6
+const DOORS := [
+	{"id": "ops", "name": "OPERATIONS", "x": 0.098 * DECK_W},
+	{"id": "crew", "name": "PERSONNEL", "x": 0.300 * DECK_W},
+	{"id": "yard", "name": "SHIP & TV YARD", "x": 0.500 * DECK_W},
+	{"id": "trade", "name": "TRADE DEPOT", "x": 0.700 * DECK_W},
+	{"id": "airlock", "name": "AIRLOCK", "x": 0.900 * DECK_W},
+]
+
+var px := 200.0
+var face := 1.0
+var cam := 0.0
+var walk_t := 0.0
+var open_door := ""
+var panel: PanelContainer
+var panel_box: VBoxContainer
+var deck: Texture2D
+var walk_sheet: Texture2D
+var t := 0.0
+var demo_walking := false
+
+func _ready() -> void:
+	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	deck = load("res://assets/port/deck.jpg")
+	walk_sheet = load("res://assets/port/astronaut_walk.png")
+	panel = PanelContainer.new()
+	panel.position = Vector2(70, 12)
+	panel.custom_minimum_size = Vector2(500, 0)
+	panel.visible = false
+	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size = Vector2(480, 290)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	panel.add_child(scroll)
+	panel_box = VBoxContainer.new()
+	panel_box.add_theme_constant_override("separation", 4)
+	panel_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(panel_box)
+	add_child(panel)
+	GameState.ship.location = "earth"
+	GameState.save_game(1)
+	GameState.notify()
+
+func _process(delta: float) -> void:
+	t += delta
+	if open_door == "":
+		var dir := 0.0
+		if Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT):
+			dir -= 1.0
+		if Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT):
+			dir += 1.0
+		if dir != 0.0:
+			face = dir
+			walk_t += delta
+		px = clampf(px + dir * 70.0 * delta, 20.0, DECK_W - 20.0)
+	else:
+		if Input.is_key_pressed(KEY_ESCAPE):
+			_close()
+	if "--portdemo" in OS.get_cmdline_user_args():
+		_demo(delta)
+	if "--yarddemo" in OS.get_cmdline_user_args() and open_door == "":
+		GameState.ship.credits = 9000.0
+		GameState.ship.install("heavy_thrusters")
+		GameState.ship.install("chute_1")
+		_open("yard")
+	cam = clampf(px - 320.0, 0.0, DECK_W - 640.0)
+	queue_redraw()
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo and open_door == "":
+		if event.keycode in [KEY_E, KEY_ENTER, KEY_UP, KEY_W, KEY_SPACE]:
+			var d := _near_door()
+			if d != "":
+				_open(d)
+	elif event is InputEventMouseButton and event.pressed and open_door == "":
+		var wx: float = event.position.x + cam
+		for d in DOORS:
+			if absf(wx - float(d["x"])) < 30.0 and event.position.y > DOOR_TOP and event.position.y < FLOOR_Y:
+				px = d["x"]
+				_open(d["id"])
+
+func _near_door() -> String:
+	for d in DOORS:
+		if absf(px - float(d["x"])) < 26.0:
+			return d["id"]
+	return ""
+
+func _draw() -> void:
+	draw_texture_rect(deck, Rect2(-cam, 0, DECK_W, DECK_H), false)
+	var font := get_theme_default_font()
+	for d in DOORS:
+		var x: float = float(d["x"]) - cam
+		var near := absf(px - float(d["x"])) < 26.0
+		# lit sign screen above each door
+		var sw := 60.0
+		draw_rect(Rect2(x - sw * 0.5, SIGN_Y - 6, sw, 12), Color(UI.INK, 0.85))
+		var fs := 7 if font.get_string_size(d["name"], HORIZONTAL_ALIGNMENT_LEFT, -1, 7).x < sw - 2 else 6
+		draw_string(font, Vector2(x - sw * 0.5, SIGN_Y + 3), d["name"], HORIZONTAL_ALIGNMENT_CENTER, sw, fs,
+			UI.GOLD if near else Color(UI.LOGO, 0.9 + 0.1 * sin(t * 3.0 + x)))
+		if near:   # door frame lights up
+			var a := 0.55 + 0.25 * sin(t * 6.0)
+			draw_rect(Rect2(x - 30, DOOR_TOP, 60, FLOOR_Y - DOOR_TOP - 8), Color(UI.GOLD, a), false, 1.5)
+	# astronaut: 6-frame painted walk cycle, flipped when walking left
+	var fw := walk_sheet.get_width() / float(WALK_FRAMES)
+	var walking := open_door == "" and (demo_walking or Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT) or Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT))
+	var fi := int(walk_t * 9.0) % WALK_FRAMES if walking else 2
+	var sc := ASTRO_H / walk_sheet.get_height()
+	var w := fw * sc
+	var dst := Rect2(px - cam - w * 0.5, FLOOR_Y - ASTRO_H, w, ASTRO_H)
+	if face < 0:
+		dst = Rect2(dst.position.x + w, dst.position.y, -w, ASTRO_H)
+	draw_texture_rect_region(walk_sheet, dst, Rect2(fi * fw, 0, fw, walk_sheet.get_height()))
+	UI.strip().draw(get_canvas_item(), Rect2(0, 304, 640, 30))
+	draw_string(font, Vector2(14, 323), "A/D or arrows to walk  ·  E at a door  ·  or click a door", HORIZONTAL_ALIGNMENT_LEFT, -1, 9, UI.PALE)
+	if _near_door() != "" and open_door == "":
+		draw_string(font, Vector2(420, 323), "Press E to enter", HORIZONTAL_ALIGNMENT_RIGHT, 206, 10, UI.GOLD)
+
+# --- Door panels -------------------------------------------------------------
+
+func _close() -> void:
+	open_door = ""
+	panel.visible = false
+
+func _open(id: String) -> void:
+	open_door = id
+	for c in panel_box.get_children():
+		c.queue_free()
+	match id:
+		"ops": _ops()
+		"crew": _crew()
+		"yard": _yard()
+		"trade": _trade()
+		"airlock": _airlock()
+	panel_box.add_child(UI.button("Back to the deck  (Esc)", _close, 160))
+	panel.visible = true
+	GameState.notify()
+
+func _refresh() -> void:
+	_open(open_door)
+
+func _title(text: String) -> void:
+	panel_box.add_child(UI.label(text, UI.GOLD, 13))
+
+func _text(text: String, colour: Color = UI.CREAM) -> Label:
+	var l := UI.label(text, colour, 10)
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.custom_minimum_size = Vector2(460, 0)
+	panel_box.add_child(l)
+	return l
+
+func _ops() -> void:
+	var s = GameState.ship
+	_title("Operations — contracts")
+	for id in s.contract_table:
+		var c: Dictionary = s.contract_table[id]
+		var status := "Done" if id in s.done else ("Active" if id in s.active else "Open")
+		var lbl := UI.label("%s  (%s, %s)" % [c["title"], TelemetryExplain.mu(float(c["reward"])), status], UI.CREAM)
+		lbl.custom_minimum_size = Vector2(330, 0)
+		var btn: Button
+		if status == "Open":
+			btn = UI.button("Accept", func(): s.accept(id); GameState.say("Contract accepted: " + c["title"]); _refresh())
+		elif status == "Active":
+			btn = UI.button("Report", func():
+				if s.complete(id):
+					GameState.say("Contract paid: " + TelemetryExplain.mu(float(c["reward"])))
+				_refresh())
+			btn.disabled = not s.can_complete(id)
+		else:
+			btn = UI.button("✓", func(): pass)
+			btn.disabled = true
+		panel_box.add_child(UI.row([lbl, btn]))
+		_text("    " + c["text"], UI.PALE)
+	_title("Spaceport bank")
+	_text("Loan owed: %s  (2%% added each launch)" % TelemetryExplain.mu(s.loan))
+	var take := UI.button("Borrow 5,000 MU", func(): s.take_loan(5000.0); _refresh())
+	var pay := UI.button("Repay loan", func():
+		if not s.repay():
+			GameState.say("Not enough MU to repay yet.")
+		_refresh())
+	pay.disabled = s.loan <= 0.0
+	panel_box.add_child(UI.row([take, pay, UI.help(func(): TelemetryExplain.show_card("interest", {"loan": maxf(s.loan, 5000.0)}))]))
+
+func _crew() -> void:
+	var s = GameState.ship
+	_title("Personnel — your five officers")
+	for i in s.crew.size():
+		var c: Dictionary = s.crew[i]
+		var lbl := UI.label("%s — %s  L%d  (%d / %d XP)" % [c["name"], c["role"], int(c["level"]), int(c["xp"]), int(s.PE.xp_next(int(c["level"])))])
+		lbl.custom_minimum_size = Vector2(320, 0)
+		var b := UI.button("Train %s" % TelemetryExplain.mu(s.train_cost(i)), func():
+			if not s.train(i):
+				GameState.say("Not enough MU for training.")
+			_refresh())
+		panel_box.add_child(UI.row([lbl, b]))
+	_text("Science reveals purity and more spectral lines.  Navigation plots leaner burns (−3% fuel a level).  Engineering cuts repair bills.  Communications and Medicine matter once you meet other species.", UI.PALE)
+	panel_box.add_child(UI.row([UI.label("Training curve"), UI.help(func(): TelemetryExplain.show_card("xp"))]))
+
+const YARD_GROUPS := [
+	["deflector", "Deflector shields", "none"], ["laser", "Laser", "none"], ["missile", "Missile rack", "none"],
+	["engine", "Landing engine", "450 kN"], ["tank", "Fuel tank", "30 t"], ["shield", "Heat shield", "600 kW/m²"],
+	["chute", "Parachute", "none"], ["radar", "Landing radar", "sees 900 m"], ["armour", "Hull armour", "standard"],
+	["cargo", "Cargo hold", "20 t"], ["scanner", "Rover scanner", "standard"], ["drill", "Rover drill", "steel bit"],
+	["wheels", "Rover wheels", "standard"]]
+
+func _yard() -> void:
+	var s = GameState.ship
+	_title("Ship & TV Yard — upgrades")
+	_text("Dry mass %.1f t  ·  Fuel %d t  ·  Cargo %d t  ·  Landing thrust %d kN  ·  Heat shield %d kW/m²  ·  Radar %d m" % [s.dry_mass_t(), int(s.fuel_cap_t()), int(s.cargo_cap_t()), int(s.retro_thrust_kn()), int(s.heat_limit_kw()), int(s.radar_m())])
+	_text("Every part has a class. Better classes cost more and most weigh more: a heavier ship needs more fuel and a stronger engine. Your old part is traded in for half its price.", UI.PALE)
+	panel_box.add_child(UI.row([UI.label("Mass, thrust and fuel"), UI.help(func(): TelemetryExplain.show_card("rocketry", {"mass_t": s.total_mass_t(), "fuel_t": s.fuel_t, "thrust_kn": s.CRUISE_THRUST_KN, "ve": s.CRUISE_VE}))]))
+	for gr in YARD_GROUPS:
+		var cls: int = s.fitted_class(gr[0])
+		var now := String(gr[2])
+		var nxt: Dictionary = {}
+		for id in s.module_table:
+			var m: Dictionary = s.module_table[id]
+			if m.get("group", "") != gr[0]:
+				continue
+			if int(m["class"]) == cls:
+				now = String(m["text"]).get_slice(".", 0)
+			if int(m["class"]) > cls and (nxt.is_empty() or int(m["class"]) < int(nxt["class"])):
+				nxt = m
+		var lbl := UI.label("%s  ·  %s  ·  %s" % [gr[1], ("class %d" % cls) if cls > 0 else "not fitted", now], UI.CREAM, 10)
+		lbl.custom_minimum_size = Vector2(250, 0)
+		lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		var parts: Array = [lbl]
+		if nxt.is_empty():
+			var top := UI.button("Best fitted", func(): pass)
+			top.disabled = true
+			parts.append(top)
+		else:
+			var cost: float = float(nxt["price"]) - s.trade_in(nxt["id"])
+			var nid: String = nxt["id"]
+			var bt := UI.button("Class %d: %s" % [int(nxt["class"]), TelemetryExplain.mu(cost)], func():
+				if not s.install(nid):
+					GameState.say("Not enough MU.")
+				else:
+					GameState.say("Fitted: %s." % s.module_table[nid]["name"])
+				GameState.notify()
+				_refresh())
+			bt.disabled = cost > s.credits
+			parts.append(bt)
+			parts.append(UI.help(func(): TelemetryExplain.show_card("upgrade", {"module": nxt, "ship_t": s.total_mass_t()})))
+		panel_box.add_child(UI.row(parts))
+	var rc: float = s.repair_cost()
+	var rb := UI.button("Repair hull (%s)" % TelemetryExplain.mu(rc), func():
+		if not s.repair():
+			GameState.say("Not enough MU for repairs.")
+		_refresh())
+	rb.disabled = rc <= 0.0
+	panel_box.add_child(rb)
+
+func _trade() -> void:
+	var s = GameState.ship
+	_title("Trade Depot")
+	_text("Fuel: %.1f / %d t at %s per t" % [s.fuel_t, int(s.fuel_cap_t()), TelemetryExplain.mu(s.FUEL_PRICE)])
+	panel_box.add_child(UI.row([
+		UI.button("Buy 5 t", func(): s.buy_fuel(5.0); _refresh()),
+		UI.button("Fill tank", func(): s.buy_fuel(999.0); _refresh()),
+		UI.button("Refine ice → fuel", func():
+			var made: float = s.refine_ice()
+			GameState.say("Refined %.1f t of propellant." % made if made > 0.0 else "No ice to refine, or the tank is full.")
+			_refresh()),
+		UI.help(func(): TelemetryExplain.show_card("electrolysis", {"water_t": _water_in_hold(s)})),
+	]))
+	_title("Cargo hold")
+	if s.cargo.is_empty():
+		_text("Empty. Land on the Moon, Mars, Ceres or Europa and use the rover to mine.", UI.PALE)
+	for i in s.cargo.size():
+		var lot: Dictionary = s.cargo[i]
+		var md: Dictionary = s.mineral_table[lot["id"]]
+		var lbl := UI.label("%s (%s)  %.1f t  ·  %d%% pure" % [md["name"], md["formula"], float(lot["tonnes"]), int(float(lot["purity"]) * 100.0)])
+		lbl.custom_minimum_size = Vector2(280, 0)
+		panel_box.add_child(UI.row([lbl,
+			UI.button("Sell %s" % TelemetryExplain.mu(s.lot_value(lot)), func(): s.sell_lot(i); _refresh()),
+			UI.help(func(): TelemetryExplain.show_card("trade", {"name": md["name"], "tonnes": float(lot["tonnes"]), "purity": float(lot["purity"]), "price": float(md["price"])})),
+		]))
+
+func _water_in_hold(s) -> float:
+	var w := 0.0
+	for lot in s.cargo:
+		if lot["id"] == "water_ice":
+			w += float(lot["tonnes"]) * float(lot["purity"])
+	return w
+
+func _airlock() -> void:
+	var s = GameState.ship
+	_title("Airlock — launch")
+	_text("Ship mass %.1f t with %.1f t of fuel. Speed change in the tank: %.1f km/s." % [s.total_mass_t(), s.fuel_t, s.cruise_delta_v_ms() / 1000.0])
+	if s.loan > 0.0:
+		_text("Launching adds 2%% to your loan (%s owed)." % TelemetryExplain.mu(s.loan), UI.GOLD)
+	var b := UI.button("Launch into the Sol System", func():
+		s.start_trip()
+		GameState.ctx = {"from": "earth"}
+		GameState.goto("SpaceFlight"), 220)
+	b.disabled = s.fuel_t < 1.0
+	panel_box.add_child(b)
+	if GameState.has_save(1):
+		panel_box.add_child(UI.button("Load last autosave", func(): GameState.load_game(1); GameState.goto("StarportDeck")))
+
+func _demo(delta: float) -> void:
+	# scripted tour for the recorded clip
+	demo_walking = false
+	if t < 7.0 and open_door == "":
+		var target := float(DOORS[3]["x"])
+		if px < target - 1.0:
+			face = 1.0; demo_walking = true; walk_t += delta
+			px = minf(px + 70.0 * delta, target)
+		elif t > 6.0:
+			_open("trade")
+	elif t > 10.5 and open_door != "":
+		_close()
+	elif t > 10.5:
+		face = -1.0; demo_walking = true; walk_t += delta
+		px = maxf(px - 70.0 * delta, 30.0)
+	if t > 14.0:
+		get_tree().quit()
+
+func smoke_test() -> void:
+	for d in DOORS:
+		_open(d["id"])
+	_close()

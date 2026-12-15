@@ -1,0 +1,236 @@
+extends SceneTree
+## Headless test runner:
+##   godot --headless --path . --script tests/run_tests.gd
+## Exits 0 when every check passes, 1 otherwise.
+
+const PE = preload("res://src/sim/PhysicsEconomy.gd")
+const GalaxyScript = preload("res://src/sim/GalaxyGenerator.gd")
+const ShipScript = preload("res://src/sim/ShipState.gd")
+
+var passes := 0
+var fails := 0
+
+func _init() -> void:
+	_physics()
+	_galaxy()
+	_ship()
+	_full_loop()
+	_upgrades()
+	print("RESULT passes=%d fails=%d" % [passes, fails])
+	quit(1 if fails > 0 else 0)
+
+func check(label: String, ok: bool, detail: String = "") -> void:
+	if ok:
+		passes += 1
+	else:
+		fails += 1
+		print("FAIL ", label, "  ", detail)
+
+func near(a: float, b: float, tol: float) -> bool:
+	return absf(a - b) <= tol
+
+func _physics() -> void:
+	var g := GalaxyScript.new(1991)
+	var e: Dictionary = g.body("earth")
+	var m: Dictionary = g.body("moon")
+	check("Earth 1.00 g", near(e["g"], 1.0, 0.01), str(e["g"]))
+	check("Moon 0.165 g", near(m["g"], 0.165, 0.003), str(m["g"]))
+	check("Mars 0.38 g", near(g.body("mars")["g"], 0.38, 0.01), str(g.body("mars")["g"]))
+	check("Ceres under 0.03 g", float(g.body("ceres")["g"]) < 0.03)
+	check("Jupiter over 2.5 g", float(g.body("jupiter")["g"]) > 2.5)
+	# mass-dependent fuel burn
+	var light := PE.fuel_for_delta_v(1000.0, 9000.0, 50000.0)
+	var heavy := PE.fuel_for_delta_v(1000.0, 9000.0, 90000.0)
+	check("heavier ship burns more fuel", heavy > light * 1.7)
+	check("cargo lowers delta-v", PE.delta_v(60000.0, 80.0, 50.0) < PE.delta_v(60000.0, 60.0, 30.0))
+	check("a = F/m", near(PE.acceleration(20000.0, 40000.0), 0.5, 1e-6))
+	# chemistry: mass conserved
+	var r := PE.electrolysis(10.0)
+	check("electrolysis keeps mass", near(r["h2_t"] + r["o2_t"], 10.0, 0.001))
+	check("electrolysis H2 share", near(r["h2_t"], 1.119, 0.01), str(r["h2_t"]))
+	# descent: vacuum vs air
+	var s := {"alt": 1000.0, "v": 0.0, "mass_kg": 60000.0, "fuel_kg": 1000.0}
+	var s2 := PE.descent_step(s, 1.0, 1.62, 0.0, 0.0, 1.2, 40.0, 9000.0)
+	check("Moon free fall 1 s", near(s2["v"], -1.62, 1e-4))
+	check("no drag in vacuum", s2["drag_n"] == 0.0)
+	check("Mars air gives drag", PE.drag_force(0.020, 40.0, 1.2, 40.0) > 0.0)
+	var s3 := PE.descent_step(s, 1.0, 1.62, 450000.0, 0.0, 1.2, 40.0, 9000.0)
+	check("thrust burns mdot = F/ve", near(1000.0 - float(s3["fuel_kg"]), 50.0, 0.01))
+	# 2D lander: tilted thrust pushes sideways, wind only in air
+	var l := {"x": 0.0, "alt": 1000.0, "vx": 0.0, "vy": 0.0, "angle": 0.3, "mass_kg": 60000.0, "fuel_kg": 1000.0}
+	var l2 := PE.lander_step(l, 1.0, 1.62, 450000.0, 0.0, 1.2, 40.0, 9000.0)
+	check("lander tilt right pushes right", float(l2["vx"]) > 2.0)
+	var l3 := PE.lander_step(l, 1.0, 1.62, 0.0, 0.0, 1.2, 40.0, 9000.0)
+	check("lander free fall matches", near(l3["vy"], -1.62, 1e-4) and l3["vx"] == 0.0)
+	check("no wind in vacuum", PE.gust_ms(0.0, 3.0) == 0.0)
+	check("Earth scale height ~8.4 km", near(PE.scale_height_m(288.0, PE.molar_mass_kg({"N2": 78, "O2": 21, "Ar": 1}), 9.81), 8450.0, 150.0))
+	check("air thins with height", PE.rho_at(1.2, 8450.0, 8450.0) < 0.45)
+	check("thick air = slow terminal speed", PE.terminal_velocity(60000.0, 8.87, 65.0, 1.2, 40.0) < 25.0)
+	check("vacuum = no terminal speed", PE.terminal_velocity(60000.0, 1.62, 0.0, 1.2, 40.0) == INF)
+	check("Mars harder than the Moon", PE.landing_difficulty(3.72, 0.006) > PE.landing_difficulty(1.62, 0.0))
+	# entry from orbit: air brakes Mars, nothing brakes the Moon without fuel
+	var ep := {"g": 1.62, "radius_m": 1.7374e6, "rho0": 0.0, "scale_h": 1.0e9, "mass_kg": 60000.0, "fuel_kg": 25000.0,
+		"cd": 1.2, "area_m2": 40.0, "thrust_n": 450000.0, "ve": 9000.0, "angle_deg": 5.0, "throttle": 0.0, "handover_m": 1150.0}
+	var moon_e := PE.entry_sim(ep)
+	check("Moon entry: no fuel, arrives near orbital speed", float(moon_e["speed"]) > 1500.0 and float(moon_e["fuel_used_kg"]) == 0.0)
+	ep["throttle"] = 1.0
+	ep["angle_deg"] = 2.0
+	var moon_b := PE.entry_sim(ep)
+	check("Moon entry: braking burn slows it and costs fuel", float(moon_b["speed"]) < 200.0 and float(moon_b["fuel_used_kg"]) > 5000.0, str(moon_b["speed"]))
+	ep["angle_deg"] = 15.0
+	check("steep entry arrives much faster", float(PE.entry_sim(ep)["speed"]) > float(moon_b["speed"]) * 3.0)
+	var mp := ep.duplicate()
+	mp.merge({"g": 3.72, "radius_m": 3.3895e6, "rho0": 0.020, "scale_h": 11000.0, "throttle": 0.0, "angle_deg": 4.0,
+		"cd": 1.7, "area_m2": 80.0, "chute": true}, true)
+	var mars_e := PE.entry_sim(mp)
+	check("Mars entry: the air removes most of the orbital speed", float(mars_e["speed"]) < float(mars_e["v0"]) * 0.4, str(mars_e["speed"]))
+	check("Mars entry heats up", float(mars_e["peak_q_kw"]) > 50.0)
+	mp["mass_kg"] = 120000.0
+	check("heavier lander keeps more speed", float(PE.entry_sim(mp)["speed"]) > float(mars_e["speed"]))
+	# light, money, crew
+	check("Mars sunlight 0.43", near(PE.stellar_flux(1.0, 1.524), 0.43, 0.01))
+	var hz := PE.habitable_zone(1.0)
+	check("Earth inside habitable zone", hz.x < 1.0 and hz.y > 1.0)
+	check("compound interest", near(PE.compound(5000.0, 0.02, 3), 5306.04, 0.01))
+	check("xp curve L1", near(PE.xp_next(1), 100.0, 1e-6))
+	check("xp curve L4", near(PE.xp_next(4), 800.0, 1e-6))
+	check("10% trophic rule", near(PE.trophic_energy(1000.0, 2), 10.0, 1e-6))
+
+func _galaxy() -> void:
+	var a := GalaxyScript.new(1991)
+	var b := GalaxyScript.new(1991)
+	var c := GalaxyScript.new(7)
+	check("same seed same map", a.map_pos("mars") == b.map_pos("mars"))
+	check("other seed other map", a.map_pos("mars") != c.map_pos("mars"))
+	check("moon sits near Earth", a.map_pos("moon").distance_to(a.map_pos("earth")) < 80.0)
+	var d1: Array = a.site_deposits("moon", Vector2(0.4, 0.05), 640, 334)
+	var d2: Array = b.site_deposits("moon", Vector2(0.4, 0.05), 640, 334)
+	check("deposits deterministic", d1.size() >= 4 and d1.size() == d2.size() and d1[3]["pos"] == d2[3]["pos"])
+	check("richer sites hold more deposits", a.site_deposits("moon", Vector2(0.4, 0.05), 640, 334).size() == 4 + int(round(a.richness("moon", Vector2(0.4, 0.05)) * 10.0)))
+	check("airless gas giant has no mineral reading", a.richness("jupiter", Vector2(0.5, 0.5)) == 0.0)
+	var ice := 0
+	for d in d1:
+		if d["id"] == "water_ice":
+			ice += 1
+	check("Moon pole has water ice", ice >= 2, str(ice))
+	check("gas giant has no deposits", a.site_deposits("jupiter", Vector2(0.5, 0.5), 640, 334).is_empty())
+	var hm := a.height_map("mars", 64, 32)
+	var ok := hm.size() == 64 * 32
+	for v in hm:
+		if v < 0.0 or v > 1.0:
+			ok = false
+	check("height map in 0..1", ok)
+
+func _ship() -> void:
+	var s := ShipScript.new()
+	var before: float = s.credits
+	s.fuel_t = 10.0
+	var got: float = s.buy_fuel(5.0)
+	check("buy fuel", near(got, 5.0, 1e-6) and near(s.credits, before - 125.0, 1e-6))
+	check("fuel cap respected", near(s.buy_fuel(999.0), 15.0, 1e-6))
+	check("cargo cap respected", near(s.add_cargo("olivine", 50.0, 0.5), 20.0, 1e-6))
+	s.cargo.clear()
+	check("install cargo pod", s.install("cargo_pod") and near(s.cargo_cap_t(), 40.0, 1e-6) and near(s.dry_mass_t(), 34.0, 1e-6))
+	s.add_cargo("platinum", 0.2, 0.9)
+	s.take_loan(5000.0)
+	s.start_trip()
+	var saved := s.to_dict()
+	var t := ShipScript.new()
+	t.from_dict(saved)
+	check("save round trip", JSON.stringify(t.to_dict()) == JSON.stringify(saved))
+	check("loan compounds per trip", near(t.loan, 5100.0, 0.01))
+	var lvl_before: int = s.crew[0]["level"]
+	s.train(0)
+	s.train(0)
+	check("training levels up", int(s.crew[0]["level"]) == lvl_before + 1)
+
+func _full_loop() -> void:
+	# Earth Spaceport fit-out -> Moon landing & ice mining -> refining -> sale
+	var g := GalaxyScript.new(1991)
+	var s := ShipScript.new()
+	check("start at Earth", s.location == "earth")
+	s.accept("moon_ice")
+	s.fuel_t = 20.0
+	s.buy_fuel(10.0)
+	var start_mu: float = s.credits
+	s.start_trip()
+	# cruise to the Moon: burn 4 s of play (= 4 hours of ship time)
+	s.burn_cruise(4.0 * 3600.0)
+	s.location = "moon"
+	check("cruise used fuel", s.fuel_t < 30.0)
+	# powered descent with a simple controller
+	var moon: Dictionary = g.body("moon")
+	var st := {"alt": 1200.0, "v": -40.0, "mass_kg": s.total_mass_t() * 1000.0, "fuel_kg": s.fuel_t * 1000.0}
+	var steps := 0
+	while float(st["alt"]) > 0.0 and steps < 10000:
+		var burn: bool = float(st["v"]) < -3.0 and float(st["alt"]) < 600.0
+		st = PE.descent_step(st, 0.05, moon["g_ms2"], (s.retro_thrust_kn() * 1000.0) if burn else 0.0, moon["rho"], 1.2, 40.0, s.RETRO_VE)
+		steps += 1
+	s.fuel_t = float(st["fuel_kg"]) / 1000.0
+	check("soft Moon landing", float(st["v"]) > -4.0, str(st["v"]))
+	# mine ice at a polar site until the contract is covered
+	var deps: Array = g.site_deposits("moon", Vector2(0.4, 0.05), 640, 334)
+	for d in deps:
+		if d["id"] == "water_ice":
+			s.add_cargo("water_ice", d["tonnes"], d["purity"])
+	var extra := 0
+	while s.held("water_ice") < 8.0 and extra < 10:
+		s.add_cargo("water_ice", 2.0, 0.8)   # further pulses at the next crater
+		extra += 1
+	check("mined 8 t ice", s.held("water_ice") >= 8.0)
+	var need: float = s.ascent_fuel_t(moon["g_ms2"], moon["radius_m"])
+	check("enough fuel to reach orbit", need < s.fuel_t, "need %.1f have %.1f" % [need, s.fuel_t])
+	s.fuel_t -= need
+	s.burn_cruise(4.0 * 3600.0)
+	s.location = "earth"
+	check("deliver contract", s.complete("moon_ice"))
+	s.add_cargo("water_ice", 3.0, 0.9)
+	var fuel_before: float = s.fuel_t
+	var made: float = s.refine_ice()
+	check("refine ice into fuel", made > 0.0 and s.fuel_t > fuel_before)
+	s.add_cargo("ilmenite", 2.0, 0.7)
+	var sale: float = s.sell_lot(s.cargo.size() - 1)
+	check("sell ilmenite", near(sale, 98.0, 0.01))
+	check("trip made a profit", s.credits > start_mu, "%.0f vs %.0f" % [s.credits, start_mu])
+	check("upgrade after trip", s.install("fuel_tank"))
+
+
+func _upgrades() -> void:
+	var s = ShipScript.new()
+	s.credits = 20000.0
+	check("starter ship: engine class 1, no parachute", s.fitted_class("engine") == 1 and s.fitted_class("chute") == 0)
+	var t0: float = s.retro_thrust_kn()
+	check("fit engine class 2", s.install("heavy_thrusters") and s.retro_thrust_kn() > t0)
+	var before: float = s.credits
+	check("class 3 replaces class 2 with a half-price trade-in", s.install("engine_3") and s.modules.count("heavy_thrusters") == 0 and s.fitted_class("engine") == 3)
+	check("trade-in paid", absf((before - s.credits) - (4200.0 - 900.0)) < 0.01, str(before - s.credits))
+	check("upgrades add mass", s.dry_mass_t() > s.BASE_DRY_T)
+	s.install("armour_2")
+	s.hull = 100.0
+	s.damage(20.0)
+	check("armour class 2 cuts damage by 20%", absf(s.hull - 84.0) < 0.01, str(s.hull))
+	s.install("chute_1")
+	var mp := {"g": 3.72, "radius_m": 3.3895e6, "rho0": 0.020, "scale_h": 11000.0, "mass_kg": 60000.0, "fuel_kg": 30000.0,
+		"cd": 1.7, "area_m2": 80.0, "thrust_n": 450000.0, "ve": 9000.0, "angle_deg": 3.0, "throttle": 1.0, "handover_m": 1150.0}
+	var no_chute := PE.entry_sim(mp)
+	mp["chute"] = true
+	mp["chute_cda"] = s.chute_cda()
+	check("parachute saves fuel on Mars", float(PE.entry_sim(mp)["fuel_used_kg"]) < float(no_chute["fuel_used_kg"]))
+
+	_combat()
+
+func _combat() -> void:
+	var s = ShipScript.new()
+	s.credits = 99999.0
+	check("starter ship is unarmed, no shields", s.laser_mw() == 0.0 and s.shield_mj() == 0.0 and s.missiles == 0)
+	s.install("laser_2"); s.install("missile_1"); s.install("deflector_1")
+	check("laser, missile rack and shields fitted", s.laser_mw() == 10.0 and s.missiles == 4 and s.shield_mj() == 30.0)
+	var m0: float = s.dry_mass_t()
+	s.install("armour_5")
+	check("armour class 5 adds 25 t (square law)", absf(s.dry_mass_t() - m0 - 25.0) < 0.01)
+	s.hull = 100.0
+	s.damage_mj(100.0)
+	check("100 MJ through class 5 armour = 10% hull", absf(s.hull - 90.0) < 0.01, str(s.hull))
+	check("laser full power inside 120 m", absf(PE.laser_hit_mj(10.0, 100.0) - 5.0) < 0.001)
+	check("laser at 240 m lands a quarter", absf(PE.laser_hit_mj(10.0, 240.0) - 1.25) < 0.001)
+	check("laser beyond 480 m does nothing", PE.laser_hit_mj(10.0, 500.0) == 0.0)

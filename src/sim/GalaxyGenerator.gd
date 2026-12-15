@@ -1,0 +1,129 @@
+extends RefCounted
+## Seeded Sol System (Milestone 1). Milky Way arms, stars and wormholes come
+## in Milestone 2. Same seed -> same map, terrain and mineral deposits.
+
+const Data = preload("res://src/sim/Data.gd")
+const PE = preload("res://src/sim/PhysicsEconomy.gd")
+
+const MAP_SCALE := 400.0   # flight-map pixels per sqrt(AU)
+
+var galaxy_seed: int = 1991
+var bodies: Dictionary = {}
+var order: Array = []
+var minerals: Dictionary = {}
+
+func _init(p_seed: int = 1991) -> void:
+	galaxy_seed = p_seed
+	var rng := RandomNumberGenerator.new()
+	rng.seed = galaxy_seed
+	var list: Array = Data.load_json("res://src/data/sol_bodies.json")
+	for b in list:
+		var d: Dictionary = b.duplicate(true)
+		d["g"] = PE.surface_gravity_g(float(d["mass_kg"]), float(d["radius_m"]))
+		d["g_ms2"] = PE.surface_gravity_ms2(float(d["mass_kg"]), float(d["radius_m"]))
+		d["angle"] = rng.randf_range(0.0, TAU)
+		bodies[d["id"]] = d
+		order.append(d["id"])
+	var el: Dictionary = Data.load_json("res://src/data/elements.json")
+	minerals = el["minerals"]
+
+func body(id: String) -> Dictionary:
+	return bodies.get(id, {})
+
+func map_pos(id: String) -> Vector2:
+	var b: Dictionary = bodies[id]
+	if b["type"] == "star":
+		return Vector2.ZERO
+	if b["parent"] != "sun":
+		return map_pos(b["parent"]) + Vector2.from_angle(b["angle"]) * float(b.get("moon_px", 30))
+	return Vector2.from_angle(b["angle"]) * MAP_SCALE * sqrt(float(b["orbit_au"]))
+
+func _noise(id: String, freq: float) -> FastNoiseLite:
+	var n := FastNoiseLite.new()
+	n.seed = hash(id) ^ galaxy_seed
+	n.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	n.fractal_octaves = 4
+	n.frequency = freq
+	return n
+
+func height_at(n: FastNoiseLite, u: float, v: float) -> float:
+	# u = longitude 0..1, v = latitude 0 (north) .. 1 (south); wraps east-west
+	var lon := u * TAU
+	var lat := (v - 0.5) * PI
+	var x := cos(lat) * cos(lon)
+	var y := cos(lat) * sin(lon)
+	var z := sin(lat)
+	return clampf(n.get_noise_3d(x * 100.0, y * 100.0, z * 100.0) * 0.5 + 0.5, 0.0, 1.0)
+
+func height_map(id: String, w: int, h: int) -> PackedFloat32Array:
+	var n := _noise(id, 0.012)
+	var out := PackedFloat32Array()
+	out.resize(w * h)
+	for j in h:
+		for i in w:
+			out[j * w + i] = height_at(n, float(i) / w, float(j) / h)
+	return out
+
+func local_heights(id: String, site: Vector2, w: int, h: int) -> PackedFloat32Array:
+	# a small patch around the landing site, with extra close-up detail
+	var n := _noise(id, 0.012)
+	var d := _noise(id + "_detail", 0.05)
+	var span := 0.03
+	var out := PackedFloat32Array()
+	out.resize(w * h)
+	for j in h:
+		for i in w:
+			var u := site.x + (float(i) / w - 0.5) * span
+			var v := clampf(site.y + (float(j) / h - 0.5) * span * float(h) / w, 0.0, 1.0)
+			var base := height_at(n, fposmod(u, 1.0), v)
+			out[j * w + i] = clampf(base * 0.5 + d.get_noise_2d(i, j) * 0.35 + 0.25, 0.0, 1.0)
+	return out
+
+func is_polar(site: Vector2) -> bool:
+	return site.y < 0.15 or site.y > 0.85
+
+func richness(id: String, site: Vector2) -> float:
+	# 0..1 mineral richness, as an orbital gamma-ray / neutron spectrometer would map it:
+	# high, broken ground (mountains, crater rims) exposes more ore; poles hold ice
+	var b := body(id)
+	if (b.get("minerals", {}) as Dictionary).is_empty():
+		return 0.0
+	var hgt := height_at(_noise(id, 0.012), site.x, site.y)
+	var ore := height_at(_noise(id + "_ore", 0.03), site.x, site.y)
+	var r := 0.45 * hgt + 0.55 * ore
+	if is_polar(site) and bool(b.get("polar_ice", false)):
+		r += 0.25
+	return clampf(r, 0.0, 1.0)
+
+func site_deposits(id: String, site: Vector2, w: float, h: float) -> Array:
+	var b := body(id)
+	var weights: Dictionary = b.get("minerals", {})
+	var out: Array = []
+	if weights.is_empty():
+		return out
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash("%s|%d|%d|%d" % [id, int(site.x * 1000.0), int(site.y * 1000.0), galaxy_seed])
+	var keys: Array = weights.keys()
+	var polar := is_polar(site) and bool(b.get("polar_ice", false))
+	var n_dep := 4 + int(round(richness(id, site) * 10.0))
+	for k in n_dep:
+		var total := 0.0
+		for m in keys:
+			total += float(weights[m]) * (3.0 if (polar and m == "water_ice") else 1.0)
+		var pick := rng.randf() * total
+		var chosen: String = keys[0]
+		for m in keys:
+			pick -= float(weights[m]) * (3.0 if (polar and m == "water_ice") else 1.0)
+			if pick <= 0.0:
+				chosen = m
+				break
+		var md: Dictionary = minerals[chosen]
+		out.append({
+			"id": chosen,
+			"pos": Vector2(rng.randf_range(30.0, w - 30.0), rng.randf_range(30.0, h - 30.0)),
+			"tonnes": snappedf(rng.randf_range(float(md["t_min"]), float(md["t_max"])), 0.1),
+			"purity": snappedf(rng.randf_range(0.35, 0.95), 0.01),
+			"revealed": false,
+			"buried": rng.randf() < 0.35,   # only ground-penetrating radar sees these
+		})
+	return out

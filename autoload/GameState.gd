@@ -1,0 +1,55 @@
+extends Node
+## Holds the one live ShipState + GalaxyGenerator, routes scenes and saves.
+
+const ShipStateScript = preload("res://src/sim/ShipState.gd")
+const GalaxyScript = preload("res://src/sim/GalaxyGenerator.gd")
+
+signal changed
+signal goto_requested(scene_name: String)
+signal toast(text: String)
+
+var ship
+var galaxy
+var ctx: Dictionary = {}   # hand-over between scenes (landing site, flight position...)
+
+func _init() -> void:
+	new_game()
+
+func new_game(p_seed: int = 1991) -> void:
+	ship = ShipStateScript.new()
+	galaxy = GalaxyScript.new(p_seed)
+	ctx = {}
+
+func goto(scene_name: String) -> void:
+	goto_requested.emit(scene_name)
+
+func notify() -> void:
+	changed.emit()
+
+func say(text: String) -> void:
+	toast.emit(text)
+
+func save_path(slot: int) -> String:
+	return "user://saves/slot_%d.json" % slot
+
+func save_game(slot: int = 1) -> bool:
+	DirAccess.make_dir_recursive_absolute("user://saves")
+	var f := FileAccess.open(save_path(slot), FileAccess.WRITE)
+	if f == null:
+		return false
+	f.store_string(JSON.stringify({"version": 1, "seed": galaxy.galaxy_seed, "ship": ship.to_dict()}, "\t"))
+	return true
+
+func has_save(slot: int = 1) -> bool:
+	return FileAccess.file_exists(save_path(slot))
+
+func load_game(slot: int = 1) -> bool:
+	if not has_save(slot):
+		return false
+	var d: Variant = JSON.parse_string(FileAccess.get_file_as_string(save_path(slot)))
+	if typeof(d) != TYPE_DICTIONARY:
+		return false
+	new_game(int(d.get("seed", 1991)))
+	ship.from_dict(d["ship"])
+	changed.emit()
+	return true

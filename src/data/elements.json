@@ -1,0 +1,18 @@
+{
+  "gases": {
+    "H2":  {"name":"Hydrogen","lines_nm":[434.0,486.1,656.3],"colour":"#ff5a5a"},
+    "He":  {"name":"Helium","lines_nm":[447.1,587.6,667.8],"colour":"#ffd66b"},
+    "N2":  {"name":"Nitrogen","lines_nm":[337.1,391.4,427.8],"colour":"#8f7dff"},
+    "O2":  {"name":"Oxygen","lines_nm":[557.7,630.0,777.4],"colour":"#3da24b"},
+    "Ar":  {"name":"Argon","lines_nm":[696.5,750.4,763.5],"colour":"#e07ad9"},
+    "CO2": {"name":"Carbon dioxide","lines_nm":[288.3,289.6],"colour":"#e0b23e"}
+  },
+  "minerals": {
+    "water_ice":   {"name":"Water ice","formula":"H2O","price":35,"t_min":1.5,"t_max":4.0,"colour":"#bfe6ff","dip_nm":[1500,2000]},
+    "ilmenite":    {"name":"Ilmenite","formula":"FeTiO3","price":70,"t_min":1.0,"t_max":3.0,"colour":"#3b3b46","dip_nm":[1000]},
+    "olivine":     {"name":"Olivine","formula":"(Mg,Fe)2SiO4","price":15,"t_min":2.0,"t_max":5.0,"colour":"#8fb04a","dip_nm":[1050]},
+    "iron_oxide":  {"name":"Iron oxide","formula":"Fe2O3","price":25,"t_min":2.0,"t_max":5.0,"colour":"#b5452a","dip_nm":[870]},
+    "nickel_iron": {"name":"Nickel-iron","formula":"Fe-Ni","price":90,"t_min":1.0,"t_max":3.0,"colour":"#a9a9b8","dip_nm":[]},
+    "platinum":    {"name":"Platinum","formula":"Pt","price":1200,"t_min":0.1,"t_max":0.4,"colour":"#f4f4ff","dip_nm":[]}
+  }
+}
