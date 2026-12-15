@@ -3,6 +3,7 @@ extends Control
 ## Walk with A/D or the arrow keys, press E / Enter / Up at a door, or click it.
 
 const UI = preload("res://src/scenes/ui_kit.gd")
+const CK = preload("res://src/scenes/crew_kit.gd")
 const ART = preload("res://src/render/PixelArtGen.gd")
 
 # Painted deck (Gemini art: art/gemini/port/deck.jpg) shown 304 px tall; doors sit at fixed fractions of it.
@@ -167,7 +168,8 @@ func _ops() -> void:
 	_title("Operations — the flares")
 	if not st.flag("briefed"):
 		st.set_flag("briefed")
-	_text("Briefing: stars are flaring one after another, in a wave spreading from the Galactic Core. Science says it reaches Sol on day 900 — %d days from now. Find out why, and stop it. Every scan, contact and ruin goes in the Captain's Log." % int(st.days_left()), UI.CREAM)
+	_text("Briefing: stars are flaring one after another, in a wave spreading from the Galactic Core. Science says it reaches Sol on day 450 — %d days from now. Find out why, and stop it. Every scan, contact and ruin goes in the Captain's Log." % int(st.days_left()), UI.CREAM)
+	st.set_crew(s.crew)
 	var p: Dictionary = st.path_progress()
 	var cu: Dictionary = p["cure"]
 	var row: Array = [UI.button("Captain's Log", func():
@@ -225,19 +227,53 @@ func _ops() -> void:
 	pay.disabled = s.loan <= 0.0
 	panel_box.add_child(UI.row([take, pay, UI.help(func(): TelemetryExplain.show_card("interest", {"loan": maxf(s.loan, 5000.0)}))]))
 
+var crew_sel := 0
+
 func _crew() -> void:
 	var s = GameState.ship
 	_title("Personnel — your five officers")
+	# faces along the top: click one to see their skills
+	var faces := HBoxContainer.new()
+	faces.add_theme_constant_override("separation", 4)
 	for i in s.crew.size():
-		var c: Dictionary = s.crew[i]
-		var lbl := UI.label("%s — %s  L%d  (%d / %d XP)" % [c["name"], c["role"], int(c["level"]), int(c["xp"]), int(s.PE.xp_next(int(c["level"])))])
-		lbl.custom_minimum_size = Vector2(320, 0)
-		var b := UI.button("Train %s" % TelemetryExplain.mu(s.train_cost(i)), func():
-			if not s.train(i):
+		var o: Dictionary = s.crew[i]
+		var idx: int = i
+		var f := Control.new()
+		f.custom_minimum_size = Vector2(88, 64)
+		f.mouse_filter = Control.MOUSE_FILTER_STOP
+		f.draw.connect(func():
+			CK.draw_portrait(f, Rect2(2, 2, 44, 44), o.get("race", "terran"), int(o.get("portrait", 0)), idx == crew_sel)
+			var font := f.get_theme_default_font()
+			f.draw_string(font, Vector2(50, 12), CK.POST.get(o["role"], o["role"]).split(" ")[0], HORIZONTAL_ALIGNMENT_LEFT, 40, 6, UI.GOLD)
+			f.draw_string(font, Vector2(50, 22), String(o["name"]).split(" ")[0], HORIZONTAL_ALIGNMENT_LEFT, 40, 7, UI.CREAM)
+			f.draw_string(font, Vector2(50, 32), "L%d" % s.skill(o["role"]), HORIZONTAL_ALIGNMENT_LEFT, 40, 7, UI.CREAM)
+			f.draw_string(font, Vector2(2, 58), CK.race(o.get("race", "terran"))["short"], HORIZONTAL_ALIGNMENT_LEFT, 80, 6, CK.colour(o.get("race", "terran"))))
+		f.gui_input.connect(func(ev):
+			if ev is InputEventMouseButton and ev.pressed:
+				crew_sel = idx
+				_refresh())
+		faces.add_child(f)
+	panel_box.add_child(faces)
+	var c: Dictionary = s.crew[crew_sel]
+	var race: String = c.get("race", "terran")
+	_text("%s — %s, %s.  %s" % [c["name"], CK.POST.get(c["role"], c["role"]), CK.race(race)["name"], CK.POST_JOB.get(c["role"], "")], UI.CREAM)
+	for sk in CK.ROLES:
+		var skn: String = sk
+		var lvl: int = int(c["skills"][skn]["level"])
+		var top: int = s.max_level(race, skn)
+		var xp: float = float(c["skills"][skn]["xp"])
+		var need: float = s.PE.xp_next(lvl)
+		var lbl := UI.label("%s%s  L%d of %d   %d / %d XP   learns ×%.1f" % ["▶ " if skn == c["role"] else "   ", skn, lvl, top, int(xp), int(need), s.learn_rate(race, skn)],
+			UI.GOLD if skn == c["role"] else UI.CREAM, 8)
+		lbl.custom_minimum_size = Vector2(290, 0)
+		var b := UI.button("Train %s" % TelemetryExplain.mu(s.train_cost(crew_sel, skn)) if lvl < top else "Race limit", func():
+			if not s.train(crew_sel, skn):
 				GameState.say("Not enough MU for training.")
-			_refresh())
+			_refresh(), 110)
+		b.disabled = lvl >= top
+		b.add_theme_font_size_override("font_size", 8)
 		panel_box.add_child(UI.row([lbl, b]))
-	_text("Science reveals purity and more spectral lines.  Navigation plots leaner burns (−3% fuel a level).  Engineering cuts repair bills.  Communications and Medicine matter once you meet other species.", UI.PALE)
+	_text("Each session gives 60 XP, times the race's learning speed. Officers also learn on the job: scans, repairs, talks and jumps. Only the skill of their post (▶) counts on duty.", UI.PALE)
 	panel_box.add_child(UI.row([UI.label("Training curve"), UI.help(func(): TelemetryExplain.show_card("xp"))]))
 
 const YARD_GROUPS := [

@@ -440,24 +440,25 @@ func _language(n: Dictionary) -> Dictionary:
 	var race: String = n.get("race", "the aliens")
 	var s = GameState.ship
 	var lv: int = s.skill("Communications") if s else 1
-	var per := 0.05 * (0.6 + 0.2 * lv)
+	var per := 0.022 * (0.6 + 0.2 * lv)
 	var talks := 0
 	var x := k
 	while x < 0.8 and talks < 500:
 		x = minf(1.0, x + per * (1.0 - x * 0.5))
 		talks += 1
-	return {"title": "Learning %s words" % race, "equation": "new words = 5% × (0.6 + 0.2 × Comms level) × (1 − known ÷ 2)",
+	return {"title": "Learning %s words" % race, "equation": "new words = 2.2% × (0.6 + 0.2 × Comms level) × (1 − known ÷ 2)",
 		"lines": [
 			"You understand %s%% of their words. Words you don't know come through as their own sounds." % f1(k * 100.0),
 			"Each line they say teaches your Comms officer: at level %d that is %s%% of the list, a little less as the list fills up." % [lv, f1(per * 100.0)],
 			"About %d more lines to reach 80%%, when you can follow almost everything." % talks,
+			"One conversation teaches at most %s%% of the list: you learn a language over many meetings." % f1(9.0 * (0.6 + 0.2 * lv)),
 			"Numbers are the same in every language, so number codes are the fastest way in.",
 			"An officer of their own race understands them perfectly."]}
 
 func _wave(n: Dictionary) -> Dictionary:
 	var ly: float = n.get("ly", 450.0)
 	var speed: float = n.get("speed", 0.5)
-	var left: float = n.get("days_left", 900.0)
+	var left: float = n.get("days_left", 450.0)
 	return {"title": "When does the flare wave reach Sol?", "equation": "time = distance ÷ speed",
 		"lines": [
 			"The wave front is about %s light years from Sol." % f1(ly),
@@ -478,4 +479,4 @@ func _ftl(n: Dictionary) -> Dictionary:
 			"Half a day to charge the drive, then a quarter of a day a light year: %s days." % f1(days),
 			"Your drive reaches %s ly in one jump. Farther stars need hops, or a wormhole." % f1(rng),
 			"Light itself would take %s years to make this trip." % f1(ly),
-			"Every day you spend, the flare wave comes 14 light years closer to Sol."]}
+			"Every day you spend, the flare wave comes 29 light years closer to Sol."]}

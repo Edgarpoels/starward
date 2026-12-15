@@ -5,7 +5,7 @@ extends RefCounted
 
 const Data = preload("res://src/sim/Data.gd")
 
-const WAVE_START_DAYS := 900.0     # days until the flare wave reaches Sol
+const WAVE_START_DAYS := 450.0     # days until the flare wave reaches Sol
 const RACES := ["terran", "krellid", "sylvari", "vaurak", "aethel", "oort", "pyre"]
 
 var day: float = 0.0               # ship days since the commission
@@ -158,11 +158,18 @@ static func _shuffle(a: Array, rng: RandomNumberGenerator) -> Array:
 # --- endings -------------------------------------------------------------------
 # Four ways to stop the Kindling (see docs/story.md). Each has a checklist.
 
+var crew_races: Array = []        # races aboard (set by the game): they translate perfectly
+
+func set_crew(crew: Array) -> void:
+	crew_races = []
+	for o in crew:
+		crew_races.append(o.get("race", "terran"))
+
 func path_progress() -> Dictionary:
 	var langs := 0
 	var allies := 0
 	for r in ["krellid", "sylvari", "vaurak", "aethel", "oort", "pyre"]:
-		if understands(r) >= 0.8:
+		if understands(r) >= 0.8 or r in crew_races:
 			langs += 1
 		if r != "pyre" and allied(r):
 			allies += 1

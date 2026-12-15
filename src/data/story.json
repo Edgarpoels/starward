@@ -1,7 +1,7 @@
 {
  "clues": [
   {"id": "flare_curves", "title": "The flares are made, not natural", "text": "Every flare we recorded has exactly the same light curve: same rise, same peak, same fade. Natural flares are never identical. Something is causing them."},
-  {"id": "wave_speed", "title": "The wave's speed", "text": "Flares in two regions, at known distances, on known dates: the wave front moves about 14 light years a day — thousands of times faster than light. It reaches Sol on day 900."},
+  {"id": "wave_speed", "title": "The wave's speed", "text": "Flares in two regions, at known distances, on known dates: the wave front moves about 29 light years a day — thousands of times faster than light. It reaches Sol on day 450."},
   {"id": "wave_origin", "title": "The wave starts at the Core", "text": "Plotted on the chart, the flare dates make circles. Their centre is the Galactic Core, round the black hole Sagittarius A*."},
   {"id": "forebears", "title": "The Forebears", "text": "A people older than every living race. They built machines that 'breathe fire into old stars'. Their ruins are still found on dead worlds."},
   {"id": "ark_rumour", "title": "The Oort arks", "text": "The Oort Nomads survived a burning sky once before by sleeping in shielded arks far from any star. With enough money, Earth could build arks too."},
@@ -15,6 +15,6 @@
   "coalition": {"title": "The Coalition", "text": "Krellid hives, Sylvari seed-ships, Oort comet-arks and Clan warships arrive together at the Core. Under their combined shields your crew shuts the Kindling down by hand. For the first time in history every people of the galaxy has worked as one — and they could only do it because you learned to speak with them."},
   "monopoly": {"title": "Project Ark", "text": "Your fortune builds a fleet of shielded arks. When the flare wave reaches Sol, Earth's people sleep safely in the cold beyond Neptune. The stars still burn, one after another, but humanity survives. It is a victory — just not the one the galaxy needed."},
   "breakthrough": {"title": "Breakthrough", "text": "Your counter-pulse stuns the Swarm, and your crew fights through the Pyre flagship to the array's controls. One by one the ignition lenses go dark. The wave stops where it is. It was the hard way, and the brave way."},
-  "long_night": {"title": "The Long Night", "text": "Day 900. The flare wave reaches Sol and the Sun flares white. Earth's people survive deep underground, but the sky is changed for ever. The Kindling still burns at the Core. You can keep flying — but the best endings are gone."}
+  "long_night": {"title": "The Long Night", "text": "Day 450. The flare wave reaches Sol and the Sun flares white. Earth's people survive deep underground, but the sky is changed for ever. The Kindling still burns at the Core. You can keep flying — but the best endings are gone."}
  }
 }

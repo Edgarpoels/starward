@@ -623,7 +623,7 @@ func _process(delta: float) -> void:
 	for sh in shots:
 		sh["life"] = float(sh["life"]) - delta
 	shots = shots.filter(func(x): return float(x["life"]) > 0.0)
-	if "--fightdemo" in OS.get_cmdline_user_args():
+	if "--fightdemo" in OS.get_cmdline_user_args() or (enc and enc.autopilot):
 		_demo()
 	_camera(delta)
 	if paused or done != "" or offer:

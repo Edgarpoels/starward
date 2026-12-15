@@ -254,7 +254,7 @@ func _story() -> void:
 		st.learn("sylvari", 0.1)
 	check("lexicon caps at 1", st.understands("sylvari") <= 1.0)
 	check("clue once", st.add_clue("forebears") and not st.add_clue("forebears"))
-	check("clock", near(st.days_left(), 900.0, 0.01))
+	check("clock", near(st.days_left(), 450.0, 0.01))
 	# ciphers: the answer is among the options and the explanation is there
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 7
@@ -266,9 +266,9 @@ func _story() -> void:
 	var ch := ChartScript.new()
 	var d := ch.dist_ly("sol", "alpha_cen")
 	check("alpha cen ~4.4 ly", near(d, 4.37, 0.1), str(d))
-	check("wave at Sol day 900", near(ch.sol_day(), 900.0, 1.0), str(ch.sol_day()))
+	check("wave at Sol day 450", near(ch.sol_day(), 450.0, 1.0), str(ch.sol_day()))
 	check("core already flaring", ch.flaring("swarmnest", 0.0))
-	check("perseus not yet", not ch.flaring("veil", 800.0))
+	check("perseus not yet", not ch.flaring("veil", 400.0))
 	var jc := ch.jump_cost("sol", "sirius", 1)
 	check("jump fuel", near(jc["fuel"], jc["ly"] * 0.3, 0.01))
 	check("planets made", ch.planets("tau_ceti").size() == 3)

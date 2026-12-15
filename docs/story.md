@@ -20,9 +20,9 @@ energy, have nested round it and guard it.
 
 ## The clock
 
-- The flare wave reaches Sol on **day 900** (ship days). The top bar always shows it.
+- The flare wave reaches Sol on **day 450** (ship days). The top bar always shows it.
 - Days pass with FTL jumps (charge time + jump), sub-light travel and time at the Spaceport.
-- If day 900 passes: the **Long Night** ending (soft bad end). Earth survives in shelters;
+- If day 450 passes: the **Long Night** ending (soft bad end). Earth survives in shelters;
   you can keep playing, but the best endings are closed.
 - The countdown is itself a maths object: the [?] card shows distance ÷ wave speed.
 

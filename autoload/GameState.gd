@@ -37,6 +37,8 @@ func say(text: String) -> void:
 	toast.emit(text)
 
 func save_path(slot: int) -> String:
+	if "--autoplay" in OS.get_cmdline_user_args() or "--smoke" in OS.get_cmdline_user_args():
+		return "user://saves/test_slot_%d.json" % slot      # tests never touch real saves
 	return "user://saves/slot_%d.json" % slot
 
 func save_game(slot: int = 1) -> bool:

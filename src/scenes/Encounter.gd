@@ -68,6 +68,8 @@ var hail_box: HBoxContainer
 var info: Label
 var demo_step := 0
 var talk: Control               # the comms panel, while talking
+var autopilot := false          # the autoplay bot is flying (testing)
+var auto_t := 0.0
 var silent := false             # a ship that will not answer: it closes in, then attacks
 var hail_in := -1.0             # seconds until their hail comes in
 var warned := false
@@ -427,6 +429,8 @@ func _process(delta: float) -> void:
 	var s = GameState.ship
 	if "--fightdemo" in OS.get_cmdline_user_args():
 		_demo()
+	elif autopilot:
+		_auto(delta)
 	var dir := Vector2.ZERO
 	if outcome == "":
 		if Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT): dir.x -= 1.0
@@ -760,12 +764,44 @@ func _demo() -> void:
 			if t > 60.0 or outcome != "":
 				if fmod(t, 1.0) < 0.02:
 					pass
+	if autopilot:
+		return
 	if t > 75.0 or (outcome != "" and demo_step == 6 and booms.is_empty()):
 		if not get_meta("quit_t", 0.0):
 			set_meta("quit_t", t)
 		if t - float(get_meta("quit_t")) > 3.0:
 			print("FIGHT ", outcome, " hull ", int(GameState.ship.hull), " their hull ", int(them["hull"]), " range ", int(me["p"].distance_to(them["p"])), " log ", log_lines)
 			get_tree().quit()
+
+func _auto(delta: float) -> void:
+	# the test pilot: scan, then fight if attacked, otherwise part ways or slip away
+	auto_t += delta
+	if outcome != "":
+		if auto_t > 2.0 and not has_meta("left"):
+			set_meta("left", true)
+			print("AUTO encounter %s %s: %s  hull %d" % [c["id"], outcome, log_lines.back() if log_lines.size() else "", int(GameState.ship.hull)])
+			_leave()
+		auto_t = 0.0 if not has_meta("ended") else auto_t
+		set_meta("ended", true)
+		return
+	if not scanned and t > 1.0:
+		_scan()
+	var s = GameState.ship
+	if hostile and s.laser_mw() <= 0.0 and s.missiles <= 0:
+		demo_dir = (me["p"] - them["p"]).normalized()     # unarmed: run for it
+		if not me["up"] and s.shield_mj() > 0.0:
+			_toggle_shields()
+	elif hostile:
+		demo_step = 5
+		_demo()
+	elif not silent and t > 6.0 and talk == null:
+		if trust >= 50.0:
+			_parted()
+		else:
+			demo_dir = (me["p"] - them["p"]).normalized()     # slip away
+	if t > 240.0 and outcome == "":
+		outcome = "fled"
+		print("AUTO encounter timed out")
 
 func smoke_test() -> void:
 	_scan()

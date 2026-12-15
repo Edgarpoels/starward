@@ -30,6 +30,7 @@ func _ready() -> void:
 	var s = GameState.ship
 	region = chart.star(s.star).get("region", "sol")
 	s.location = ""
+	GameState.story.set_crew(s.crew)
 	sel = s.star
 	_build()
 	_check_clock()
@@ -91,7 +92,7 @@ func _at_star() -> void:
 	var star: Dictionary = chart.star(here)
 	_line("You are here.", UI.LOGO, 8)
 	if here == "sol":
-		side.add_child(UI.button("Fly in the Sol system", func(): GameState.goto("SpaceFlight"), 160))
+		side.add_child(UI.button("Fly in the Sol system", func(): s.location = "earth"; GameState.goto("SpaceFlight"), 160))
 	if star.get("kindling", false):
 		_kindling()
 		return
@@ -113,6 +114,14 @@ func _at_star() -> void:
 		if float(w["fuel"]) > s.fuel_t:
 			wb.disabled = true
 		side.add_child(wb)
+	var owner: String = star.get("owner", "terran")
+	if here != "sol" and owner != "pyre" and s.fuel_t < s.fuel_cap_t() - 0.5:
+		var price := fuel_price(owner)
+		var want: float = minf(s.fuel_cap_t() - s.fuel_t, floorf(s.credits / price))
+		var fb := UI.button("Buy %.0f t of fuel from the %s (%d MU/t)" % [want, CK.race(owner)["short"], int(price)], func(): _buy_fuel(want, price), 172)
+		fb.add_theme_font_size_override("font_size", 7)
+		fb.disabled = want < 1.0
+		side.add_child(fb)
 	if here != "sol":
 		for b in GameState.galaxy.star_bodies(here):
 			var body: Dictionary = b
@@ -125,6 +134,19 @@ func _at_star() -> void:
 			pb.add_theme_font_size_override("font_size", 7)
 			pb.alignment = HORIZONTAL_ALIGNMENT_LEFT
 			side.add_child(pb)
+
+func fuel_price(owner: String) -> float:
+	# dearer far from home, cheaper with friends
+	var st = GameState.story
+	var stand: float = float(st.standing.get(owner, 0.0))
+	return roundf(60.0 * (1.4 - clampf(stand, -50.0, 100.0) / 200.0))
+
+func _buy_fuel(t_: float, price: float) -> void:
+	var s = GameState.ship
+	s.fuel_t += t_
+	s.credits -= t_ * price
+	GameState.say("Bought %.0f t of fuel for %s." % [t_, TelemetryExplain.mu(t_ * price)])
+	_build()
 
 func _kindling() -> void:
 	var st = GameState.story
@@ -189,11 +211,12 @@ func _arrive(to: String, days: float, msg: String) -> void:
 	if _check_clock():
 		return
 	var who: String = chart.encounter_for(to, rng, st.day)
-	if who != "" and not "--mapdemo" in OS.get_cmdline_user_args():
+	if who != "" and not "--starmapdemo" in OS.get_cmdline_user_args():
 		GameState.ctx = {"contact": who, "contact_key": "%s@%d" % [to, int(st.day)]}
 		GameState.goto("Encounter")
 		return
 	if to == "sol":
+		s.location = "earth"
 		GameState.goto("SpaceFlight")
 		return
 	_build()
@@ -219,7 +242,8 @@ func _scan_star() -> void:
 		return
 	st.flares_scanned.append(here)
 	var n: int = st.flares_scanned.size()
-	GameState.say("Science: flare recorded (%d so far). Its light curve is saved to the Log." % n)
+	s.credits += 1500.0
+	GameState.say("Science: flare recorded (%d so far). Earth's Science Council wires a 1,500 MU grant." % n)
 	var regs := {}
 	for id in st.flares_scanned:
 		regs[chart.star(id)["region"]] = true
@@ -258,8 +282,28 @@ func _log() -> void:
 
 # --- drawing ----------------------------------------------------------------------
 
+var _fit_region := ""
+var _fit_o := Vector2.ZERO
+var _fit_s := 8.6
+
+func _fit() -> void:
+	# zoom the chart so the region's stars fill the map
+	if _fit_region == region:
+		return
+	_fit_region = region
+	var lo := Vector2(1e9, 1e9)
+	var hi := Vector2(-1e9, -1e9)
+	for id in chart.in_region(region):
+		var q: Vector2 = chart.pos(id)
+		lo = Vector2(minf(lo.x, q.x), minf(lo.y, q.y))
+		hi = Vector2(maxf(hi.x, q.x), maxf(hi.y, q.y))
+	var span := (hi - lo).max(Vector2(4, 4))
+	_fit_s = minf(minf((MAP.size.x - 120.0) / span.x, (MAP.size.y - 70.0) / span.y), 16.0)
+	_fit_o = MAP.position + Vector2(30, 44) + ((MAP.size - Vector2(120, 70)) - span * _fit_s) * 0.5 - lo * _fit_s
+
 func _to_px(p: Vector2) -> Vector2:
-	return MAP.position + Vector2(p.x * 8.6, (p.y - 4.0) * 8.6)
+	_fit()
+	return _fit_o + p * _fit_s
 
 func _gui_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
@@ -276,7 +320,7 @@ func _gui_input(event: InputEvent) -> void:
 
 func _process(delta: float) -> void:
 	t += delta
-	if "--mapdemo" in OS.get_cmdline_user_args():
+	if "--starmapdemo" in OS.get_cmdline_user_args():
 		_demo(delta)
 	queue_redraw()
 
@@ -292,17 +336,21 @@ func _draw() -> void:
 	draw_string(font, MAP.position + Vector2(6, 12), reg["name"].to_upper(), HORIZONTAL_ALIGNMENT_LEFT, -1, 10, UI.GOLD)
 	draw_string(font, MAP.position + Vector2(6, 23), reg["about"], HORIZONTAL_ALIGNMENT_LEFT, 420, 7, UI.PALE)
 	# grid: 5 ly squares
-	for k in range(0, 52, 5):
-		var x := _to_px(Vector2(k, 4)).x
-		draw_line(Vector2(x, MAP.position.y + 28), Vector2(x, MAP.end.y), Color(0.4, 0.6, 0.5, 0.1))
+	for k in range(-20, 80, 5):
+		var x := _to_px(Vector2(k, 0)).x
+		if x > MAP.position.x and x < MAP.end.x:
+			draw_line(Vector2(x, MAP.position.y + 28), Vector2(x, MAP.end.y), Color(0.4, 0.6, 0.5, 0.1))
+		var y := _to_px(Vector2(0, k)).y
+		if y > MAP.position.y + 28 and y < MAP.end.y:
+			draw_line(Vector2(MAP.position.x, y), Vector2(MAP.end.x, y), Color(0.4, 0.6, 0.5, 0.1))
 	draw_string(font, MAP.end - Vector2(80, 4), "grid: 5 light years", HORIZONTAL_ALIGNMENT_LEFT, -1, 6, UI.PALE)
 	var here := _here()
 	var hp := _to_px(chart.pos(here))
 	if chart.star(here).get("region", "") == region:
-		var rr: float = chart.jump_range(s.skill("Navigation")) * 8.6
+		var rr: float = chart.jump_range(s.skill("Navigation")) * _fit_s
 		draw_circle(hp, rr, Color(0.25, 0.65, 0.4, 0.08))
 		draw_arc(hp, rr, 0, TAU, 64, Color(UI.LOGO, 0.6), 1.0)
-		var fr: float = minf(chart.jump_range(s.skill("Navigation")), s.fuel_t / chart.FUEL_PER_LY) * 8.6
+		var fr: float = minf(chart.jump_range(s.skill("Navigation")), s.fuel_t / chart.FUEL_PER_LY) * _fit_s
 		if fr < rr:
 			draw_arc(hp, fr, 0, TAU, 64, Color(UI.GOLD, 0.6), 1.0)
 	# wormhole links leaving the region
@@ -367,7 +415,7 @@ func _draw_galaxy(font: Font) -> void:
 	draw_string(font, Vector2(130, 266), "THE GALAXY", HORIZONTAL_ALIGNMENT_LEFT, -1, 7, UI.GOLD)
 	draw_string(font, Vector2(130, 278), "Wave: %d ly from Core" % int(chart.wave_radius(st.day)), HORIZONTAL_ALIGNMENT_LEFT, -1, 6, Color(1.0, 0.6, 0.4))
 	draw_string(font, Vector2(130, 288), "Sol: 26,000 ly", HORIZONTAL_ALIGNMENT_LEFT, -1, 6, UI.PALE)
-	draw_string(font, Vector2(130, 298), "Day %d of 900" % int(st.day), HORIZONTAL_ALIGNMENT_LEFT, -1, 6, UI.PALE)
+	draw_string(font, Vector2(130, 298), "Day %d of 450" % int(st.day), HORIZONTAL_ALIGNMENT_LEFT, -1, 6, UI.PALE)
 
 func _demo(delta: float) -> void:
 	demo_t += delta

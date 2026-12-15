@@ -176,10 +176,13 @@ func _find() -> void:
 		if not b["id"] in st.samples:
 			st.samples.append(b["id"])
 		s.xp_for("Medicine", 30.0)
+		s.credits += 1200.0
 		s.xp_for("Science", 20.0)
 		GameState.say("The Doctor seals a sample of living cells (%d samples). They are already adapting to the flares' radiation." % st.samples.size())
 	else:
 		s.xp_for("Science", 40.0)
+		s.credits += 2000.0
+		GameState.say("Earth's Science Council wires a 2,000 MU grant for the ruin survey.")
 		match String(b["ruin"]):
 			"forebears":
 				if st.add_clue("forebears"):

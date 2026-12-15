@@ -14,7 +14,7 @@
   "cipher": "sequence",
   "topics": [
    {"id": "who", "ask": "Who are you?", "say": "One Hive, many hands. We build, we count, we build what we counted.", "need": 0.15},
-   {"id": "flares", "ask": "Have you counted the flares?", "say": "The Hive counts every flare. The wave moves 14 light years every day. Every day it is nearer to the Hive and nearer to you.", "need": 0.4, "clue": "wave_speed"},
+   {"id": "flares", "ask": "Have you counted the flares?", "say": "The Hive counts every flare. The wave moves 29 light years every day. Every day it is nearer to the Hive and nearer to you.", "need": 0.4, "clue": "wave_speed"},
    {"id": "core", "ask": "Where do the flares start?", "say": "The circles of fire grow from the bright middle of the galaxy, the place no Hive ship returns from.", "need": 0.6, "clue": "wave_origin"},
    {"id": "help", "ask": "Can the Hive fix our hull?", "say": "The Hive improves your hull. Neatly. Hexagons.", "need": 0.3, "heal": 20, "min_stand": 20}
   ]},

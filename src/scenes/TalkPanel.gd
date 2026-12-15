@@ -22,6 +22,7 @@ var portrait := 0
 var buttons: VBoxContainer
 var rng := RandomNumberGenerator.new()
 var t := 0.0
+var learned_here := 0.0        # words learned in this conversation (capped: one talk only teaches so much)
 
 func setup(e, r: String) -> void:
 	enc = e
@@ -62,7 +63,7 @@ func _them(text: String, plain: bool = false) -> void:
 	var shown := text if plain else Story.garble(text, race, _known(), CK.race(race if race != "sol" else "terran").get("syllables", []))
 	lines.append({"who": d.get("speaker", "Them"), "text": shown, "raw": text})
 	_trim()
-	_learn(0.05)
+	_learn(0.022)
 	queue_redraw()
 
 func _me(text: String) -> void:
@@ -88,7 +89,13 @@ func _learn(base: float) -> void:
 	var rate := 1.0
 	if i >= 0:
 		rate = s.learn_rate(s.crew[i].get("race", "terran"), "Communications")
-	var gain: float = st.learn(race, base * (0.6 + 0.2 * s.skill("Communications")) * rate)
+	var factor: float = (0.6 + 0.2 * s.skill("Communications")) * rate
+	var cap: float = 0.09 * factor
+	var amount: float = minf(base * factor, cap - learned_here)
+	if amount <= 0.0:
+		return
+	var gain: float = st.learn(race, amount)
+	learned_here += amount
 	if gain > 0.0:
 		s.xp_for("Communications", 4.0)
 
@@ -178,7 +185,7 @@ func _answer(v: int) -> void:
 		_note("✓ " + cipher["why"])
 		enc.trust += 25.0
 		st.stand(race, 10.0)
-		_learn(0.15)
+		_learn(0.07)
 		match race:
 			"pyre":
 				st.add_clue("resonance")

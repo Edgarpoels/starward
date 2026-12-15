@@ -74,6 +74,10 @@ func _ready() -> void:
 	_goto("StarportDeck" if demo else "Title")
 	if "--createdemo" in args:
 		_goto("CrewCreate")
+	if "--autoplay" in args:
+		_goto("Title")
+		var bot = load("res://src/autoplay.gd").new()
+		add_child(bot)
 	if "--roverdemo" in OS.get_cmdline_user_args():
 		GameState.ship.location = "moon"
 		GameState.ctx = {"site": Vector2(0.42, 0.08)}
@@ -101,6 +105,17 @@ func _ready() -> void:
 				cid = a.substr(10)
 		GameState.ctx = {"contact": cid}
 		_goto("Encounter")
+	if "--talkdemo" in OS.get_cmdline_user_args():   # recorded conversation
+		var cid2 := "krellid_early"
+		for a in OS.get_cmdline_user_args():
+			if a.begins_with("--contact="):
+				cid2 = a.substr(10)
+		GameState.story.lexicon[cid2.split("_")[0]] = 0.3
+		GameState.ctx = {"contact": cid2}
+		_goto("Encounter")
+	if "--starmapdemo" in OS.get_cmdline_user_args():
+		GameState.story.day = 120.0
+		_goto("StarMap")
 	if "--smoke" in OS.get_cmdline_user_args() or "--shots" in OS.get_cmdline_user_args():
 		_smoke.call_deferred()
 
