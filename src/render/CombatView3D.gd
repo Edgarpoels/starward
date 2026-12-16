@@ -161,34 +161,31 @@ func _make_crew() -> void:
 
 func _crew_tex(m: Dictionary) -> Texture2D:
 	# paint the layers (uniform, skin, kit, hair) into one sheet in the person's colours
-	if not cc.spr.has("uniform"):
+	var spr: Dictionary = cc.sprites_for(m)
+	if not spr.has("uniform"):
 		var img := Image.create(64, 64, false, Image.FORMAT_RGBA8)
 		img.fill(Color(m["col"]))
 		return ImageTexture.create_from_image(img)
-	var base: Image = (cc.spr["uniform"] as Texture2D).get_image()
+	var base: Image = (spr["uniform"] as Texture2D).get_image()
 	base.convert(Image.FORMAT_RGBA8)
 	var out := Image.create(base.get_width(), base.get_height(), false, Image.FORMAT_RGBA8)
 	var race: String = m["race"]
 	var skin: Color = cc.RACE_SKIN.get(race, m["skin"])
-	var style := int(m["style"])
-	var hair: Color = m["hair"]
-	if race == "sylvari":
-		style = 0
-		hair = Color(0.3, 0.6, 0.2)
-	elif race in ["vaurak", "aethel"]:
-		style = 2
+	var hs: Array = cc.hair_for(m)
+	var style: int = hs[0]
+	var hair: Color = hs[1]
 	var layers := [["uniform", Color(m["col"])], ["skin", skin], ["fixed", Color.WHITE]]
-	if style != 2 and cc.spr.has("hair%d" % style):
+	if style != 2 and spr.has("hair%d" % style):
 		layers.append(["hair%d" % style, hair])
 	for ly in layers:
-		var li: Image = (cc.spr[ly[0]] as Texture2D).get_image()
+		var li: Image = (spr[ly[0]] as Texture2D).get_image()
 		li.convert(Image.FORMAT_RGBA8)
 		var col: Color = ly[1]
 		for y in li.get_height():
 			for x in li.get_width():
 				var p := li.get_pixel(x, y)
 				if p.a > 0.01:
-					var q := Color(p.r * col.r, p.g * col.g, p.b * col.b, p.a)
+					var q := Color(p.r * col.r, p.g * col.g, p.b * col.b, p.a * col.a)
 					out.set_pixel(x, y, out.get_pixel(x, y).blend(q))
 	return ImageTexture.create_from_image(out)
 

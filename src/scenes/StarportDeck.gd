@@ -247,10 +247,21 @@ var crew_sel := 0
 
 func _crew() -> void:
 	var s = GameState.ship
-	_title("Personnel — your five officers")
+	_title("Personnel — the captain and five officers")
 	# faces along the top: click one to see their skills
 	var faces := HBoxContainer.new()
 	faces.add_theme_constant_override("separation", 4)
+	if not s.cap.is_empty():                       # the captain (you) first
+		var cf := Control.new()
+		cf.custom_minimum_size = Vector2(88, 64)
+		cf.draw.connect(func():
+			CK.draw_portrait(cf, Rect2(2, 2, 44, 44), String(s.cap.get("race", "terran")), int(s.cap.get("portrait", 0)), false)
+			var font := cf.get_theme_default_font()
+			cf.draw_string(font, Vector2(50, 12), "CAPTAIN", HORIZONTAL_ALIGNMENT_LEFT, 40, 6, UI.GOLD)
+			var parts: PackedStringArray = String(s.captain).split(" ")
+			cf.draw_string(font, Vector2(50, 22), parts[parts.size() - 1], HORIZONTAL_ALIGNMENT_LEFT, 40, 7, UI.CREAM)
+			cf.draw_string(font, Vector2(2, 58), CK.race(String(s.cap.get("race", "terran")))["short"] + " · you", HORIZONTAL_ALIGNMENT_LEFT, 80, 6, CK.colour(String(s.cap.get("race", "terran")))))
+		faces.add_child(cf)
 	for i in s.crew.size():
 		var o: Dictionary = s.crew[i]
 		var idx: int = i

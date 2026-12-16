@@ -36,7 +36,7 @@ func _next() -> void:
 		_done()
 
 func _done() -> void:
-	GameState.goto("StarportDeck")
+	GameState.goto("CrewCreate")       # first scene on the spaceport: Personnel, captain first
 
 func _gui_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.pressed:

@@ -37,6 +37,7 @@ var done: Array = []
 var loan: float = 0.0
 var trips: int = 0
 var missiles: int = 0
+var cap: Dictionary = {}       # the captain: {race, portrait, sex, gear}; name is `captain`
 var kit: Dictionary = {"medkit": 3}          # boarding consumables: medkit, patch_kit, breach_charge, ...
 var outfit: Array = []            # ship fittings for boarding: blast_doors, armoury
 
@@ -573,7 +574,7 @@ func buy_outfit(id: String) -> bool:
 # --- Save -------------------------------------------------------------------
 
 const SAVE_KEYS := ["credits", "fuel_t", "hull", "modules", "cargo", "crew", "location",
-		"logged", "active", "done", "loan", "trips", "missiles", "captain", "star", "survey", "materials", "kit", "outfit"]
+		"logged", "active", "done", "loan", "trips", "missiles", "captain", "cap", "star", "survey", "materials", "kit", "outfit"]
 
 func to_dict() -> Dictionary:
 	var d := {}

@@ -12,6 +12,7 @@ const UI = preload("res://src/scenes/ui_kit.gd")
 const RoomProps = preload("res://src/render/RoomProps.gd")
 const CombatView3D = preload("res://src/render/CombatView3D.gd")
 const Gear = preload("res://src/sim/Gear.gd")
+const CK = preload("res://src/scenes/crew_kit.gd")
 const STANCES := ["attack", "guard", "grapple"]
 const DEAL := {"attack": 1.3, "guard": 0.6, "grapple": 0.0}
 const TAKE := {"attack": 1.15, "guard": 0.5, "grapple": 0.4}
@@ -92,7 +93,7 @@ var hud: Control                # bars, log and power panel: never zooms
 # Crew sprites (Blender renders, art/pipeline/build_crew_sprites.py): tintable layers,
 # 8 walk frames x 4 facings (down, right, up, left). Humanoid races share the body.
 const SPRITE_RACES := ["human", "sylvari", "vaurak", "aethel"]
-const RACE_SKIN := {"sylvari": Color(0.45, 0.72, 0.35), "vaurak": Color(0.72, 0.35, 0.28), "aethel": Color(0.75, 0.6, 1.0)}
+const RACE_SKIN := {"sylvari": Color(0.45, 0.72, 0.35), "vaurak": Color(0.72, 0.35, 0.28), "aethel": Color(0.75, 0.6, 1.0), "krellid": Color(0.85, 0.6, 0.22), "oort": Color(0.62, 0.74, 0.92), "pyre": Color(1.0, 0.55, 0.2)}
 var spr: Dictionary = {}
 var zoom := 1.0
 var zoom_to := 1.0
@@ -157,12 +158,21 @@ func _ready() -> void:
 		_add_crew(String(m["name"]).split(" ")[0], 0, HOME.get(m["role"], "O2"), ROLE_COL.get(m["role"], UI.LOGO), "human" if rc == "terran" else rc)
 		Gear.ensure(m)
 		_set_gear(crew[crew.size() - 1], (m["gear"] as Dictionary).duplicate())
+		_tint(crew[crew.size() - 1], int(m.get("portrait", 0)), String(m.get("sex", "")))
+	if not s.cap.is_empty():
+		var cr := String(s.cap.get("race", "terran"))
+		var parts: PackedStringArray = String(s.captain).split(" ")
+		_add_crew(parts[parts.size() - 1], 0, "BRIDGE", UI.GOLD, "human" if cr == "terran" else cr)
+		Gear.ensure(s.cap)
+		_set_gear(crew[crew.size() - 1], (s.cap["gear"] as Dictionary).duplicate())
+		_tint(crew[crew.size() - 1], int(s.cap.get("portrait", 0)), String(s.cap.get("sex", "")))
 	var posts := ["BRIDGE", "WEAPONS", "SHIELDS", "ENGINES", "O2", "REACTOR", "WEAPONS", "SHIELDS"]
 	var race := String(c["race"])
 	for i in mini(int(c["crew"]), 8):
 		_add_crew("%s %d" % [race.capitalize(), i + 1], 1, posts[i], RACE_COL.get(race, UI.DANGER),
 			"human" if race in ["sol", "terran"] else race)
 		_set_gear(crew[crew.size() - 1], Gear.foe_gear(race, int(GameState.story.d("foe_gear")) > 0))
+		_tint(crew[crew.size() - 1], 0, CK.SEXES[i % 3])
 	foe_charges = int(Gear.foe_extra(race, "charges"))
 	_ai_power()
 	sides[1]["target"] = "WEAPONS"
@@ -190,7 +200,30 @@ func _load_sprites() -> void:
 		if ResourceLoader.exists(path):
 			spr[n] = load(path)
 
+var spr_sets := {}
+## each race has its own body model (art/pipeline/build_race_sprites.py); humans by build
+func sprites_for(m: Dictionary) -> Dictionary:
+	var race: String = m["race"]
+	var v: String = ("human_" + String(m.get("sex", "x"))) if race in ["human", "terran", "sol"] else race
+	if not spr_sets.has(v):
+		var d := {}
+		for n in ["uniform", "skin", "fixed", "hair0", "hair1", "hair3"]:
+			var path := "res://assets/crew/%s/%s.png" % [v, n]
+			if ResourceLoader.exists(path):
+				d[n] = load(path)
+		spr_sets[v] = d if d.has("uniform") else spr
+	return spr_sets[v]
+
+## hair layer colour and style for a body: Sylvari leaves, the Oort suit dome
+func hair_for(m: Dictionary) -> Array:
+	match String(m["race"]):
+		"sylvari": return [0, Color(0.3, 0.6, 0.2)]
+		"oort": return [0, Color(0.6, 0.85, 1.0, 0.35)]
+		"human", "terran", "sol": return [int(m["style"]), m["hair"]]
+	return [2, m["hair"]]
+
 func _draw_sprite(p: Vector2, fw: Vector2, m: Dictionary, r: float, walking: bool, ph: float) -> bool:
+	var spr: Dictionary = sprites_for(m)
 	if not spr.has("uniform"):
 		return false
 	var row := 0
@@ -208,22 +241,27 @@ func _draw_sprite(p: Vector2, fw: Vector2, m: Dictionary, r: float, walking: boo
 	cv.draw_texture_rect_region(spr["uniform"], dst, src, m["col"])
 	cv.draw_texture_rect_region(spr["skin"], dst, src, skin)
 	cv.draw_texture_rect_region(spr["fixed"], dst, src, Color.WHITE)
-	var style := int(m["style"])
-	var hair: Color = m["hair"]
-	if race == "sylvari":
-		style = 0
-		hair = Color(0.3, 0.6, 0.2)
-	elif race in ["vaurak", "aethel"]:
-		style = 2
+	var hs: Array = hair_for(m)
+	var style: int = hs[0]
+	var hair: Color = hs[1]
 	if style != 2 and spr.has("hair%d" % style):
 		cv.draw_texture_rect_region(spr["hair%d" % style], dst, src, hair)
-	if race == "vaurak":                                    # horns
+	if race == "vaurak" and spr == self.spr:                # horns (old shared body only)
 		var hc := dst.position + Vector2(sz * 0.5, sz * 0.2)
 		cv.draw_line(hc + Vector2(-r * 0.35, 0), hc + Vector2(-r * 0.6, -r * 0.5), Color(0.9, 0.85, 0.7), maxf(1.0, r * 0.15))
 		cv.draw_line(hc + Vector2(r * 0.35, 0), hc + Vector2(r * 0.6, -r * 0.5), Color(0.9, 0.85, 0.7), maxf(1.0, r * 0.15))
 	elif race == "aethel":                                  # inner glow
 		cv.draw_circle(dst.position + Vector2(sz * 0.5, sz * 0.24), r * 0.5, Color(0.9, 0.8, 1.0, 0.25 + 0.1 * sin(ph * 0.4)))
 	return true
+
+func _tint(m: Dictionary, face: int, sex: String = "") -> void:
+	if sex != "":
+		m["sex"] = sex
+		m["style"] = {"f": 3, "m": 0, "x": 1}.get(sex, 0)
+	if face >= 100:
+		m["sex"] = CK.face_sex(face)
+		m["skin"] = CK.SKINS[CK.face_skin(face)]
+		m["style"] = {"f": 3, "m": 0, "x": 1}.get(CK.face_sex(face), 0)
 
 func _add_crew(nm: String, team: int, rn: String, col: Color, race: String) -> void:
 	var k := crew.size()

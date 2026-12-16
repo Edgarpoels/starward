@@ -43,8 +43,44 @@ static func race(id: String) -> Dictionary:
 static func colour(id: String) -> Color:
 	return Color(String(race(id).get("colour", "#ffffff")))
 
+const SEXES := ["f", "m", "x"]
+const SEX_NAME := {"f": "Female", "m": "Male", "x": "Other"}
+## skin tones for human crew, deepest to palest (portraits human_<sex>_<k>, sprite tints)
+const SKINS := [Color(0.27, 0.17, 0.11), Color(0.4, 0.26, 0.17), Color(0.58, 0.39, 0.26), Color(0.76, 0.56, 0.4), Color(0.9, 0.72, 0.58), Color(0.97, 0.84, 0.74)]
+
+## humans pick a face by sex and skin tone: portrait = 100 + sex×10 + skin
+static func human_face(sex: String, skin: int) -> int:
+	return 100 + maxi(0, SEXES.find(sex)) * 10 + clampi(skin, 0, 5)
+
+static func face_sex(idx: int) -> String:
+	return SEXES[(idx / 10) % 10 % 3] if idx >= 100 else ""
+
+static func face_skin(idx: int) -> int:
+	return idx % 10 if idx >= 100 and idx < 200 else -1
+
+## other races: two faces per sex (portrait = 200 + sex×10 + k) as well as the four shared ones
+static func alien_face(sex: String, k: int) -> int:
+	return 200 + maxi(0, SEXES.find(sex)) * 10 + clampi(k, 0, 1)
+
+## faces offered for a race and sex
+static func faces(race_id: String, sex: String) -> Array:
+	var out := []
+	if race_id == "terran":
+		for k in 6:
+			out.append(human_face(sex, k))
+		return out
+	for k in 2:
+		var f := alien_face(sex, k)
+		if portrait(race_id, f) != null:
+			out.append(f)
+	return out + [0, 1, 2, 3]
+
 static func portrait(race_id: String, idx: int) -> Texture2D:
 	var key := "%s_%d" % [race_id, idx % 4]
+	if idx >= 200:
+		key = "%s_%s_%d" % [race_id, face_sex(idx), idx % 10]
+	elif idx >= 100:
+		key = "human_%s_%d" % [face_sex(idx), face_skin(idx)]
 	if not _tex.has(key):
 		var path := "res://assets/portraits/%s.png" % key
 		_tex[key] = load(path) if ResourceLoader.exists(path) else null

@@ -60,7 +60,7 @@ func _new() -> void:
 func _start(id: String) -> void:
 	GameState.new_game()
 	GameState.set_difficulty(id)
-	GameState.goto("CrewCreate")
+	GameState.goto("Intro")
 
 func _continue() -> void:
 	if GameState.load_game(1):

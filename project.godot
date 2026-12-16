@@ -3,6 +3,8 @@ config_version=5
 
 [application]
 
+config/icon="res://icon.png"
+
 config/name="Project Starward"
 config/description="Milky Way exploration and scientific discovery. Made by DNEP Education."
 run/main_scene="res://src/scenes/Main.tscn"

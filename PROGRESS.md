@@ -82,6 +82,21 @@ Godot: `E:\Tools\Godot\Godot_v4.3-stable_win64.exe` (console build alongside for
       `autoload/Sound.gd`, MUSIC/SOUND toggles on the title screen
 - 120 tests pass
 
+## 16 Dec 2026 (afternoon) — builds, captain and every character (Fable)
+- [x] Godot export templates downloaded (checksum checked) to `E:\Tools\Godot\export_templates\4.3.stable`;
+      presets point there. Builds in `E:\Games\Starward-builds\` (web, Windows exe, Android debug APK, signed
+      with Godot's debug key). Web build tested in the browser: title and crew screens run, no console errors
+- [x] New start: Title → Intro → Personnel at the spaceport (crew screen over the deck) → the deck.
+      The captain is first (you), then five officers: six in all. The captain fights from the bridge
+- [x] Female / male / other for everyone. Humans: 18 Gemini portraits (3 × six skin tones).
+      Krellid, Sylvari, Vaurak, Aethel, Oort: 6 new faces each (2 per sex) plus their 4 older ones
+- [x] Body models for every race (`art/pipeline/build_race_sprites.py`, 9 bodies: human female / male / other,
+      Krellid with four arms, Sylvari, Vaurak with tail and horns, Aethel crystal, Oort in a dome suit with
+      tentacles, Pyre armour), used in the close fight
+- [x] Review sheets: `docs/roster-ships.png` (every ship) and `docs/roster-crew.png` (every character),
+      made by `tools/make_roster_sheet.py`
+- Web game data is about 150 MB; worth shrinking before putting it online
+
 ## Milestone 2 — next
 Galaxy map (Orion Spur, Perseus, Sagittarius, Core), charged FTL jumps, wormholes,
 proximity (≤100 km) FTL cutaway combat with Space pause, power routing, crew movement, O2/fire venting.
