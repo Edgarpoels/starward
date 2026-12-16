@@ -26,6 +26,7 @@ var diff_jet := 0.0
 var fuel_t: float = 30.0
 var hull: float = 100.0
 var modules: Array = []
+var hull_id: String = "scout"   # which ship: "scout" (the first one) or "vanguard" (the endgame cruiser)
 var cargo: Array = []        # [{id, tonnes, purity}]
 var crew: Array = []
 var location: String = "earth"
@@ -131,9 +132,36 @@ func _mod_sum(key: String) -> float:
 		t += float(module_table[id].get(key, 0.0))
 	return t
 
-func dry_mass_t() -> float: return BASE_DRY_T + _mod_sum("dry_t")
-func fuel_cap_t() -> float: return BASE_FUEL_CAP_T + _mod_sum("fuel_cap_t")
-func cargo_cap_t() -> float: return BASE_CARGO_CAP_T + _mod_sum("cargo_cap_t")
+## The ships a captain can own. Fittings move across when you change ship.
+const HULLS := {
+	"scout": {"name": "Survey scout", "price": 0.0, "hull_mj": 200.0, "dry_t": 0.0, "fuel_t": 0.0, "cargo_t": 0.0,
+		"acc": 0.0, "turn": 0.0, "top": 0.0, "laser_x": 1.0, "missiles": 4, "size": 1.0},
+	"vanguard": {"name": "Vanguard cruiser", "price": 60000.0, "hull_mj": 480.0, "dry_t": 18.0, "fuel_t": 30.0, "cargo_t": 20.0,
+		"acc": 45.0, "turn": 60.0, "top": 45.0, "laser_x": 1.5, "missiles": 8, "size": 1.3},
+}
+func hull_spec() -> Dictionary: return HULLS.get(hull_id, HULLS["scout"])
+func hull_mj() -> float: return float(hull_spec()["hull_mj"])
+func missile_load() -> int: return int(hull_spec()["missiles"])
+# in a fight: extra push, turn rate and top speed from the hull and the combat thrusters
+func combat_acc_bonus() -> float: return float(hull_spec()["acc"]) + _mod_sum("combat_acc")
+func combat_turn_bonus() -> float: return float(hull_spec()["turn"]) + _mod_sum("turn_dps")
+func combat_top_bonus() -> float: return float(hull_spec()["top"]) + _mod_sum("top_ms")
+func laser_full_bonus_m() -> float: return _mod_sum("laser_full_m")
+func laser_cd_x() -> float: return 1.0 - _mod_sum("laser_cd_cut")
+## buy the other ship: fittings, crew and cargo move across, the hull is new
+func buy_hull(id: String) -> bool:
+	if not HULLS.has(id) or id == hull_id or float(HULLS[id]["price"]) > credits:
+		return false
+	credits -= float(HULLS[id]["price"])
+	hull_id = id
+	hull = 100.0
+	if fitted_class("missile") > 0:
+		missiles = missile_load()
+	return true
+
+func dry_mass_t() -> float: return BASE_DRY_T + _mod_sum("dry_t") + float(hull_spec()["dry_t"])
+func fuel_cap_t() -> float: return BASE_FUEL_CAP_T + _mod_sum("fuel_cap_t") + float(hull_spec()["fuel_t"])
+func cargo_cap_t() -> float: return BASE_CARGO_CAP_T + _mod_sum("cargo_cap_t") + float(hull_spec()["cargo_t"])
 func retro_thrust_kn() -> float: return RETRO_THRUST_KN + _mod_sum("thrust_kn")
 func scan_bonus_px() -> float: return _mod_sum("scan_px")
 func scanner_class() -> int: return fitted_class("scanner")
@@ -167,16 +195,16 @@ const HULL_MJ := 200.0   # energy that takes the hull from 100% to 0% with no ar
 const MISSILE_LOAD := 4
 func shield_mj() -> float: return _mod_sum("shield_mj")
 func shield_mw() -> float: return _mod_sum("shield_mw")
-func laser_mw() -> float: return _mod_sum("laser_mw")
+func laser_mw() -> float: return _mod_sum("laser_mw") * float(hull_spec()["laser_x"])    # the cruiser has twin mounts
 func missile_mj() -> float: return _mod_sum("missile_mj")
 func missile_dv() -> float: return _mod_sum("missile_dv")
 func damage_mj(mj: float) -> void:
 	# hits are energy (MJ); armour turns some of it aside
-	damage(mj / HULL_MJ * 100.0)
+	damage(mj / hull_mj() * 100.0)
 
 func fitted_class(group: String) -> int:
 	# class 1 is the standard kit every ship starts with (no parachute at all: class 0)
-	var c := 0 if group in ["chute", "deflector", "laser", "missile", "rv_float", "rv_mortar", "rv_net", "rv_laser", "rv_sonic"] else 1
+	var c := 0 if group in ["chute", "deflector", "laser", "missile", "lens", "capacitor", "rv_float", "rv_mortar", "rv_net", "rv_laser", "rv_sonic"] else 1
 	for id in modules:
 		if module_table[id].get("group", "") == group:
 			c = maxi(c, int(module_table[id]["class"]))
@@ -362,7 +390,7 @@ func install(id: String) -> bool:
 			modules.erase(old)
 	modules.append(id)
 	if g == "missile":
-		missiles = MISSILE_LOAD
+		missiles = missile_load()
 	return true
 
 func repair_cost() -> float:
@@ -461,7 +489,7 @@ func start_trip() -> void:
 	trips += 1
 	# restock the missile rack at the Spaceport, 60 MU a missile
 	if missile_mj() > 0.0:
-		var need := MISSILE_LOAD - missiles
+		var need := missile_load() - missiles
 		var afford := mini(need, int(credits / 60.0))
 		missiles += afford
 		credits -= afford * 60.0
@@ -574,7 +602,7 @@ func buy_outfit(id: String) -> bool:
 # --- Save -------------------------------------------------------------------
 
 const SAVE_KEYS := ["credits", "fuel_t", "hull", "modules", "cargo", "crew", "location",
-		"logged", "active", "done", "loan", "trips", "missiles", "captain", "cap", "star", "survey", "materials", "kit", "outfit"]
+		"logged", "active", "done", "loan", "trips", "missiles", "captain", "cap", "star", "survey", "materials", "kit", "outfit", "hull_id"]
 
 func to_dict() -> Dictionary:
 	var d := {}

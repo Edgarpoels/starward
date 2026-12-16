@@ -14,6 +14,7 @@ a recording looked at, a local commit. Publish to the web after steps 1, 3 and 6
 
 ## Steps
 1. **Fight pace: done 16 Dec.** Timed with `--practicetime=<id>`. The pace was right; the practice ship was too weak for the three harder opponents (the pilot lost in 40-68 s), so it is now fitted to suit each one. Still open: enemies turn slowly (3-9 s a full turn).
+1b. **Fight upgrades and the endgame ship: built 16 Dec.** Combat thrusters (classes 2-4), laser focusing mirror (1-3), laser capacitor bank (1-3) in the yard; Vanguard cruiser (60,000 MU, offered once the "toll_way" clue is known). Owed: its own painted picture (it uses the scout picture drawn 30% larger), and a look at the yard rows and the buy button on screen.
 2. **Race weapons and tactics.** One own trick per race: Krellid swarm drones, Aethel long beam,
    Vaurak ram and grapple, Sylvari spore mines, Oort decoys, Pyre heat lance, Terran missiles.
    Each gets a [?] card on the physics behind it.

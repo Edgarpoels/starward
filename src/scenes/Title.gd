@@ -65,8 +65,8 @@ const PRACTICE := [
 	["drone", "Target drone", "Does not shoot back much. Learn to steer and fire.", 2],
 	["raiders", "Claim-jumper", "Shields and two missiles. A fair first fight.", 2],
 	["vaurak_middle", "Toll cruiser", "Tough hull and strong shields.", 4],
-	["pyre_middle", "Flare cutter", "Fast and fierce. It will not talk.", 4],
-	["terran_late", "Union cruiser", "A long, hard fight. Use everything.", 5],
+	["pyre_middle", "Flare cutter", "Fast and fierce. It will not talk.", 3],
+	["terran_late", "Union cruiser", "You fly the Vanguard cruiser. A long, hard fight.", 4],
 ]
 
 func _practice() -> void:
@@ -101,6 +101,12 @@ func _fight(cid: String) -> void:
 	s.credits = 900000.0
 	for m in ["laser_%d", "missile_%d", "deflector_%d", "armour_%d"]:
 		s.install(m % lv)
+	# the harder fights also show off the fight upgrades, and the last one the endgame cruiser
+	if lv >= 3:
+		for m in ["thruster_2", "lens_1", "capacitor_1"]:
+			s.install(m)
+	if cid == "terran_late":
+		s.buy_hull("vanguard")
 	s.credits = 3000.0
 	GameState.ctx = {"contact": cid, "practice": true}
 	GameState.goto("Encounter")

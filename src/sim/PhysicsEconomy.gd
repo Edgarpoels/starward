@@ -314,8 +314,8 @@ static func trophic_energy(base: float, level: int) -> float:
 const LASER_FULL_M := 120.0
 const LASER_MAX_M := 480.0
 
-static func laser_hit_mj(mw: float, r: float, pulse_s: float = 0.5) -> float:
+static func laser_hit_mj(mw: float, r: float, pulse_s: float = 0.5, full_m: float = LASER_FULL_M) -> float:
 	# energy one pulse delivers: power × time × the share of the spread-out beam that lands
 	if r > LASER_MAX_M:
 		return 0.0
-	return mw * pulse_s * minf(1.0, pow(LASER_FULL_M / maxf(r, 1.0), 2.0))
+	return mw * pulse_s * minf(1.0, pow(full_m / maxf(r, 1.0), 2.0))

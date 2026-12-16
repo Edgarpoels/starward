@@ -513,6 +513,7 @@ func _outfitter(i: int) -> void:
 
 const YARD_GROUPS := [
 	["deflector", "Deflector shields", "none"], ["laser", "Laser", "none"], ["missile", "Missile rack", "none"],
+	["thruster", "Combat thrusters", "standard"], ["lens", "Laser focusing mirror", "none"], ["capacitor", "Laser capacitor bank", "none"],
 	["engine", "Landing engine", "450 kN"], ["tank", "Fuel tank", "30 t"], ["shield", "Heat shield", "600 kW/m²"],
 	["chute", "Parachute", "none"], ["radar", "Landing radar", "sees 900 m"], ["armour", "Hull armour", "standard"],
 	["cargo", "Cargo hold", "20 t"], ["scanner", "Rover scanner", "standard"], ["drill", "Rover drill", "steel bit"],
@@ -527,8 +528,9 @@ func _yard() -> void:
 	_text("Every part has a class. Better classes cost more and most weigh more: a heavier ship needs more fuel and a stronger engine. Your old part is traded in for half its price.", UI.PALE)
 	var pv := Control.new()                     # the ship as it looks now, parts and all
 	pv.custom_minimum_size = Vector2(0, 150)
+	var tex: Texture2D = load("res://assets/map/ship.png")
+	pv.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	pv.draw.connect(func():
-		var tex: Texture2D = load("res://assets/map/ship.png")
 		var h := 140.0
 		var w := h * tex.get_width() / tex.get_height()
 		pv.draw_set_transform(Vector2(pv.size.x * 0.5, 75), 0.0, Vector2.ONE)
@@ -537,6 +539,25 @@ func _yard() -> void:
 		pv.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE))
 	panel_box.add_child(pv)
 	panel_box.add_child(UI.row([UI.label("Mass, thrust and fuel"), UI.help(func(): TelemetryExplain.show_card("rocketry", {"mass_t": s.total_mass_t(), "fuel_t": s.fuel_t, "thrust_kn": s.CRUISE_THRUST_KN, "ve": s.CRUISE_VE}))]))
+	# the endgame ship: offered once the road to the Core is known
+	var vg: Dictionary = s.HULLS["vanguard"]
+	if s.hull_id == "vanguard":
+		_text("Your ship: %s. Hull %d MJ, twin laser mounts, %d missiles." % [vg["name"], int(vg["hull_mj"]), int(vg["missiles"])], UI.GOLD)
+	elif GameState.story.has_clue("toll_way"):
+		var vb := UI.button("Buy the %s: %s" % [vg["name"], TelemetryExplain.mu(float(vg["price"]))], func():
+			if s.buy_hull("vanguard"):
+				GameState.say("The Vanguard cruiser is yours. All your fittings have been moved across.")
+			else:
+				GameState.say("Not enough MU.")
+			GameState.notify()
+			_refresh())
+		vb.disabled = float(vg["price"]) > s.credits
+		var vl := UI.label("A fighting ship for the Core: hull 480 MJ (yours has 200), twin laser mounts (+50% beam power), 8 missiles, quicker and more agile, +30 t fuel, +20 t cargo.", UI.CREAM, 10)
+		vl.custom_minimum_size = Vector2(250, 0)
+		vl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		panel_box.add_child(UI.row([vl, vb]))
+	else:
+		_text("The yard is laying down a new cruiser hull. It will be offered when you have found the road to the Core.", UI.PALE)
 	for gr in YARD_GROUPS:
 		var cls: int = s.fitted_class(gr[0])
 		var now := String(gr[2])

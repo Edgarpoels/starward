@@ -371,7 +371,7 @@ func _fire_laser() -> void:
 	if s.laser_mw() <= 0.0:
 		_say("No laser fitted — buy one at the Ship & TV Yard. For now: warp out (G) or HAIL.")
 		return
-	me["cd"] = LASER_CD
+	me["cd"] = LASER_CD * s.laser_cd_x()
 	if not me["armed"]:
 		_toggle_arm()
 	var rel := _rel(me["p"], them["p"])
@@ -382,7 +382,7 @@ func _fire_laser() -> void:
 		beams.append({"a": me["p"], "b": me["p"] + Vector2.from_angle(float(me["head"])) * LASER_MAX_M, "life": PULSE_S, "mine": true})
 		_say("Missed — turn your nose towards them (the laser fires straight ahead).")
 		return
-	var mj := _laser_hit_mj(s.laser_mw(), r)
+	var mj := PE.laser_hit_mj(s.laser_mw(), r, PULSE_S, _my_full_m())
 	beams.append({"a": me["p"], "b": me["p"] + rel, "life": PULSE_S, "mine": true})
 	if mj <= 0.0:
 		_say("Laser: out of range (%d m). Get closer." % int(r))
@@ -503,11 +503,14 @@ func _my_acc() -> float:
 	# tactical thrusters: the landing engine's push spread over the whole ship
 	var s = GameState.ship
 	# (a floor keeps the fight lively; lighter ships push harder above it)
-	return maxf(MIN_PUSH, s.retro_thrust_kn() * 1000.0 / (s.total_mass_t() * 1000.0) * 2.0)
+	return maxf(MIN_PUSH, s.retro_thrust_kn() * 1000.0 / (s.total_mass_t() * 1000.0) * 2.0) + s.combat_acc_bonus()
 
 func _my_turn() -> float:
 	# a heavier ship has more moment of inertia, so the same thrusters spin it slower
-	return clampf(16000.0 / GameState.ship.total_mass_t(), 170.0, 320.0)
+	return clampf(16000.0 / GameState.ship.total_mass_t(), 170.0, 320.0) + GameState.ship.combat_turn_bonus()
+
+func _my_full_m() -> float:
+	return LASER_FULL_M + GameState.ship.laser_full_bonus_m()
 
 ## shortest way from a to b across the wrap-round arena
 func _rel(a: Vector2, b: Vector2) -> Vector2:
@@ -677,8 +680,9 @@ func _process(delta: float) -> void:
 	# the world in the middle pulls on everything; above top speed only after a slingshot
 	me["v"] += _gravity(me["p"]) * delta
 	var sp: float = me["v"].length()
-	if sp > TOP_SPEED:
-		me["v"] = (me["v"] as Vector2).limit_length(maxf(TOP_SPEED, sp - (60.0 if thrusting else 20.0) * delta))
+	var top: float = TOP_SPEED + float(GameState.ship.combat_top_bonus())
+	if sp > top:
+		me["v"] = (me["v"] as Vector2).limit_length(maxf(top, sp - (60.0 if thrusting else 20.0) * delta))
 	me["p"] = _wrap(me["p"] + me["v"] * delta)
 	_bumps(delta)
 	me["cd"] = maxf(0.0, float(me["cd"]) - delta)
@@ -896,7 +900,7 @@ func _readout(r: float) -> String:
 	lines.append("WEAPONS")
 	if s.laser_mw() > 0.0:
 		lines.append("Space: laser %d MW, fires ahead" % int(s.laser_mw()))
-		lines.append("  %.1f MJ a hit here (reach %d m)" % [_laser_hit_mj(s.laser_mw(), r), int(LASER_MAX_M)])
+		lines.append("  %.1f MJ a hit here (reach %d m)" % [PE.laser_hit_mj(s.laser_mw(), r, PULSE_S, _my_full_m()), int(LASER_MAX_M)])
 	else:
 		lines.append("No laser yet (Ship & TV Yard)")
 	lines.append("Q: missiles ×%d" % s.missiles if s.missiles > 0 else "No missiles")
@@ -958,7 +962,7 @@ func _draw() -> void:
 	var mp := _w2s(me["p"], cam)
 	# laser reach, drawn faint round you when you carry one
 	if GameState.ship.laser_mw() > 0.0:
-		draw_arc(mp, LASER_FULL_M * zoom, 0, TAU, 48, Color(UI.LOGO, 0.25), 1.0, true)
+		draw_arc(mp, _my_full_m() * zoom, 0, TAU, 48, Color(UI.LOGO, 0.25), 1.0, true)
 		draw_arc(mp, LASER_MAX_M * zoom, 0, TAU, 72, Color(UI.GOLD, 0.12), 1.0, true)
 		# where the laser will go: a short line off the nose
 		var nose := Vector2.from_angle(float(me["head"]))
@@ -987,7 +991,7 @@ func _draw() -> void:
 		draw_texture_rect(glow_tex, Rect2(bq - Vector2(5, 5), Vector2(10, 10)), false, bc)
 		draw_circle(bq, 1.5, Color(1, 1, 0.9))
 	if outcome != "lost":
-		var my_px := maxf(16.0, 30.0 / PX_PER_M * zoom)
+		var my_px := maxf(16.0, 30.0 / PX_PER_M * zoom) * float(GameState.ship.hull_spec()["size"])
 		if thrusting:
 			# the flame grows with the push, so you can see the engine's power
 			var back := -Vector2.from_angle(float(me["head"]))
