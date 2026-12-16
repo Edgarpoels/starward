@@ -66,6 +66,15 @@ const TRICKS := {
 	"decoy": "decoys. About half your missiles chase a false target. Use the laser.",
 	"flare": "a plasma flare inside 120 m. Stay further out than that.",
 }
+const TRICK_CARDS := {
+	"point_defence": ["Small fast guns track anything coming in and shoot it down.", "A missile flies for several seconds, so there is time to hit it. About half get through.", "A laser arrives at the speed of light: nothing can shoot it down. Use the laser."],
+	"swarm": ["Three bolts leave in a fan, each on a slightly different path.", "Flying straight at them means one path will cross yours.", "Turn across the fan: relative speed sideways is what makes a slow bolt miss."],
+	"regrow": ["The hull is living tissue and heals a little every second.", "Damage per second must beat healing per second, or you make no progress.", "Send reactor power to WEAPONS (R) and stay close, where the whole beam lands."],
+	"afterburner": ["Extra fuel is thrown into the exhaust: three times the force for 2 seconds.", "a = F ÷ m, so three times the force is three times the acceleration.", "The engine then needs 10 seconds to cool. That is your moment."],
+	"blink": ["When hit hard it jumps about 120 m sideways, without crossing the space between.", "It can only do this every 8 seconds.", "Hit, wait for the jump, turn, and hit again before it can jump twice."],
+	"decoy": ["A decoy is a small heater and mirror that looks like a ship to a missile's sensor.", "About half your missiles will chase the decoy.", "Your own eyes are not fooled: aim the laser yourself."],
+	"flare": ["Inside 120 m it vents a shell of hot plasma in every direction.", "The energy spreads over a sphere, so it weakens quickly with distance (inverse square).", "Fight from beyond 120 m. A focusing mirror lets your laser hit hard from out there."],
+}
 const RACE_LINES := {
 	"sol": ["Cutter", "This is our patch. What are you hauling?", "Hand over some cargo and we'll let you pass.", "We're watching you, miner.", "...Fine. Not worth the trouble. Safe flying.", "Wrong answer."],
 	"terran": ["Union patrol", "Union patrol here. Transmit your licence.", "Your licence checks out... mostly.", "Keep your weapons cold in Union space.", "Carry on, captain. Fly safe.", "You are under arrest. Power down!"],
@@ -273,7 +282,13 @@ func _keys() -> void:
 		])),
 	])
 	# nine cards do not fit in one row: two rows of small named keys, so none is hidden
-	var names := ["LASER", "SHIELD", "MISSILE", "F = ma", "TALK", "TURN", "BOLT", "BOARD", "POWER"]
+	if String(c.get("special", "")) in TRICKS:
+		helps.add_child(UI.help(func():
+			if not scanned:
+				TelemetryExplain.show_custom("Their special trick", "scan first", ["You do not know this ship yet.", "Press SCAN: Science will tell you what to watch for."])
+			else:
+				TelemetryExplain.show_custom("Their special trick", String(c["special"]).replace("_", " "), TRICK_CARDS[String(c["special"])])))
+	var names := ["LASER", "SHIELD", "MISSILE", "F = ma", "TALK", "TURN", "BOLT", "BOARD", "POWER", "TRICK"]
 	var grid := GridContainer.new()
 	grid.columns = 5
 	grid.add_theme_constant_override("h_separation", 2)
