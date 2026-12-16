@@ -36,6 +36,25 @@ const CloseCombat = preload("res://src/scenes/CloseCombat.gd")
 const TalkPanel = preload("res://src/scenes/TalkPanel.gd")
 
 ## What each race says when hailed: speaker, three talk lines, leave, angry.
+## Power sharing: the reactor makes a fixed number of megawatts; R chooses where they go.
+## [engines push and top speed, shield recharge, laser recharge time]
+const POWER := {
+	"balanced": {"name": "BALANCED", "eng": 1.0, "shd": 1.0, "cd": 1.0, "text": "Power shared evenly."},
+	"engines": {"name": "ENGINES", "eng": 1.35, "shd": 0.5, "cd": 1.3, "text": "Engines +35%. Shields recharge at half rate, laser recharges 30% slower."},
+	"shields": {"name": "SHIELDS", "eng": 0.75, "shd": 2.0, "cd": 1.3, "text": "Shields recharge twice as fast. Engines -25%, laser recharges 30% slower."},
+	"weapons": {"name": "WEAPONS", "eng": 0.75, "shd": 0.5, "cd": 0.65, "text": "Laser recharges 35% sooner. Engines -25%, shields recharge at half rate."},
+}
+const POWER_ORDER := ["balanced", "engines", "shields", "weapons"]
+var power := "balanced"
+
+func _cycle_power() -> void:
+	if outcome != "":
+		return
+	power = POWER_ORDER[(POWER_ORDER.find(power) + 1) % POWER_ORDER.size()]
+	_say("Reactor power to %s. %s" % [POWER[power]["name"], POWER[power]["text"]])
+	Sound.play("click")
+	_keys()
+
 ## what each race's special trick is, told on the scan so the player can plan for it
 const TRICKS := {
 	"point_defence": "point defence. Small guns shoot down about half your missiles. Use the laser.",
@@ -84,7 +103,7 @@ var spec_cd := 0.0              # special-ability cooldown
 var burn_t := 0.0               # afterburner time left
 var glow_tex: Texture2D
 var keys_box: HBoxContainer
-var helps_box: HBoxContainer
+var helps_box: Control
 var rng := RandomNumberGenerator.new()
 var paused := false
 var hail_box: HBoxContainer
@@ -224,7 +243,7 @@ func _keys() -> void:
 		_key("FIRE (Space)", false, _fire_laser, 78, not done and s.laser_mw() > 0.0),
 		_key("MISSILE (Q) ×%d" % s.missiles, false, _fire_missile, 96, not done and s.missiles > 0),
 		_key("WARP OUT (G)", warp_t > 0.0, _flee_tip, 84, not done),
-		_key("CONTINUE", done, _leave, 72, done),
+		_key("CONTINUE", done, _leave, 104, done) if done else _key("POWER (R) " + String(POWER[power]["name"]), power != "balanced", _cycle_power, 104, true),
 	])
 	keys_box.position = Vector2(4, 293)
 	add_child(keys_box)
@@ -242,10 +261,34 @@ func _keys() -> void:
 		UI.help(func(): TelemetryExplain.show_card("handling", {"mass_t": s.total_mass_t(), "acc": _my_acc(), "turn": _my_turn(), "their_turn": float(c["turn_dps"]), "their_top": float(c["top_speed"])})),
 		UI.help(func(): TelemetryExplain.show_card("bolt", {"mj": float(c["weapon"].get("mj", 10.0)), "speed": float(c["weapon"].get("speed", 150.0)), "r": _rel(me["p"], them["p"]).length()})),
 		UI.help(func(): TelemetryExplain.show_card("boarding", {})),
+		UI.help(func(): TelemetryExplain.show_custom("Reactor power (R)", "power = energy ÷ time", [
+			"Your reactor makes a fixed number of megawatts. Every system takes a share.",
+			"Send more to one system and the others get less: nothing is free.",
+			"ENGINES: more force, so more acceleration (a = F ÷ m). Use it to close in or get away.",
+			"SHIELDS: the shield store refills twice as fast. Use it while you are being hit.",
+			"WEAPONS: the laser's capacitors refill sooner, so more MJ a second lands on the target.",
+			"Now: %s — shields refill at %.1f MW, laser fires every %.2f s." % [String(POWER[power]["name"]).to_lower(), s.shield_mw() * float(POWER[power]["shd"]), LASER_CD * s.laser_cd_x() * float(POWER[power]["cd"])],
+		])),
 	])
-	helps.position = Vector2(462, 252)
-	add_child(helps)
-	helps_box = helps
+	# nine cards do not fit in one row: two rows of small named keys, so none is hidden
+	var names := ["LASER", "SHIELD", "MISSILE", "F = ma", "TALK", "TURN", "BOLT", "BOARD", "POWER"]
+	var grid := GridContainer.new()
+	grid.columns = 5
+	grid.add_theme_constant_override("h_separation", 2)
+	grid.add_theme_constant_override("v_separation", 2)
+	var hi := 0
+	for hb in helps.get_children():
+		helps.remove_child(hb)
+		(hb as Button).text = names[hi] + " ?"
+		(hb as Button).add_theme_font_size_override("font_size", 8)
+		(hb as Button).custom_minimum_size = Vector2(33, 17)
+		grid.add_child(hb)
+		hi += 1
+	helps.queue_free()
+	grid.scale = Vector2(0.66, 0.66)
+	grid.position = Vector2(459, 260)
+	add_child(grid)
+	helps_box = grid
 
 ## SCAN and HAIL stop the fight clock while they happen (owner, 16 Dec): you watch the scan
 ## finish, or wait to see whether they answer.
@@ -384,7 +427,7 @@ func _fire_laser() -> void:
 	if s.laser_mw() <= 0.0:
 		_say("No laser fitted — buy one at the Ship & TV Yard. For now: warp out (G) or HAIL.")
 		return
-	me["cd"] = LASER_CD * s.laser_cd_x()
+	me["cd"] = LASER_CD * s.laser_cd_x() * float(POWER[power]["cd"])
 	if not me["armed"]:
 		_toggle_arm()
 	var rel := _rel(me["p"], them["p"])
@@ -516,7 +559,7 @@ func _my_acc() -> float:
 	# tactical thrusters: the landing engine's push spread over the whole ship
 	var s = GameState.ship
 	# (a floor keeps the fight lively; lighter ships push harder above it)
-	return maxf(MIN_PUSH, s.retro_thrust_kn() * 1000.0 / (s.total_mass_t() * 1000.0) * 2.0) + s.combat_acc_bonus()
+	return maxf(MIN_PUSH, s.retro_thrust_kn() * 1000.0 / (s.total_mass_t() * 1000.0) * 2.0) * float(POWER[power]["eng"]) + s.combat_acc_bonus()
 
 func _my_turn() -> float:
 	# a heavier ship has more moment of inertia, so the same thrusters spin it slower
@@ -591,6 +634,8 @@ func _input(event: InputEvent) -> void:
 				get_viewport().set_input_as_handled()
 		KEY_Q:
 			_fire_missile()
+		KEY_R:
+			_cycle_power()
 		KEY_F:
 			if GameState.ship.shield_mj() > 0.0 and outcome == "":
 				_toggle_shields()
@@ -693,14 +738,14 @@ func _process(delta: float) -> void:
 	# the world in the middle pulls on everything; above top speed only after a slingshot
 	me["v"] += _gravity(me["p"]) * delta
 	var sp: float = me["v"].length()
-	var top: float = TOP_SPEED + float(GameState.ship.combat_top_bonus())
+	var top: float = (TOP_SPEED + float(GameState.ship.combat_top_bonus())) * (1.0 + (float(POWER[power]["eng"]) - 1.0) * 0.5)
 	if sp > top:
 		me["v"] = (me["v"] as Vector2).limit_length(maxf(top, sp - (60.0 if thrusting else 20.0) * delta))
 	me["p"] = _wrap(me["p"] + me["v"] * delta)
 	_bumps(delta)
 	me["cd"] = maxf(0.0, float(me["cd"]) - delta)
 	if me["up"]:
-		me["shield"] = minf(s.shield_mj(), float(me["shield"]) + s.shield_mw() * delta)
+		me["shield"] = minf(s.shield_mj(), float(me["shield"]) + s.shield_mw() * float(POWER[power]["shd"]) * delta)
 	if them["up"]:
 		them["shield"] = minf(float(c["shield_mj"]), float(them["shield"]) + float(c["shield_mw"]) * delta)
 	_their_ai(delta)
@@ -918,6 +963,7 @@ func _readout(r: float) -> String:
 		lines.append("No laser yet (Ship & TV Yard)")
 	lines.append("Q: missiles ×%d" % s.missiles if s.missiles > 0 else "No missiles")
 	lines.append("F: shields %s" % ("fitted" if s.shield_mj() > 0.0 else "none fitted"))
+	lines.append("R: power to %s" % String(POWER[power]["name"]).to_lower())
 	if s.laser_mw() <= 0.0 and s.missiles <= 0:
 		lines.append("Unarmed: hold G to warp out,")
 		lines.append("or HAIL and talk.")
@@ -1030,7 +1076,7 @@ func _draw() -> void:
 		draw_string(font, wr.position + Vector2(0, 15), txt, HORIZONTAL_ALIGNMENT_CENTER, 220, 9, UI.GOLD)
 		draw_rect(Rect2(wr.position + Vector2(20, 22), Vector2(180.0 * (1.0 - wait_t / WAIT_S), 4)), UI.LOGO)
 		draw_string(font, wr.position + Vector2(0, 34), "(the game waits)", HORIZONTAL_ALIGNMENT_CENTER, 220, 6, UI.PALE)
-	draw_string(font, Vector2(6, 12), "← → turn   ↑ thrust   ↓ reverse   X brake   Space fire   Q missile   F shields   G warp   P pause", HORIZONTAL_ALIGNMENT_LEFT, 446, 7, Color(UI.PALE, 0.85))
+	draw_string(font, Vector2(6, 12), "← → turn   ↑ thrust   ↓ reverse   X brake   Space fire   Q missile   F shields   R power   G warp   P pause", HORIZONTAL_ALIGNMENT_LEFT, 446, 7, Color(UI.PALE, 0.85))
 	# readout screen and message log
 	UI.screen().draw(ci, Rect2(456, 2, 180, 278))
 	draw_rect(Rect2(4, 236, 446, 44), Color(UI.INK, 0.6))
