@@ -23,6 +23,7 @@ var room_lights := {}      # room -> OmniLight3D
 var room_fx := {}          # room -> {fire: CPUParticles3D, smoke, vent, hole}
 var crew_nodes := {}       # crew index -> {spr, ring, tex}
 var roof: Node3D
+var painted := {}           # rooms drawn from a painted model: their light is already in the paint
 var t := 0.0
 
 static func scene(path: String) -> PackedScene:
@@ -72,7 +73,6 @@ func build(layout: Dictionary, deck_key: String, side: int) -> void:
 				roof = n
 				roof.visible = false
 	# painted rooms (art/3d/rooms/<deck>_<ROOM>.glb) replace the kit parts in that room
-	var painted := {}
 	if not flip:
 		for rn in L["rooms"]:
 			var pp: String = ROOM_DIR % [key, rn]
@@ -225,7 +225,7 @@ func show_room(rn: String, hp: int, hp_max: int, fire: float, breach: bool, vent
 	var lt: OmniLight3D = room_lights[rn]
 	var base: Color = {"REACTOR": Color(0.6, 1.0, 0.8), "ENGINES": Color(1.0, 0.8, 0.6), "SHIELDS": Color(0.7, 0.85, 1.0)}.get(rn, Color(1.0, 0.96, 0.9))
 	var col := base.lerp(Color(1.0, 0.45, 0.55), clampf((85.0 - o2) / 85.0, 0.0, 1.0))
-	var e := 1.4 if lit else 0.45
+	var e := (1.4 if lit else 0.45) * (0.5 if painted.has(rn) else 1.0)
 	if hp <= 0:
 		e *= 0.5 + 0.5 * absf(sin(t * 9.0 + rn.length()))       # flickering when wrecked
 	if fire > 0.0:

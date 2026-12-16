@@ -316,8 +316,8 @@ def paint_and_export():
         tex.image = imgs[name]
         tex.extension = "EXTEND"
         nt.links.new(tex.outputs["Color"], bsdf.inputs["Base Color"])
-        bsdf.inputs["Roughness"].default_value = 0.6
-        bsdf.inputs["Metallic"].default_value = 0.1
+        bsdf.inputs["Roughness"].default_value = 0.85
+        bsdf.inputs["Metallic"].default_value = 0.0
         pm[name] = m
     bpy.context.view_layer.update()                # camera matrices must be live
     cam34 = cams["34"][0]

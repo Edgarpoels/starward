@@ -288,6 +288,8 @@ func _make_deck(key: String, side: int) -> Dictionary:
 			if dmin > best_d:
 				best_d = dmin
 				best = tl
+		if key == "S" and rn == "BRIDGE" and L["tiles"][rn].has(Vector2i(13, 1)):
+			best = Vector2i(13, 1)              # the captain's chair, not inside the canopy
 		L["console"][rn] = best
 		var cd := Vector2i(0, -1)
 		for dv in [Vector2i(0, -1), Vector2i(0, 1), Vector2i(1 if not flip else -1, 0), Vector2i(-1 if not flip else 1, 0)]:
