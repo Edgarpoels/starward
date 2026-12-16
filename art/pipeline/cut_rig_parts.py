@@ -43,7 +43,7 @@ for name, (a, b) in zip(PARTS, runs):
          "bot": [rows_centre(fr, int(H * 0.92), H), H - rb * 0.95]}
     if name == "torso":
         j = {"top": [rows_centre(fr, int(H * 0.94), H), H * 0.905],     # hip: middle of the bottom cap
-             "bot": [W * 0.5, H * 0.24],                                # shoulder: middle of the chest, not the socket Gemini draws at the back
+             "bot": [W * 0.44, H * 0.2],                                 # shoulder: middle of the chest, not the socket Gemini draws at the back
              "neck": [W * 0.6, H * 0.09]}
     if name == "head":
         j = {"top": [rows_centre(fr, int(H * 0.86), int(H * 0.95)), H * 0.9], "bot": [0, 0]}

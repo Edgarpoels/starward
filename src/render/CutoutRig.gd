@@ -116,9 +116,9 @@ func draw(ci: CanvasItem, at: Vector2, face: float, phase: float) -> void:
 	var sw := sin(TAU * pn) if walking else 0.0
 	# arms hang a touch forward and swing against the legs; elbows bend FORWARD, more as the
 	# arm comes forward (as in the antiques-trader puppet)
-	var arm_far := deg_to_rad(4.0 + 17.0 * sw)
-	var arm_near := deg_to_rad(4.0 - 17.0 * sw)
-	var elb := func(a: float, fwd: float) -> float: return a + deg_to_rad(8.0 + 20.0 * maxf(0.0, fwd))
+	var arm_far := deg_to_rad(ARM_REST + 14.0 * sw)
+	var arm_near := deg_to_rad(ARM_REST - 14.0 * sw)
+	var elb := func(a: float, fwd: float) -> float: return a + deg_to_rad(6.0 + 12.0 * maxf(0.0, fwd))
 	var torso_rot := -lean
 	var shoulder: Vector2 = hip + (bot["torso"] - top["torso"]).rotated(torso_rot)
 	var neck_at: Vector2 = hip + (neck - top["torso"]).rotated(torso_rot)
@@ -159,6 +159,7 @@ func _limb(ci: CanvasItem, base: Transform2D, at: Vector2, a1: float, a2: float,
 	var elbow: Vector2 = at + (bot["uarm"] - top["uarm"]).rotated(a1)
 	_part(ci, base, "farm", elbow, a2, col)
 
+const ARM_REST := 10.0   # degrees the arms hang forward (turned clockwise when facing left)
 const GIRTH := {"torso": 1.3, "uarm": 1.25, "farm": 1.2, "thigh": 1.25, "shin": 1.2, "boot": 1.1, "head": 1.05}
 
 func _part(ci: CanvasItem, base: Transform2D, p: String, at: Vector2, rot: float, col: Color) -> void:
