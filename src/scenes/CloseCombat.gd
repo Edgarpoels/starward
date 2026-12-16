@@ -142,6 +142,10 @@ func _ready() -> void:
 			rooms[rn] = {"hp": ROOM_HP, "o2": 100.0, "fire": 0.0, "breach": false, "vent": false, "fix": 0.0, "burn": 0.0,
 				"rect": _room_px(i, rn), "hole": Vector2i.ZERO}
 		sides.append({"rooms": rooms, "power": {}, "bars": 0, "shield": 0.0, "charge": 0.0, "target": ""})
+	if s.outfit.has("armoury"):                    # the armoury re-arms the crew between fights
+		for k in ["medkit", "patch_kit"]:
+			if int(s.kit.get(k, 0)) < 1:
+				s.kit[k] = 1
 	sides[0]["bars"] = MY_BARS
 	sides[0]["power"] = {"SHIELDS": 2, "WEAPONS": 3, "ENGINES": 2, "O2": 1}
 	sides[0]["shield"] = float(enc.me["shield"])
@@ -514,13 +518,27 @@ func _flash() -> void:
 			n += 1
 	_say("FLASH! %d stunned in %s for 3 s (helmets protect)." % [n, m["room"]])
 
+## weld the doors of the picked crew member's room (door seal kit), or close the blast doors from the bridge
+func _seal() -> void:
+	var s = GameState.ship
+	if sel < 0 or done != "" or int(crew[sel]["ship"]) != 0:
+		_say("Pick one of your crew on your own ship: D seals the doors of their room.")
+		return
+	var rn: String = crew[sel]["room"]
+	var blast: bool = s.outfit.has("blast_doors") and _manned(0, "BRIDGE")
+	if not blast and not s.use_kit("door_seal"):
+		_say("No door seal kits left (Outfitter), and no blast doors.")
+		return
+	sides[0]["rooms"][rn]["seal"] = 20.0
+	_say("%s: doors of %s sealed for 20 s%s. Boarders must cut through." % [crew[sel]["name"], rn, " from the bridge" if blast else ""])
+
 func _gear_card() -> void:
 	TelemetryExplain.show_custom("Boarding physics", "F = Δp × A      m₁v₁ = m₂v₂      damage = weapon × strength ÷ (1 + armour)", [
 		"A hole in the hull: air at 101 kPa pushes through a 0.5 m² hole with 101 000 × 0.5 = 50 500 N, about the weight of a large car. People are knocked off their feet unless their boots are magnetic.",
 		"In zero g (engines out, no spin) every blow pushes BOTH fighters apart. Momentum is shared: a 30 kg·m/s punch moves a 45 kg Aethel at 0.67 m/s but a 140 kg Vaurak at only 0.21 m/s.",
 		"Armour divides damage: armour 0.6 means damage ÷ 1.6. A riot shield stops 60% from the front.",
 		"Guns inside a ship can hole the hull. The hull risk is the chance per second that a miss punches through an outer wall.",
-		"Keys: G changes the picked crew member's stance (Attack / Guard / Grapple). F throws a flash grenade into their room.",
+		"Keys: G changes the picked crew member's stance (Attack / Guard / Grapple). F throws a flash grenade into their room. D seals the doors of their room.",
 	])
 
 func _toggle_pause() -> void:
@@ -538,6 +556,8 @@ func _input(event: InputEvent) -> void:
 			_cycle_stance(sel)
 		elif event.keycode == KEY_F:
 			_flash()
+		elif event.keycode == KEY_D:
+			_seal()
 		elif event.keycode == KEY_Z:
 			if zoom_to > 1.01:
 				set_zoom(1.0, VIEW.get_center())
@@ -898,8 +918,18 @@ func _walk(m: Dictionary, delta: float) -> void:
 	var step := WALK * delta
 	if float(sides[m["ship"]]["rooms"].get(m["room"], {"o2": 100.0})["o2"]) < 30.0:
 		step *= 0.7                                 # short of breath
+	step *= float(m["st"]["slow"]) if m.has("st") else 1.0
 	var path: Array = m["path"]
 	while step > 0.0 and not path.is_empty():
+		# a sealed door stops anyone coming in until it is cut open
+		var into: String = lay[m["ship"]]["walk"].get(Vector2i(path[0]), "")
+		var here_rn: String = lay[m["ship"]]["walk"].get(Vector2i(m["tile"]), "")
+		var rd: Dictionary = sides[m["ship"]]["rooms"].get(into, {})
+		if into != here_rn and float(rd.get("seal", 0.0)) > 0.0:
+			if m["st"]["cuts"]:
+				rd["seal"] = maxf(0.0, float(rd["seal"]) - delta * 2.0)
+				_hint("cut%s" % into, "%s is cutting through the sealed door of %s." % [m["name"], into])
+			break
 		var nx := Vector2(path[0])
 		var d: Vector2 = nx - m["pos"]
 		var L := d.length()
@@ -917,6 +947,11 @@ func _walk(m: Dictionary, delta: float) -> void:
 		m["move"] = 0.0
 
 func _crew_step(delta: float) -> void:
+	for sd in sides:
+		for rn in sd["rooms"]:
+			var rr: Dictionary = sd["rooms"][rn]
+			if float(rr.get("seal", 0.0)) > 0.0:
+				rr["seal"] = maxf(0.0, float(rr["seal"]) - delta)
 	for i in crew.size():
 		var m: Dictionary = crew[i]
 		if m["hp"] <= 0.0:
@@ -1186,6 +1221,20 @@ func _ai() -> void:
 		for k in 2:
 			_move(free.pop_back(), 0, tgt)
 		_say("Boarders! Two of them are cutting into your %s room." % tgt)
+	# hurt fighters guard; below 30 % strength the boarders pull back
+	var total := 0
+	for m in crew:
+		if m["team"] == 1:
+			total += 1
+			m["stance"] = "guard" if float(m["hp"]) < 40.0 else "attack"
+	var weak: bool = total > 0 and float(_alive(1)) / float(total) < 0.3
+	for i in crew.size():
+		var m: Dictionary = crew[i]
+		if weak and m["team"] == 1 and m["hp"] > 0.0 and m["ship"] == 0 and float(m["move"]) <= 0.0:
+			_move(i, 1, "O2")
+			_hint("retreat", "Their boarders fall back: they are down to under 30 %% of their crew.")
+		elif m["team"] == 1 and m["hp"] > 0.0 and m["ship"] == 0 and float(m["move"]) <= 0.0 and m["room"] == "WEAPONS" and int(sides[0]["rooms"]["WEAPONS"]["hp"]) <= 0:
+			_move(i, 0, "BRIDGE")                    # weapons smashed: on to the bridge
 	# boarders on your ship whose room has no air come home
 	for i in crew.size():
 		var m: Dictionary = crew[i]
@@ -1352,6 +1401,15 @@ func _draw_overlay3d(font: Font) -> void:
 			cv.draw_rect(Rect2(head + Vector2(-7, 2), Vector2(14.0 * float(m["hp"]) / 100.0, 2)), UI.LOGO if m["hp"] > 40.0 else UI.DANGER)
 		if i == sel:
 			cv.draw_string(font, head + Vector2(-12, -4), m["name"], HORIZONTAL_ALIGNMENT_LEFT, -1, 7, UI.GOLD)
+		var tag := ""
+		for k in [["down", "DOWN"], ["glue", "GLUED"], ["stun", "STUN"], ["pin", "PINNED"]]:
+			if float(m.get(k[0], 0.0)) > 0.0:
+				tag = k[1]
+				break
+		if tag == "" and m["act"] in ["fight", "grapple"] and m["stance"] != "attack":
+			tag = String(m["stance"]).to_upper()
+		if tag != "":
+			cv.draw_string(font, head + Vector2(-10, 10), tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 6, UI.CREAM)
 		match String(m["act"]):
 			"fight", "sabotage":
 				if fmod(t * 5.0 + i * 0.7, 1.0) < 0.35:
