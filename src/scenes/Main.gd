@@ -166,6 +166,9 @@ func _ready() -> void:
 				pid = a.substr(10)
 		current.practice_ally = "--ally" in OS.get_cmdline_user_args()
 		get_tree().create_timer(1.5).timeout.connect(func(): current._fight(pid))
+		if "--trick" in OS.get_cmdline_user_args():    # open the card for the opponent's special move
+			get_tree().create_timer(3.5).timeout.connect(func():
+				TelemetryExplain.show_custom("Their special trick", String(current.c["special"]).replace("_", " "), current.TRICK_CARDS[String(current.c["special"])]))
 		if "--score" in OS.get_cmdline_user_args():    # show the practice score card
 			get_tree().create_timer(3.5).timeout.connect(func():
 				current._fire_laser()
