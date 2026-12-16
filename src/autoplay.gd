@@ -161,7 +161,7 @@ func _deck(cur) -> void:
 		for k in 3:
 			for role in ["Communications", "Navigation", "Science"]:
 				var i: int = s.officer(role)
-				if s.credits > 22000.0 + s.train_cost(i):      # keep a fuel reserve
+				if s.credits > (5000.0 if role == "Communications" else 22000.0) + s.train_cost(i):      # languages open the Clan road, so the linguist trains first      # keep a fuel reserve
 					s.train(i)
 		if s.hull < 100.0:
 			s.repair()
