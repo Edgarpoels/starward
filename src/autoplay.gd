@@ -457,7 +457,7 @@ func _rover(cur) -> void:
 
 func _rover_leave(cur) -> void:
 	# drive home to the lander, unload and launch
-	if cur.rp.distance_to(cur.lander_pos) > 12.0 and float(rv["t"]) < 150.0:
+	if cur.rp.distance_to(cur.lander_pos) > 12.0 and float(rv["t"]) < 150.0 and GameState.ship.hull > 45.0:      # a pilot with a failing hull calls the pick-up at once
 		cur.auto_goal = cur.lander_pos
 		return
 	stats_rover.append({"world": String(cur.b.get("world", "")), "cls": String(cur.grid["info"]["cls"]), "t": float(rv["t"]), "dist": float(rv["dist"]),

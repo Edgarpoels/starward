@@ -623,10 +623,20 @@ func _say_once(key: String, text: String) -> void:
 		said[key] = t
 		GameState.say(text)
 
+## Weather and wildlife wear the hull down, but never below 10%: the last plating is the
+## pressure cabin, and the crew are warned to leave rather than left with a dead ship.
+func _hazard(pc: float) -> void:
+	var s = GameState.ship
+	if s.hull <= 10.0:
+		_say_once("hull_low", "Hull critical. The cabin is holding, but lift off and get repairs.")
+		return
+	s.damage(pc)
+	s.hull = maxf(s.hull, 10.0)
+
 func _events(wx: Dictionary, delta: float) -> void:
 	var s = GameState.ship
 	if float(wx["hurt"]) > 0.0:
-		s.damage(float(wx["hurt"]))
+		_hazard(float(wx["hurt"]))
 	if String(wx["say"]) != "":
 		GameState.say(wx["say"])
 	if float(wx.get("quake", 0.0)) > 0.0:
@@ -838,7 +848,7 @@ func _process(delta: float) -> void:
 	_update_parts(delta)
 	var lr: Dictionary = life.update(delta, rp)
 	if float(lr["hurt"]) > 0.0:
-		s.damage(float(lr["hurt"]))
+		_hazard(float(lr["hurt"]))
 	if String(lr["scanned"]) != "":
 		_catalogue(String(lr["scanned"]))
 	position = ev.offset()
