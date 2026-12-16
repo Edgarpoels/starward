@@ -150,6 +150,13 @@ func _deck(cur) -> void:
 			print("  materials ", s.materials)
 		cur._open("ops")
 		cur._open("crew")
+		if s.hull < 100.0:
+			s.repair()
+		# weapons and shields come before training: the Core is guarded (found 16 Dec, the pilot used to
+		# reach the Pyre flagship with a starter laser)
+		for m in [["laser_2", 3600.0], ["deflector_1", 3000.0], ["laser_3", 7000.0], ["deflector_2", 6000.0], ["laser_4", 13000.0], ["deflector_3", 12000.0], ["deflector_4", 23000.0], ["laser_5", 25000.0], ["deflector_5", 41000.0]]:
+			if s.credits > float(m[1]) and _better(s, m[0]) and s.install(m[0]):
+				_status("bought " + m[0])
 		# train the comms officer and the navigator while money allows
 		for k in 3:
 			for role in ["Communications", "Navigation", "Science"]:
@@ -169,10 +176,6 @@ func _deck(cur) -> void:
 			for m in ["laser_1"]:
 				if s.install(m):
 					_status("bought " + m)
-		# upgrade before the end game, like a sensible captain
-		for m in [["laser_2", 7000.0], ["deflector_1", 6000.0], ["laser_3", 12000.0]]:
-			if s.credits > float(m[1]) and _better(s, m[0]) and s.install(m[0]):
-				_status("bought " + m[0])
 		s.buy_fuel(s.fuel_cap_t() - s.fuel_t)
 		_status("deck: trained, repaired, fuelled")
 		return
