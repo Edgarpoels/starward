@@ -191,6 +191,10 @@ func _ready() -> void:
 	if "--starmapdemo" in OS.get_cmdline_user_args():
 		GameState.story.day = 120.0
 		_goto("StarMap")
+	if "--eventdemo" in OS.get_cmdline_user_args():      # an arrival event on the star map
+		_goto("StarMap")
+		current.event = current.EVENTS[2]
+		current._build()
 	for arg in OS.get_cmdline_user_args():      # recorded history scene: --hist=<id>
 		if arg.begins_with("--hist="):
 			_goto("StarMap")

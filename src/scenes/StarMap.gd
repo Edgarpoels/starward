@@ -87,6 +87,9 @@ func _build() -> void:
 	if not pending.is_empty():
 		_contact_choice()
 		return
+	if not event.is_empty():
+		_event_choice()
+		return
 	var here := _here()
 	var target: Dictionary = chart.star(sel)
 	_line(target.get("name", "?"), UI.GOLD, 11)
@@ -284,6 +287,58 @@ func _arrive(to: String, days: float, msg: String) -> void:
 	if to == "sol":
 		s.location = "earth"
 		GameState.goto("SpaceFlight")
+		return
+	# a quiet arrival sometimes brings a find and a decision (never during the guided start)
+	if who == "" and not Guide.active() and OS.get_cmdline_user_args().is_empty() and rng.randf() < 0.4:      # never in tests or recordings
+		event = EVENTS[rng.randi() % EVENTS.size()]
+	_build()
+
+## Arrival events: something found on the way in, and two ways to deal with it.
+## Each choice: [button, result text, {fuel, mu, hull, days, xp:[role, amount]}]
+var event: Dictionary = {}
+const EVENTS := [
+	{"title": "DRIFTING FUEL POD", "text": "Radar finds a fuel pod tumbling end over end, about 4 t of fuel inside. Matching its spin to dock will burn fuel of your own.",
+		"a": ["Match spin and dock", "It takes 0.6 t to match the spin. You pump 4 t aboard: 3.4 t gained.", {"fuel": 3.4, "xp": ["Navigation", 10.0]}],
+		"b": ["Leave it", "You leave it tumbling. Nothing gained, nothing risked.", {}]},
+	{"title": "DISTRESS BEACON", "text": "A small freighter has lost its coolant. They ask for a tow to a safe orbit. It will cost you a day and 1 t of fuel.",
+		"a": ["Give the tow", "A day's work. The grateful crew transfer 1,200 MU.", {"fuel": -1.0, "days": 1.0, "mu": 1200.0, "xp": ["Engineering", 10.0]}],
+		"b": ["Fly on", "You log the beacon for the next ship and fly on. The wave will not wait.", {}]},
+	{"title": "MICROMETEOROID STREAM", "text": "Science reports a stream of dust grains crossing your path at 20 km/s. Even a grain of sand hits like a bullet at that speed (kinetic energy = half m v squared).",
+		"a": ["Go round (1.5 t fuel)", "You burn 1.5 t to go round. Not a scratch.", {"fuel": -1.5, "xp": ["Navigation", 8.0]}],
+		"b": ["Go straight through", "The hull rings like a bell. Pitted plating: hull damage.", {"hull": -8.0}]},
+	{"title": "ODD SIGNAL", "text": "A faint radio pulse repeats every 1.337 seconds from the outer system. A pulsar would be that regular. So would a machine.",
+		"a": ["Spend a day listening", "It is a pulsar, 400 light years behind this star. The timing data sells for 900 MU.", {"days": 1.0, "mu": 900.0, "xp": ["Science", 15.0]}],
+		"b": ["Log it and move on", "Logged for later. Science is disappointed.", {}]},
+	{"title": "SOLAR STORM", "text": "The star throws out a burst of charged particles. It will reach you in 20 minutes. Your crew can shelter behind the fuel tanks, or you can outrun it.",
+		"a": ["Shelter and wait (half a day)", "The tanks soak up the radiation. Everyone is fine. Half a day lost.", {"days": 0.5, "xp": ["Medicine", 10.0]}],
+		"b": ["Outrun it (2 t fuel)", "Full thrust for an hour. You stay ahead of the storm front.", {"fuel": -2.0}]},
+	{"title": "WRECKAGE", "text": "An old hull, cold for years, drifts ahead. There may be salvage, but boarding a wreck takes time and the plating is jagged.",
+		"a": ["Send a salvage party", "They cut out a working pump and some plate: 1,500 MU of salvage. A scraped hull on the way out.", {"mu": 1500.0, "hull": -3.0, "days": 0.5, "xp": ["Engineering", 12.0]}],
+		"b": ["Leave the dead in peace", "You dip your lights and pass by.", {}]},
+]
+
+func _event_choice() -> void:
+	_line(String(event["title"]), UI.GOLD, 11)
+	_line(String(event["text"]), UI.CREAM, 8)
+	for k in ["a", "b"]:
+		var ch: Array = event[k]
+		side.add_child(UI.button(String(ch[0]), func(): _event_do(ch), 172))
+
+func _event_do(ch: Array) -> void:
+	var s = GameState.ship
+	var fx: Dictionary = ch[2]
+	s.fuel_t = clampf(s.fuel_t + float(fx.get("fuel", 0.0)), 0.0, s.fuel_cap_t())
+	s.credits += float(fx.get("mu", 0.0))
+	s.hull = clampf(s.hull + float(fx.get("hull", 0.0)), 5.0, 100.0)      # an event never destroys the ship
+	if fx.has("days"):
+		GameState.story.pass_days(float(fx["days"]))
+	if fx.has("xp"):
+		s.xp_for(String(fx["xp"][0]), float(fx["xp"][1]))
+	GameState.say(String(ch[1]))
+	event = {}
+	GameState.notify()
+	GameState.save_game(1)
+	if _check_clock():
 		return
 	_build()
 
