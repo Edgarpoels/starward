@@ -427,7 +427,7 @@ func _fire_laser() -> void:
 	if s.laser_mw() <= 0.0:
 		_say("No laser fitted — buy one at the Ship & TV Yard. For now: warp out (G) or HAIL.")
 		return
-	me["cd"] = LASER_CD * s.laser_cd_x() * float(POWER[power]["cd"])
+	me["cd"] = LASER_CD * s.laser_cd_x() * float(POWER[power]["cd"]) * (1.0 if _sys_ok("weapons") else 1.8)
 	if not me["armed"]:
 		_toggle_arm()
 	var rel := _rel(me["p"], them["p"])
@@ -487,10 +487,40 @@ func _hit_me(mj: float, text: String) -> void:
 		soak = minf(float(me["shield"]), mj)
 		me["shield"] = float(me["shield"]) - soak
 	s.damage_mj(mj - soak)
+	_system_hit(mj - soak)
 	_say("%s%s" % [text, (" — shields took %.1f MJ" % soak) if soak > 0.0 else " — no shields!"])
 	GameState.notify()
 	if s.hull <= 0.0 and outcome == "":
 		_lose()
+
+## System damage: a hit that gets through the shields can knock out one system for a while.
+## The engineer repairs it; a better engineer is quicker. (seconds left out of action)
+var sys_out := {"engines": 0.0, "shields": 0.0, "weapons": 0.0}
+const SYS_NAME := {"engines": "Engines", "shields": "Shield generator", "weapons": "Laser"}
+const SYS_EFFECT := {"engines": "half push", "shields": "no recharge", "weapons": "slow to fire"}
+
+func _system_hit(through_mj: float) -> void:
+	if through_mj < 4.0 or outcome != "":
+		return
+	# the harder the hit, the likelier something breaks (a 20 MJ hit: about one in two)
+	if rng.randf() > clampf(through_mj / 40.0, 0.1, 0.6):
+		return
+	var k: String = ["engines", "shields", "weapons"][rng.randi() % 3]
+	var secs := maxf(5.0, 15.0 - 1.5 * float(GameState.ship.skill("Engineering")))
+	sys_out[k] = maxf(float(sys_out[k]), secs)
+	_say("%s damaged (%s)! Engineering is on it: about %d s." % [SYS_NAME[k], SYS_EFFECT[k], int(secs)])
+	Sound.play("alarm", -8.0)
+
+func _sys_step(delta: float) -> void:
+	for k in sys_out:
+		if float(sys_out[k]) > 0.0:
+			sys_out[k] = float(sys_out[k]) - delta
+			if float(sys_out[k]) <= 0.0:
+				sys_out[k] = 0.0
+				_say("%s repaired." % SYS_NAME[k])
+
+func _sys_ok(k: String) -> bool:
+	return float(sys_out[k]) <= 0.0
 
 func _win(mult: float = 1.0, how: String = "destroyed") -> void:
 	outcome = "won"
@@ -559,7 +589,7 @@ func _my_acc() -> float:
 	# tactical thrusters: the landing engine's push spread over the whole ship
 	var s = GameState.ship
 	# (a floor keeps the fight lively; lighter ships push harder above it)
-	return maxf(MIN_PUSH, s.retro_thrust_kn() * 1000.0 / (s.total_mass_t() * 1000.0) * 2.0) * float(POWER[power]["eng"]) + s.combat_acc_bonus()
+	return (maxf(MIN_PUSH, s.retro_thrust_kn() * 1000.0 / (s.total_mass_t() * 1000.0) * 2.0) * float(POWER[power]["eng"]) + s.combat_acc_bonus()) * (1.0 if _sys_ok("engines") else 0.5)
 
 func _my_turn() -> float:
 	# a heavier ship has more moment of inertia, so the same thrusters spin it slower
@@ -745,12 +775,13 @@ func _process(delta: float) -> void:
 	_bumps(delta)
 	me["cd"] = maxf(0.0, float(me["cd"]) - delta)
 	if me["up"]:
-		me["shield"] = minf(s.shield_mj(), float(me["shield"]) + s.shield_mw() * float(POWER[power]["shd"]) * delta)
+		me["shield"] = minf(s.shield_mj(), float(me["shield"]) + s.shield_mw() * float(POWER[power]["shd"]) * (1.0 if _sys_ok("shields") else 0.0) * delta)
 	if them["up"]:
 		them["shield"] = minf(float(c["shield_mj"]), float(them["shield"]) + float(c["shield_mw"]) * delta)
 	_their_ai(delta)
 	_missiles_step(delta)
 	_bolts_step(delta)
+	_sys_step(delta)
 	for bm in beams:
 		bm["life"] = float(bm["life"]) - delta
 	beams = beams.filter(func(x): return float(x["life"]) > 0.0)
@@ -953,6 +984,9 @@ func _readout(r: float) -> String:
 	lines.append("Engine %d%%   " % int(thrust_k * 100.0) + ("warp %d%%" % int(warp_t / WARP_S * 100.0) if warp_t > 0.0 else ""))
 	lines.append("Turn %d°/s   speed %d m/s" % [int(_my_turn()), int(me["v"].length())])
 	lines.append("Hull %d%%   armour −%d%%" % [int(s.hull), int(s.armour() * 100.0)])
+	for k in sys_out:
+		if float(sys_out[k]) > 0.0:
+			lines.append("! %s out: repair %d s" % [SYS_NAME[k], int(ceil(float(sys_out[k])))])
 	lines.append("Shields %s %d / %d MJ" % ["UP" if me["up"] else "down", int(me["shield"]), int(s.shield_mj())])
 	lines.append("")
 	lines.append("WEAPONS")

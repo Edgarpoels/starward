@@ -113,6 +113,8 @@ func _fight(cid: String) -> void:
 	if lv >= 3:
 		for m in ["thruster_2", "lens_1", "capacitor_1"]:
 			s.install(m)
+	if cid == "terran_late":
+		s.install("deflector_5")      # the cruiser hits hard: the best shields make it a fair fight
 	if practice_hull == "vanguard" or (practice_hull == "" and cid == "terran_late"):
 		s.buy_hull("vanguard")
 	s.credits = 3000.0
