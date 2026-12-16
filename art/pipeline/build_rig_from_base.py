@@ -25,15 +25,17 @@ def rows(im, y):
     return (xs[0], xs[-1]) if xs else None
 
 def cloth_tint(im, base_med, target):
-    """gold cloth -> target colour by brightness; bright gold trim stays gold"""
-    p = im.load(); bl = lum(base_med)
-    for y in range(im.height):
-        for x in range(im.width):
+    """gold cloth -> target colour by brightness. Measured on the base parts: cloth, even in
+    its highlights, never goes above red 166, while the gold trim (cuffs, stripe, star) reaches
+    170-230. So trim is told apart by absolute brightness, with a soft step between."""
+    p = im.load(); bl = lum(base_med); w, h = im.size
+    for y in range(h):
+        for x in range(w):
             r, g, b, a = p[x, y]
-            if a == 0 or not (r >= g >= b and g > r * 0.68):      # not gold/olive: leave (skin, outline)
+            if a == 0 or not (r >= g >= b and g > r * 0.68):
                 continue
-            k = lum((r, g, b)) / bl
-            t = min(1.0, max(0.0, (k - 1.85) / 0.25)); t = t * t * (3 - 2 * t)   # trim weight
+            t = min(1.0, max(0.0, (r - 172) / 24.0))
+            k = min(lum((r, g, b)) / bl, 1.7)
             n = [min(255, target[i] * k) for i in range(3)]
             p[x, y] = tuple(int(n[i] * (1 - t) + (r, g, b)[i] * t) for i in range(3)) + (a,)
 
@@ -127,7 +129,7 @@ def build(key):
     # --- girth: this figure's trunk width against the base figure's
     bs = Image.open(os.path.join(ROOT, "art", "figures_painted", "human_aurel_m", "dir2.png")).convert("RGBA")
     bs = bs.crop(bs.getbbox()); br = rows(bs, int(bs.height * 0.3))
-    rig["girth"] = round(max(0.8, min(1.15, ((bx1 - bx0) / H) / ((br[1] - br[0]) / bs.height))), 3)
+    rig["girth"] = round(max(0.97, min(1.15, ((bx1 - bx0) / H) / ((br[1] - br[0]) / bs.height))), 3)
     for n, im in parts.items():
         if n in rig and isinstance(rig[n], dict):
             im.save(os.path.join(out, n + ".png"))
