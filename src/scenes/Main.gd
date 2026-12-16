@@ -127,6 +127,16 @@ func _ready() -> void:
 				GameState.ship.location = arg.substr(7)
 		_goto("OrbitalScan")
 	if "--portdemo" in OS.get_cmdline_user_args():
+		var ps = GameState.ship
+		if ps.cap.is_empty():   # a sample crew so the recording shows bodies on the deck
+			ps.cap = {"race": "sylvari", "portrait": 0, "sex": "f"}
+			var races := ["vaurak", "krellid", "vaurak", "sylvari", "sylvari"]
+			var sexes := ["f", "m", "x", "m", "x"]
+			for i in ps.crew.size():
+				ps.crew[i]["race"] = races[i % 5]
+				ps.crew[i]["sex"] = sexes[i % 5]
+				ps.crew[i]["portrait"] = 0
+			_goto("StarportDeck")       # rebuild the deck with the sample crew
 		_toast("")
 	if "--mapdemo" in OS.get_cmdline_user_args():   # recorded flight demo
 		GameState.ship.location = "earth"

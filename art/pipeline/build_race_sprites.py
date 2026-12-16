@@ -317,6 +317,40 @@ def set_layer(layer):
             else:
                 o.material_slots[0].material = FIXED[fx] if layer == "fixed" else WHITE
 
+# --- reference mode: full colour, 8 directions x 4 walk frames, a lower 3/4 camera.
+# Gemini paints over these so every figure matches the painted art (art/pipeline/paint_figures.md).
+REF = len(argv) > 3 and argv[3] == "ref"
+if REF:
+    REF_OUT = os.path.join(OUT, "ref")
+    os.makedirs(REF_OUT, exist_ok=True)
+    skin_rgb = {"krellid": (0.85, 0.6, 0.22), "sylvari": (0.45, 0.72, 0.35), "vaurak": (0.72, 0.35, 0.28),
+                "aethel": (0.75, 0.6, 1.0), "oort": (0.62, 0.74, 0.92), "pyre": (1.0, 0.55, 0.2)}.get(VAR, (0.78, 0.56, 0.4))
+    refmat = {"uniform": mat("ref_uniform", (0.07, 0.2, 0.14)), "skin": mat("ref_skin", skin_rgb),
+              "hair0": mat("ref_hair", (0.12, 0.08, 0.05)), "hair1": mat("ref_hair1", (0.12, 0.08, 0.05)),
+              "hair3": mat("ref_hair3", (0.12, 0.08, 0.05))}
+    if VAR == "sylvari":
+        refmat["hair0"] = mat("ref_leaf", (0.25, 0.5, 0.18))
+    if VAR == "oort":
+        refmat["hair0"] = mat("ref_dome", (0.6, 0.8, 0.95))
+    keep_hair = {"human_f": "hair3", "human_m": "hair0", "human_x": "hair1"}.get(VAR, "hair0")
+    for o, ly, fx in parts:
+        o.hide_render = ly.startswith("hair") and ly != keep_hair
+        o.material_slots[0].material = FIXED[fx] if ly == "fixed" else refmat.get(ly, WHITE)
+    el = math.radians(30)
+    cam.location = (0, -d * math.cos(el), 0.95 + d * math.sin(el))
+    cam.rotation_euler = (math.radians(90) - el, 0, 0)
+    cam.data.ortho_scale = 2.3
+    sc.render.resolution_x = 180
+    sc.render.resolution_y = 240
+    for di, deg in enumerate([0, 45, 90, 135, 180, 225, 270, 315]):   # S SE E NE N NW W SW
+        root.rotation_euler = (0, 0, math.radians(deg))
+        for f in range(4):
+            pose(f * 2)
+            sc.render.filepath = os.path.join(REF_OUT, "d%d_f%d.png" % (di, f))
+            bpy.ops.render.render(write_still=True)
+    print("REF_DONE", VAR)
+    sys.exit(0)
+
 LAYERS = [l for l in ["uniform", "skin", "fixed", "hair0", "hair1", "hair3"] if any(ly == l for _, ly, _ in parts)]
 DIRS = [0, 90, 180, 270]   # facing down, right, up, left (root turn about Z)
 for layer in LAYERS:

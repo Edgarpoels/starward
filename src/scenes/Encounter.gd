@@ -16,11 +16,22 @@ const LASER_FULL_M := 120.0     # inside this the whole beam lands on the target
 const LASER_MAX_M := 480.0
 const PULSE_S := 0.5
 const LASER_CD := 1.0
-const FLEE_M := 560.0
+const FLEE_M := 1050.0
 const MISSILE_ACC := 70.0       # m/s² steering push
-const PACE := 1.8              # the fight runs faster than real time
+const PACE := 1.0
 const GRAPPLE_M := 70.0         # close enough to grapple and board
-const GRAPPLE_V := 8.0          # ... and moving together slower than this
+const GRAPPLE_V := 20.0         # ... and moving together slower than this
+# Star Control-style arena (docs/star-control-research.md): it wraps round at the edges,
+# a world sits in the middle pulling you in, rocks drift through, the camera zooms to fit.
+const ARENA := 2400.0           # metres across; fly off one edge, come back on the other
+const PLANET_R := 120.0         # metres
+const PLANET_G := 42.0          # m/s² at the planet's surface; falls off as 1/r²
+const TOP_SPEED := 190.0        # m/s; only a slingshot round the planet beats it
+const MIN_PUSH := 70.0          # m/s²: combat thrusters at least this strong
+const ENEMY_K := 2.2            # enemy push and top speed scaled to the same feel
+const AIM_CONE := 0.32          # radians either side of the nose the laser can reach
+const WARP_S := 3.0             # hold G this long to warp out
+const VIEW := Rect2(0, 0, 452, 282)
 const CloseCombat = preload("res://src/scenes/CloseCombat.gd")
 const TalkPanel = preload("res://src/scenes/TalkPanel.gd")
 
@@ -38,8 +49,8 @@ const RACE_LINES := {
 
 var c: Dictionary               # the contact we met
 var t := 0.0
-var me := {"p": Vector2(-260, 0), "v": Vector2(14, 0), "head": 0.0, "shield": 0.0, "up": false, "armed": false, "cd": 0.0}
-var them := {"p": Vector2(260, -40), "v": Vector2(-10, 4), "head": PI, "hull": 0.0, "shield": 0.0, "up": false, "cd": 1.5, "missiles": 0, "mcd": 4.0}
+var me := {"p": Vector2(-330, 140), "v": Vector2(14, 0), "head": 0.0, "shield": 0.0, "up": false, "armed": false, "cd": 0.0}
+var them := {"p": Vector2(330, -120), "v": Vector2(-10, 4), "head": PI, "hull": 0.0, "shield": 0.0, "up": false, "cd": 1.5, "missiles": 0, "mcd": 4.0}
 var trust := 50.0
 var hostile := false            # they are attacking
 var fired_first := ""           # "" / "me" / "them"
@@ -75,6 +86,12 @@ var auto_t := 0.0
 var silent := false             # a ship that will not answer: it closes in, then attacks
 var hail_in := -1.0             # seconds until their hail comes in
 var warned := false
+var zoom := 0.5                 # screen pixels per metre, eased to fit both ships
+var planet_tex: Texture2D
+var rocks: Array = []           # {p, v, r, spin, a, pts}
+var warp_t := 0.0
+var bump_cd := 0.0
+var thrust_k := 0.0             # 0..1 how hard the engine is pushing (drawn as the flame)
 
 func _ready() -> void:
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
@@ -105,14 +122,32 @@ func _ready() -> void:
 	silent = not bool(c["talks"])
 	var s = GameState.ship
 	me["shield"] = s.shield_mj()
-	info = UI.label("", UI.CREAM, 8)
+	info = UI.label("", UI.CREAM, 7)
 	info.position = Vector2(470, 14)
 	add_child(info)
-	_say("Sensors: contact at %d m, closing at %d m/s." % [int(me["p"].distance_to(them["p"])), int((them["v"] - me["v"]).length())])
+	_say("Sensors: contact at %d m, closing at %d m/s." % [int(_rel(me["p"], them["p"]).length()), int((them["v"] - me["v"]).length())])
 	if silent:
 		_say("No transponder. It does not answer our hail.")
 	else:
 		hail_in = 1.6
+	var loc: String = String(GameState.ship.location)
+	var pp := "res://assets/map/%s.png" % loc
+	if not ResourceLoader.exists(pp):
+		var pick := ["mars", "moon", "ceres", "europa", "mercury"]
+		pp = "res://assets/map/%s.png" % pick[abs(hash(String(GameState.ship.star) + loc)) % pick.size()]
+	if ResourceLoader.exists(pp):
+		planet_tex = load(pp)
+	rng.seed = hash(GameState.ctx.get("contact_key", "x"))
+	for i in 6:
+		var rp := Vector2(rng.randf_range(-1.0, 1.0), rng.randf_range(-1.0, 1.0)) * ARENA * 0.5
+		if rp.length() < PLANET_R * 2.0:
+			rp += Vector2(PLANET_R * 3.0, 0)
+		var rr := rng.randf_range(10.0, 26.0)
+		var pts := PackedVector2Array()
+		for k in 9:
+			pts.append(Vector2.from_angle(k * TAU / 9.0) * rr * rng.randf_range(0.7, 1.15))
+		rocks.append({"p": rp, "v": Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(8.0, 30.0), "r": rr, "spin": rng.randf_range(-1.0, 1.0), "a": 0.0, "pts": pts})
+	rng.randomize()
 	_keys()
 
 func _open_talk() -> void:
@@ -168,14 +203,13 @@ func _keys() -> void:
 	keys_box = UI.row([
 		_key("SCAN", scanned, _scan, 50, not done),
 		_key("HAIL", false, _hail_menu, 46, not done and talk == null and (not hostile or c.get("race", "") == "pyre")),
-		_key("SHIELDS " + ("UP" if me["up"] else "DOWN"), me["up"], _toggle_shields, 92, not done and s.shield_mj() > 0.0),
-		_key("ARMED" if me["armed"] else "ARM", me["armed"], _toggle_arm, 54, not done and (s.laser_mw() > 0.0 or s.missiles > 0)),
-		_key("LASER", false, _fire_laser, 54, not done and me["armed"] and s.laser_mw() > 0.0),
-		_key("MISSILE ×%d" % s.missiles, false, _fire_missile, 80, not done and me["armed"] and s.missiles > 0),
-		_key("FLEE", false, _flee_tip, 46, not done),
+		_key("SHIELDS (F) " + ("UP" if me["up"] else "DOWN"), me["up"], _toggle_shields, 100, not done and s.shield_mj() > 0.0),
+		_key("FIRE (Space)", false, _fire_laser, 78, not done and s.laser_mw() > 0.0),
+		_key("MISSILE (Q) ×%d" % s.missiles, false, _fire_missile, 96, not done and s.missiles > 0),
+		_key("WARP OUT (G)", warp_t > 0.0, _flee_tip, 84, not done),
 		_key("CONTINUE", done, _leave, 72, done),
 	])
-	keys_box.position = Vector2(8, 293)
+	keys_box.position = Vector2(4, 293)
 	add_child(keys_box)
 	if helps_box:
 		helps_box.queue_free()
@@ -183,22 +217,43 @@ func _keys() -> void:
 	if cc:
 		return
 	var helps := UI.row([
-		UI.help(func(): TelemetryExplain.show_card("laser", {"mw": maxf(s.laser_mw(), 6.0), "r": me["p"].distance_to(them["p"])})),
+		UI.help(func(): TelemetryExplain.show_card("laser", {"mw": maxf(s.laser_mw(), 6.0), "r": _rel(me["p"], them["p"]).length()})),
 		UI.help(func(): TelemetryExplain.show_card("shields", {"mj": s.shield_mj(), "mw": s.shield_mw(), "their_mw": float(c["laser_mw"]), "armour": s.armour()})),
 		UI.help(func(): TelemetryExplain.show_card("missile", {"dv": maxf(s.missile_dv(), 400.0), "mj": maxf(s.missile_mj(), 15.0)})),
 		UI.help(func(): TelemetryExplain.show_card("newton", {"acc": _my_acc()})),
 		UI.help(func(): TelemetryExplain.show_card("posture", {})),
 		UI.help(func(): TelemetryExplain.show_card("handling", {"mass_t": s.total_mass_t(), "acc": _my_acc(), "turn": _my_turn(), "their_turn": float(c["turn_dps"]), "their_top": float(c["top_speed"])})),
-		UI.help(func(): TelemetryExplain.show_card("bolt", {"mj": float(c["weapon"].get("mj", 10.0)), "speed": float(c["weapon"].get("speed", 150.0)), "r": me["p"].distance_to(them["p"])})),
+		UI.help(func(): TelemetryExplain.show_card("bolt", {"mj": float(c["weapon"].get("mj", 10.0)), "speed": float(c["weapon"].get("speed", 150.0)), "r": _rel(me["p"], them["p"]).length()})),
 		UI.help(func(): TelemetryExplain.show_card("boarding", {})),
 	])
 	helps.position = Vector2(462, 252)
 	add_child(helps)
 	helps_box = helps
 
-func _hail_menu() -> void:
+## SCAN and HAIL stop the fight clock while they happen (owner, 16 Dec): you watch the scan
+## finish, or wait to see whether they answer.
+var wait_t := 0.0
+var wait_kind := ""
+const WAIT_S := 1.8
+
+func _quick() -> bool:
+	return autopilot or "--fightdemo" in OS.get_cmdline_user_args() or "--smoke" in OS.get_cmdline_user_args()
+
+func _hail_menu(now: bool = false) -> void:
+	if outcome != "" or talk:
+		return
+	if not now and not _quick():
+		wait_kind = "hail"
+		wait_t = WAIT_S
+		_say("Comms: hailing on all channels... waiting for a reply.")
+		return
+	_hail_answer()
+
+func _hail_answer() -> void:
 	if silent and c.get("race", "") != "pyre":
-		_say("Comms: hailing on all channels... no reply.")
+		_say("Comms: no reply. Sensors: their shields are going up.")
+		if float(c["shield_mj"]) > 0.0:
+			them["up"] = true
 		return
 	_open_talk()
 
@@ -251,7 +306,16 @@ func _go_hostile() -> void:
 	hostile = true
 	them["up"] = float(c["shield_mj"]) > 0.0
 
-func _scan() -> void:
+func _scan(now: bool = false) -> void:
+	if not now and not _quick() and outcome == "":
+		if wait_kind == "":
+			wait_kind = "scan"
+			wait_t = WAIT_S
+			_say("Science: scanning the contact...")
+		return
+	_scan_result()
+
+func _scan_result() -> void:
 	scanned = true
 	_say("Science: %s, %d t. %s" % [c["name"], int(c["mass_t"]), c["note"]])
 	var w: Dictionary = c["weapon"]
@@ -282,7 +346,10 @@ func _toggle_arm() -> void:
 	_keys()
 
 func _flee_tip() -> void:
-	_say("Thrust away (WASD). Break contact past %d m." % int(FLEE_M))
+	if hostile:
+		_say("Hold G for %d s to warp out (costs 0.5 t of fuel)." % int(WARP_S))
+	else:
+		_say("Fly away to part company, or hold G to warp out.")
 
 # --- weapons ---------------------------------------------------------------
 
@@ -294,11 +361,22 @@ func _fire_laser() -> void:
 	var s = GameState.ship
 	if me["cd"] > 0.0 or outcome != "":
 		return
+	if s.laser_mw() <= 0.0:
+		_say("No laser fitted — buy one at the Ship & TV Yard. For now: warp out (G) or HAIL.")
+		return
 	me["cd"] = LASER_CD
-	var r: float = me["p"].distance_to(them["p"])
-	var mj := _laser_hit_mj(s.laser_mw(), r)
-	beams.append({"a": me["p"], "b": them["p"], "life": PULSE_S, "mine": true})
+	if not me["armed"]:
+		_toggle_arm()
+	var rel := _rel(me["p"], them["p"])
+	var r: float = rel.length()
+	var off := absf(wrapf(rel.angle() - float(me["head"]), -PI, PI))
 	_first_shot("me")
+	if off > AIM_CONE and not autopilot and not "--fightdemo" in OS.get_cmdline_user_args():
+		beams.append({"a": me["p"], "b": me["p"] + Vector2.from_angle(float(me["head"])) * LASER_MAX_M, "life": PULSE_S, "mine": true})
+		_say("Missed — turn your nose towards them (the laser fires straight ahead).")
+		return
+	var mj := _laser_hit_mj(s.laser_mw(), r)
+	beams.append({"a": me["p"], "b": me["p"] + rel, "life": PULSE_S, "mine": true})
 	if mj <= 0.0:
 		_say("Laser: out of range (%d m). Get closer." % int(r))
 		return
@@ -309,7 +387,9 @@ func _fire_missile() -> void:
 	if s.missiles <= 0 or outcome != "":
 		return
 	s.missiles -= 1
-	var dir: Vector2 = (them["p"] - me["p"]).normalized()
+	if not me["armed"]:
+		_toggle_arm()
+	var dir: Vector2 = Vector2.from_angle(float(me["head"]))
 	missiles.append({"p": me["p"], "v": me["v"] + dir * 60.0, "dv": s.missile_dv(), "mine": true, "mj": s.missile_mj()})
 	_first_shot("me")
 	_keys()
@@ -332,7 +412,7 @@ func _hit_them(mj: float, text: String) -> void:
 		_win()
 	elif c["special"] == "blink" and spec_cd <= 0.0:
 		spec_cd = 8.0
-		var side: Vector2 = (me["p"] - them["p"]).normalized().orthogonal() * (1.0 if rng.randf() < 0.5 else -1.0)
+		var side: Vector2 = _rel(them["p"], me["p"]).normalized().orthogonal() * (1.0 if rng.randf() < 0.5 else -1.0)
 		them["p"] += side * 120.0
 		booms.append({"p": them["p"], "life": 0.5, "size": 30.0})
 		_say("It flickers and jumps 120 m sideways!")
@@ -405,20 +485,82 @@ func _leave() -> void:
 func _my_acc() -> float:
 	# tactical thrusters: the landing engine's push spread over the whole ship
 	var s = GameState.ship
-	return s.retro_thrust_kn() * 1000.0 / (s.total_mass_t() * 1000.0) * 0.8
+	# (a floor keeps the fight lively; lighter ships push harder above it)
+	return maxf(MIN_PUSH, s.retro_thrust_kn() * 1000.0 / (s.total_mass_t() * 1000.0) * 2.0)
 
 func _my_turn() -> float:
 	# a heavier ship has more moment of inertia, so the same thrusters spin it slower
-	return clampf(6000.0 / GameState.ship.total_mass_t(), 50.0, 200.0)
+	return clampf(16000.0 / GameState.ship.total_mass_t(), 170.0, 320.0)
+
+## shortest way from a to b across the wrap-round arena
+func _rel(a: Vector2, b: Vector2) -> Vector2:
+	var d := b - a
+	return Vector2(wrapf(d.x, -ARENA * 0.5, ARENA * 0.5), wrapf(d.y, -ARENA * 0.5, ARENA * 0.5))
+
+func _wrap(p: Vector2) -> Vector2:
+	return Vector2(wrapf(p.x, -ARENA * 0.5, ARENA * 0.5), wrapf(p.y, -ARENA * 0.5, ARENA * 0.5))
+
+func _gravity(p: Vector2) -> Vector2:
+	var r := maxf(p.length(), PLANET_R)
+	return -p.normalized() * PLANET_G * PLANET_R * PLANET_R / (r * r)
+
+## ships bounce off the world and off rocks, and take damage
+func _bumps(delta: float) -> void:
+	bump_cd -= delta
+	for rk in rocks:
+		rk["p"] = _wrap(rk["p"] + rk["v"] * delta)
+		rk["a"] = float(rk["a"]) + float(rk["spin"]) * delta
+	for who in [me, them]:
+		var p: Vector2 = who["p"]
+		var hit := ""
+		var n := Vector2.ZERO
+		var dmg := 0.0
+		if p.length() < PLANET_R + 18.0:
+			n = p.normalized()
+			who["p"] = n * (PLANET_R + 18.0)
+			hit = "the planet"
+			dmg = 3.0 + (who["v"] as Vector2).length() * 0.04
+		else:
+			for rk in rocks:
+				var d := _rel(rk["p"], p)
+				if d.length() < float(rk["r"]) + 14.0:
+					n = d.normalized()
+					who["p"] = _wrap(rk["p"] + n * (float(rk["r"]) + 14.0))
+					hit = "a rock"
+					dmg = 1.0 + float(rk["r"]) * 0.05
+					rk["v"] = (rk["v"] as Vector2) - n * 20.0
+					break
+		if hit == "":
+			continue
+		var v: Vector2 = who["v"]
+		if v.dot(n) < 0.0:
+			who["v"] = (v - 1.6 * v.dot(n) * n) * 0.7
+		if outcome != "" or bump_cd > 0.0:
+			continue
+		bump_cd = 0.6
+		booms.append({"p": who["p"] - n * 10.0, "life": 0.4, "size": 18.0})
+		if who == me:
+			_hit_me(dmg, "You hit %s" % hit)
+		else:
+			_hit_them(dmg, "They hit %s" % hit)
 
 static func _turn_to(a: float, b: float, step: float) -> float:
 	return a + clampf(wrapf(b - a, -PI, PI), -step, step)
 
 func _input(event: InputEvent) -> void:
-	if cc == null and event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_SPACE and outcome == "":
-		paused = not paused
-		_say("Paused — Space to carry on." if paused else "Carry on.")
-		get_viewport().set_input_as_handled()
+	if cc != null or talk != null or not (event is InputEventKey and event.pressed and not event.echo):
+		return
+	match event.keycode:
+		KEY_P:
+			if outcome == "":
+				paused = not paused
+				_say("Paused — P to carry on." if paused else "Carry on.")
+				get_viewport().set_input_as_handled()
+		KEY_Q:
+			_fire_missile()
+		KEY_F:
+			if GameState.ship.shield_mj() > 0.0 and outcome == "":
+				_toggle_shields()
 
 func _process(delta: float) -> void:
 	if cc:
@@ -437,6 +579,21 @@ func _process(delta: float) -> void:
 				outcome = "fled"
 		queue_redraw()
 		return
+	if wait_t > 0.0:
+		wait_t -= delta
+		if wait_t <= 0.0:
+			var k := wait_kind
+			wait_kind = ""
+			if k == "scan": _scan_result()
+			elif k == "hail": _hail_answer()
+		queue_redraw()
+		return
+	if talk and "--fightdemo" in OS.get_cmdline_user_args():
+		demo_talk_t += delta                 # the recorded demo answers the hail by itself
+		if demo_talk_t > 2.5:
+			demo_talk_t = 0.0
+			talk._close()
+			_hail("friendly")
 	if paused or talk:
 		queue_redraw()
 		return
@@ -446,7 +603,7 @@ func _process(delta: float) -> void:
 		if hail_in <= 0.0 and outcome == "" and not hostile:
 			_say("Comms: INCOMING HAIL!")
 			_open_talk()
-	if silent and not hostile and outcome == "" and (t > 7.0 or me["p"].distance_to(them["p"]) < 330.0):
+	if silent and not hostile and outcome == "" and (t > 7.0 or _rel(me["p"], them["p"]).length() < 330.0):
 		_say("Sensors: their shields are up and weapons charging — they are attacking!")
 		_go_hostile()
 	t += delta
@@ -458,23 +615,55 @@ func _process(delta: float) -> void:
 		_demo()
 	elif autopilot:
 		_auto(delta)
-	var dir := Vector2.ZERO
-	if outcome == "":
-		if Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT): dir.x -= 1.0
-		if Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT): dir.x += 1.0
-		if Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP): dir.y -= 1.0
-		if Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN): dir.y += 1.0
-		if demo_dir != Vector2.ZERO:
-			dir = demo_dir
-	thrusting = dir != Vector2.ZERO
-	if thrusting:
-		dir = dir.normalized()
-		# turn the nose towards the way you want to go, at the ship's turn rate
+	thrust_k = 0.0
+	var fwd := Vector2.from_angle(float(me["head"]))
+	if outcome == "" and demo_dir != Vector2.ZERO:
+		# the test pilots steer by a wanted direction: turn to it, push along the nose
+		var dir := demo_dir.normalized()
 		me["head"] = _turn_to(float(me["head"]), dir.angle(), deg_to_rad(_my_turn()) * delta)
-		var fwd := Vector2.from_angle(float(me["head"]))
-		# main engine pushes along the nose only; side thrusters give a quarter push any way
-		me["v"] += fwd * _my_acc() * maxf(0.0, fwd.dot(dir)) * delta + dir * _my_acc() * 0.25 * delta
-	me["p"] += me["v"] * delta
+		fwd = Vector2.from_angle(float(me["head"]))
+		thrust_k = maxf(0.0, fwd.dot(dir))
+		me["v"] += fwd * _my_acc() * thrust_k * delta
+	elif outcome == "":
+		# Star Control controls: left/right turn the ship, up pushes along the nose
+		var turn := 0.0
+		if Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT): turn -= 1.0
+		if Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT): turn += 1.0
+		me["head"] = float(me["head"]) + turn * deg_to_rad(_my_turn()) * delta
+		fwd = Vector2.from_angle(float(me["head"]))
+		if Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP):
+			thrust_k = 1.0
+			me["v"] += fwd * _my_acc() * delta
+		elif Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN):
+			thrust_k = 0.4                                   # reverse thrusters: weaker
+			me["v"] -= fwd * _my_acc() * 0.4 * delta
+		if Input.is_key_pressed(KEY_X) and me["v"].length() > 1.0:
+			me["v"] -= me["v"].normalized() * minf(me["v"].length(), _my_acc() * 0.6 * delta)
+		if Input.is_key_pressed(KEY_SPACE) and s.laser_mw() > 0.0:
+			_fire_laser()
+		# hold G to warp out
+		if Input.is_key_pressed(KEY_G):
+			if warp_t <= 0.0:
+				_say("Warp drive charging — hold G for %d s." % int(WARP_S))
+			warp_t += delta
+			if warp_t >= WARP_S:
+				s.fuel_t = maxf(0.0, s.fuel_t - 0.5)
+				outcome = "fled" if hostile else "parted"
+				booms.append({"p": me["p"], "life": 0.8, "size": 60.0})
+				_say("Warp jump! You are clear of them.")
+				warp_t = 0.0
+				_keys()
+		elif warp_t > 0.0:
+			warp_t = 0.0
+			_say("Warp cancelled.")
+	thrusting = thrust_k > 0.0
+	# the world in the middle pulls on everything; above top speed only after a slingshot
+	me["v"] += _gravity(me["p"]) * delta
+	var sp: float = me["v"].length()
+	if sp > TOP_SPEED:
+		me["v"] = (me["v"] as Vector2).limit_length(maxf(TOP_SPEED, sp - (60.0 if thrusting else 20.0) * delta))
+	me["p"] = _wrap(me["p"] + me["v"] * delta)
+	_bumps(delta)
 	me["cd"] = maxf(0.0, float(me["cd"]) - delta)
 	if me["up"]:
 		me["shield"] = minf(s.shield_mj(), float(me["shield"]) + s.shield_mw() * delta)
@@ -489,9 +678,9 @@ func _process(delta: float) -> void:
 	for bo in booms:
 		bo["life"] = float(bo["life"]) - delta
 	booms = booms.filter(func(x): return float(x["life"]) > 0.0)
-	var r: float = me["p"].distance_to(them["p"])
-	if outcome == "" and r > FLEE_M:
-		outcome = "fled" if hostile else "parted"
+	var r: float = _rel(me["p"], them["p"]).length()
+	if outcome == "" and not hostile and r > FLEE_M:
+		outcome = "parted"
 		_say("Contact broken at %d m. %s" % [int(r), "You got away." if hostile else "You go your separate ways."])
 		_keys()
 	# close and moving together → orbit lock, FTL-style close combat
@@ -529,7 +718,7 @@ func close_done(how: String) -> void:
 			cc.queue_free()
 			cc = null
 			close_t = -6.0               # no re-grapple for a few seconds
-			var away: Vector2 = (me["p"] - them["p"]).normalized()
+			var away: Vector2 = _rel(them["p"], me["p"]).normalized()
 			me["v"] += away * 25.0
 			them["v"] -= away * 10.0
 			_say("Grapple cut. You break away!")
@@ -542,12 +731,14 @@ func close_done(how: String) -> void:
 func _their_ai(delta: float) -> void:
 	if outcome in ["won"]:
 		return
-	var to: Vector2 = me["p"] - them["p"]
+	var to: Vector2 = _rel(them["p"], me["p"])
 	var r := to.length()
 	spec_cd -= delta
 	burn_t -= delta
-	var acc := float(c["accel"]) * (3.0 if burn_t > 0.0 else 1.0)
-	var top := float(c["top_speed"]) * (1.6 if burn_t > 0.0 else 1.0)
+	var acc := float(c["accel"]) * ENEMY_K * (3.0 if burn_t > 0.0 else 1.0)
+	var top := float(c["top_speed"]) * ENEMY_K * (1.6 if burn_t > 0.0 else 1.0)
+	if (them["p"] as Vector2).length() < PLANET_R * 2.2:     # keep clear of the world
+		them["v"] += (them["p"] as Vector2).normalized() * acc * 0.8 * delta
 	var want: Vector2
 	stun_t -= delta
 	if stun_t > 0.0:
@@ -570,12 +761,12 @@ func _their_ai(delta: float) -> void:
 	var face := dv.angle() if dv.length() > 4.0 else aim
 	if hostile and outcome == "" and r < float(w.get("range_m", 0.0)) * 1.1 and dv.length() < 25.0:
 		face = aim                       # point the guns
-	them["head"] = _turn_to(float(them["head"]), face, deg_to_rad(float(c["turn_dps"])) * delta)
+	them["head"] = _turn_to(float(them["head"]), face, deg_to_rad(float(c["turn_dps"]) * 1.5) * delta)
 	var fwd := Vector2.from_angle(float(them["head"]))
 	var main := maxf(0.0, fwd.dot(dv.normalized())) if dv.length() > 0.5 else 0.0
 	them["v"] += fwd * minf(acc * main * delta, dv.length()) + dv.limit_length(acc * 0.25 * delta)
-	them["v"] = (them["v"] as Vector2).limit_length(top)
-	them["p"] += them["v"] * delta
+	them["v"] = (them["v"] as Vector2).limit_length(top) + _gravity(them["p"]) * delta
+	them["p"] = _wrap(them["p"] + them["v"] * delta)
 	# race specials
 	if c["special"] == "regrow" and float(them["hull"]) > 0.0:
 		them["hull"] = minf(float(c["hull_mj"]), float(them["hull"]) + float(c["hull_mj"]) * 0.004 * delta)
@@ -616,11 +807,11 @@ func _their_ai(delta: float) -> void:
 
 func _bolts_step(delta: float) -> void:
 	for b in bolts:
-		b["p"] += b["v"] * delta
+		b["p"] = _wrap(b["p"] + b["v"] * delta)
 		b["life"] = float(b["life"]) - delta
 		var tgt: Dictionary = them if b["mine"] else me
 		var rad := (them_h if b["mine"] else 30.0) * 0.4 / PX_PER_M
-		if (b["p"] as Vector2).distance_to(tgt["p"]) < rad and outcome == "":
+		if _rel(b["p"], tgt["p"]).length() < rad and outcome == "":
 			b["life"] = 0.0
 			booms.append({"p": b["p"], "life": 0.5, "size": 22.0})
 			if b["mine"]:
@@ -632,7 +823,7 @@ func _bolts_step(delta: float) -> void:
 func _missiles_step(delta: float) -> void:
 	for m in missiles:
 		var tgt: Dictionary = them if m["mine"] else me
-		var rel: Vector2 = tgt["p"] - m["p"]
+		var rel: Vector2 = _rel(m["p"], tgt["p"])
 		var rv: Vector2 = tgt["v"] - m["v"]
 		# steer to cancel sideways drift and close in (simple pursuit with lead)
 		var tgo := rel.length() / maxf(60.0, -rv.dot(rel.normalized()) + 1.0)
@@ -641,7 +832,8 @@ func _missiles_step(delta: float) -> void:
 			var a := aim.normalized() * MISSILE_ACC
 			m["v"] += a * delta
 			m["dv"] = float(m["dv"]) - MISSILE_ACC * delta
-		m["p"] += m["v"] * delta
+		m["v"] += _gravity(m["p"]) * delta
+		m["p"] = _wrap(m["p"] + m["v"] * delta)
 		if m["mine"] and rel.length() < 150.0 and not m.get("checked", false):
 			m["checked"] = true
 			if c["special"] == "point_defence" and rng.randf() < 0.5:
@@ -671,22 +863,32 @@ func _readout(r: float) -> String:
 	var s = GameState.ship
 	var lines := [
 		"CONTACT: %s" % (c["name"] if scanned or not bool(c["talks"]) or hails > 0 else "unknown ship"),
-		"Range %d m   closing %d m/s" % [int(r), int(-(them["v"] - me["v"]).dot((them["p"] - me["p"]).normalized()))],
+		"Range %d m   closing %d m/s" % [int(r), int(-(them["v"] - me["v"]).dot(_rel(me["p"], them["p"]).normalized()))],
 		"Posture: %s" % ("HOSTILE" if hostile else ("wary (trust %d)" % int(trust) if bool(c["talks"]) else "?")),
 	]
 	if scanned:
 		lines.append("Their hull %d MJ  shields %d MJ" % [int(maxf(0.0, float(them["hull"]))), int(them["shield"]) if them["up"] else 0])
 		lines.append("Their push %.1f m/s²  turn %d°/s" % [float(c["accel"]), int(c["turn_dps"])])
 	lines.append("")
-	lines.append("YOUR SHIP  %.1f t   push %.1f m/s²" % [s.total_mass_t(), _my_acc()])
+	lines.append("YOUR SHIP  %.0f t   push %.0f m/s²" % [s.total_mass_t(), _my_acc()])
+	lines.append("Engine %d%%   " % int(thrust_k * 100.0) + ("warp %d%%" % int(warp_t / WARP_S * 100.0) if warp_t > 0.0 else ""))
 	lines.append("Turn %d°/s   speed %d m/s" % [int(_my_turn()), int(me["v"].length())])
 	lines.append("Hull %d%%   armour −%d%%" % [int(s.hull), int(s.armour() * 100.0)])
 	lines.append("Shields %s %d / %d MJ" % ["UP" if me["up"] else "down", int(me["shield"]), int(s.shield_mj())])
+	lines.append("")
+	lines.append("WEAPONS")
 	if s.laser_mw() > 0.0:
-		lines.append("Laser %d MW → %.1f MJ a pulse here" % [int(s.laser_mw()), _laser_hit_mj(s.laser_mw(), r)])
-	lines.append("Missiles %d" % s.missiles)
+		lines.append("Space: laser %d MW, fires ahead" % int(s.laser_mw()))
+		lines.append("  %.1f MJ a hit here (reach %d m)" % [_laser_hit_mj(s.laser_mw(), r), int(LASER_MAX_M)])
+	else:
+		lines.append("No laser yet (Ship & TV Yard)")
+	lines.append("Q: missiles ×%d" % s.missiles if s.missiles > 0 else "No missiles")
+	lines.append("F: shields %s" % ("fitted" if s.shield_mj() > 0.0 else "none fitted"))
+	if s.laser_mw() <= 0.0 and s.missiles <= 0:
+		lines.append("Unarmed: hold G to warp out,")
+		lines.append("or HAIL and talk.")
 	if paused:
-		lines.append("❚❚ PAUSED (Space)")
+		lines.append("❚❚ PAUSED (P)")
 	return "\n".join(lines)
 
 func _say(text: String) -> void:
@@ -699,50 +901,100 @@ func _say(text: String) -> void:
 # --- drawing ---------------------------------------------------------------
 
 func _w2s(p: Vector2, cam: Vector2) -> Vector2:
-	return Vector2(230, 140) + (p - cam) * PX_PER_M
+	return VIEW.get_center() + _rel(cam, p) * zoom
 
 func _draw() -> void:
 	var ci := get_canvas_item()
-	var cam: Vector2 = (me["p"] + them["p"]) * 0.5
-	var bw := 900.0
-	draw_texture_rect(backdrop, Rect2(Vector2(-130, -110) - cam * 0.04, Vector2(bw, bw * 9.0 / 16.0)), false)
+	# camera halfway between the ships (across the wrap), zoomed so both fit (Star Control style)
+	var gap := _rel(me["p"], them["p"])
+	var cam: Vector2 = _wrap(me["p"] + gap * 0.5)
+	var want := clampf(minf(VIEW.size.x / (absf(gap.x) + 320.0), VIEW.size.y / (absf(gap.y) + 240.0)), 0.14, 1.0)
+	zoom = lerpf(zoom, want, 0.08)
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	var bw := 1000.0
+	var off := Vector2(fposmod(cam.x * 0.03, 200.0), fposmod(cam.y * 0.03, 120.0))
+	draw_texture_rect(backdrop, Rect2(Vector2(-200, -120) - off, Vector2(bw, bw * 9.0 / 16.0)), false)
 	var font := get_theme_default_font()
-	# range rings around you: laser full-power and laser max
+	# the world in the middle, with a faint ring where its pull is strong
+	var pc := _w2s(Vector2.ZERO, cam)
+	var pr := PLANET_R * zoom
+	draw_arc(pc, pr * 2.2, 0, TAU, 64, Color(UI.PALE, 0.12), 1.0, true)
+	if planet_tex:
+		draw_texture_rect(planet_tex, Rect2(pc - Vector2(pr, pr), Vector2(pr, pr) * 2.0), false)
+	else:
+		draw_circle(pc, pr, Color(0.4, 0.35, 0.3))
+	# drifting rocks
+	for rk in rocks:
+		var q := _w2s(rk["p"], cam)
+		var pts := PackedVector2Array()
+		for v in rk["pts"]:
+			pts.append(q + (v as Vector2).rotated(float(rk["a"])) * zoom)
+		draw_colored_polygon(pts, Color(0.42, 0.38, 0.34))
+		pts.append(pts[0])
+		draw_polyline(pts, Color(0.62, 0.58, 0.52), 1.0, true)
 	var mp := _w2s(me["p"], cam)
-	draw_arc(mp, LASER_FULL_M * PX_PER_M, 0, TAU, 64, Color(UI.LOGO, 0.35), 1.0, true)
-	draw_arc(mp, LASER_MAX_M * PX_PER_M, 0, TAU, 96, Color(UI.GOLD, 0.18), 1.0, true)
-	draw_string(font, mp + Vector2(LASER_FULL_M * PX_PER_M + 2, 0), "120 m", HORIZONTAL_ALIGNMENT_LEFT, -1, 7, Color(UI.LOGO, 0.7))
+	# laser reach, drawn faint round you when you carry one
+	if GameState.ship.laser_mw() > 0.0:
+		draw_arc(mp, LASER_FULL_M * zoom, 0, TAU, 48, Color(UI.LOGO, 0.25), 1.0, true)
+		draw_arc(mp, LASER_MAX_M * zoom, 0, TAU, 72, Color(UI.GOLD, 0.12), 1.0, true)
+		# where the laser will go: a short line off the nose
+		var nose := Vector2.from_angle(float(me["head"]))
+		draw_line(mp + nose * 18.0, mp + nose * (18.0 + 26.0), Color(UI.GOLD, 0.5), 1.0, true)
 	for bm in beams:
 		var col := Color(0.5, 1.0, 0.6) if bm["mine"] else Color(1.0, 0.35, 0.3)
-		draw_line(_w2s(bm["a"], cam), _w2s(bm["b"], cam), Color(col, clampf(float(bm["life"]) / PULSE_S, 0.0, 1.0)), 2.0, true)
+		var a := _w2s(bm["a"], cam)
+		draw_line(a, a + _rel(bm["a"], bm["b"]) * zoom, Color(col, clampf(float(bm["life"]) / PULSE_S, 0.0, 1.0)), 2.0, true)
 	for m in missiles:
 		var q := _w2s(m["p"], cam)
 		draw_circle(q, 2.0, UI.CREAM if m["mine"] else UI.DANGER)
 		if float(m["dv"]) > 0.0:
 			draw_line(q, q - m["v"].normalized() * 6.0, Color(1, 0.7, 0.3, 0.8), 1.5)
+	var their_px := maxf(14.0, them_h / PX_PER_M * zoom)
 	if outcome != "won":
-		_draw_ship(them_tex, _w2s(them["p"], cam), float(them["head"]), Color.WHITE, them["up"], them_h)
+		var tp := _w2s(them["p"], cam)
+		_draw_ship(them_tex, tp, float(them["head"]), Color.WHITE, them["up"], their_px)
 		if hostile:
-			draw_arc(_w2s(them["p"], cam), them_h * 0.62, -0.4, 0.4, 6, UI.DANGER, 1.0)
-			draw_arc(_w2s(them["p"], cam), them_h * 0.62, PI - 0.4, PI + 0.4, 6, UI.DANGER, 1.0)
+			draw_arc(tp, their_px * 0.62, -0.4, 0.4, 6, UI.DANGER, 1.0)
+			draw_arc(tp, their_px * 0.62, PI - 0.4, PI + 0.4, 6, UI.DANGER, 1.0)
 		if burn_t > 0.0:
-			draw_texture_rect(glow_tex, Rect2(_w2s(them["p"], cam) - Vector2.from_angle(float(them["head"])) * them_h * 0.5 - Vector2(7, 7), Vector2(14, 14)), false, Color(1.0, 0.6, 0.3))
+			draw_texture_rect(glow_tex, Rect2(tp - Vector2.from_angle(float(them["head"])) * their_px * 0.5 - Vector2(7, 7), Vector2(14, 14)), false, Color(1.0, 0.6, 0.3))
 	for b in bolts:
 		var bq := _w2s(b["p"], cam)
 		var bc: Color = CloseCombat.RACE_COL.get(c["race"], Color(1, 0.6, 0.3))
 		draw_texture_rect(glow_tex, Rect2(bq - Vector2(5, 5), Vector2(10, 10)), false, bc)
 		draw_circle(bq, 1.5, Color(1, 1, 0.9))
 	if outcome != "lost":
-		_draw_ship(ship_tex, mp, float(me["head"]), Color.WHITE, me["up"], 30.0)
+		var my_px := maxf(16.0, 30.0 / PX_PER_M * zoom)
 		if thrusting:
-			draw_texture_rect(glow_tex, Rect2(mp - Vector2.from_angle(float(me["head"])) * 16.0 - Vector2(5, 5), Vector2(10, 10)), false, Color(0.6, 0.8, 1.0))
+			# the flame grows with the push, so you can see the engine's power
+			var back := -Vector2.from_angle(float(me["head"]))
+			var fl := my_px * (0.25 + 0.5 * thrust_k) * (0.85 + 0.15 * sin(t * 40.0))
+			draw_texture_rect(glow_tex, Rect2(mp + back * (my_px * 0.45 + fl * 0.5) - Vector2(fl, fl) * 0.5, Vector2(fl, fl)), false, Color(0.6, 0.8, 1.0))
+		_draw_ship(ship_tex, mp, float(me["head"]), Color.WHITE, me["up"], my_px)
+		if warp_t > 0.0:
+			draw_arc(mp, my_px * (1.2 - warp_t / WARP_S * 0.6), 0, TAU, 40, Color(0.7, 0.9, 1.0, 0.8), 2.0, true)
 	for bo in booms:
-		var sz := float(bo["size"]) * (1.2 - float(bo["life"]) * 0.3)
+		var sz := float(bo["size"]) * zoom * 2.0 * (1.2 - float(bo["life"]) * 0.3)
 		draw_texture_rect(glow_tex, Rect2(_w2s(bo["p"], cam) - Vector2(sz, sz) * 0.5, Vector2(sz, sz)), false, Color(1, 1, 1, clampf(float(bo["life"]), 0.0, 1.0)))
+	# an arrow at the edge if they are off screen
+	var tq := _w2s(them["p"], cam)
+	if not VIEW.grow(-6).has_point(tq) and outcome == "":
+		var dirv := (tq - VIEW.get_center()).normalized()
+		var e := VIEW.get_center() + dirv * minf(VIEW.size.x, VIEW.size.y) * 0.46
+		draw_colored_polygon(PackedVector2Array([e + dirv * 8.0, e + dirv.orthogonal() * 5.0, e - dirv.orthogonal() * 5.0]), UI.DANGER if hostile else UI.GOLD)
+	if wait_t > 0.0:
+		var wr := Rect2(VIEW.get_center() - Vector2(110, 18), Vector2(220, 36))
+		draw_rect(wr, Color(UI.INK, 0.85))
+		draw_rect(wr, UI.GOLD, false, 1.0)
+		var txt := "SCANNING..." if wait_kind == "scan" else "HAILING... waiting for a reply"
+		draw_string(font, wr.position + Vector2(0, 15), txt, HORIZONTAL_ALIGNMENT_CENTER, 220, 9, UI.GOLD)
+		draw_rect(Rect2(wr.position + Vector2(20, 22), Vector2(180.0 * (1.0 - wait_t / WAIT_S), 4)), UI.LOGO)
+		draw_string(font, wr.position + Vector2(0, 34), "(the game waits)", HORIZONTAL_ALIGNMENT_CENTER, 220, 6, UI.PALE)
+	draw_string(font, Vector2(6, 12), "← → turn   ↑ thrust   ↓ reverse   X brake   Space fire   Q missile   F shields   G warp   P pause", HORIZONTAL_ALIGNMENT_LEFT, 446, 7, Color(UI.PALE, 0.85))
 	# readout screen and message log
 	UI.screen().draw(ci, Rect2(456, 2, 180, 278))
-	draw_rect(Rect2(6, 206, 444, 46), Color(UI.INK, 0.75))
-	var y := 218.0
+	draw_rect(Rect2(4, 236, 446, 44), Color(UI.INK, 0.6))
+	var y := 247.0
 	for l in log_lines:
 		draw_string(font, Vector2(12, y), l, HORIZONTAL_ALIGNMENT_LEFT, 434, 8, UI.CREAM)
 		y += 10.0
@@ -761,10 +1013,11 @@ func _draw_ship(tex: Texture2D, p: Vector2, head: float, tint: Color, shield: bo
 # --- demo (recorded) -------------------------------------------------------
 
 var demo_dir := Vector2.ZERO
+var demo_talk_t := 0.0
 var end_t := 0.0
 var cc_t := 0.0
 func _demo() -> void:
-	var r: float = me["p"].distance_to(them["p"])
+	var r: float = _rel(me["p"], them["p"]).length()
 	demo_dir = Vector2.ZERO
 	match demo_step:
 		0:
@@ -787,7 +1040,7 @@ func _demo() -> void:
 			if not board and GameState.ship.missiles > 0 and r > 150.0 and r < 420.0 and t - float(get_meta("mt", 0.0)) > 2.5:
 				set_meta("mt", t)
 				_fire_missile()
-			var want_v: Vector2 = them["v"] + (them["p"] - me["p"]).normalized() * clampf((r - (45.0 if board else 80.0)) * 0.3, -10.0, 35.0)
+			var want_v: Vector2 = them["v"] + _rel(me["p"], them["p"]).normalized() * clampf((r - (45.0 if board else 80.0)) * 0.3, -10.0, 35.0)
 			var dvv: Vector2 = want_v - me["v"]
 			demo_dir = dvv if dvv.length() > 1.5 else Vector2.ZERO
 			if r < 300.0 and not board: _fire_laser()
@@ -802,7 +1055,7 @@ func _demo() -> void:
 		if not get_meta("quit_t", 0.0):
 			set_meta("quit_t", t)
 		if t - float(get_meta("quit_t")) > 3.0:
-			print("FIGHT ", outcome, " hull ", int(GameState.ship.hull), " their hull ", int(them["hull"]), " range ", int(me["p"].distance_to(them["p"])), " log ", log_lines)
+			print("FIGHT ", outcome, " hull ", int(GameState.ship.hull), " their hull ", int(them["hull"]), " range ", int(_rel(me["p"], them["p"]).length()), " log ", log_lines)
 			get_tree().quit()
 
 func _auto(delta: float) -> void:
@@ -820,7 +1073,7 @@ func _auto(delta: float) -> void:
 		_scan()
 	var s = GameState.ship
 	if hostile and s.laser_mw() <= 0.0 and s.missiles <= 0:
-		demo_dir = (me["p"] - them["p"]).normalized()     # unarmed: run for it
+		demo_dir = _rel(them["p"], me["p"]).normalized()     # unarmed: run for it
 		if not me["up"] and s.shield_mj() > 0.0:
 			_toggle_shields()
 	elif hostile:
@@ -830,14 +1083,14 @@ func _auto(delta: float) -> void:
 		if trust >= 50.0:
 			_parted()
 		else:
-			demo_dir = (me["p"] - them["p"]).normalized()     # slip away
+			demo_dir = _rel(them["p"], me["p"]).normalized()     # slip away
 	if t > 240.0 and outcome == "":
 		outcome = "fled"
 		print("AUTO encounter timed out")
 
 func smoke_test() -> void:
-	_scan()
-	_hail_menu()
+	_scan(true)
+	_hail_menu(true)
 	if talk:
 		talk.smoke_test()
 		talk._close()

@@ -40,6 +40,7 @@ func _ready() -> void:
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	deck = load("res://assets/port/deck.jpg")
 	walk_sheet = load("res://assets/port/astronaut_walk.png")
+	_build_deck_crew()
 	panel = PanelContainer.new()
 	panel.position = Vector2(70, 12)
 	panel.custom_minimum_size = Vector2(500, 0)
@@ -101,6 +102,75 @@ func _near_door() -> String:
 			return d["id"]
 	return ""
 
+# --- crew on the deck ----------------------------------------------------------
+const CK2 = preload("res://src/scenes/crew_kit.gd")
+const BODY_H := 92.0             # painted figure height on the deck, feet on FLOOR_Y
+const WINDOW_X := [0.19, 0.41, 0.6, 0.8, 0.965]
+## human castes (docs/human-castes.md): the job decides the caste and its uniform colour
+const CASTE_OF := {"captain": "aurel", "Navigation": "cerul", "Engineering": "ochre", "Science": "verd",
+	"Medicine": "alba", "Communications": "viola"}
+var deck_crew: Array = []
+var captain_body: Dictionary = {}
+var frame_cache := {}
+
+## Gemini-painted turnaround frames: assets/deckcrew/<key>/dir0..7.png
+## (0 front, 1 front-left, 2 left, 3 back-left, 4 back, 5 back-right, 6 right, 7 front-right)
+static func figure_key(race: String, sex: String, role: String) -> String:
+	if sex == "": sex = "x"
+	if race in ["human", "terran", "sol"]:
+		return "human_%s_%s" % [CASTE_OF.get(role, "russet"), sex]
+	return "%s_%s" % [race, sex]
+
+func _frames(key: String) -> Array:
+	if not frame_cache.has(key):
+		var fr := []
+		for i in 8:
+			var path := "res://assets/deckcrew/%s/dir%d.png" % [key, i]
+			if not ResourceLoader.exists(path):
+				fr = []
+				break
+			fr.append(load(path))
+		frame_cache[key] = fr
+	return frame_cache[key]
+
+func _body(race: String, sex: String, portrait: int, role: String) -> Dictionary:
+	if sex == "":
+		sex = CK2.face_sex(portrait) if portrait >= 100 else "x"
+	return {"fr": _frames(figure_key(race, sex, role))}
+
+func _build_deck_crew() -> void:
+	var s = GameState.ship
+	if not s.cap.is_empty():
+		captain_body = _body(String(s.cap.get("race", "terran")), String(s.cap.get("sex", "")), int(s.cap.get("portrait", 0)), "captain")
+		if (captain_body["fr"] as Array).is_empty():
+			captain_body = {}
+	for i in s.crew.size():
+		var o: Dictionary = s.crew[i]
+		var b := _body(String(o.get("race", "terran")), String(o.get("sex", "")), int(o.get("portrait", 0)), String(o.get("role", "")))
+		if (b["fr"] as Array).is_empty():
+			continue
+		b["x"] = WINDOW_X[i % WINDOW_X.size()] * DECK_W
+		b["name"] = String(o["name"]).split(" ")[0]
+		b["role"] = CK.POST.get(o["role"], o["role"])
+		deck_crew.append(b)
+
+## dir: 0..7 as above; walk: 0..1 phase of the step (bob and sway), -1 standing
+func _draw_body(b: Dictionary, x: float, dir: int, walk: float) -> void:
+	var fr: Array = b["fr"]
+	var tex: Texture2D = fr[dir]
+	var h := BODY_H
+	var w := h * tex.get_width() / float(tex.get_height())
+	var bob := 0.0
+	var lean := 0.0
+	if walk >= 0.0:
+		bob = absf(sin(walk * TAU)) * 2.5
+		lean = sin(walk * TAU) * 0.035
+	var base := Vector2(x, FLOOR_Y)
+	draw_set_transform(base, lean, Vector2(1.0, 1.0 - bob * 0.004))
+	draw_texture_rect(tex, Rect2(-w * 0.5, -h - bob, w, h), false)
+	draw_set_transform(Vector2.ZERO)
+	draw_circle(base + Vector2(0, 1), w * 0.28, Color(0, 0, 0, 0.18))
+
 func _draw() -> void:
 	draw_texture_rect(deck, Rect2(-cam, 0, DECK_W, DECK_H), false)
 	var font := get_theme_default_font()
@@ -116,9 +186,26 @@ func _draw() -> void:
 		if near:   # door frame lights up
 			var a := 0.55 + 0.25 * sin(t * 6.0)
 			draw_rect(Rect2(x - 30, DOOR_TOP, 60, FLOOR_Y - DOOR_TOP - 8), Color(UI.GOLD, a), false, 1.5)
-	# astronaut: 6-frame painted walk cycle, flipped when walking left
-	var fw := walk_sheet.get_width() / float(WALK_FRAMES)
 	var walking := open_door == "" and (demo_walking or Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT) or Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT))
+	# the five officers stand at the windows; the captain (you) walks the deck
+	for o in deck_crew:
+		var ox: float = float(o["x"]) - cam
+		if ox < -60.0 or ox > 700.0:
+			continue
+		var look := 0 if absf(px - float(o["x"])) < 40.0 else (1 if px < float(o["x"]) else 7)
+		_draw_body(o, ox, look, -1.0)
+		if absf(px - float(o["x"])) < 40.0:
+			var lbl: String = "%s · %s" % [o["name"], o["role"]]
+			draw_string(font, Vector2(ox - 60, FLOOR_Y - BODY_H - 4), lbl, HORIZONTAL_ALIGNMENT_CENTER, 120, 7, UI.GOLD)
+	if captain_body.size() > 0:
+		var dir := 0
+		if walking:
+			dir = 6 if face > 0 else 2
+		_draw_body(captain_body, px - cam, dir, fmod(walk_t * 1.6, 1.0) if walking else -1.0)
+		_finish_draw(font)
+		return
+	# no captain chosen (old save): the painted astronaut, 6-frame walk, flipped when walking left
+	var fw := walk_sheet.get_width() / float(WALK_FRAMES)
 	var fi := int(walk_t * 9.0) % WALK_FRAMES if walking else 2
 	var sc := ASTRO_H / walk_sheet.get_height()
 	var w := fw * sc
@@ -126,6 +213,9 @@ func _draw() -> void:
 	if face < 0:
 		dst = Rect2(dst.position.x + w, dst.position.y, -w, ASTRO_H)
 	draw_texture_rect_region(walk_sheet, dst, Rect2(fi * fw, 0, fw, walk_sheet.get_height()))
+	_finish_draw(font)
+
+func _finish_draw(font: Font) -> void:
 	UI.strip().draw(get_canvas_item(), Rect2(0, 304, 640, 30))
 	draw_string(font, Vector2(14, 323), "A/D or arrows to walk  ·  E at a door  ·  or click a door", HORIZONTAL_ALIGNMENT_LEFT, -1, 9, UI.PALE)
 	if _near_door() != "" and open_door == "":

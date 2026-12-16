@@ -50,6 +50,9 @@ func _build() -> void:
 	side.position = Vector2(458, 24)
 	side.custom_minimum_size = Vector2(176, 0)
 	add_child(side)
+	if not pending.is_empty():
+		_contact_choice()
+		return
 	var here := _here()
 	var target: Dictionary = chart.star(sel)
 	_line(target.get("name", "?"), UI.GOLD, 11)
@@ -166,6 +169,27 @@ func _kindling() -> void:
 	if side.get_child_count() < 4:
 		_line("You cannot stop it yet. Read the Captain's Log for what each way needs.", UI.PALE, 7)
 
+var pending: Dictionary = {}
+
+func _contact_choice() -> void:
+	var cname := String(pending["contact"]).split("_")[0]
+	_line("SENSORS: CONTACT", UI.GOLD, 11)
+	_line("A %s ship is on the far side of the system, about 2 light-minutes out. They have not closed on you yet." % CK.race(cname).get("name", "unknown"), UI.CREAM, 8)
+	_line("You can go and meet them, or keep your distance and slip past.", UI.PALE, 7)
+	side.add_child(UI.button("Meet them", func():
+		GameState.ctx = pending
+		pending = {}
+		GameState.goto("Encounter"), 172))
+	side.add_child(UI.button("Steer clear (0.2 t fuel)", func():
+		GameState.ship.fuel_t = maxf(0.0, GameState.ship.fuel_t - 0.2)
+		GameState.say("You keep your distance. They do not follow.")
+		pending = {}
+		if _here() == "sol":
+			GameState.ship.location = "earth"
+			GameState.goto("SpaceFlight")
+			return
+		_build(), 172))
+
 func _line(text: String, col: Color, size: int) -> void:
 	var l := UI.label(text, col, size)
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -213,9 +237,13 @@ func _arrive(to: String, days: float, msg: String) -> void:
 	if _check_clock():
 		return
 	var who: String = chart.encounter_for(to, rng, st.day)
+	if not st.flag("first_jump_done"):
+		st.set_flag("first_jump_done")
+		who = ""                             # the first jump is always quiet
 	if who != "" and not "--starmapdemo" in OS.get_cmdline_user_args():
-		GameState.ctx = {"contact": who, "contact_key": "%s@%d" % [to, int(st.day)]}
-		GameState.goto("Encounter")
+		# long-range sensors see them across the system: meet them, or steer clear
+		pending = {"contact": who, "contact_key": "%s@%d" % [to, int(st.day)]}
+		_build()
 		return
 	if to == "sol":
 		s.location = "earth"

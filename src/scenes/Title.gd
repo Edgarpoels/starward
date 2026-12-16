@@ -32,6 +32,7 @@ func _ready() -> void:
 	snd.add_child(mb)
 	snd.add_child(sb)
 	col.add_child(snd)
+	col.add_child(UI.button("FULL SCREEN (F11)", func(): Pad.toggle_fullscreen(), 150))
 	add_child(col)
 	Sound.music("title")
 

@@ -258,9 +258,10 @@ func encounter_for(id: String, rng: RandomNumberGenerator, day: float) -> String
 	var s := star(id)
 	if s.get("home", false) or s.get("kindling", false):
 		return ""
-	var chance := 0.45
+	# few meetings while you learn the ropes, more as the wave spreads
+	var chance := 0.08 if day < 40.0 else (0.18 if day < 120.0 else 0.28)
 	if flaring(id, day):
-		chance = 0.6                        # Pyre follow the flares
+		chance = 0.45                       # Pyre follow the flares
 	if rng.randf() > chance:
 		return ""
 	var owner: String = s.get("owner", "terran")

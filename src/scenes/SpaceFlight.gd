@@ -53,8 +53,12 @@ func _ready() -> void:
 	if not "--mapdemo" in OS.get_cmdline_user_args():
 		for cp in CONTACT_PLAN:
 			var key := "%s@%d" % [cp[0], GameState.ship.trips]
+			var hostile: bool = cp[0] != "surveyor"
+			# first trip out: no hostile ships, so you can look round the solar system first
+			if hostile and GameState.ship.trips < 2:
+				continue
 			if not key in met:
-				contacts.append({"key": key, "id": cp[0], "p": g.map_pos(cp[1]) + cp[2], "hostile": cp[0] != "surveyor"})
+				contacts.append({"key": key, "id": cp[0], "p": g.map_pos(cp[1]) + cp[2], "hostile": hostile, "chase": 0.0})
 	hud = UI.label("", UI.CREAM, 9)
 	hud.position = Vector2(8, 312)
 	add_child(hud)
@@ -119,8 +123,9 @@ func _process(delta: float) -> void:
 	pos = pos.clamp(Vector2(-1400, -1400), Vector2(1400, 1400))
 	for ct in contacts:
 		var d: float = pos.distance_to(ct["p"])
-		if ct["hostile"] and d < 220.0:
-			ct["p"] += (pos - ct["p"]).normalized() * 32.0 * delta   # it has seen you and closes in
+		if ct["hostile"] and d < 160.0 and float(ct["chase"]) < 12.0:
+			ct["chase"] = float(ct["chase"]) + delta                 # it gives up after 12 s
+			ct["p"] += (pos - ct["p"]).normalized() * 24.0 * delta   # it has seen you and closes in
 		if d < 26.0:
 			GameState.ctx["contact"] = ct["id"]
 			GameState.ctx["contact_key"] = ct["key"]
@@ -143,8 +148,8 @@ func _process(delta: float) -> void:
 
 func _prompt() -> String:
 	for ct in contacts:
-		if pos.distance_to(ct["p"]) < 220.0:
-			return "Contact closing! Steer away to avoid it, or meet it."
+		if pos.distance_to(ct["p"]) < 160.0 and float(ct.get("chase", 0.0)) < 12.0:
+			return "Contact closing! Outrun it (it gives up after %d s) or meet it." % int(12.0 - float(ct.get("chase", 0.0)))
 	if near_id == "":
 		return "WASD thrust · X brake · E near a world"
 	var b: Dictionary = GameState.galaxy.body(near_id)
@@ -222,12 +227,20 @@ func _draw() -> void:
 	for ct in contacts:
 		var q: Vector2 = ct["p"] - cam
 		var d: float = pos.distance_to(ct["p"])
-		if d > 330.0:
-			continue
 		var blink := 0.55 + 0.45 * sin(t * 5.0 + q.x)
-		var col := Color(1.0, 0.45, 0.35, blink) if ct["hostile"] and d < 220.0 else Color(0.6, 0.9, 1.0, blink)
+		var chasing: bool = ct["hostile"] and d < 160.0 and float(ct.get("chase", 0.0)) < 12.0
+		var col := Color(1.0, 0.45, 0.35, blink) if chasing else Color(0.6, 0.9, 1.0, blink)
+		if d > 330.0:
+			# long-range sensors: an arrow at the screen edge pointing to it, with the distance
+			var dir: Vector2 = (ct["p"] - pos).normalized()
+			var e: Vector2 = (pos - cam) + dir * 150.0
+			draw_colored_polygon(PackedVector2Array([e + dir * 7.0, e + dir.orthogonal() * 4.0, e - dir.orthogonal() * 4.0]), Color(col, 0.8))
+			draw_string(font, e + Vector2(-30, -8), "contact %d" % int(d), HORIZONTAL_ALIGNMENT_CENTER, 60, 6, Color(col, 0.8))
+			continue
 		draw_rect(Rect2(q - Vector2(3, 3), Vector2(6, 6)), col)
 		draw_arc(q, 7.0, 0, TAU, 16, Color(col, 0.5), 1.0, true)
+		if ct["hostile"]:
+			draw_arc(q, 160.0, 0, TAU, 64, Color(col, 0.18), 1.0, true)     # how close before it notices you
 		draw_string(font, q + Vector2(-20, -10), "CONTACT", HORIZONTAL_ALIGNMENT_CENTER, 40, 7, col)
 	_draw_console()
 

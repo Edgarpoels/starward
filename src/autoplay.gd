@@ -184,6 +184,12 @@ func _map(cur) -> void:
 	var st = GameState.story
 	var here: String = s.star
 	var ch = cur.chart
+	if not cur.pending.is_empty():      # a contact on long-range sensors: go and meet it
+		GameState.ctx = cur.pending
+		cur.pending = {}
+		_status("meets a contact on arrival")
+		GameState.goto("Encounter")
+		return
 	if leg >= ROUTE.size():
 		_status("STOP: route done without an ending")
 		get_tree().quit()
