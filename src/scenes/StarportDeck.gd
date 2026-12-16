@@ -112,6 +112,7 @@ const CASTE_OF := {"captain": "aurel", "Navigation": "cerul", "Engineering": "oc
 var deck_crew: Array = []
 var captain_body: Dictionary = {}
 var frame_cache := {}
+var walk_cache := {}
 
 ## Gemini-painted turnaround frames: assets/deckcrew/<key>/dir0..7.png
 ## (0 front, 1 front-left, 2 left, 3 back-left, 4 back, 5 back-right, 6 right, 7 front-right)
@@ -131,12 +132,21 @@ func _frames(key: String) -> Array:
 				break
 			fr.append(load(path))
 		frame_cache[key] = fr
+		var wk := []
+		for i in 8:
+			var wp := "res://assets/deckcrew/%s/walk%d.png" % [key, i]
+			if not ResourceLoader.exists(wp):
+				break
+			wk.append(load(wp))
+		walk_cache[key] = wk
 	return frame_cache[key]
 
 func _body(race: String, sex: String, portrait: int, role: String) -> Dictionary:
 	if sex == "":
 		sex = CK2.face_sex(portrait) if portrait >= 100 else "x"
-	return {"fr": _frames(figure_key(race, sex, role))}
+	var key := figure_key(race, sex, role)
+	var fr := _frames(key)
+	return {"fr": fr, "walk": walk_cache.get(key, [])}
 
 func _build_deck_crew() -> void:
 	var s = GameState.ship
@@ -158,6 +168,15 @@ func _build_deck_crew() -> void:
 func _draw_body(b: Dictionary, x: float, dir: int, walk: float) -> void:
 	var fr: Array = b["fr"]
 	var tex: Texture2D = fr[dir]
+	var wk: Array = b.get("walk", [])
+	if walk >= 0.0 and wk.size() > 0 and (dir == 2 or dir == 6):
+		# painted walk cycle (drawn walking left; mirrored for right)
+		var wt: Texture2D = wk[int(walk * wk.size()) % wk.size()]
+		var wh := BODY_H
+		var ww := wh * wt.get_width() / float(wt.get_height())
+		draw_texture_rect(wt, Rect2(x - ww * 0.5 * (1 if dir == 2 else -1), FLOOR_Y - wh, ww * (1 if dir == 2 else -1), wh), false)
+		draw_circle(Vector2(x, FLOOR_Y + 1), ww * 0.25, Color(0, 0, 0, 0.18))
+		return
 	var h := BODY_H
 	var w := h * tex.get_width() / float(tex.get_height())
 	var bob := 0.0

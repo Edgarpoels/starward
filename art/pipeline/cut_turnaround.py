@@ -59,9 +59,10 @@ def main():
             else: cm.append((a, b))
         print(name, len(cm), "figures")
         os.makedirs(os.path.join(root, name), exist_ok=True)
+        prefix = os.environ.get("PREFIX", "dir")    # PREFIX=walk for a walk-cycle row
         for i, (a, b) in enumerate(cm[:8]):
             fr = im.crop((a, y0, b, y1)).convert("RGBA"); p = fr.load()
             key_out(fr)
-            fr.crop(fr.getbbox()).save(os.path.join(root, name, "dir%d.png" % i))
+            fr.crop(fr.getbbox()).save(os.path.join(root, name, "%s%d.png" % (prefix, i)))
 
 main()

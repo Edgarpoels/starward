@@ -8,6 +8,7 @@ for key in sorted(os.listdir(SRC)):
     if not all(os.path.exists(os.path.join(SRC, key, f)) for f in files):
         continue
     os.makedirs(os.path.join(DST, key), exist_ok=True)
+    files += [f for f in ("walk%d.png" % i for i in range(8)) if os.path.exists(os.path.join(SRC, key, f))]
     for f in files:
         im = Image.open(os.path.join(SRC, key, f))
         if im.height > H:
