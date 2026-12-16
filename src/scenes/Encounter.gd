@@ -599,6 +599,8 @@ func _win(mult: float = 1.0, how: String = "destroyed") -> void:
 	if not (c["salvage"] as Dictionary).is_empty():
 		got = s.add_cargo(c["salvage"]["id"], float(c["salvage"]["t"]) * mult, 0.7)
 	s.xp_for("Engineering", 25.0 * mult)
+	s.xp_for("Navigation", 15.0 * mult)
+	s.xp_for("Science", 15.0 * mult)
 	# after the fight the engineer patches the worst of the damage with salvaged plate
 	var patch := minf(100.0 - s.hull, 8.0 + 2.0 * s.skill("Engineering"))
 	if patch > 0.5:
@@ -661,10 +663,12 @@ func _my_acc() -> float:
 
 func _my_turn() -> float:
 	# a heavier ship has more moment of inertia, so the same thrusters spin it slower
-	return clampf(16000.0 / GameState.ship.total_mass_t(), 170.0, 320.0) + GameState.ship.combat_turn_bonus()
+	# a skilled Navigator times the thruster pulses better: 6°/s per level above 1
+	return clampf(16000.0 / GameState.ship.total_mass_t(), 170.0, 320.0) + GameState.ship.combat_turn_bonus() + 6.0 * (GameState.ship.skill("Navigation") - 1)
 
 func _my_full_m() -> float:
-	return LASER_FULL_M + GameState.ship.laser_full_bonus_m()
+	# a skilled Science officer keeps the beam on one spot: 12 m more full-power range per level above 1
+	return LASER_FULL_M + GameState.ship.laser_full_bonus_m() + 12.0 * (GameState.ship.skill("Science") - 1)
 
 ## shortest way from a to b across the wrap-round arena
 func _rel(a: Vector2, b: Vector2) -> Vector2:
@@ -1055,6 +1059,7 @@ func _readout(r: float) -> String:
 	lines.append("Engine %d%%   " % int(thrust_k * 100.0) + ("warp %d%%" % int(warp_t / WARP_S * 100.0) if warp_t > 0.0 else ""))
 	lines.append("Turn %d°/s   speed %d m/s" % [int(_my_turn()), int(me["v"].length())])
 	lines.append("Hull %d%%   armour −%d%%" % [int(s.hull), int(s.armour() * 100.0)])
+	lines.append("Crew: Nav L%d +%d°/s  Sci L%d +%d m  Eng L%d" % [s.skill("Navigation"), 6 * (s.skill("Navigation") - 1), s.skill("Science"), 12 * (s.skill("Science") - 1), s.skill("Engineering")])
 	for k in sys_out:
 		if float(sys_out[k]) > 0.0:
 			lines.append("! %s out: repair %d s" % [SYS_NAME[k], int(ceil(float(sys_out[k])))])
