@@ -61,6 +61,7 @@ func _new() -> void:
 func _start(id: String) -> void:
 	GameState.new_game()
 	GameState.set_difficulty(id)
+	Guide.begin()                 # the guided first voyage
 	GameState.goto("Intro")
 
 func _continue() -> void:

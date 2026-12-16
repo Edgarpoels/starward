@@ -55,10 +55,13 @@ func _ready() -> void:
 			var key := "%s@%d" % [cp[0], GameState.ship.trips]
 			var hostile: bool = cp[0] != "surveyor"
 			# first trip out: no hostile ships, so you can look round the solar system first
-			if hostile and GameState.ship.trips < 2:
+			if hostile and (GameState.ship.trips < 2 or Guide.active()):
 				continue
 			if not key in met:
 				contacts.append({"key": key, "id": cp[0], "p": g.map_pos(cp[1]) + cp[2], "hostile": hostile, "chase": 0.0})
+		# the guide sends a friendly survey ship to meet you just above Earth
+		if Guide.wants("meet") and not "surveyor@tut" in met:
+			contacts.append({"key": "surveyor@tut", "id": "surveyor", "p": g.map_pos("earth") + Vector2(110, -60), "hostile": false, "chase": 0.0})
 	hud = UI.label("", UI.CREAM, 9)
 	hud.position = Vector2(8, 312)
 	add_child(hud)
@@ -148,6 +151,8 @@ func _process(delta: float) -> void:
 
 func _prompt() -> String:
 	for ct in contacts:
+		if pos.distance_to(ct["p"]) < 160.0 and not ct["hostile"]:
+			return "A friendly ship nearby — fly into it to meet them."
 		if pos.distance_to(ct["p"]) < 160.0 and float(ct.get("chase", 0.0)) < 12.0:
 			return "Contact closing! Outrun it (it gives up after %d s) or meet it." % int(12.0 - float(ct.get("chase", 0.0)))
 	if near_id == "":

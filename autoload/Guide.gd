@@ -1,0 +1,385 @@
+extends CanvasLayer
+## The guided first voyage (about 20–30 minutes). Chief Ines Marlow of Port Control walks a new
+## captain through every screen, one step at a time: what is happening, what we do next, and
+## which button does it. Reading steps pause the game; doing steps wait until the player has
+## done the thing. Nothing hostile appears while the guide is on. "Skip tutorial" ends it.
+## The step number lives in story.flags["tut"], so it is saved with the game.
+
+const W := 640.0
+const H := 360.0
+const PANEL_W := 300.0
+
+var root: Control
+var panel: PanelContainer
+var title_l: Label
+var body_l: Label
+var step_l: Label
+var next_b: Button
+var skip_b: Button
+var scene: Node = null
+var scene_name := ""
+var hi := Rect2()             # highlight, canvas pixels
+var t := 0.0
+var memo := {}                # per-step scratch (start position, top speed...)
+var shown := -1
+var steps: Array = []
+
+func _ready() -> void:
+	layer = 60
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	root = Control.new()
+	root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.draw.connect(_draw_hi)
+	add_child(root)
+	panel = PanelContainer.new()
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.06, 0.12, 0.09, 0.94)
+	sb.border_color = Color("#E0B23E")
+	sb.set_border_width_all(1)
+	sb.set_corner_radius_all(3)
+	sb.content_margin_left = 8; sb.content_margin_right = 8
+	sb.content_margin_top = 5; sb.content_margin_bottom = 5
+	panel.add_theme_stylebox_override("panel", sb)
+	panel.custom_minimum_size = Vector2(PANEL_W, 0)
+	panel.size = Vector2(PANEL_W, 0)
+	root.add_child(panel)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 2)
+	panel.add_child(v)
+	var top := HBoxContainer.new()
+	v.add_child(top)
+	var who := Label.new()
+	who.text = "PORT CONTROL · Chief Ines Marlow"
+	who.add_theme_font_size_override("font_size", 7)
+	who.add_theme_color_override("font_color", Color("#9FC7AE"))
+	who.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top.add_child(who)
+	step_l = Label.new()
+	step_l.add_theme_font_size_override("font_size", 7)
+	step_l.add_theme_color_override("font_color", Color("#9FC7AE"))
+	top.add_child(step_l)
+	title_l = Label.new()
+	title_l.add_theme_font_size_override("font_size", 10)
+	title_l.add_theme_color_override("font_color", Color("#E0B23E"))
+	v.add_child(title_l)
+	body_l = Label.new()
+	body_l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	body_l.custom_minimum_size = Vector2(PANEL_W - 16, 0)
+	body_l.add_theme_font_size_override("font_size", 8)
+	body_l.add_theme_color_override("font_color", Color("#EFEDE3"))
+	v.add_child(body_l)
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_END
+	v.add_child(row)
+	skip_b = _btn("Skip tutorial", _skip)
+	row.add_child(skip_b)
+	next_b = _btn("Next ▶  (Space / A)", _next)
+	row.add_child(next_b)
+	root.visible = false
+	steps = _script()
+
+func _btn(text: String, cb: Callable) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.focus_mode = Control.FOCUS_NONE
+	b.add_theme_font_size_override("font_size", 8)
+	b.pressed.connect(cb)
+	return b
+
+# --- state -----------------------------------------------------------------------------
+
+func active() -> bool:
+	var st = GameState.story
+	return st != null and st.flags.has("tut") and not st.flags.has("tut_done")
+
+func step_i() -> int:
+	return int(GameState.story.flags.get("tut", 0))
+
+func wants(tag: String) -> bool:
+	return active() and step_i() < steps.size() and tag in steps[step_i()].get("tags", [])
+
+func begin() -> void:
+	# called when a new career starts; demos, tests and autoplay never get the guide
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--"):
+			return
+	GameState.story.flags["tut"] = 0
+
+func on_scene(node: Node, name: String) -> void:
+	scene = node
+	scene_name = name
+	memo = {}
+	shown = -1
+
+func _skip() -> void:
+	GameState.story.flags["tut_done"] = true
+	_hide()
+	GameState.say("Tutorial off. Good luck, Captain.")
+
+func _next() -> void:
+	_advance()
+
+func _advance() -> void:
+	var i := step_i() + 1
+	memo = {}
+	shown = -1
+	if i >= steps.size():
+		GameState.story.flags["tut_done"] = true
+		_hide()
+		return
+	GameState.story.flags["tut"] = i
+
+func _hide() -> void:
+	root.visible = false
+	if get_tree().paused:
+		get_tree().paused = false
+
+# --- every frame -----------------------------------------------------------------------
+
+func _process(delta: float) -> void:
+	t += delta
+	if not active() or scene == null or not is_instance_valid(scene) or step_i() >= steps.size():
+		if root.visible:
+			_hide()
+		return
+	var s: Dictionary = steps[step_i()]
+	var where: String = s["scene"]
+	if where != "any" and where != scene_name:
+		if root.visible:
+			_hide()
+		return
+	var w = s["wait"]
+	var reading: bool = w is String and w == "next"
+	if shown != step_i():
+		shown = step_i()
+		title_l.text = s["title"]
+		body_l.text = s["text"]
+		step_l.text = "step %d of %d" % [step_i() + 1, steps.size()]
+		next_b.visible = reading
+		panel.reset_size()
+	root.visible = true
+	if reading and not get_tree().paused:
+		get_tree().paused = true
+	elif not reading and get_tree().paused:
+		get_tree().paused = false
+	# done yet?
+	if w is Callable and bool(w.call(scene)):
+		_advance()
+		return
+	if w is String and String(w).begins_with("scene:"):
+		pass                                   # advanced in on_scene_loaded
+	hi = _target_rect(s)
+	_place(hi)
+	root.queue_redraw()
+
+func scene_loaded(name: String) -> void:
+	# a "scene:" step is done as soon as that scene opens
+	if not active() or step_i() >= steps.size():
+		return
+	var w = steps[step_i()]["wait"]
+	if w is String and w == "scene:" + name:
+		_advance()
+
+func _input(event: InputEvent) -> void:
+	if not root.visible or not next_b.visible:
+		return
+	var go := false
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode in [KEY_SPACE, KEY_ENTER, KEY_KP_ENTER]:
+		go = true
+	elif event is InputEventJoypadButton and event.pressed and event.button_index == JOY_BUTTON_A:
+		go = true
+	if go:
+		get_viewport().set_input_as_handled()
+		_advance()
+
+# --- where to point --------------------------------------------------------------------
+
+func _target_rect(s: Dictionary) -> Rect2:
+	var tg = s.get("target", "")
+	if tg is Rect2:
+		return tg
+	if tg is Callable:
+		return tg.call(scene)
+	if String(tg) == "":
+		return Rect2()
+	var b := _find_button(get_tree().root, String(tg))
+	if b:
+		return b.get_global_rect()
+	return Rect2()
+
+func _find_button(n: Node, prefix: String) -> Button:
+	if n is Button and n.is_visible_in_tree() and (n as Button).text.begins_with(prefix) and n != next_b and n != skip_b:
+		return n
+	for c in n.get_children():
+		var r := _find_button(c, prefix)
+		if r:
+			return r
+	return null
+
+func _place(r: Rect2) -> void:
+	var ph := panel.size.y
+	var y := 20.0
+	if r.size != Vector2.ZERO and r.get_center().y < 150.0:
+		y = H - ph - 26.0
+	var x := W - PANEL_W - 8.0
+	if r.size != Vector2.ZERO and r.get_center().x > W * 0.55 and r.get_center().y < y + ph + 10.0 and r.end.y > y:
+		x = 8.0
+	panel.position = Vector2(x, y)
+
+func _draw_hi() -> void:
+	if hi.size == Vector2.ZERO:
+		return
+	var a := 0.8 + 0.2 * sin(t * 6.0)
+	var g := Color(0.88, 0.70, 0.24, a)
+	root.draw_rect(hi.grow(3.0 + 2.0 * sin(t * 6.0)), g, false, 2.0)
+	# a small arrow from the panel towards the target
+	var from := panel.position + panel.size * 0.5
+	var to := hi.get_center()
+	var dir := (to - from).normalized()
+	var tip := to - dir * (hi.size.length() * 0.5 + 6.0)
+	var base := tip - dir * 12.0
+	var side := Vector2(-dir.y, dir.x) * 5.0
+	root.draw_colored_polygon(PackedVector2Array([tip, base + side, base - side]), g)
+
+# --- helpers used by the script ----------------------------------------------------------
+
+static func _door(sc: Node, id: String) -> Rect2:
+	var cam: float = float(sc.get("cam")) if sc.get("cam") != null else 0.0
+	for d in sc.get_script().get_script_constant_map()["DOORS"]:
+		if d["id"] == id:
+			return Rect2(float(d["x"]) - cam - 42.0, 140.0, 84.0, 126.0)
+	return Rect2()
+
+func _moved(sc: Node, prop: String, dist: float) -> bool:
+	var p = sc.get(prop)
+	if p == null:
+		return false
+	if not memo.has("start"):
+		memo["start"] = p
+	if p is Vector2:
+		return (p as Vector2).distance_to(memo["start"]) > dist
+	return absf(float(p) - float(memo["start"])) > dist
+
+func _braked(sc: Node) -> bool:
+	var v: float = (sc.vel as Vector2).length()
+	memo["top"] = maxf(float(memo.get("top", 0.0)), v)
+	return memo["top"] > 0.6 and v < float(memo["top"]) * 0.35
+
+func _sold(_sc: Node) -> bool:
+	var s = GameState.ship
+	if not memo.has("mu"):
+		memo["mu"] = s.credits
+	return s.credits > float(memo["mu"]) + 1.0
+
+# --- the script --------------------------------------------------------------------------
+
+func _script() -> Array:
+	var TOP := Rect2(0, 0, 640, 16)
+	return [
+		# Personnel: making the crew
+		{"scene": "CrewCreate", "wait": "next", "title": "Welcome, Captain",
+		"text": "I'm Chief Ines Marlow, Port Control. On this first voyage I'll walk you through everything, one step at a time: what is happening, what we do next, and which button does it. Press Next (Space, Enter, or A on a controller) when you have read each card. You can skip me at any time."},
+		{"scene": "CrewCreate", "wait": "next", "title": "Your crew",
+		"text": "This is Personnel. The first card is you, the captain. The others are your officers: Navigation, Engineering, Science, Medicine and Communications. Each job wears its own uniform colour, so you can tell them apart on the deck."},
+		{"scene": "CrewCreate", "wait": "next", "title": "Faces and names", "target": "Random crew",
+		"text": "Click a portrait to change it, and type in the box to change a name. 'Random crew' rolls a whole new crew. Take your time — this is your crew for the whole game."},
+		{"scene": "CrewCreate", "wait": "scene:StarportDeck", "title": "Ready to start", "target": "LAUNCH CAREER",
+		"text": "When you are happy with your crew, press LAUNCH CAREER."},
+		# the spaceport deck
+		{"scene": "StarportDeck", "wait": "next", "title": "Earth Orbital Spaceport",
+		"text": "This deck is your home port, high above Earth. Everything you need is behind these doors, and nothing can attack you here. Let's look round."},
+		{"scene": "StarportDeck", "wait": "next", "title": "The status bar", "target": TOP,
+		"text": "Along the top: MU is your money. Fuel is in tonnes (t) — the engines burn it. Cargo is what you carry. Hull is your ship's health. Day counts time. And the wave: a flare wave is crossing the galaxy towards Sol. The count shows how many days are left."},
+		{"scene": "StarportDeck", "wait": func(sc): return _moved(sc, "px", 90.0), "title": "Walking",
+		"text": "Walk with A and D or the arrow keys (the left stick on a controller, or the touch pad on a tablet). Try it now: walk a few steps."},
+		{"scene": "StarportDeck", "wait": func(sc): return sc.open_door == "ops", "title": "Operations",
+		"target": func(sc): return _door(sc, "ops"),
+		"text": "Walk to OPERATIONS on the far left and press E (Y on a controller). You can also just click a door."},
+		{"scene": "StarportDeck", "wait": "next", "title": "Your orders",
+		"text": "Operations holds your orders, the Captain's Log and the bank. Read the briefing whenever you like: it explains why Earth is sending you out. You can also save here."},
+		{"scene": "StarportDeck", "wait": func(sc): return sc.open_door == "", "title": "Back to the deck", "target": "Back to the deck",
+		"text": "Press Esc (B on a controller) or 'Back to the deck' to close a room."},
+		{"scene": "StarportDeck", "wait": func(sc): return sc.open_door == "trade", "title": "Trade Depot",
+		"target": func(sc): return _door(sc, "trade"),
+		"text": "Now walk to the TRADE DEPOT and go in. This is where you buy fuel and sell what you bring home."},
+		{"scene": "StarportDeck", "wait": "next", "title": "Fuel", "target": "Fill tank",
+		"text": "'Fill tank' buys fuel. Your tank is full today, but after every trip come here first. Fuel costs MU per tonne. Every [?] button in the game shows you the sum behind a number — try one whenever you are curious."},
+		{"scene": "StarportDeck", "wait": "next", "title": "Selling",
+		"text": "When you come back with ore, you sell it here. Its price is tonnes × price per tonne × purity, so pure ore from a good site is worth far more."},
+		{"scene": "StarportDeck", "wait": func(sc): return sc.open_door == "yard", "title": "The yard",
+		"target": func(sc): return _door(sc, "yard"),
+		"text": "Close the depot (Esc) and visit the SHIP & TV YARD in the middle."},
+		{"scene": "StarportDeck", "wait": "next", "title": "Upgrades",
+		"text": "Here you fit parts to the ship and to your TV — the terrain vehicle you drive on planets. Tracks climb steep slopes, jets let it hop, pontoons float on liquid. You pay for them with ore money, and each one opens new worlds."},
+		{"scene": "StarportDeck", "wait": func(sc): return sc.open_door == "airlock", "title": "The airlock",
+		"target": func(sc): return _door(sc, "airlock"),
+		"text": "Close the yard and walk right to the AIRLOCK. Time for your first flight."},
+		{"scene": "StarportDeck", "wait": "scene:SpaceFlight", "title": "Launch", "target": "Launch into the Sol System",
+		"text": "Press 'Launch into the Sol System'."},
+		# flying in Sol
+		{"scene": "SpaceFlight", "wait": "next", "title": "The Sol system",
+		"text": "This is your ship, just above Earth. The planets are where they really are around the Sun, only scaled down. The Moon is the small world right next to Earth."},
+		{"scene": "SpaceFlight", "wait": func(sc): return (sc.vel as Vector2).length() > 0.5, "title": "Engines",
+		"text": "Push W or Up (or the stick) to fire the engine in that direction; A/D or Left/Right go sideways. The flame grows with the power you use, and the fuel number falls. Give it a push now."},
+		{"scene": "SpaceFlight", "wait": func(sc): return _braked(sc), "title": "Braking",
+		"text": "In space nothing slows you down — there is no air. Hold X (or Shift; X on a controller) to brake. Speed up a little, then brake."},
+		{"scene": "SpaceFlight", "wait": "next", "title": "Contacts",
+		"text": "Ships far away show as arrows at the edge of the screen with their distance. A red ring means a ship that is chasing you. Sol is safe while I'm with you — but later, keep an eye on those arrows."},
+		{"scene": "SpaceFlight", "wait": "scene:OrbitalScan", "title": "To the Moon",
+		"text": "Fly to the Moon. Slow down as you get close — when the label says 'E: enter orbit', press E (Y on a controller)."},
+		# orbit and landing
+		{"scene": "OrbitalScan", "wait": "next", "title": "In orbit",
+		"text": "From orbit your sensors measure the world: gravity, how far it is from the Sun, what kind of world it is. Each [?] opens the maths behind the number. The Moon's gravity is about one sixth of Earth's."},
+		{"scene": "OrbitalScan", "wait": func(sc): return sc.mode == "analyse", "title": "Analyse", "target": "ANALYSE",
+		"text": "Press ANALYSE to see what the ground and air are made of."},
+		{"scene": "OrbitalScan", "wait": func(sc): return sc.mode == "map", "title": "The map", "target": "MAP",
+		"text": "Now press MAP to see the whole surface laid out flat."},
+		{"scene": "OrbitalScan", "wait": func(sc): return _moved(sc, "site", 0.0001), "title": "Choose a landing site",
+		"text": "Click the map to choose where to land. Hover to read the ground: shorelines let you pump fuel, mountains hold richer ore but are steep, valleys hide buried ore. Seas and lava are no good. MINERALS shows where the ore is."},
+		{"scene": "OrbitalScan", "wait": func(sc): return sc.mode in ["entry", "descent"], "title": "Land", "target": "LAND",
+		"text": "Happy with the site? Press LAND."},
+		{"scene": "OrbitalScan", "wait": "scene:RoverSurface", "title": "Touch down gently",
+		"text": "Hold THRUST (Space, W, or A on a controller) to slow your fall, and turn with A/D to stay upright. Watch 'Down' on the left: land at a few metres a second. If the world has air, the COMPUTER can fly the entry for you."},
+		# on the surface
+		{"scene": "RoverSurface", "wait": "next", "title": "On the surface",
+		"text": "You've landed. This is your TV, the terrain vehicle. Gravity is weak here, so it bounces further and grips less than on Earth."},
+		{"scene": "RoverSurface", "wait": func(sc): return _moved(sc, "rp", 25.0), "title": "Driving",
+		"text": "W and S drive forwards and back, A and D steer. Space fires the jets for a hop. Drive about a bit."},
+		{"scene": "RoverSurface", "wait": func(sc): return float(sc.pulse_cd) > 0.0, "title": "Scanner pulse",
+		"text": "Press Q (or Tab; LB on a controller) to send a scanner pulse. Ore deposits glint as the ring passes over them."},
+		{"scene": "RoverSurface", "wait": func(sc): return float(sc.load_t) > 0.0, "title": "Mining",
+		"text": "Drive onto a glinting deposit and press E (Y) to mine it. The ore goes into the TV's bin — and makes it heavier."},
+		{"scene": "RoverSurface", "wait": "next", "title": "Tools",
+		"text": "R changes tool and F uses it: the stun bolt calms creatures, and later the seismic mortar finds buried ore and the net collects specimens."},
+		{"scene": "RoverSurface", "wait": "scene:OrbitalScan", "title": "Back to the lander",
+		"text": "Drive back to the lander and press E: the ore goes into the ship's hold. Then launch back to orbit."},
+		{"scene": "OrbitalScan", "wait": "scene:SpaceFlight", "title": "Leave orbit", "target": "LEAVE ORBIT",
+		"text": "Press LEAVE ORBIT to fly on."},
+		{"scene": "SpaceFlight", "wait": "scene:StarportDeck", "title": "Home to Earth",
+		"text": "Fly back to Earth and press E to dock at the spaceport."},
+		# selling and the loop
+		{"scene": "StarportDeck", "wait": func(sc): return _sold(sc), "title": "Sell your ore",
+		"target": func(sc): return _door(sc, "trade") if sc.open_door == "" else Rect2(),
+		"text": "Go into the TRADE DEPOT and sell your ore."},
+		{"scene": "StarportDeck", "wait": "next", "title": "That is the loop",
+		"text": "Well done! That is the heart of the game: survey a world, land, mine, bring it home, sell, and buy upgrades that open harder worlds. Next: meeting other ships."},
+		{"scene": "StarportDeck", "wait": "scene:SpaceFlight", "title": "Launch again", "tags": ["meet"],
+		"target": func(sc): return _door(sc, "airlock") if sc.open_door == "" else Rect2(),
+		"text": "Go to the AIRLOCK and launch."},
+		{"scene": "SpaceFlight", "wait": "scene:Encounter", "title": "A friendly ship", "tags": ["meet"],
+		"text": "A survey ship is waiting just above Earth — follow its arrow and fly into it to meet it."},
+		# meeting a ship
+		{"scene": "Encounter", "wait": func(sc): return bool(sc.scanned), "title": "Scan first", "target": "SCAN",
+		"text": "Press SCAN. The game waits while your sensors work, and then you see their hull, shields and weapons."},
+		{"scene": "Encounter", "wait": func(sc): return sc.talk != null or sc.outcome != "", "title": "Hail them", "target": "HAIL",
+		"text": "Press HAIL to call them. Wait for a reply. If nobody answers, they are raising their shields — that is the moment to think about leaving."},
+		{"scene": "Encounter", "wait": "next", "title": "Talking",
+		"text": "Choose what to say. Some races use words you only partly understand: your Communications officer fills in what they can, and you learn more each time you talk."},
+		{"scene": "Encounter", "wait": "next", "title": "If it ever comes to a fight",
+		"text": "W, A and D fly the ship. Space fires the laser, Q a missile, F raises shields, X brakes and P pauses. You never have to fight: you can always fly away instead."},
+		{"scene": "any", "wait": func(sc): return scene_name != "Encounter", "title": "Carry on",
+		"text": "Finish the conversation and leave when you are ready."},
+		{"scene": "any", "wait": "next", "title": "The stars are yours",
+		"text": "In flight, M (Start on a controller) opens the star map. Jumping to other stars costs fuel and days, and the wave keeps coming. That's everything, Captain — from here, you decide. Good luck!"},
+	]

@@ -240,6 +240,8 @@ func _arrive(to: String, days: float, msg: String) -> void:
 	if not st.flag("first_jump_done"):
 		st.set_flag("first_jump_done")
 		who = ""                             # the first jump is always quiet
+	if Guide.active():
+		who = ""                             # nothing hostile while the guide is on
 	if who != "" and not "--starmapdemo" in OS.get_cmdline_user_args():
 		# long-range sensors see them across the system: meet them, or steer clear
 		pending = {"contact": who, "contact_key": "%s@%d" % [to, int(st.day)]}

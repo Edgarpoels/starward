@@ -17,6 +17,7 @@ TelemetryExplain="*res://autoload/TelemetryExplain.gd"
 TouchPad="*res://autoload/TouchPad.gd"
 Sound="*res://autoload/Sound.gd"
 Pad="*res://autoload/Pad.gd"
+Guide="*res://autoload/Guide.gd"
 
 [display]
 

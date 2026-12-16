@@ -94,6 +94,12 @@ func _ready() -> void:
 		if a.begins_with("--") and a != "--title":
 			demo = true
 	_goto("StarportDeck" if demo else "Title")
+	for a in args:
+		if a.begins_with("--tutdemo="):   # open the guide at step N, in that step's scene
+			var n := int(a.substr(10))
+			GameState.story.flags["tut"] = n
+			var sc: String = Guide.steps[n]["scene"]
+			_goto("StarportDeck" if sc == "any" else sc)
 	if "--createdemo" in args:
 		_goto("CrewCreate")
 	if "--introdemo" in args:
@@ -236,6 +242,8 @@ func _goto(scene_name: String) -> void:
 		inst.size = STAGE_RECT.size
 	stage.add_child(inst)
 	current = inst
+	Guide.on_scene(inst, scene_name)
+	Guide.scene_loaded(scene_name)
 	comms.visible = false
 	if GameState.story and not scene_name in ["Title", "CrewCreate", "Intro"]:
 		var said: Array = GameState.story.comms_tick(GameState.ship)
