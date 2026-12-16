@@ -203,11 +203,18 @@ func _analyse_mode() -> void:
 		lines.append("Science L%d: surface shows %s" % [sci, ", ".join(ms) if ms.size() > 0 else "nothing to mine"])
 	else:
 		lines.append("Train your Science officer to read surface minerals from orbit.")
+	var buried: String = preload("res://src/scenes/SurfaceLife.gd").artefact_for(b, GameState.story.artefacts)
+	if buried != "" and not buried in GameState.story.artefacts and not (b.get("minerals", {}) as Dictionary).is_empty():
+		if sci >= 2 or s.scanner_class() >= 2:
+			lines.append("! ANOMALY: radar shows straight edges under the surface. Nature does not make right angles. Land and use the thermal pulse to find it.")
+		else:
+			lines.append("Radar: a faint echo that Science cannot read yet.")
 	var wts: Dictionary = b.get("minerals", {})
 	var tot := 0.0
 	for k in wts:
 		tot += float(wts[k])
-	lines.append("")
+	if not String(lines.back()).begins_with("!") and not String(lines.back()).begins_with("Radar"):
+		lines.append("")          # the radar line, when there is one, takes the place of the gap
 	lines.append("MINERAL DENSITY (gamma-ray and neutron spectrometer)")
 	if wts.is_empty():
 		lines.append("  no solid surface to read")

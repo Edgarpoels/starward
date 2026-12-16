@@ -68,20 +68,28 @@ func _init(body: Dictionary, seed_key: String, found: Array, world_area := Vecto
 			"a": rng.randf() * TAU, "scan": 0.0, "done": false, "t": rng.randf() * 5.0, "stun": 0.0})
 	# an artefact: Forebear ruins always hold one; Triton hides Earth's lost probe; others by chance
 	var arng := RandomNumberGenerator.new()
+	var pick := artefact_for(b, found, arng)
+	if pick != "" and not pick in found:
+		artefact = {"id": pick, "p": Vector2(arng.randf_range(0.12, 0.88) * area.x, arng.randf_range(0.12, 0.88) * area.y), "revealed": false, "taken": false}
+
+## Which artefact (if any) lies buried on this world. Also used from orbit, so a careful
+## sensor sweep can tell the crew that something regular is down there.
+static func artefact_for(b: Dictionary, found: Array, arng: RandomNumberGenerator = null) -> String:
+	if arng == null:
+		arng = RandomNumberGenerator.new()
 	arng.seed = hash(String(b["id"]) + "|artefact")
 	var pick := ""
 	if b["id"] == "triton":
 		pick = "first_probe"
 	elif String(b.get("ruin", "")) != "":
 		pick = "forebear_core" if not "forebear_core" in found else "star_disc"
-	elif arng.randf() < 0.22:
+	elif arng.randf() < 0.3:
 		var pool := []
 		for a in data()["artefacts"]:
 			if not a["id"] in ["first_probe", "forebear_core"]:
 				pool.append(a["id"])
 		pick = pool[arng.randi() % pool.size()]
-	if pick != "" and not pick in found:
-		artefact = {"id": pick, "p": Vector2(arng.randf_range(0.12, 0.88) * area.x, arng.randf_range(0.12, 0.88) * area.y), "revealed": false, "taken": false}
+	return pick
 
 func update(delta: float, rover: Vector2) -> Dictionary:
 	# returns {"hurt": float, "scanned": species id or "", "near": scan progress of the closest creature}
