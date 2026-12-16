@@ -16,14 +16,15 @@ const LASER_FULL_M := 120.0     # inside this the whole beam lands on the target
 const LASER_MAX_M := 480.0
 const PULSE_S := 0.5
 const LASER_CD := 1.0
-const FLEE_M := 1050.0
+const FLEE_M := 2900.0          # a peaceful meeting ends when you fly this far off (ships start about 2300 m apart)
 const MISSILE_ACC := 70.0       # m/s² steering push
 const PACE := 1.0
 const GRAPPLE_M := 70.0         # close enough to grapple and board
 const GRAPPLE_V := 20.0         # ... and moving together slower than this
 # Star Control-style arena (docs/star-control-research.md): it wraps round at the edges,
 # a world sits in the middle pulling you in, rocks drift through, the camera zooms to fit.
-const ARENA := 2400.0           # metres across; fly off one edge, come back on the other
+const ARENA := 4800.0           # metres across; fly off one edge, come back on the other
+var has_planet := true          # deep-space fights have no world: no gravity, nothing to hide behind
 const PLANET_R := 120.0         # metres
 const PLANET_G := 42.0          # m/s² at the planet's surface; falls off as 1/r²
 const TOP_SPEED := 190.0        # m/s; only a slingshot round the planet beats it
@@ -88,8 +89,8 @@ const RACE_LINES := {
 
 var c: Dictionary               # the contact we met
 var t := 0.0
-var me := {"p": Vector2(-330, 140), "v": Vector2(14, 0), "head": 0.0, "shield": 0.0, "up": false, "armed": false, "cd": 0.0}
-var them := {"p": Vector2(330, -120), "v": Vector2(-10, 4), "head": PI, "hull": 0.0, "shield": 0.0, "up": false, "cd": 1.5, "missiles": 0, "mcd": 4.0}
+var me := {"p": Vector2(-1100, 360), "v": Vector2(14, 0), "head": 0.0, "shield": 0.0, "up": false, "armed": false, "cd": 0.0}
+var them := {"p": Vector2(1100, -360), "v": Vector2(-10, 4), "head": PI, "hull": 0.0, "shield": 0.0, "up": false, "cd": 1.5, "missiles": 0, "mcd": 4.0}
 var trust := 50.0
 var hostile := false            # they are attacking
 var fired_first := ""           # "" / "me" / "them"
@@ -125,7 +126,7 @@ var auto_t := 0.0
 var silent := false             # a ship that will not answer: it closes in, then attacks
 var hail_in := -1.0             # seconds until their hail comes in
 var warned := false
-var zoom := 0.5                 # screen pixels per metre, eased to fit both ships
+var zoom := 0.15                 # screen pixels per metre, eased to fit both ships
 var planet_tex: Texture2D
 var planet_sp: Sprite2D
 var back: Control
@@ -178,14 +179,19 @@ func _ready() -> void:
 	var loc: String = String(GameState.ship.location)
 	var pp := "res://assets/map/%s.png" % loc
 	if not ResourceLoader.exists(pp):
+		# away from a charted world: half of these meetings are in open space, half near some nameless rock
 		var pick := ["mars", "moon", "ceres", "europa", "mercury"]
-		pp = "res://assets/map/%s.png" % pick[abs(hash(String(GameState.ship.star) + loc)) % pick.size()]
-	if ResourceLoader.exists(pp):
+		var hsh: int = abs(hash(String(GameState.ship.star) + loc + String(GameState.ctx.get("contact_key", ""))))
+		pp = "res://assets/map/%s.png" % pick[hsh % pick.size()]
+		has_planet = (hsh / 7) % 2 == 0
+	if GameState.ctx.has("planet"):
+		has_planet = bool(GameState.ctx["planet"])
+	if has_planet and ResourceLoader.exists(pp):
 		planet_tex = load(pp)
 		back = PlanetShade.make_back(self, _draw_back)
 		planet_sp = PlanetShade.sprite(self, planet_tex, pp.get_file().get_basename(), Vector2(-0.8, -0.55), GameState.galaxy.body(loc) if GameState.galaxy.has_method("body") and loc != "" else {})
 	rng.seed = hash(GameState.ctx.get("contact_key", "x"))
-	for i in 6:
+	for i in (8 if has_planet else 14):
 		var rp := Vector2(rng.randf_range(-1.0, 1.0), rng.randf_range(-1.0, 1.0)) * ARENA * 0.5
 		if rp.length() < PLANET_R * 2.0:
 			rp += Vector2(PLANET_R * 3.0, 0)
@@ -550,7 +556,7 @@ func _ally_step(delta: float) -> void:
 	want += (them["v"] if fighting else me["v"]) * 0.6
 	var dv: Vector2 = want - ally["v"]
 	ally["v"] += dv.limit_length(110.0 * delta) + _gravity(ally["p"]) * delta
-	if (ally["p"] as Vector2).length() < PLANET_R * 2.6:
+	if has_planet and (ally["p"] as Vector2).length() < PLANET_R * 2.6:
 		ally["v"] += (ally["p"] as Vector2).normalized() * 260.0 * delta      # keep clear of the world
 	ally["p"] = _wrap(ally["p"] + ally["v"] * delta)
 	ally["head"] = _turn_to(float(ally["head"]), to.angle(), deg_to_rad(200.0) * delta)
@@ -762,6 +768,8 @@ func _wrap(p: Vector2) -> Vector2:
 	return Vector2(wrapf(p.x, -ARENA * 0.5, ARENA * 0.5), wrapf(p.y, -ARENA * 0.5, ARENA * 0.5))
 
 func _gravity(p: Vector2) -> Vector2:
+	if not has_planet:
+		return Vector2.ZERO
 	var r := maxf(p.length(), PLANET_R)
 	return -p.normalized() * PLANET_G * PLANET_R * PLANET_R / (r * r)
 
@@ -776,7 +784,7 @@ func _bumps(delta: float) -> void:
 		var hit := ""
 		var n := Vector2.ZERO
 		var dmg := 0.0
-		if p.length() < PLANET_R + 18.0:
+		if has_planet and p.length() < PLANET_R + 18.0:
 			n = p.normalized()
 			who["p"] = n * (PLANET_R + 18.0)
 			hit = "the planet"
@@ -924,6 +932,7 @@ func _process(delta: float) -> void:
 	me["v"] += _gravity(me["p"]) * delta
 	var sp: float = me["v"].length()
 	var top: float = (TOP_SPEED + float(GameState.ship.combat_top_bonus())) * (1.0 + (float(POWER[power]["eng"]) - 1.0) * 0.5)
+	top += 170.0 * clampf((_rel(me["p"], them["p"]).length() - 700.0) / 600.0, 0.0, 1.0)      # the run-in: main engines until the ships are close
 	if sp > top:
 		me["v"] = (me["v"] as Vector2).limit_length(maxf(top, sp - (60.0 if thrusting else 20.0) * delta))
 	me["p"] = _wrap(me["p"] + me["v"] * delta)
@@ -1006,7 +1015,11 @@ func _their_ai(delta: float) -> void:
 	burn_t -= delta
 	var acc := float(c["accel"]) * ENEMY_K * (3.0 if burn_t > 0.0 else 1.0)
 	var top := float(c["top_speed"]) * ENEMY_K * (1.6 if burn_t > 0.0 else 1.0)
-	if (them["p"] as Vector2).length() < PLANET_R * 2.2:     # keep clear of the world
+	# far apart, both sides run in on main engines; the dogfight speeds apply once they are close
+	var far := clampf((r - 700.0) / 600.0, 0.0, 1.0)
+	top += 170.0 * far
+	acc += 40.0 * far
+	if has_planet and (them["p"] as Vector2).length() < PLANET_R * 2.2:     # keep clear of the world
 		them["v"] += (them["p"] as Vector2).normalized() * acc * 0.8 * delta
 	var want: Vector2
 	stun_t -= delta
@@ -1016,13 +1029,13 @@ func _their_ai(delta: float) -> void:
 		want = -to.normalized() * 60.0
 	elif hostile and bool(c["boarders"]):
 		# boarders match your speed and come alongside to grapple
-		want = to.normalized() * clampf((r - 40.0) * 0.5, -15.0, top) + me["v"]
+		want = to.normalized() * clampf((r - 40.0) * 0.5, -15.0, top) + me["v"] * (1.0 - far)
 	elif hostile:
 		# hold its favourite range and circle you
 		var side := to.normalized().orthogonal() * 18.0
-		want = to.normalized() * clampf((r - float(c["range_m"])) * 0.4, -12.0, 50.0) + side + me["v"] * 0.5
+		want = to.normalized() * clampf((r - float(c["range_m"])) * 0.4, -12.0, 50.0 + 170.0 * far) + side + me["v"] * 0.5
 	else:
-		want = to.normalized() * clampf((r - 300.0) * 0.2, -20.0, 20.0) + me["v"]
+		want = to.normalized() * clampf((r - 300.0) * 0.2, -20.0, 20.0 + 150.0 * far) + me["v"]
 	want = want.limit_length(top)
 	var dv: Vector2 = want - them["v"]
 	var w: Dictionary = c["weapon"]
@@ -1182,7 +1195,7 @@ func _draw() -> void:
 	# camera halfway between the ships (across the wrap), zoomed so both fit (Star Control style)
 	var gap := _rel(me["p"], them["p"])
 	var cam: Vector2 = _wrap(me["p"] + gap * 0.5)
-	var want := clampf(minf(VIEW.size.x / (absf(gap.x) + 320.0), VIEW.size.y / (absf(gap.y) + 240.0)), 0.14, 1.0)
+	var want := clampf(minf(VIEW.size.x / (absf(gap.x) + 320.0), VIEW.size.y / (absf(gap.y) + 240.0)), 0.07, 1.0)
 	zoom = lerpf(zoom, want, 0.08)
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	var bw := 1000.0
@@ -1196,8 +1209,11 @@ func _draw() -> void:
 	# the world in the middle, with a faint ring where its pull is strong
 	var pc := _w2s(Vector2.ZERO, cam)
 	var pr := PLANET_R * zoom
-	draw_arc(pc, pr * 2.2, 0, TAU, 64, Color(UI.PALE, 0.12), 1.0, true)
-	if planet_sp != null:
+	if has_planet:
+		draw_arc(pc, pr * 2.2, 0, TAU, 64, Color(UI.PALE, 0.12), 1.0, true)
+	if not has_planet:
+		pass
+	elif planet_sp != null:
 		PlanetShade.place(planet_sp, Rect2(pc - Vector2(pr, pr), Vector2(pr, pr) * 2.0))
 	elif planet_tex:
 		draw_texture_rect(planet_tex, Rect2(pc - Vector2(pr, pr), Vector2(pr, pr) * 2.0), false)

@@ -61,6 +61,7 @@ func _new() -> void:
 
 ## Straight into a ship battle, to learn the fighting before (or apart from) the career.
 ## Uses a throwaway ship: it never writes a save, so a career in slot 1 is untouched.
+var practice_planet := true      # a world in the middle of the arena, or open space
 var practice_ally := false       # fly with an allied escort ship
 var practice_hull := ""           # "" = the ship that suits the fight, or "scout" / "vanguard"
 const PRACTICE := [
@@ -90,21 +91,30 @@ func _practice() -> void:
 		lb.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		row.add_child(lb)
 		picker.add_child(row)
-	var hb := UI.button("", func(): pass, 150)
-	var hl := func(): hb.text = "SHIP: " + {"": "BEST FIT", "scout": "SCOUT", "vanguard": "VANGUARD"}[practice_hull]
+	var hb := UI.button("", func(): pass, 100)
+	var hl := func(): hb.text = "SHIP: " + {"": "BEST", "scout": "SCOUT", "vanguard": "CRUISER"}[practice_hull]
 	hb.pressed.connect(func():
 		practice_hull = {"": "scout", "scout": "vanguard", "vanguard": ""}[practice_hull]
 		hl.call())
 	hl.call()
 	var opts := HBoxContainer.new()
 	opts.add_child(hb)
-	var ab := UI.button("", func(): pass, 150)
-	var al := func(): ab.text = "ALLY ESCORT: " + ("ON" if practice_ally else "OFF")
+	var ab := UI.button("", func(): pass, 100)
+	var al := func(): ab.text = "ALLY: " + ("ON" if practice_ally else "OFF")
 	ab.pressed.connect(func():
 		practice_ally = not practice_ally
 		al.call())
 	al.call()
 	opts.add_child(ab)
+	var pb := UI.button("", func(): pass, 100)
+	var pl := func(): pb.text = "PLANET: " + ("ON" if practice_planet else "OFF")
+	pb.pressed.connect(func():
+		practice_planet = not practice_planet
+		pl.call())
+	pl.call()
+	opts.add_child(pb)
+	for bt in [hb, ab, pb]:
+		bt.add_theme_font_size_override("font_size", 8)
 	picker.add_child(opts)
 	picker.add_child(UI.label("Nothing is saved. Your career is not touched.", UI.PALE, 8))
 	add_child(picker)
@@ -134,7 +144,7 @@ func _fight(cid: String) -> void:
 	if practice_hull == "vanguard" or (practice_hull == "" and cid == "terran_late") or "--vanguard" in OS.get_cmdline_user_args():
 		s.buy_hull("vanguard")
 	s.credits = 3000.0
-	GameState.ctx = {"contact": cid, "practice": true}
+	GameState.ctx = {"contact": cid, "practice": true, "planet": practice_planet and not "--deep" in OS.get_cmdline_user_args()}
 	if practice_ally:
 		GameState.ctx["ally"] = "oort"
 	GameState.goto("Encounter")
