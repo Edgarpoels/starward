@@ -151,6 +151,10 @@ func _ready() -> void:
 			if a.begins_with("--at="):
 				GameState.ship.location = a.substr(5)
 		_goto("SpaceFlight")
+	if "--practicedemo" in OS.get_cmdline_user_args():   # the title's Battle Practice list, then a fight
+		_goto("Title")
+		current._practice()
+		get_tree().create_timer(1.5).timeout.connect(func(): current._fight("raiders"))
 	if "--fightdemo" in OS.get_cmdline_user_args():   # recorded encounter demo
 		var s = GameState.ship
 		s.credits = 30000.0

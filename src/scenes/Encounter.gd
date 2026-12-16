@@ -123,6 +123,8 @@ func _ready() -> void:
 	trust = float(c["trust"])
 	hostile = false
 	silent = not bool(c["talks"])
+	if GameState.ctx.get("practice", false):
+		_practice_start.call_deferred()
 	var s = GameState.ship
 	me["shield"] = s.shield_mj()
 	info = UI.label("", UI.CREAM, 7)
@@ -460,8 +462,18 @@ func _lose() -> void:
 	_say("Hull breached! Emergency beacon on...")
 	_keys()
 
+## Battle practice from the title screen: the other ship attacks at once, nothing is saved.
+func _practice_start() -> void:
+	_go_hostile()
+	_say("BATTLE PRACTICE: %s is attacking. Nothing here is saved, so try every key." % c["name"])
+	_keys()
+
 func _leave() -> void:
 	var s = GameState.ship
+	if GameState.ctx.get("practice", false):
+		GameState.ctx = {}
+		GameState.goto("Title")
+		return
 	if outcome == "lost":
 		s.rescue_tow()
 		s.hull = 20.0

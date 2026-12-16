@@ -16,6 +16,7 @@ func _ready() -> void:
 	var cont := UI.button("CONTINUE", _continue, 150)
 	cont.disabled = not GameState.has_save(1)
 	col.add_child(cont)
+	col.add_child(UI.button("BATTLE PRACTICE", _practice, 150))
 	var snd := HBoxContainer.new()
 	var mb := UI.button("", func(): pass, 72)
 	var sb := UI.button("", func(): pass, 72)
@@ -58,6 +59,46 @@ func _new() -> void:
 		picker.add_child(row)
 	add_child(picker)
 
+## Straight into a ship battle, to learn the fighting before (or apart from) the career.
+## Uses a throwaway ship: it never writes a save, so a career in slot 1 is untouched.
+const PRACTICE := [
+	["drone", "Target drone", "Does not shoot back much. Learn to steer and fire."],
+	["raiders", "Claim-jumper", "Shields and two missiles. A fair first fight."],
+	["vaurak_middle", "Toll cruiser", "Tough hull and strong shields."],
+	["pyre_middle", "Flare cutter", "Fast and fierce. It will not talk."],
+	["terran_late", "Union cruiser", "A long, hard fight. Use everything."],
+]
+
+func _practice() -> void:
+	if picker:
+		picker.queue_free()
+	picker = VBoxContainer.new()
+	picker.add_theme_constant_override("separation", 4)
+	picker.position = Vector2(320, 130)
+	picker.add_child(UI.label("Battle practice: choose an opponent", UI.GOLD, 11))
+	for p in PRACTICE:
+		var row := HBoxContainer.new()
+		var cid: String = p[0]
+		row.add_child(UI.button(String(p[1]).to_upper(), func(): _fight(cid), 110))
+		var lb := UI.label(String(p[2]), UI.CREAM, 8)
+		lb.custom_minimum_size = Vector2(190, 0)
+		lb.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		row.add_child(lb)
+		picker.add_child(row)
+	picker.add_child(UI.label("Nothing is saved. Your career is not touched.", UI.PALE, 8))
+	add_child(picker)
+
+func _fight(cid: String) -> void:
+	GameState.new_game()
+	GameState.set_difficulty("core")
+	var s = GameState.ship
+	s.credits = 30000.0
+	for m in ["laser_2", "missile_2", "deflector_2", "armour_2"]:
+		s.install(m)
+	s.credits = 3000.0
+	GameState.ctx = {"contact": cid, "practice": true}
+	GameState.goto("Encounter")
+
 func _start(id: String) -> void:
 	GameState.new_game()
 	GameState.set_difficulty(id)
@@ -82,6 +123,8 @@ func _draw() -> void:
 		draw_texture_rect(hero, Rect2(Vector2(-(w - size.x) * 0.5, (size.y - h) * 0.5) + drift, Vector2(w, h)), false)
 	# a dark band for the words
 	draw_rect(Rect2(0, 0, 300, size.y), Color(0, 0, 0, 0.55))
+	if picker and is_instance_valid(picker):      # the choices sit on a dark panel, clear of the ship
+		draw_rect(Rect2(310, 120, 322, 190), Color(0, 0, 0, 0.72))
 	draw_string(font, Vector2(24, 64), "PROJECT", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, UI.PALE)
 	draw_string(font, Vector2(22, 100), "STARWARD", HORIZONTAL_ALIGNMENT_LEFT, -1, 34, UI.GOLD)
 	draw_multiline_string(font, Vector2(24, 124), "The stars are flaring, one after another, in a wave that is coming this way. Find out why — and stop it.",

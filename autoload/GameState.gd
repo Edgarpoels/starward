@@ -93,7 +93,11 @@ func say(text: String) -> void:
 	toast.emit(text)
 
 func save_path(slot: int) -> String:
-	if "--autoplay" in OS.get_cmdline_user_args() or "--smoke" in OS.get_cmdline_user_args():
+	# any demo, test or recording flag (they all start with --) uses the test slot
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--"):
+			return "user://saves/test_slot_%d.json" % slot
+	if false:
 		return "user://saves/test_slot_%d.json" % slot      # tests never touch real saves
 	return "user://saves/slot_%d.json" % slot
 
