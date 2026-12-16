@@ -22,10 +22,16 @@ Fable built everything in `docs/next-features.md` overnight. All of it is commit
 - `-- --autoplay`: the story route only. It reached the Breakthrough ending on day 119 with 0 script errors.
 - `-- --autoplay --explore`: surveys every world, detours to faint stars, lands, catalogues creatures, mines, sells data, refines and builds. It reached the ending on day 132 with 0 script errors. It found all 9 creatures and 5 artefacts, and finished 9 of the 16 side quests.
 
+- Replays 4 and 5 ran after the fixes:
+  - The plain test pilot reached the ending on day 110 with 16,600 MU.
+  - The explorer reached it on day 131 with 78,000 MU, 0 script errors, 10 habitable worlds found, all 9 creatures, 5 artefacts and 11 of the 16 side quests.
+- The explorer ends rich (about 25,000 MU from survey data and about 30,000 MU from side quests). That money buys the top ship parts (class 5 costs 24,000–45,000 MU), so it was left as it is. Lower the quest rewards in `src/data/quests.json` if it feels too easy.
+
 ### Fixed because of the replays
 
 - Ore could spawn under the HUD, where the rover cannot drive.
 - A history scene did not pause the world behind it, so creatures could still bite.
+- No lava worlds were ever made. 30% of stars now have a scorched inner world.
 - Living worlds were often below 0 °C, so no world ever counted as habitable. Living worlds are now kept mild (4–28 °C).
 - Survey data paid too much: 54,000 MU in one run. The prices are lower now.
 

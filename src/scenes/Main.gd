@@ -143,6 +143,10 @@ func _ready() -> void:
 	if "--starmapdemo" in OS.get_cmdline_user_args():
 		GameState.story.day = 120.0
 		_goto("StarMap")
+	for arg in OS.get_cmdline_user_args():      # recorded history scene: --hist=<id>
+		if arg.begins_with("--hist="):
+			_goto("StarMap")
+			GameState.show_history.call_deferred(arg.substr(7))
 	if "--smoke" in OS.get_cmdline_user_args() or "--shots" in OS.get_cmdline_user_args():
 		_smoke.call_deferred()
 
