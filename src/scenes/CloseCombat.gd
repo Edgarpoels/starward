@@ -163,6 +163,10 @@ func _ready() -> void:
 		for a in OS.get_cmdline_user_args():
 			if a.begins_with("--view="):
 				v3.set_view(int(a.substr(7)))
+			elif a.begins_with("--zoom="):
+				v3.zoom = float(a.substr(7))
+			elif a.begins_with("--focus="):
+				v3.focus_room = a.substr(8)
 	_build_keys()
 
 func _load_sprites() -> void:

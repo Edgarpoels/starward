@@ -29,6 +29,7 @@ var yaw := 0.0
 var pitch_to := -58.0
 var yaw_to := 0.0
 var zoom := 1.0
+var focus_room := ""        # --focus=ROOM centres our camera on one room (for close shots)
 var dragging := false
 var drag_moved := 0.0
 var crew_spr := {}                # crew index -> Sprite3D
@@ -119,6 +120,9 @@ func _place_cams(delta: float) -> void:
 		var ship: Node3D = ships[side]
 		var cam: Camera3D = cams[side]
 		var c: Vector3 = ship.centre()
+		if side == 0 and focus_room != "" and cc.lay[0]["rooms"].has(focus_room):
+			var fr: Rect2i = cc.lay[0]["rooms"][focus_room]
+			c = Vector3((fr.position.x + fr.size.x * 0.5) * Ship3D.TILE, 0.0, (fr.position.y + fr.size.y * 0.5) * Ship3D.TILE)
 		var span: float = maxf(float(cc.lay[side]["W"]) * Ship3D.TILE + 8.0, float(cc.lay[side]["H"]) * Ship3D.TILE * rects[side].size.x / rects[side].size.y)
 		var dist: float = span * 0.5 / tan(deg_to_rad(cam.fov * 0.5)) / (rects[side].size.x / rects[side].size.y) * 1.05 / zoom
 		var yw := yaw if side == 0 else -yaw

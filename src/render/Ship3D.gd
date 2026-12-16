@@ -9,6 +9,7 @@ const TILE := 2.0
 const WALL_H := 1.25
 const ITEM_DIR := "res://art/3d/items/%s.glb"
 const SHIP_DIR := "res://art/3d/ships/%s_%s.glb"
+const ROOM_DIR := "res://art/3d/rooms/%s_%s.glb"
 const DIRS := [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]
 
 static var _cache := {}
@@ -70,8 +71,19 @@ func build(layout: Dictionary, deck_key: String, side: int) -> void:
 			if part == "roof":
 				roof = n
 				roof.visible = false
+	# painted rooms (art/3d/rooms/<deck>_<ROOM>.glb) replace the kit parts in that room
+	var painted := {}
+	if not flip:
+		for rn in L["rooms"]:
+			var pp: String = ROOM_DIR % [key, rn]
+			if ResourceLoader.exists(pp):
+				var pr: Node3D = (load(pp) as PackedScene).instantiate()
+				add_child(pr)
+				painted[rn] = true
 	# floors: plates in rooms, grating in corridors
 	for tl in L["walk"]:
+		if painted.has(L["walk"][tl]):
+			continue
 		_put("floor_grate" if L["walk"][tl] == "HALL" else "floor_plate", tile3(Vector2(tl)), 0.0)
 	# walls and doors on every edge between two different spaces
 	for tl in L["walk"]:
@@ -88,13 +100,13 @@ func build(layout: Dictionary, deck_key: String, side: int) -> void:
 				var pa := _put("door_panel", pos, rot)
 				var pb := _put("door_panel", pos, rot)
 				doors[_dk(tl, nb)] = [pa, pb, Vector3(0, 0, 1) if dv.x != 0 else Vector3(1, 0, 0), pos, 0.0]
-			else:
+			elif not painted.has(L["walk"][tl]) and not painted.has(other):
 				_put("wall_segment", pos, rot)
 	# furniture, room by room
 	var fit := fittings()
 	for rn in L["rooms"]:
 		var r: Rect2i = L["rooms"][rn]
-		for f in fit.get(rn, []):
+		for f in ([] if painted.has(rn) else fit.get(rn, [])):
 			var fx: float = f["at"][0]
 			var fy: float = f["at"][1]
 			var x := (r.position.x + (1.0 - fx if flip else fx) * r.size.x) * TILE
