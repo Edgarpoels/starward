@@ -442,6 +442,7 @@ func _fire_laser() -> void:
 	if me["cd"] > 0.0 or outcome != "":
 		return
 	coach_fired = true
+	st_shots += 1
 	if s.laser_mw() <= 0.0:
 		_say("No laser fitted — buy one at the Ship & TV Yard. For now: warp out (G) or HAIL.")
 		return
@@ -461,6 +462,8 @@ func _fire_laser() -> void:
 	if mj <= 0.0:
 		_say("Laser: out of range (%d m). Get closer." % int(r))
 		return
+	st_hits += 1
+	st_out += mj
 	_hit_them(mj, "Laser hit at %d m: %.1f MJ" % [int(r), mj])
 
 func _fire_missile() -> void:
@@ -500,6 +503,7 @@ func _hit_them(mj: float, text: String) -> void:
 
 func _hit_me(mj: float, text: String) -> void:
 	var s = GameState.ship
+	st_in += mj
 	var soak := 0.0
 	if me["up"]:
 		soak = minf(float(me["shield"]), mj)
@@ -611,6 +615,32 @@ func _win(mult: float = 1.0, how: String = "destroyed") -> void:
 	GameState.notify()
 	_keys()
 
+## Practice score card: what the player did, so they can try to beat it.
+var st_shots := 0
+var st_hits := 0
+var st_out := 0.0
+var st_in := 0.0
+var st_t0 := 0.0
+var st_end := -1.0
+
+func _score_lines() -> Array:
+	if st_end < 0.0:
+		st_end = t
+	var acc := 100.0 * st_hits / maxf(1.0, float(st_shots))
+	var tip := "Tip: closer shots carry more energy. Get inside the full-power range."
+	if acc < 50.0:
+		tip = "Tip: turn until your nose points at them before you fire."
+	elif st_in > st_out:
+		tip = "Tip: raise shields (F) before they fire, and keep moving sideways."
+	elif outcome == "won" and acc >= 75.0:
+		tip = "Sharp shooting. Try a harder opponent, or fly the other ship."
+	return [
+		"PRACTICE %s  in %d s" % ["WON" if outcome == "won" else ("LOST" if outcome == "lost" else "OVER"), int(st_end - st_t0)],
+		"Laser shots %d   hits %d   accuracy %d%%" % [st_shots, st_hits, int(acc)],
+		"Energy landed %d MJ   energy taken %d MJ" % [int(st_out), int(st_in)],
+		tip,
+	]
+
 func _lose() -> void:
 	outcome = "lost"
 	booms.append({"p": me["p"], "life": 1.6, "size": 70.0})
@@ -670,6 +700,7 @@ func _practice_start() -> void:
 	if String(c.get("id", "")) == "drone" and not autopilot:
 		coach = 0
 		coach_head = float(me["head"])
+	st_t0 = t
 	_go_hostile()
 	if not ally.is_empty():
 		_say("An allied %s is flying with you." % String(ally["name"]))
@@ -1244,6 +1275,13 @@ func _draw() -> void:
 		draw_rect(Rect2(wr.position + Vector2(20, 22), Vector2(180.0 * (1.0 - wait_t / WAIT_S), 4)), UI.LOGO)
 		draw_string(font, wr.position + Vector2(0, 34), "(the game waits)", HORIZONTAL_ALIGNMENT_CENTER, 220, 6, UI.PALE)
 	draw_string(font, Vector2(6, 12), "← → turn   ↑ thrust   ↓ reverse   X brake   Space fire   Q missile   F shields   R power   G warp   P pause", HORIZONTAL_ALIGNMENT_LEFT, 446, 7, Color(UI.PALE, 0.85))
+	if outcome != "" and GameState.ctx.get("practice", false) and cc == null:
+		var sr := Rect2(66, 60, 320, 62)
+		draw_rect(sr, Color(UI.INK, 0.9))
+		draw_rect(sr, UI.GOLD, false, 1.0)
+		var sl := _score_lines()
+		for i in sl.size():
+			draw_string(font, sr.position + Vector2(0, 14 + i * 13), String(sl[i]), HORIZONTAL_ALIGNMENT_CENTER, 320, 9 if i == 0 else 7, UI.GOLD if i == 0 else (UI.PALE if i == 3 else UI.CREAM))
 	if coach >= 0 and coach < COACH.size():
 		var cr := Rect2(30, 18, 392, 18)
 		draw_rect(cr, Color(UI.INK, 0.88))

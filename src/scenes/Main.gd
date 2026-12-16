@@ -166,6 +166,10 @@ func _ready() -> void:
 				pid = a.substr(10)
 		current.practice_ally = "--ally" in OS.get_cmdline_user_args()
 		get_tree().create_timer(1.5).timeout.connect(func(): current._fight(pid))
+		if "--score" in OS.get_cmdline_user_args():    # show the practice score card
+			get_tree().create_timer(3.5).timeout.connect(func():
+				current._fire_laser()
+				current._hit_them(9999.0, "Test hit"))
 		if "--sys" in OS.get_cmdline_user_args():      # show system damage and repair
 			get_tree().create_timer(2.6).timeout.connect(func():
 				for i in 6:
