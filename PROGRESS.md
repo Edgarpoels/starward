@@ -95,7 +95,13 @@ Godot: `E:\Tools\Godot\Godot_v4.3-stable_win64.exe` (console build alongside for
       tentacles, Pyre armour), used in the close fight
 - [x] Review sheets: `docs/roster-ships.png` (every ship) and `docs/roster-crew.png` (every character),
       made by `tools/make_roster_sheet.py`
-- Web game data is about 150 MB; worth shrinking before putting it online
+- [x] **Live on the web (16 Dec):** https://starward.despinanicolaou1989.workers.dev, its own site on the DNEP
+      Cloudflare account. Big pictures now import as lossy WebP (quality 0.85), so the web data dropped from 156 MB to 41 MB.
+      Cloudflare's 25 MiB file cap: `tools/web/make_site.py` cuts index.pck / index.wasm into parts and
+      `tools/web/site/worker.js` joins them. Publish: web export → `python tools/web/make_site.py` →
+      `npx wrangler deploy` from `tools/web/site` (never from the DNEP folder)
+- [x] Symbol fonts: the web build has no system fonts, so arrows, subscripts and ticks showed as boxes.
+      Noto Sans Symbols 2 and DejaVu Sans Mono (free, from Blender) are added as fallbacks in GameState
 
 ## Milestone 2 — next
 Galaxy map (Orion Spur, Perseus, Sagittarius, Core), charged FTL jumps, wormholes,

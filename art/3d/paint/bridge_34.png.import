@@ -15,9 +15,9 @@ dest_files=["res://.godot/imported/bridge_34.png-229e90e5f8c3b6df1f15a2818a12a6d
 
 [params]
 
-compress/mode=0
+compress/mode=1
 compress/high_quality=false
-compress/lossy_quality=0.7
+compress/lossy_quality=0.85
 compress/hdr_compression=1
 compress/normal_map=0
 compress/channel_pack=0

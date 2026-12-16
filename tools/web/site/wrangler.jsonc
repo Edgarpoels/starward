@@ -1,0 +1,10 @@
+// Project Starward web version: its own site on the DNEP Cloudflare account (not part of the DNEP app).
+// Publish: python tools/web/make_site.py, then `npx wrangler deploy` from THIS folder (never from the DNEP folder).
+{
+  "name": "starward",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "assets": { "directory": "../../../../Starward-builds/site-public", "binding": "ASSETS" }
+}

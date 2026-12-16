@@ -15,9 +15,9 @@ dest_files=["res://.godot/imported/ship-S-painted-34.png-653698e2dc7b9485deff4d6
 
 [params]
 
-compress/mode=0
+compress/mode=1
 compress/high_quality=false
-compress/lossy_quality=0.7
+compress/lossy_quality=0.85
 compress/hdr_compression=1
 compress/normal_map=0
 compress/channel_pack=0

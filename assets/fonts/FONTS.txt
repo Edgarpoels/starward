@@ -1,0 +1,5 @@
+Backup fonts for symbols the built-in font lacks (arrows, subscripts, shapes, ticks).
+Copied from Blender 5.3.1's bundled fonts.
+- NotoSansSymbols2-Regular.woff2: Noto, SIL Open Font License 1.1 (free to bundle).
+- DejaVuSansMono.woff2: DejaVu fonts licence (Bitstream Vera based, free to bundle).
+Set as fallbacks of the default font in autoload/GameState.gd.

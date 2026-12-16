@@ -16,7 +16,21 @@ var story
 var ctx: Dictionary = {}   # hand-over between scenes (landing site, flight position...)
 
 func _init() -> void:
+	_add_symbol_fonts()
 	new_game()
+
+# The built-in font has no arrows, subscripts, stars or ticks. On the desktop the system
+# fills them in, but in the web build they show as boxes, so bundle two free fonts as backups.
+func _add_symbol_fonts() -> void:
+	var base: Font = ThemeDB.fallback_font
+	if base == null:
+		return
+	var extra: Array[Font] = []
+	for path in ["res://assets/fonts/NotoSansSymbols2-Regular.woff2", "res://assets/fonts/DejaVuSansMono.woff2"]:
+		var f = load(path)
+		if f is Font:
+			extra.append(f)
+	base.fallbacks = extra
 
 func new_game(p_seed: int = 1991) -> void:
 	ship = ShipStateScript.new()

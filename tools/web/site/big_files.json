@@ -1,0 +1,12 @@
+{
+ "/index.pck": {
+  "parts": 2,
+  "size": 40961968,
+  "type": "application/octet-stream"
+ },
+ "/index.wasm": {
+  "parts": 2,
+  "size": 35376909,
+  "type": "application/wasm"
+ }
+}
