@@ -8,6 +8,7 @@ const StoryScript = preload("res://src/sim/StoryState.gd")
 signal changed
 signal goto_requested(scene_name: String)
 signal toast(text: String)
+signal history_requested(id: String)
 
 var ship
 var galaxy
@@ -32,6 +33,13 @@ func goto(scene_name: String) -> void:
 
 func notify() -> void:
 	changed.emit()
+
+func show_history(id: String) -> void:
+	if id == "":
+		return
+	if not id in story.history_seen:
+		story.history_seen.append(id)
+	history_requested.emit(id)
 
 func say(text: String) -> void:
 	toast.emit(text)

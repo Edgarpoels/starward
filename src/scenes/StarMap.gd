@@ -287,6 +287,9 @@ var _fit_region := ""
 var _fit_o := Vector2.ZERO
 var _fit_s := 8.6
 
+func _visited(id: String) -> bool:
+	return GameState.ship.survey.has("%s_0" % id)
+
 func _fit() -> void:
 	# zoom the chart so the region's stars fill the map
 	if _fit_region == region:
@@ -378,10 +381,14 @@ func _draw() -> void:
 			if flaring:
 				var pulse := 0.5 + 0.5 * sin(t * 4.0 + p.x)
 				draw_circle(p, 8.0 + pulse * 4.0, Color(1.0, 0.3, 0.1, 0.25))
-			draw_circle(p, 6.0, Color(col, 0.25))
-			draw_circle(p, 3.2 if ty[0] in ["O", "B", "A"] else 2.6, col)
-		draw_arc(p, 5.5, 0, TAU, 16, Color(CK.colour(stt.get("owner", "terran")), 0.7), 1.0)
-		draw_string(font, p + Vector2(7, -3), stt["name"], HORIZONTAL_ALIGNMENT_LEFT, -1, 7, UI.CREAM if id != sel else UI.GOLD)
+			var sm := 0.65 if stt.get("minor", false) else 1.0
+			draw_circle(p, 6.0 * sm, Color(col, 0.25))
+			draw_circle(p, (3.2 if ty[0] in ["O", "B", "A"] else 2.6) * sm, col)
+		if not stt.get("minor", false):
+			draw_arc(p, 5.5, 0, TAU, 16, Color(CK.colour(stt.get("owner", "terran")), 0.7), 1.0)
+		var minor: bool = stt.get("minor", false)
+		if not minor or id == sel or id == here or _visited(id):
+			draw_string(font, p + Vector2(7, -3), stt["name"], HORIZONTAL_ALIGNMENT_LEFT, -1, 7 if not minor else 6, (UI.CREAM if not minor else UI.PALE) if id != sel else UI.GOLD)
 		if id in st.flares_scanned:
 			draw_string(font, p + Vector2(7, 6), "scanned", HORIZONTAL_ALIGNMENT_LEFT, -1, 6, UI.LOGO)
 		if id == sel:

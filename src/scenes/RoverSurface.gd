@@ -5,6 +5,7 @@ extends Control
 
 const PlanetArt = preload("res://src/render/PlanetArt.gd")
 const SurfaceEvents = preload("res://src/scenes/SurfaceEvents.gd")
+const SurfaceLife = preload("res://src/scenes/SurfaceLife.gd")
 const UI = preload("res://src/scenes/ui_kit.gd")
 const ART = preload("res://src/render/PixelArtGen.gd")
 const PE = preload("res://src/sim/PhysicsEconomy.gd")
@@ -40,6 +41,9 @@ var find_pos := Vector2(-999, -999)     # Forebear ruin or living colony, if thi
 var find_kind := ""
 var find_done := false
 var ev: SurfaceEvents
+var life: SurfaceLife
+var storm_t := 0.0
+var storm_noted := false
 
 func _ready() -> void:
 	b = GameState.galaxy.body(GameState.ship.location)
@@ -59,8 +63,18 @@ func _ready() -> void:
 	gt.gradient = gr
 	glow_tex = gt
 	deposits = GameState.galaxy.site_deposits(b["id"], site, 640.0, 334.0)
-	GameState.ship.survey_mark(b["id"], "land")
+	if GameState.ship.survey_mark(b["id"], "land"):
+		GameState.story.note("land_" + String(b["id"]))
+		GameState.story.note("land_" + String(b.get("world", "")))
 	ev = SurfaceEvents.new(b, "%s|%d|%d" % [b["id"], int(site.x * 1000.0), int(site.y * 1000.0)])
+	life = SurfaceLife.new(b, "%s|%d|%d" % [b["id"], int(site.x * 1000.0), int(site.y * 1000.0)], GameState.story.artefacts)
+	if not life.critters.is_empty():
+		GameState.say("Life scanner: %d creatures moving nearby. Drive close to scan them." % life.critters.size())
+	if "--roverdemo" in OS.get_cmdline_user_args():
+		ev.quake_cd = minf(ev.quake_cd, 3.0)
+		ev.target = 0.9
+		for v in ev.vents:
+			v["cd"] = 1.0
 	if b.has("ruin"):
 		find_kind = "ruin"
 	elif b.get("life", false):
@@ -73,7 +87,7 @@ func _ready() -> void:
 			find_pos.x = 560.0 if find_pos.x > lander_pos.x else 90.0
 		GameState.say("Sensors: %s on the surface!" % ("regular structures — ruins?" if find_kind == "ruin" else "movement and warmth — something alive?"))
 	hud = UI.label("", UI.CREAM, 9)
-	hud.position = Vector2(14, 304)
+	hud.position = Vector2(14, 295)
 	add_child(hud)
 	var helps := UI.row([
 		UI.help(func(): TelemetryExplain.show_card("scanner", {"r": nearest_r})),
@@ -148,6 +162,21 @@ func _process(delta: float) -> void:
 		s.damage(float(wx["hurt"]))
 	if String(wx["say"]) != "":
 		GameState.say(wx["say"])
+	if float(wx.get("quake", 0.0)) > 0.0:
+		GameState.story.note("quake")
+		if float(wx["quake"]) >= 5.0:
+			GameState.story.note("quake5")
+	if ev.level > 0.6:
+		storm_t += delta
+		if storm_t > 8.0 and not storm_noted:
+			storm_noted = true
+			GameState.story.note("storm_drive")
+			GameState.say("You drove through the storm. The Weather Office will want this data.")
+	var lr: Dictionary = life.update(delta, tv)
+	if float(lr["hurt"]) > 0.0:
+		s.damage(float(lr["hurt"]))
+	if String(lr["scanned"]) != "":
+		_catalogue(String(lr["scanned"]))
 	if wx["stop_mining"] and mining >= 0:
 		mining = -1
 		mine_t = 0.0
@@ -165,6 +194,8 @@ func _process(delta: float) -> void:
 			if not d["revealed"] and tv.distance_to(d["pos"]) <= pulse_r and pulse_r <= _scan_range() \
 					and (not d.get("buried", false) or s.deep_scan()):
 				d["revealed"] = true
+		if pulse_r <= _scan_range() and life.reveal(tv, pulse_r):
+			GameState.say("The pulse finds something regular and very old under the dust. An artefact?")
 		if pulse_r > _scan_range():
 			pulse_r = -1.0
 	if mining >= 0:
@@ -225,6 +256,9 @@ func _interact() -> void:
 	if tv.distance_to(lander_pos) < 22.0:
 		_launch_dialog()
 		return
+	if life.artefact_near(tv):
+		_take_artefact()
+		return
 	if find_kind != "" and not find_done and tv.distance_to(find_pos) < 26.0:
 		_find()
 		return
@@ -245,6 +279,36 @@ func _interact() -> void:
 			return
 	GameState.say("Test dig: only bare rock here. Scan first (Space).")
 
+func _catalogue(sp: String) -> void:
+	var st = GameState.story
+	var f: Dictionary = SurfaceLife.species(sp)
+	var s = GameState.ship
+	if sp in st.bestiary:
+		GameState.say("%s scanned again: already in the bestiary." % f["name"])
+		return
+	st.bestiary.append(sp)
+	st.note("fauna")
+	s.xp_for("Medicine", 25.0)
+	s.xp_for("Science", 15.0)
+	s.credits += 400.0
+	GameState.say("New species: %s (%s)! Bestiary %d of 9. +400 MU from the Zoological Society." % [f["name"], f["diet"], st.bestiary.size()])
+
+func _take_artefact() -> void:
+	var st = GameState.story
+	var s = GameState.ship
+	var a: Dictionary = SurfaceLife.artefact_info(life.artefact["id"])
+	life.artefact["taken"] = true
+	if a["id"] in st.artefacts:
+		return
+	st.artefacts.append(a["id"])
+	st.note("artefact")
+	s.credits += float(a.get("mu", 0))
+	s.xp_for("Science", 40.0)
+	if a.has("lex") and st.lexicon.has(String(a["race"])):
+		st.learn(String(a["race"]), float(a["lex"]))
+	GameState.say("Artefact found: %s. %s" % [a["name"], a["text"]])
+	GameState.show_history(String(a.get("history", "")))
+
 func _finish_mine() -> void:
 	var s = GameState.ship
 	var d: Dictionary = deposits[mining]
@@ -255,6 +319,7 @@ func _finish_mine() -> void:
 	else:
 		var pur := " at %d%% purity" % int(float(d["purity"]) * 100.0) if s.skill("Science") >= 2 else " (train Science to read purity)"
 		GameState.say("Mined %.1f t of %s (%s)%s" % [got, md["name"], md["formula"], pur])
+		GameState.story.note("mined_" + String(d["id"]), got)
 		d["tonnes"] = float(d["tonnes"]) - got
 		if float(d["tonnes"]) <= 0.05:
 			deposits.remove_at(mining)
@@ -353,6 +418,7 @@ func _draw() -> void:
 	if mining >= 0:
 		draw_rect(Rect2(tv + Vector2(-14, -18), Vector2(28, 3)), Color(UI.INK, 0.7))
 		draw_rect(Rect2(tv + Vector2(-14, -18), Vector2(28 * clampf(mine_t / 1.2, 0, 1), 3)), UI.GOLD)
+	life.draw(self, font)
 	ev.draw(self)
 	_draw_scanner_panel(font)
 	UI.strip().draw(get_canvas_item(), Rect2(0, 290, 640, 44))

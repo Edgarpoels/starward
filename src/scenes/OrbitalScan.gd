@@ -130,7 +130,13 @@ func _scan_mode() -> void:
 	mode = "scan"
 	page = "scan"
 	_clear_ui()
-	GameState.ship.survey_mark(b["id"], "scan")
+	if GameState.ship.survey_mark(b["id"], "scan"):
+		var st = GameState.story
+		st.note("scan_" + String(b.get("world", b["id"])))
+		var star_id := String(b.get("star", "sol"))
+		if GameState.galaxy.chart.star(star_id).get("minor", false) and not st.counts.has("ms_" + star_id):
+			st.note("ms_" + star_id)
+			st.note("minor_star")
 	var atm: Dictionary = b["atmosphere"]
 	var lines := [
 		"ORBITAL SURVEY — %s" % String(b["name"]).to_upper(),

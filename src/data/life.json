@@ -1,0 +1,71 @@
+{
+  "fauna": [
+    {"id": "shellgrazer", "name": "Teal shellgrazer", "cell": 0, "worlds": ["garden", "super_earth"], "diet": "plant-eater", "trophic": 2, "danger": 0, "move": "wander", "size": 30,
+     "fact": "Six legs spread its weight in high gravity. Its shell is calcium carbonate, like a snail's, built from minerals in the water it drinks."},
+    {"id": "skyray", "name": "Violet skyray", "cell": 1, "worlds": ["garden", "hazy"], "diet": "filter-feeder", "trophic": 2, "danger": 0, "move": "glide", "size": 34,
+     "fact": "Thick air plus low gravity makes flying easy: on Titan a person could fly by flapping wings strapped to their arms. Lift ∝ air density."},
+    {"id": "ambercrab", "name": "Amber rock crab", "cell": 2, "worlds": ["desert", "super_earth", "garden", "carbon"], "diet": "scavenger", "trophic": 3, "danger": 1, "move": "flee", "size": 26,
+     "fact": "An extremophile: it seals itself in its plates through cold nights and lives on minerals scraped from rock, like Earth's chemosynthetic microbes."},
+    {"id": "glowjelly", "name": "Glow jelly", "cell": 3, "worlds": ["hazy", "garden", "hycean"], "diet": "drifter", "trophic": 1, "danger": 0, "move": "drift", "size": 28,
+     "fact": "It floats on a bag of hydrogen, lighter than the air around it (Archimedes: upthrust = weight of air pushed aside). The glow is bioluminescence."},
+    {"id": "iceworm", "name": "Pale ice worm", "cell": 4, "worlds": ["ice_shell", "geyser"], "diet": "microbe-grazer", "trophic": 2, "danger": 0, "move": "wander", "size": 40,
+     "fact": "It lives in the cracks near the geysers, where salty water from the ocean below brings heat and chemicals up through the ice."},
+    {"id": "spikeball", "name": "Ember spikeball", "cell": 5, "worlds": ["volcanic", "lava", "desert"], "diet": "predator", "trophic": 3, "danger": 2, "move": "chase", "size": 24,
+     "fact": "A heat-lover (thermophile). Its proteins are folded tightly so they do not fall apart above 100 °C, like microbes in Earth's hot springs."},
+    {"id": "tendrilstalk", "name": "Tendril stalk", "cell": 6, "worlds": ["garden", "hycean", "ice_shell"], "diet": "trapper", "trophic": 3, "danger": 1, "move": "still", "size": 30,
+     "fact": "Half plant, half animal: it makes sugar from light by photosynthesis and also catches small drifters with its tentacles."},
+    {"id": "dunerunner", "name": "Sand dunerunner", "cell": 7, "worlds": ["desert", "super_earth", "garden"], "diet": "predator", "trophic": 3, "danger": 1, "move": "flee", "size": 30,
+     "fact": "Its long tail balances it at speed. Top predators are rare: only about 10% of the energy passes up each step of a food chain."},
+    {"id": "tuskback", "name": "Shaggy tuskback", "cell": 8, "worlds": ["garden", "super_earth"], "diet": "plant-eater", "trophic": 2, "danger": 2, "move": "chase", "size": 44,
+     "fact": "Big and round to stay warm: a large body has less surface area for its volume, so it loses heat more slowly (area ∝ r², volume ∝ r³)."}
+  ],
+  "artefacts": [
+    {"id": "star_disc", "name": "Forebear star disc", "cell": 0, "race": "forebears", "history": "forebears_rise", "mu": 1500,
+     "text": "A bronze-coloured disc engraved with 12 stars and lines between them: a map, with distances marked in a base-12 number system."},
+    {"id": "krell_chime", "name": "Krellid hive chime", "cell": 1, "race": "krellid", "history": "hive_song", "lex": 0.12, "mu": 600,
+     "text": "A crystal that rings when touched. Krellid speech is partly sound: hearing it helps you understand their words."},
+    {"id": "sylvari_seed", "name": "Sylvari seed vault", "cell": 2, "race": "sylvari", "history": "green_exodus", "lex": 0.12, "mu": 800,
+     "text": "A sealed pod holding seeds from a hundred worlds, kept at −18 °C, like Earth's Svalbard seed vault."},
+    {"id": "vaurak_blade", "name": "Vaurak oath blade", "cell": 3, "race": "vaurak", "history": "clan_wars", "lex": 0.12, "mu": 900,
+     "text": "A blade of folded meteoric iron, its nickel bands showing the crystal pattern only found in metal that cooled slowly in space."},
+    {"id": "aethel_lens", "name": "Aethel star lens", "cell": 4, "race": "aethel", "history": "watchers", "lex": 0.12, "mu": 1200,
+     "text": "A perfect glass lens. Its focal length is etched on the rim: 1 ÷ f = 1 ÷ u + 1 ÷ v."},
+    {"id": "oort_beacon", "name": "Oort drift beacon", "cell": 5, "race": "oort", "history": "long_drift", "lex": 0.12, "mu": 700,
+     "text": "A radio beacon still ticking every 1.337 seconds, powered by a speck of plutonium-238 with a half-life of 88 years."},
+    {"id": "pyre_shard", "name": "Pyre hull shard", "cell": 6, "race": "pyre", "history": "first_fire", "lex": 0.08, "mu": 1000,
+     "text": "A shard of Pyre hull that rings at one note when struck. Every Pyre ship may share that note."},
+    {"id": "forebear_core", "name": "Forebear power core", "cell": 7, "race": "forebears", "history": "kindling_built", "mu": 3000,
+     "text": "A fist-sized sphere, warm to the touch. Inside, a sample of hot plasma held by magnetic fields: the same trick as a fusion reactor."},
+    {"id": "first_probe", "name": "Earth's lost probe", "cell": 8, "race": "terran", "history": "the_probe", "mu": 2500,
+     "text": "A battered probe launched from Earth centuries ago, still carrying its golden record of sounds and pictures from home."}
+  ],
+  "history": {
+    "forebears_rise": {"title": "The Forebears", "slides": [
+      ["hist_forebears", "Two million years ago, the Forebears spread through the Core. They learned to steer the life of stars."],
+      ["hist_forebears", "When a star grew old and dim, they fed it fresh fuel and set it burning bright again."]]},
+    "kindling_built": {"title": "The Kindling", "slides": [
+      ["hist_kindling", "Round the black hole at the Core they built the Kindling: a ring of machines that could reach any star."],
+      ["hist_kindling", "One aimed pulse could rekindle a dying sun across thousands of light years."]]},
+    "first_fire": {"title": "The first fire", "slides": [
+      ["hist_pyre", "The Pyre were the Kindling's keepers: crews bred to guard it long after the Forebears had gone."],
+      ["hist_pyre", "They still guard it. They no longer remember why."]]},
+    "clan_wars": {"title": "The Clan Wars", "slides": [
+      ["hist_clans", "The Vaurak clans fought for a thousand years over the iron worlds of Scutum."],
+      ["hist_clans", "Peace came only when they agreed on tolls: every gate a clan, every clan a price."]]},
+    "green_exodus": {"title": "The Green Exodus", "slides": [
+      ["hist_sylvari", "When their home star swelled into a red giant, the Sylvari carried their forests to new worlds."],
+      ["hist_sylvari", "They took seeds, not cities. A forest, they say, is a city that grows itself."]]},
+    "hive_song": {"title": "The Hive Song", "slides": [
+      ["hist_krellid", "Krellid hives talk in song. A whole hive can sing one thought together."],
+      ["hist_krellid", "Their oldest song is a warning about fire that walks from star to star."]]},
+    "watchers": {"title": "The Watchers", "slides": [
+      ["hist_aethel", "The Aethel built observatories on the quietest worlds of Perseus and watched the sky for a million years."],
+      ["hist_aethel", "They saw the first flare at the Core. They have been counting ever since."]]},
+    "long_drift": {"title": "The Long Drift", "slides": [
+      ["hist_oort", "The Oort live in comet camps, drifting between the stars on journeys that take centuries."],
+      ["hist_oort", "Their beacons tick like clocks, so that no family is ever lost in the dark."]]},
+    "the_probe": {"title": "Messages from home", "slides": [
+      ["hist_probe", "Centuries ago, Earth sent probes out with records of music, voices and maps of home."],
+      ["hist_probe", "One of them reached the stars at last. Now it is coming home with you."]]}
+  }
+}

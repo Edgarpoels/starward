@@ -27,6 +27,9 @@ var card_body: Label
 var toast_label: Label
 var toast_time := 0.0
 var current: Node
+var comms: PanelContainer
+var comms_btn: Button
+var history: Control
 
 func _ready() -> void:
 	theme = UI.make_theme()
@@ -45,6 +48,8 @@ func _ready() -> void:
 	add_child(hud)
 	hud_label = UI.label("", UI.GOLD, 10)
 	hud_label.position = Vector2(12, 1)
+	hud_label.size = Vector2(556, 14)
+	hud_label.clip_text = true
 	hud.add_child(hud_label)
 	var foot := ColorRect.new()
 	foot.color = UI.GREEN
@@ -54,6 +59,22 @@ func _ready() -> void:
 	var credit := UI.label("PROJECT STARWARD  ·  Made by DNEP Education", UI.PALE, 7)
 	credit.position = Vector2(6, -1)
 	foot.add_child(credit)
+	comms_btn = UI.button("COMMS", func(): _toggle_comms(), 64)
+	comms_btn.position = Vector2(572, 0)
+	comms_btn.add_theme_font_size_override("font_size", 8)
+	comms_btn.flat = true
+	comms_btn.add_theme_color_override("font_color", UI.LOGO)
+	comms_btn.add_theme_color_override("font_hover_color", UI.GOLD)
+	for st_name in ["normal", "hover", "pressed", "focus"]:
+		comms_btn.add_theme_stylebox_override(st_name, StyleBoxEmpty.new())
+	comms_btn.custom_minimum_size = Vector2(64, 16)
+	comms_btn.size = Vector2(64, 16)
+	hud.add_child(comms_btn)
+	history = load("res://src/scenes/HistoryOverlay.gd").new()
+	add_child(history)
+	comms = load("res://src/scenes/CommsPanel.gd").new()
+	add_child(comms)
+	GameState.history_requested.connect(func(id): comms.visible = false; history.play(id))
 	_build_card()
 	toast_label = UI.label("", UI.PAPER, 10)
 	toast_label.position = Vector2(0, 300)
@@ -83,6 +104,9 @@ func _ready() -> void:
 		add_child(bot)
 	if "--roverdemo" in OS.get_cmdline_user_args():
 		GameState.ship.location = "moon"
+		for arg in OS.get_cmdline_user_args():
+			if arg.begins_with("--body="):
+				GameState.ship.location = arg.substr(7)
 		GameState.ctx = {"site": Vector2(0.42, 0.08)}
 		_goto("RoverSurface")
 	if "--surfdemo" in OS.get_cmdline_user_args():   # recorded orbit + landing + rover demo
@@ -162,6 +186,19 @@ func _process(delta: float) -> void:
 			toast_label.text = ""
 	if card.visible and Input.is_key_pressed(KEY_ESCAPE):
 		card.visible = false
+	if comms.visible and Input.is_key_pressed(KEY_ESCAPE):
+		comms.visible = false
+
+func _toggle_comms() -> void:
+	if comms.visible:
+		comms.visible = false
+	else:
+		comms.open()
+	_refresh_hud()
+
+func _unhandled_key_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_C and comms_btn.visible:
+		_toggle_comms()
 
 func _goto(scene_name: String) -> void:
 	if current:
@@ -172,11 +209,20 @@ func _goto(scene_name: String) -> void:
 		inst.size = STAGE_RECT.size
 	stage.add_child(inst)
 	current = inst
+	comms.visible = false
+	if GameState.story and not scene_name in ["Title", "CrewCreate", "Intro"]:
+		var said: Array = GameState.story.comms_tick(GameState.ship)
+		if not said.is_empty():
+			_toast(" · ".join(said))
 	_refresh_hud()
 
 func _refresh_hud() -> void:
 	var s = GameState.ship
 	var where: String = "Earth Orbital Spaceport" if s.location == "earth" else str(GameState.galaxy.body(s.location).get("name", s.location))
+	comms_btn.visible = not (current and current.name in ["Title", "CrewCreate", "Intro"])
+	if GameState.story:
+		var n: int = GameState.story.unread()
+		comms_btn.text = "COMMS (%d)" % n if n > 0 else "COMMS"
 	if current and current.name in ["Title", "CrewCreate", "Intro"]:
 		hud_label.text = "PROJECT STARWARD"
 		return

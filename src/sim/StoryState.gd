@@ -18,9 +18,17 @@ var flares_scanned: Array = []     # star ids whose flares Science has recorded
 var samples: Array = []            # extremophile / xenobiology samples
 var ending: String = ""
 var data: Dictionary = {}
+var qdata: Dictionary = {}
+var mail: Array = []               # [{id, from, subject, text, day, read, quest}]
+var quests: Dictionary = {}        # quest id -> {state: "active"/"done", day}
+var counts: Dictionary = {}        # event -> amount (quakes, worlds scanned, tonnes mined...)
+var artefacts: Array = []          # artefact ids found
+var bestiary: Array = []           # creature ids scanned
+var history_seen: Array = []       # history scene ids shown
 
 func _init() -> void:
 	data = Data.load_json("res://src/data/story.json") if FileAccess.file_exists("res://src/data/story.json") else {}
+	qdata = Data.load_json("res://src/data/quests.json") if FileAccess.file_exists("res://src/data/quests.json") else {}
 	for r in RACES:
 		lexicon[r] = 1.0 if r == "terran" else 0.0
 		standing[r] = 0.0
@@ -44,6 +52,9 @@ func add_clue(id: String) -> bool:
 	if id in clues:
 		return false
 	clues.append(id)
+	var lead: String = qdata.get("clue_mail", {}).get(id, "")
+	if lead != "":
+		send_mail("clue_" + id, "Earth Science Council", "Clue: " + String(clue(id).get("title", id)), lead)
 	return true
 
 func clue(id: String) -> Dictionary:
@@ -184,7 +195,8 @@ func path_progress() -> Dictionary:
 		"breakthrough": {"pyre_cipher": has_clue("resonance"), "clues": core_clues, "clues_need": 3},
 	}
 
-const SAVE_KEYS := ["day", "flags", "clues", "lexicon", "standing", "met", "flares_scanned", "samples", "ending"]
+const SAVE_KEYS := ["day", "flags", "clues", "lexicon", "standing", "met", "flares_scanned", "samples", "ending",
+	"mail", "quests", "counts", "artefacts", "bestiary", "history_seen"]
 
 func to_dict() -> Dictionary:
 	var d := {}
@@ -196,3 +208,69 @@ func from_dict(d: Dictionary) -> void:
 	for k in SAVE_KEYS:
 		if d.has(k):
 			set(k, d[k])
+
+# --- comms: mail, side quests and what counts towards them --------------------
+
+func send_mail(id: String, from: String, subject: String, text: String, quest: String = "") -> void:
+	for m in mail:
+		if m["id"] == id:
+			return
+	mail.push_front({"id": id, "from": from, "subject": subject, "text": text, "day": int(day), "read": false, "quest": quest})
+
+func unread() -> int:
+	var n := 0
+	for m in mail:
+		if not m["read"]:
+			n += 1
+	return n
+
+func side_quest(id: String) -> Dictionary:
+	for q in qdata.get("side", []):
+		if q["id"] == id:
+			return q
+	return {}
+
+func note(event: String, amount: float = 1.0) -> void:
+	counts[event] = float(counts.get(event, 0.0)) + amount
+
+func quest_progress(q: Dictionary) -> Array:
+	# [[event, have, need], ...]
+	var out := []
+	for ev in q["need"]:
+		out.append([ev, float(counts.get(ev, 0.0)), float(q["need"][ev])])
+	return out
+
+func comms_tick(ship) -> Array:
+	# send mail that is due, offer new side quests, pay for finished ones.
+	# Returns messages to show the player.
+	var said := []
+	for dm in qdata.get("day_mail", []):
+		if day >= float(dm["day"]):
+			var before := mail.size()
+			send_mail("day_%d" % int(dm["day"]), dm["from"], dm["subject"], dm["text"])
+			if mail.size() > before and int(dm["day"]) > 1:
+				said.append("New message: " + String(dm["subject"]))
+	for q in qdata.get("side", []):
+		if not quests.has(q["id"]) and day >= float(q["day"]):
+			quests[q["id"]] = {"state": "active", "day": int(day)}
+			send_mail("quest_" + q["id"], q["from"], "Job: " + String(q["title"]), "%s\n\nReward: %d MU." % [q["text"], int(q["reward"])], q["id"])
+			if int(q["day"]) > 0:
+				said.append("New job offer: " + String(q["title"]))
+	for id in quests:
+		if quests[id]["state"] != "active":
+			continue
+		var q := side_quest(id)
+		if q.is_empty():
+			continue
+		var ok := true
+		for p in quest_progress(q):
+			if p[1] < p[2] - 0.0001:
+				ok = false
+		if ok:
+			quests[id]["state"] = "done"
+			if ship != null:
+				ship.credits += float(q["reward"])
+				ship.xp_for(String(q.get("skill", "Science")), 40.0)
+			send_mail("paid_" + id, q["from"], "Paid: " + String(q["title"]), "Job done. %d MU has been paid into your account. Thank you, Captain." % int(q["reward"]))
+			said.append("Job done: %s (+%d MU)" % [q["title"], int(q["reward"])])
+	return said

@@ -71,7 +71,7 @@ func scan_mult() -> float:
 func update(delta: float, rover_pos: Vector2) -> Dictionary:
 	# returns {"push": Vector2, "hurt": float (hull %), "say": String, "uncover": bool, "stop_mining": bool}
 	t += delta
-	var out := {"push": Vector2.ZERO, "hurt": 0.0, "say": "", "uncover": false, "stop_mining": false}
+	var out := {"push": Vector2.ZERO, "hurt": 0.0, "say": "", "uncover": false, "stop_mining": false, "quake": 0.0}
 	# --- weather builds and fades
 	if kind in ["dust", "storms", "methane_rain", "acid", "ash"]:
 		change_t -= delta
@@ -128,6 +128,7 @@ func update(delta: float, rover_pos: Vector2) -> Dictionary:
 			quake_t = 2.0 + quake_mag * 0.4
 			out["say"] = "S-wave! Magnitude %.1f quake, epicentre %.0f km away (the gap of %.1f s tells us)." % [quake_mag, quake_km, quake_gap]
 			out["stop_mining"] = true
+			out["quake"] = quake_mag
 	elif quake_stage == "s":
 		quake_t -= delta
 		shake = clampf(quake_mag - 2.0, 0.5, 4.0) * 2.0 * clampf(quake_t, 0.0, 1.0) / maxf(quake_km / 20.0, 1.0)

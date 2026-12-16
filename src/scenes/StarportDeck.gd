@@ -234,6 +234,9 @@ func _ops() -> void:
 				var v2: Dictionary = s.survey_value(id, GameState.galaxy.body(id))
 				s.credits += float(v2["mu"])
 				s.survey[id]["sold"] = true
+				GameState.story.note("worlds_sold")
+				if String(v2["verdict"]) == "habitable ✓":
+					GameState.story.note("habitable_found")
 				s.xp_for("Science", 15.0)
 			GameState.say("The Colony Office pays %s for your survey data." % TelemetryExplain.mu(total))
 			_refresh(), 220), UI.help(func(): TelemetryExplain.show_card("habitable", {"body": GameState.galaxy.body("earth"), "checks": PE.habitable_checks(GameState.galaxy.body("earth"))}))]))
@@ -376,6 +379,59 @@ func _trade() -> void:
 			UI.button("Sell %s" % TelemetryExplain.mu(s.lot_value(lot)), func(): s.sell_lot(i); _refresh()),
 			UI.help(func(): TelemetryExplain.show_card("trade", {"name": md["name"], "tonnes": float(lot["tonnes"]), "purity": float(lot["purity"]), "price": float(md["price"])})),
 		]))
+	_workshop()
+
+func _workshop() -> void:
+	var s = GameState.ship
+	var cd: Dictionary = s.craft_data()
+	_title("Workshop — refine ore, then build")
+	var any := false
+	for i in s.cargo.size():
+		var lot: Dictionary = s.cargo[i]
+		var p: Dictionary = s.refine_preview(lot)
+		if p.is_empty():
+			continue
+		any = true
+		var md: Dictionary = s.mineral_table[lot["id"]]
+		var to_name: String = "propellant" if p["to"] == "FUEL" else cd["materials"].get(p["to"], p["to"])
+		var lbl := UI.label("%.1f t %s (%d%% pure) → %.2f t %s" % [float(lot["tonnes"]), md["name"], int(float(lot["purity"]) * 100.0), float(p["t"]), to_name], UI.CREAM)
+		lbl.custom_minimum_size = Vector2(280, 0)
+		panel_box.add_child(UI.row([lbl, UI.button("Refine", func():
+			var r: Dictionary = s.refine_lot(i)
+			if r.is_empty():
+				GameState.say("Nothing refined (is the fuel tank full?).")
+			else:
+				GameState.say("Refined into %.2f t of %s." % [float(r["t"]), to_name])
+			_refresh()),
+			UI.help(func(): TelemetryExplain.show_custom("Refining %s" % md["name"], "product = pure ore × mass fraction",
+				["Ore: %.1f t at %d%% purity = %.2f t of pure %s (%s)." % [float(lot["tonnes"]), int(float(lot["purity"]) * 100.0), float(p["pure"]), md["name"], md["formula"]],
+				p["why"], "%.2f t × %s = %.2f t of %s." % [float(p["pure"]), str(p["yield"]), float(p["t"]), to_name],
+				"Mass is never lost in a reaction: atoms are only rearranged. What is not product leaves as other substances."]))]))
+	if not any:
+		_text("No ore to refine. Mine on the rover and bring it here.", UI.PALE)
+	var mats := []
+	for m in s.materials:
+		if float(s.materials[m]) > 0.0:
+			mats.append("%s %.2f t" % [cd["materials"].get(m, m), float(s.materials[m])])
+	_text("Stores: " + (", ".join(mats) if not mats.is_empty() else "empty"), UI.GOLD)
+	for r in cd["build"]:
+		var need := []
+		for k in r["needs"]:
+			if String(k).begins_with("artefact:"):
+				need.append("the %s" % load("res://src/scenes/SurfaceLife.gd").artefact_info(String(k).substr(9)).get("name", k))
+			else:
+				need.append("%s t %s" % [str(r["needs"][k]), cd["materials"].get(k, k)])
+		var ok: bool = s.can_build(r, GameState.story.artefacts)
+		var lbl2 := UI.label("%s — needs %s" % [r["name"], ", ".join(need)], UI.CREAM if ok else UI.PALE)
+		lbl2.custom_minimum_size = Vector2(330, 0)
+		lbl2.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		var bb := UI.button("Build", func():
+			if s.build(r, GameState.story.artefacts):
+				GameState.say("Built: %s. %s" % [r["name"], r["text"]])
+				GameState.story.note("crafted")
+			_refresh())
+		bb.disabled = not ok
+		panel_box.add_child(UI.row([lbl2, bb]))
 
 func _water_in_hold(s) -> float:
 	var w := 0.0

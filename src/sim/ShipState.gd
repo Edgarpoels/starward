@@ -25,6 +25,7 @@ var cargo: Array = []        # [{id, tonnes, purity}]
 var crew: Array = []
 var location: String = "earth"
 var logged: Array = []
+var materials: Dictionary = {}  # refined materials kept at the Spaceport workshop (tonnes)
 var survey: Dictionary = {}   # body id -> {scan, analyse, land, tag, sold}
 var active: Array = []
 var done: Array = []
@@ -257,6 +258,71 @@ func refine_ice() -> float:
 			i += 1
 	return made
 
+# --- Workshop: refine ore, then build parts --------------------------------------
+
+static var _craft := {}
+
+static func craft_data() -> Dictionary:
+	if _craft.is_empty():
+		_craft = Data.load_json("res://src/data/crafting.json")
+	return _craft
+
+func refine_preview(lot: Dictionary) -> Dictionary:
+	var r: Dictionary = craft_data()["refine"].get(lot["id"], {})
+	if r.is_empty():
+		return {}
+	var pure := PE.pure_mass(float(lot["tonnes"]), float(lot["purity"]))
+	return {"to": r["to"], "t": snappedf(pure * float(r["yield"]), 0.01), "pure": pure, "yield": float(r["yield"]), "why": r["why"]}
+
+func refine_lot(i: int) -> Dictionary:
+	if i < 0 or i >= cargo.size():
+		return {}
+	var p := refine_preview(cargo[i])
+	if p.is_empty():
+		return {}
+	if p["to"] == "FUEL":
+		var room := fuel_cap_t() - fuel_t
+		if room <= 0.01:
+			return {}
+		var made := minf(float(p["t"]), room)
+		fuel_t += made
+		p["t"] = made
+	else:
+		materials[p["to"]] = snappedf(float(materials.get(p["to"], 0.0)) + float(p["t"]), 0.01)
+	cargo.remove_at(i)
+	return p
+
+func can_build(r: Dictionary, artefacts: Array) -> bool:
+	for k in r["needs"]:
+		if String(k).begins_with("artefact:"):
+			if not String(k).substr(9) in artefacts:
+				return false
+		elif float(materials.get(k, 0.0)) < float(r["needs"][k]) - 0.0001:
+			return false
+	if r["gives"] in modules:
+		return false
+	return true
+
+func build(r: Dictionary, artefacts: Array) -> bool:
+	if not can_build(r, artefacts):
+		return false
+	for k in r["needs"]:
+		if not String(k).begins_with("artefact:"):
+			materials[k] = snappedf(float(materials[k]) - float(r["needs"][k]), 0.01)
+	match String(r["gives"]):
+		"repair":
+			hull = minf(100.0, hull + 40.0)
+		"missiles":
+			missiles += 4
+		_:
+			var id: String = r["gives"]
+			var g: String = module_table[id].get("group", "")
+			for old in modules.duplicate():
+				if g != "" and module_table[old].get("group", "") == g:
+					modules.erase(old)
+			modules.append(id)
+	return true
+
 # --- Yard and crew ----------------------------------------------------------
 
 func install(id: String) -> bool:
@@ -390,12 +456,16 @@ func rescue_tow() -> void:
 
 # --- Survey data (sold at Operations, like the old planet-survey trade) ---------
 
-func survey_mark(id: String, step: String) -> void:
+func survey_mark(id: String, step: String) -> bool:
+	# true the first time this step is done for this world
 	if not survey.has(id):
 		survey[id] = {}
-	if survey[id].get("sold", false) and step != "tag":
-		return
-	survey[id][step] = true
+	if survey[id].has("done_" + step):
+		return false
+	survey[id]["done_" + step] = true
+	if not survey[id].get("sold", false):
+		survey[id][step] = true
+	return true
 
 func survey_tag(id: String, tag: String) -> void:
 	survey_mark(id, "scan")
@@ -431,7 +501,7 @@ func survey_value(id: String, b: Dictionary) -> Dictionary:
 # --- Save -------------------------------------------------------------------
 
 const SAVE_KEYS := ["credits", "fuel_t", "hull", "modules", "cargo", "crew", "location",
-		"logged", "active", "done", "loan", "trips", "missiles", "captain", "star", "survey"]
+		"logged", "active", "done", "loan", "trips", "missiles", "captain", "star", "survey", "materials"]
 
 func to_dict() -> Dictionary:
 	var d := {}

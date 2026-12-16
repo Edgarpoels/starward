@@ -1,0 +1,40 @@
+{
+  "refine": {
+    "iron_oxide": {"to": "iron", "yield": 0.70, "why": "Fe₂O₃: iron is 2 × 56 = 112 of every 160 mass units, so 70% of the ore."},
+    "ilmenite": {"to": "titanium", "yield": 0.316, "why": "FeTiO₃: titanium is 48 of every 152 mass units, so 31.6%."},
+    "nickel_iron": {"to": "steel", "yield": 0.95, "why": "Nickel-iron is already metal: melt it, add a little carbon, and 95% comes out as steel."},
+    "olivine": {"to": "magnesium", "yield": 0.345, "why": "Mg₂SiO₄: magnesium is 2 × 24.3 = 48.6 of every 140.7 mass units, so 34.5%."},
+    "sulfate_salts": {"to": "magnesium", "yield": 0.20, "why": "MgSO₄: magnesium is 24.3 of every 120.4 mass units, so 20%."},
+    "rare_earths": {"to": "neodymium", "yield": 0.30, "why": "Rare-earth phosphate ore gives about 30% rare-earth metal once the phosphate is stripped off."},
+    "sulfur": {"to": "sulfuric_acid", "yield": 3.06, "why": "S + O₂ + H₂O → H₂SO₄ (via SO₃). 32 units of sulfur gain oxygen and water to make 98 units of acid: 98 ÷ 32 = 3.06 times the mass. Mass is conserved; it comes from the air and water added."},
+    "diamond": {"to": "optics", "yield": 0.5, "why": "Cutting and polishing a diamond into a lens wastes about half of it."},
+    "basalt": {"to": "glass", "yield": 0.9, "why": "Melt basalt at 1,200 °C and cool it fast: it becomes glass, losing about 10% as gas."},
+    "platinum": {"to": "catalyst", "yield": 1.0, "why": "Platinum is used as it is: a catalyst speeds reactions up without being used up."},
+    "hydrocarbons": {"to": "FUEL", "yield": 0.9, "why": "Methane and ethane burn with oxygen: CH₄ + 2O₂ → CO₂ + 2H₂O. About 90% of the slush is usable fuel."},
+    "water_ice": {"to": "FUEL", "yield": 1.0, "why": "Electrolysis: 2H₂O → 2H₂ + O₂. Mass is conserved, so every tonne of water makes a tonne of propellant."}
+  },
+  "materials": {
+    "iron": "Iron", "titanium": "Titanium", "steel": "Steel", "magnesium": "Magnesium", "neodymium": "Neodymium",
+    "sulfuric_acid": "Sulfuric acid", "optics": "Diamond optics", "glass": "Glass", "catalyst": "Platinum catalyst"
+  },
+  "build": [
+    {"id": "hull_patch", "name": "Hull patch (+40% hull)", "needs": {"steel": 1.0, "glass": 0.3}, "gives": "repair",
+     "text": "Steel plates sealed with glass: cheaper than a Spaceport repair."},
+    {"id": "missiles", "name": "Missile reload (4)", "needs": {"iron": 1.5, "sulfuric_acid": 0.5}, "gives": "missiles",
+     "text": "Iron casings; sulfuric acid is used to make the explosive."},
+    {"id": "tank_3", "name": "Titanium fuel tank", "needs": {"titanium": 1.2}, "gives": "tank_3",
+     "text": "Titanium is as strong as steel at 57% of the weight: a bigger tank for the same mass."},
+    {"id": "cargo_3", "name": "Steel cargo pods", "needs": {"steel": 4.0}, "gives": "cargo_3", "text": "Bolt-on pods for a bigger hold."},
+    {"id": "armour_3", "name": "Titanium armour", "needs": {"titanium": 1.0, "steel": 2.0}, "gives": "armour_3", "text": "Layers of titanium over steel."},
+    {"id": "drill_3", "name": "Rare-earth magnet drill", "needs": {"neodymium": 0.3, "steel": 1.0}, "gives": "drill_3",
+     "text": "Neodymium magnets make the strongest permanent magnets: smaller, more powerful drill motors."},
+    {"id": "laser_3", "name": "Diamond-optic laser", "needs": {"optics": 0.1, "steel": 1.0}, "gives": "laser_3",
+     "text": "Diamond conducts heat better than any metal, so the lens survives a much stronger beam."},
+    {"id": "deflector_2", "name": "Superconducting deflector", "needs": {"neodymium": 0.5, "titanium": 0.5, "catalyst": 0.1}, "gives": "deflector_2",
+     "text": "Strong magnets bend charged particles and shots aside."},
+    {"id": "engine_4", "name": "Forebear core drive", "needs": {"titanium": 1.0, "artefact:forebear_core": 1}, "gives": "engine_4",
+     "text": "Build the Forebear power core into the engines. Nobody fully understands it."},
+    {"id": "scanner_3", "name": "Aethel lens scanner", "needs": {"glass": 0.5, "artefact:aethel_lens": 1}, "gives": "scanner_3",
+     "text": "The perfect Aethel lens focuses the ground radar: it sees buried deposits."}
+  ]
+}
