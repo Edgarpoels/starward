@@ -19,6 +19,10 @@ func _initialize() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--key="):
 			key = a.substr(6)
+		if a.begins_with("--rest="):
+			CutoutRig.ARM_REST = float(a.substr(7))
+		if a.begins_with("--elbow="):
+			CutoutRig.ELBOW = float(a.substr(8))
 	var v := V.new()
 	v.rig = CutoutRig.load_for(key, 280.0)
 	print("rig ", v.rig != null, " cycle ", v.rig.cycle if v.rig else 0.0)

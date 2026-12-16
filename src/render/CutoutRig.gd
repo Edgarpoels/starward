@@ -75,12 +75,12 @@ static func _row_width(img: Image, y: int) -> float:
 # --- the walk, in degrees; p is the phase of this leg (0..1) -----------------------------
 # thigh forward-most at p=0.25 (heel strike), back-most at 0.75 (toe off); swing 0.75 -> 1.25
 static func thigh_deg(p: float) -> float:
-	return 25.0 * sin(TAU * p)
+	return 6.0 + 22.0 * sin(TAU * p)      # swing centred a little forward, so the legs do not trail
 
 static func knee_deg(p: float) -> float:
 	var swing := maxf(0.0, cos(TAU * (p - 0.98)))     # big bend while the leg swings through
 	var load := maxf(0.0, cos(TAU * (p - 0.36) * 2.0)) if absf(p - 0.36) < 0.25 else 0.0   # small give after heel strike
-	return 4.0 + 58.0 * pow(swing, 2.2) + 10.0 * load
+	return 4.0 + 48.0 * pow(swing, 2.2) + 8.0 * load
 
 static func boot_world_deg(p: float) -> float:
 	var q := fposmod(p, 1.0)
@@ -116,9 +116,10 @@ func draw(ci: CanvasItem, at: Vector2, face: float, phase: float) -> void:
 	var sw := sin(TAU * pn) if walking else 0.0
 	# arms hang a touch forward and swing against the legs; elbows bend FORWARD, more as the
 	# arm comes forward (as in the antiques-trader puppet)
-	var arm_far := deg_to_rad(ARM_REST + 14.0 * sw)
-	var arm_near := deg_to_rad(ARM_REST - 14.0 * sw)
-	var elb := func(a: float, fwd: float) -> float: return a + deg_to_rad(6.0 + 12.0 * maxf(0.0, fwd))
+	var rest := ARM_REST if walking else 3.0      # standing: arms lie along the torso
+	var arm_far := deg_to_rad(rest + 19.0 * sw)
+	var arm_near := deg_to_rad(rest - 19.0 * sw)
+	var elb := func(a: float, fwd: float) -> float: return a + deg_to_rad((ELBOW if walking else 2.0) + 12.0 * maxf(0.0, fwd))
 	var torso_rot := -lean
 	var shoulder: Vector2 = hip + (bot["torso"] - top["torso"]).rotated(torso_rot)
 	var neck_at: Vector2 = hip + (neck - top["torso"]).rotated(torso_rot)
@@ -159,7 +160,8 @@ func _limb(ci: CanvasItem, base: Transform2D, at: Vector2, a1: float, a2: float,
 	var elbow: Vector2 = at + (bot["uarm"] - top["uarm"]).rotated(a1)
 	_part(ci, base, "farm", elbow, a2, col)
 
-const ARM_REST := 10.0   # degrees the arms hang forward (turned clockwise when facing left)
+static var ARM_REST := 2.0     # degrees the upper arm hangs forward while walking
+static var ELBOW := 6.0        # degrees the forearm tilts forward from the upper arm
 const GIRTH := {"torso": 1.3, "uarm": 1.25, "farm": 1.2, "thigh": 1.25, "shin": 1.2, "boot": 1.1, "head": 1.05}
 
 func _part(ci: CanvasItem, base: Transform2D, p: String, at: Vector2, rot: float, col: Color) -> void:
