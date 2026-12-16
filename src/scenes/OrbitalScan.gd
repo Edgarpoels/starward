@@ -37,6 +37,8 @@ var lander_top: Texture2D
 var chance := 0
 var chance_runs := 12
 var t := 0.0
+var back: Control
+var globe_sp: Sprite2D
 const GLOBE_RECT := Rect2(22, 22, 140, 140)
 const INFO_RECT := Rect2(172, 2, 462, 176)
 
@@ -44,6 +46,9 @@ func _ready() -> void:
 	b = GameState.galaxy.body(GameState.ship.location)
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	globe_tex = PlanetArt.globe(b)
+	back = PlanetShade.make_back(self, _draw_back)
+	globe_sp = PlanetShade.sprite(self, globe_tex, PlanetArt.tex_key(b), Vector2(-0.8, -0.55), b)
+	globe_sp.visible = false
 	backdrop = load("res://assets/map/backdrop.jpg")
 	horizon = PlanetArt.horizon(b)
 	lander = load("res://assets/surface/lander_side.png")
@@ -831,10 +836,14 @@ func _touchdown() -> void:
 func _w2s(x: float, alt: float) -> Vector2:
 	return Vector2((x - cam_x) * K, BASE_Y - alt * K)
 
+func _draw_back(c: Control) -> void:
+	if mode != "descent":
+		c.draw_texture_rect(backdrop, Rect2(-40, -20, 720, 405), false)
+
 func _draw() -> void:
 	var ci := get_canvas_item()
-	if mode != "descent":
-		draw_texture_rect(backdrop, Rect2(-40, -20, 720, 405), false)
+	back.queue_redraw()
+	globe_sp.visible = mode in ["analyse", "scan"]
 	match mode:
 		"analyse":
 			_draw_globe()
@@ -915,7 +924,7 @@ func _draw_globe(scanning: bool = false) -> void:
 	# globe with a sweeping scanner beam and a faint survey grid
 	var g := GLOBE_RECT
 	draw_circle(g.get_center(), g.size.x * 0.5 + 6.0, Color(0.35, 0.65, 1.0, 0.06))
-	draw_texture_rect(globe_tex, g, false, PlanetArt.tint(b))
+	PlanetShade.place(globe_sp, g, PlanetArt.tint(b))
 	var c := g.get_center()
 	var rad := g.size.x * 0.5
 	for k in range(1, 6):

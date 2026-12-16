@@ -88,6 +88,9 @@ var hail_in := -1.0             # seconds until their hail comes in
 var warned := false
 var zoom := 0.5                 # screen pixels per metre, eased to fit both ships
 var planet_tex: Texture2D
+var planet_sp: Sprite2D
+var back: Control
+var back_off := Vector2.ZERO
 var rocks: Array = []           # {p, v, r, spin, a, pts}
 var warp_t := 0.0
 var bump_cd := 0.0
@@ -137,6 +140,8 @@ func _ready() -> void:
 		pp = "res://assets/map/%s.png" % pick[abs(hash(String(GameState.ship.star) + loc)) % pick.size()]
 	if ResourceLoader.exists(pp):
 		planet_tex = load(pp)
+		back = PlanetShade.make_back(self, _draw_back)
+		planet_sp = PlanetShade.sprite(self, planet_tex, pp.get_file().get_basename(), Vector2(-0.8, -0.55), GameState.galaxy.body(loc) if GameState.galaxy.has_method("body") and loc != "" else {})
 	rng.seed = hash(GameState.ctx.get("contact_key", "x"))
 	for i in 6:
 		var rp := Vector2(rng.randf_range(-1.0, 1.0), rng.randf_range(-1.0, 1.0)) * ARENA * 0.5
@@ -913,13 +918,19 @@ func _draw() -> void:
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	var bw := 1000.0
 	var off := Vector2(fposmod(cam.x * 0.03, 200.0), fposmod(cam.y * 0.03, 120.0))
-	draw_texture_rect(backdrop, Rect2(Vector2(-200, -120) - off, Vector2(bw, bw * 9.0 / 16.0)), false)
+	if back != null:
+		back_off = off
+		back.queue_redraw()
+	else:
+		draw_texture_rect(backdrop, Rect2(Vector2(-200, -120) - off, Vector2(bw, bw * 9.0 / 16.0)), false)
 	var font := get_theme_default_font()
 	# the world in the middle, with a faint ring where its pull is strong
 	var pc := _w2s(Vector2.ZERO, cam)
 	var pr := PLANET_R * zoom
 	draw_arc(pc, pr * 2.2, 0, TAU, 64, Color(UI.PALE, 0.12), 1.0, true)
-	if planet_tex:
+	if planet_sp != null:
+		PlanetShade.place(planet_sp, Rect2(pc - Vector2(pr, pr), Vector2(pr, pr) * 2.0))
+	elif planet_tex:
 		draw_texture_rect(planet_tex, Rect2(pc - Vector2(pr, pr), Vector2(pr, pr) * 2.0), false)
 	else:
 		draw_circle(pc, pr, Color(0.4, 0.35, 0.3))
@@ -1105,3 +1116,6 @@ func smoke_test() -> void:
 	_start_close()
 	cc.smoke_test()
 	_process(0.1)
+
+func _draw_back(c: Control) -> void:
+	c.draw_texture_rect(backdrop, Rect2(Vector2(-200, -120) - back_off, Vector2(1000.0, 1000.0 * 9.0 / 16.0)), false)

@@ -26,10 +26,7 @@ var mode_btn: Button
 var back: Control                # backdrop, orbits and the Sun's halo (drawn behind the worlds)
 var sprites := {}                # body id -> Sprite2D with its shader
 const SUN_SHADER := preload("res://src/render/sun.gdshader")
-const PLANET_SHADER := preload("res://src/render/planet.gdshader")
-const ATMO := {"earth": Color(0.35, 0.6, 1.0, 0.55), "venus": Color(1.0, 0.85, 0.55, 0.5), "mars": Color(1.0, 0.6, 0.45, 0.25),
-	"titan": Color(1.0, 0.65, 0.3, 0.5), "jupiter": Color(0.9, 0.8, 0.65, 0.3), "saturn": Color(0.95, 0.85, 0.6, 0.3), "neptune": Color(0.45, 0.65, 1.0, 0.5)}
-const BANDS := {"jupiter": 1.0, "neptune": 0.7}
+
 var thrusting := false
 var backdrop: Texture2D
 var ship_tex: Texture2D
@@ -261,15 +258,12 @@ func _make_bodies() -> void:
 		var sp := Sprite2D.new()
 		sp.texture = tex[id]
 		sp.show_behind_parent = true
-		var m := ShaderMaterial.new()
+		var m: ShaderMaterial
 		if id == "sun":
+			m = ShaderMaterial.new()
 			m.shader = SUN_SHADER
 		else:
-			m.shader = PLANET_SHADER
-			m.set_shader_parameter("atmo", ATMO.get(id, Color(0, 0, 0, 0)))
-			m.set_shader_parameter("bands", BANDS.get(id, 0.0))
-			m.set_shader_parameter("spin", 1.0 if id != "neptune" else -0.7)
-			m.set_shader_parameter("lit", id != "saturn")      # its rings would break the sphere
+			m = PlanetShade.material(id, Vector2.LEFT, g.body(id))
 		sp.material = m
 		add_child(sp)
 		move_child(sp, k)
