@@ -166,6 +166,16 @@ func _ready() -> void:
 				pid = a.substr(10)
 		current.practice_ally = "--ally" in OS.get_cmdline_user_args()
 		get_tree().create_timer(1.5).timeout.connect(func(): current._fight(pid))
+		if "--coach" in OS.get_cmdline_user_args():    # hold each key in turn, as a learner would
+			var plan := [[3.0, KEY_LEFT, true], [4.0, KEY_LEFT, false], [4.1, KEY_UP, true], [5.2, KEY_UP, false], [5.3, KEY_X, true], [6.1, KEY_X, false],
+				[6.3, KEY_SPACE, true], [6.5, KEY_SPACE, false], [6.8, KEY_F, true], [6.9, KEY_F, false], [7.2, KEY_R, true], [7.3, KEY_R, false]]
+			for st in plan:
+				get_tree().create_timer(float(st[0])).timeout.connect(func():
+					var ev := InputEventKey.new()
+					ev.keycode = st[1]
+					ev.physical_keycode = st[1]
+					ev.pressed = st[2]
+					Input.parse_input_event(ev))
 		if "--trick" in OS.get_cmdline_user_args():    # open the card for the opponent's special move
 			get_tree().create_timer(3.5).timeout.connect(func():
 				TelemetryExplain.show_custom("Their special trick", String(current.c["special"]).replace("_", " "), current.TRICK_CARDS[String(current.c["special"])]))
