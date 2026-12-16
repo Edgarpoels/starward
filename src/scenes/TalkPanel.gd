@@ -115,12 +115,16 @@ func _build() -> void:
 			b.add_theme_font_size_override("font_size", 8)
 			row.append(b)
 		buttons.add_child(UI.row(row))
+	var shown := 0
 	for tp in d.get("topics", []):
 		var topic: Dictionary = tp
 		if topic["id"] in asked:
 			continue
 		if topic.has("needs_clue") and st and not st.has_clue(topic["needs_clue"]):
 			continue
+		shown += 1
+		if shown > 4:                 # four questions fit; the next ones appear as these are asked
+			break
 		var b := UI.button(topic["ask"], func(): _ask(topic), 210)
 		b.add_theme_font_size_override("font_size", 8)
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT

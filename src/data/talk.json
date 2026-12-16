@@ -1,48 +1,296 @@
 {
- "sol": {"speaker": "Cutter captain", "greet": "This is our patch of the belt. What are you hauling?",
+ "sol": {
+  "speaker": "Cutter captain",
+  "greet": "This is our patch of the belt. What are you hauling?",
   "topics": [
-   {"id": "who", "ask": "Who are you?", "say": "Free miners. The Union calls us claim-jumpers. We call it fair shares.", "need": 0},
-   {"id": "flares", "ask": "Have you seen the flares?", "say": "Seen the news. Stars going bang out past the Flux. Ore prices will climb, that's all I care about.", "need": 0}
-  ]},
- "terran": {"speaker": "Union patrol", "greet": "Union patrol. Transmit your licence and state your heading.",
+   {
+    "id": "who",
+    "ask": "Who are you?",
+    "say": "Free miners. The Union calls us claim-jumpers. We call it fair shares.",
+    "need": 0
+   },
+   {
+    "id": "flares",
+    "ask": "Have you seen the flares?",
+    "say": "Seen the news. Stars going bang out past the Flux. Ore prices will climb, that's all I care about.",
+    "need": 0
+   },
+   {
+    "id": "belt",
+    "ask": "What is the belt like?",
+    "say": "Lonely. A million rocks, but the gaps between them are thousands of kilometres. You could fly through blind and hit nothing.",
+    "need": 0
+   },
+   {
+    "id": "tip",
+    "ask": "Any advice for a new captain?",
+    "say": "Watch your mass. Every tonne of ore you load is a tonne your engine has to push. Sell before you fight.",
+    "need": 0
+   }
+  ]
+ },
+ "terran": {
+  "speaker": "Union patrol",
+  "greet": "Union patrol. Transmit your licence and state your heading.",
   "topics": [
-   {"id": "who", "ask": "Who are you?", "say": "Earth Union Navy, picket duty. We watch the Flux in case something comes through it.", "need": 0},
-   {"id": "flares", "ask": "What do you know about the flares?", "say": "Command says the flares are getting closer every month. Nobody tells us more than that.", "need": 0},
-   {"id": "help", "ask": "Can you spare repairs?", "say": "We can lend you a damage team for an hour. Hold still.", "need": 0, "heal": 10, "min_stand": 10}
-  ]},
- "krellid": {"speaker": "Hive tender", "greet": "Six sides. Six sides. The Hive counts you. Why is your ship round?",
+   {
+    "id": "who",
+    "ask": "Who are you?",
+    "say": "Earth Union Navy, picket duty. We watch the Flux in case something comes through it.",
+    "need": 0
+   },
+   {
+    "id": "flares",
+    "ask": "What do you know about the flares?",
+    "say": "Command says the flares are getting closer every month. Nobody tells us more than that.",
+    "need": 0
+   },
+   {
+    "id": "help",
+    "ask": "Can you spare repairs?",
+    "say": "We can lend you a damage team for an hour. Hold still.",
+    "need": 0,
+    "heal": 10,
+    "min_stand": 10
+   },
+   {
+    "id": "ship",
+    "ask": "What is your ship?",
+    "say": "A patrol cutter: 100 megajoules of hull and a laser. Not much, but a laser arrives at the speed of light. Nothing dodges that.",
+    "need": 0
+   },
+   {
+    "id": "tip",
+    "ask": "Any advice?",
+    "say": "Keep your shields up near strangers, captain, but not in front of friends. Raised shields look like a raised fist.",
+    "need": 0
+   }
+  ]
+ },
+ "krellid": {
+  "speaker": "Hive tender",
+  "greet": "Six sides. Six sides. The Hive counts you. Why is your ship round?",
   "cipher": "sequence",
   "topics": [
-   {"id": "who", "ask": "Who are you?", "say": "One Hive, many hands. We build, we count, we build what we counted.", "need": 0.15},
-   {"id": "flares", "ask": "Have you counted the flares?", "say": "The Hive counts every flare. The wave moves 29 light years every day. Every day it is nearer to the Hive and nearer to you.", "need": 0.4, "clue": "wave_speed"},
-   {"id": "core", "ask": "Where do the flares start?", "say": "The circles of fire grow from the bright middle of the galaxy, the place no Hive ship returns from.", "need": 0.6, "clue": "wave_origin"},
-   {"id": "help", "ask": "Can the Hive fix our hull?", "say": "The Hive improves your hull. Neatly. Hexagons.", "need": 0.3, "heal": 20, "min_stand": 20}
-  ]},
- "sylvari": {"speaker": "Chorus singer", "greet": "We sing to the sunlight. Can you hear it fading?",
+   {
+    "id": "who",
+    "ask": "Who are you?",
+    "say": "One Hive, many hands. We build, we count, we build what we counted.",
+    "need": 0.15
+   },
+   {
+    "id": "flares",
+    "ask": "Have you counted the flares?",
+    "say": "The Hive counts every flare. The wave moves 29 light years every day. Every day it is nearer to the Hive and nearer to you.",
+    "need": 0.4,
+    "clue": "wave_speed"
+   },
+   {
+    "id": "core",
+    "ask": "Where do the flares start?",
+    "say": "The circles of fire grow from the bright middle of the galaxy, the place no Hive ship returns from.",
+    "need": 0.6,
+    "clue": "wave_origin"
+   },
+   {
+    "id": "help",
+    "ask": "Can the Hive fix our hull?",
+    "say": "The Hive improves your hull. Neatly. Hexagons.",
+    "need": 0.3,
+    "heal": 20,
+    "min_stand": 20
+   },
+   {
+    "id": "home",
+    "ask": "Where is the Hive?",
+    "say": "The Hive is under the ice of a cold moon. Six-sided cells, because six sides hold the most honey with the least wax. The Hive wastes nothing.",
+    "need": 0.3
+   },
+   {
+    "id": "ship",
+    "ask": "Why does your ship fire three stings?",
+    "say": "One sting can miss. Three stings in a fan cover three paths. The Hive counted: you are hit more often.",
+    "need": 0.5
+   }
+  ]
+ },
+ "sylvari": {
+  "speaker": "Chorus singer",
+  "greet": "We sing to the sunlight. Can you hear it fading?",
   "topics": [
-   {"id": "who", "ask": "Who are you?", "say": "Seed-people of the green worlds. We drink starlight, so we feel every star that burns wrong.", "need": 0.15},
-   {"id": "flares", "ask": "What do the flares feel like?", "say": "Each one is a scream in the light. They are not natural. Their songs are the same song, again and again.", "need": 0.35, "clue": "flare_curves"},
-   {"id": "forebears", "ask": "Has this happened before?", "say": "Our oldest roots remember the Forebears, who were here before every people. They built machines that breathe fire into old stars.", "need": 0.5, "clue": "forebears"},
-   {"id": "help", "ask": "Can you heal our crew?", "say": "Our sap closes wounds. Breathe it in, small metal friends.", "need": 0.3, "heal": 15, "min_stand": 15}
-  ]},
- "vaurak": {"speaker": "Clan captain", "greet": "This gate belongs to the Clan. Toll is due, soft-skin.",
+   {
+    "id": "who",
+    "ask": "Who are you?",
+    "say": "Seed-people of the green worlds. We drink starlight, so we feel every star that burns wrong.",
+    "need": 0.15
+   },
+   {
+    "id": "flares",
+    "ask": "What do the flares feel like?",
+    "say": "Each one is a scream in the light. They are not natural. Their songs are the same song, again and again.",
+    "need": 0.35,
+    "clue": "flare_curves"
+   },
+   {
+    "id": "forebears",
+    "ask": "Has this happened before?",
+    "say": "Our oldest roots remember the Forebears, who were here before every people. They built machines that breathe fire into old stars.",
+    "need": 0.5,
+    "clue": "forebears"
+   },
+   {
+    "id": "help",
+    "ask": "Can you heal our crew?",
+    "say": "Our sap closes wounds. Breathe it in, small metal friends.",
+    "need": 0.3,
+    "heal": 15,
+    "min_stand": 15
+   },
+   {
+    "id": "home",
+    "ask": "Tell me about your home.",
+    "say": "A green world under an orange sun. Our leaves are dark, almost black, to drink the weak red light. Yours are green because your sun is bright.",
+    "need": 0.3
+   },
+   {
+    "id": "ship",
+    "ask": "Is your ship alive?",
+    "say": "It grows. Cut it and it closes the wound, as a tree does. You must cut faster than it heals. We would rather you did not cut at all.",
+    "need": 0.5
+   }
+  ]
+ },
+ "vaurak": {
+  "speaker": "Clan captain",
+  "greet": "This gate belongs to the Clan. Toll is due, soft-skin.",
   "topics": [
-   {"id": "who", "ask": "Who are you?", "say": "The Vaurak Clans hold every gate from here to the Core. Strength and gifts open them.", "need": 0.15},
-   {"id": "toll", "ask": "Pay the toll (2,000 MU).", "say": "Ha! Paid like a warrior. The Clan remembers.", "need": 0, "pay": 2000, "stand": 20},
-   {"id": "way", "ask": "How do we reach the Core?", "say": "Only through the Clan gates. Three jumps, three gates, and then the fire. We will mark the way for a friend of the Clan.", "need": 0.4, "clue": "toll_way", "min_stand": 30}
-  ]},
- "aethel": {"speaker": "Collective node", "greet": "We have computed your ship. It is adequate. State your query in numbers.",
+   {
+    "id": "who",
+    "ask": "Who are you?",
+    "say": "The Vaurak Clans hold every gate from here to the Core. Strength and gifts open them.",
+    "need": 0.15
+   },
+   {
+    "id": "toll",
+    "ask": "Pay the toll (2,000 MU).",
+    "say": "Ha! Paid like a warrior. The Clan remembers.",
+    "need": 0,
+    "pay": 2000,
+    "stand": 20
+   },
+   {
+    "id": "way",
+    "ask": "How do we reach the Core?",
+    "say": "Only through the Clan gates. Three jumps, three gates, and then the fire. We will mark the way for a friend of the Clan.",
+    "need": 0.4,
+    "clue": "toll_way",
+    "min_stand": 30
+   },
+   {
+    "id": "home",
+    "ask": "Where is the Clan from?",
+    "say": "A heavy world. Twice your gravity. That is why we are strong and why our ships are thick. Your people would crawl there.",
+    "need": 0.3
+   },
+   {
+    "id": "ship",
+    "ask": "How do your ships move so fast?",
+    "say": "Afterburners. We throw fuel into the flame and triple the push. It cannot last: the engine would melt. Two seconds. Enough to catch you.",
+    "need": 0.5
+   }
+  ]
+ },
+ "aethel": {
+  "speaker": "Collective node",
+  "greet": "We have computed your ship. It is adequate. State your query in numbers.",
   "cipher": "binary",
   "topics": [
-   {"id": "who", "ask": "Who are you?", "say": "A mind of many crystals. We remember light, so we are the archive of the galaxy.", "need": 0.15},
-   {"id": "purpose", "ask": "What did the Forebears build?", "say": "The Kindling: an array near the black heart of the galaxy. Built to restart dying stars.", "need": 0.5, "clue": "array_purpose", "needs_cipher": true},
-   {"id": "fault", "ask": "Why does the Kindling burn healthy stars?", "say": "Its aim has drifted by 0.3 degrees over a million years. It now fires at healthy stars. Its pulse is the wave.", "need": 0.7, "clue": "array_fault", "needs_clue": "forebears"}
-  ]},
- "oort": {"speaker": "Nomad elder", "greet": "Warm greetings from the cold dark, traveller! News? Stories? Ice?",
+   {
+    "id": "who",
+    "ask": "Who are you?",
+    "say": "A mind of many crystals. We remember light, so we are the archive of the galaxy.",
+    "need": 0.15
+   },
+   {
+    "id": "purpose",
+    "ask": "What did the Forebears build?",
+    "say": "The Kindling: an array near the black heart of the galaxy. Built to restart dying stars.",
+    "need": 0.5,
+    "clue": "array_purpose",
+    "needs_cipher": true
+   },
+   {
+    "id": "fault",
+    "ask": "Why does the Kindling burn healthy stars?",
+    "say": "Its aim has drifted by 0.3 degrees over a million years. It now fires at healthy stars. Its pulse is the wave.",
+    "need": 0.7,
+    "clue": "array_fault",
+    "needs_clue": "forebears"
+   },
+   {
+    "id": "home",
+    "ask": "Where do the Aethel live?",
+    "say": "On no world. We are lattices of crystal in orbit round a white dwarf, a dead star the size of your Earth with the mass of your Sun.",
+    "need": 0.3
+   },
+   {
+    "id": "ship",
+    "ask": "How does your ship jump aside?",
+    "say": "It does not move through the space between. It is here, then it is there. Your word 'blink' is imprecise but we accept it.",
+    "need": 0.5
+   }
+  ]
+ },
+ "oort": {
+  "speaker": "Nomad elder",
+  "greet": "Warm greetings from the cold dark, traveller! News? Stories? Ice?",
   "topics": [
-   {"id": "who", "ask": "Who are you?", "say": "The Oort Nomads. We live on comets, slowly, far from any star. Stars are dangerous things.", "need": 0.1},
-   {"id": "ark", "ask": "How did your people survive?", "say": "Long ago we fled a burning sky too. We built shielded arks and slept in the cold. We know which worlds survive flares.", "need": 0.25, "clue": "ark_rumour"},
-   {"id": "help", "ask": "Can you help us repair?", "say": "Of course! Our menders will patch you up. Stay still, it tickles.", "need": 0.15, "heal": 25, "min_stand": 0}
-  ]},
- "pyre": {"speaker": "Pyre-Swarm", "greet": "…a deep pulse throbs over every channel…", "cipher": "resonance", "topics": []}
+   {
+    "id": "who",
+    "ask": "Who are you?",
+    "say": "The Oort Nomads. We live on comets, slowly, far from any star. Stars are dangerous things.",
+    "need": 0.1
+   },
+   {
+    "id": "ark",
+    "ask": "How did your people survive?",
+    "say": "Long ago we fled a burning sky too. We built shielded arks and slept in the cold. We know which worlds survive flares.",
+    "need": 0.25,
+    "clue": "ark_rumour"
+   },
+   {
+    "id": "help",
+    "ask": "Can you help us repair?",
+    "say": "Of course! Our menders will patch you up. Stay still, it tickles.",
+    "need": 0.15,
+    "heal": 25,
+    "min_stand": 0
+   },
+   {
+    "id": "home",
+    "ask": "Where is your home?",
+    "say": "Out where your Sun is only the brightest star. Comets are our islands. We ride them inward for warmth and outward for peace.",
+    "need": 0.3
+   },
+   {
+    "id": "ship",
+    "ask": "Why do my missiles miss you?",
+    "say": "Decoys, friend! A little heater and a little mirror look just like a ship to a missile. It chases the warm lie and we wave goodbye.",
+    "need": 0.5
+   }
+  ]
+ },
+ "pyre": {
+  "speaker": "Pyre-Swarm",
+  "greet": "…a deep pulse throbs over every channel…",
+  "cipher": "resonance",
+  "topics": [
+   {
+    "id": "home",
+    "ask": "Where do you come from?",
+    "say": "From the fire. We were made near the heart of the galaxy, where the stars crowd close. We do not remember being made.",
+    "need": 0.5
+   }
+  ]
+ }
 }

@@ -782,6 +782,8 @@ func _process(delta: float) -> void:
 	_missiles_step(delta)
 	_bolts_step(delta)
 	_sys_step(delta)
+	if helps_box and is_instance_valid(helps_box):
+		helps_box.visible = talk == null      # the cards hide while the comms panel is open
 	for bm in beams:
 		bm["life"] = float(bm["life"]) - delta
 	beams = beams.filter(func(x): return float(x["life"]) > 0.0)

@@ -17,10 +17,10 @@ a recording looked at, a local commit. Publish to the web after steps 1, 3 and 6
 1b. **Fight upgrades and the endgame ship: built 16 Dec.** Combat thrusters (classes 2-4), laser focusing mirror (1-3), laser capacitor bank (1-3) in the yard; Vanguard cruiser (60,000 MU, offered once the "toll_way" clue is known). Owed: its own painted picture (it uses the scout picture drawn 30% larger), and a look at the yard rows and the buy button on screen.
 2. **Race weapons and tactics: already in the game** (found 16 Dec; the audit was corrected). Left: name each trick on the scan read-out with a [?] card.
 3. **Choose your ship in Battle Practice: done 16 Dec** (scout, Vanguard, or best for the fight).
-4. **Power sharing: done 16 Dec** (R cycles balanced / engines / shields / weapons, with a card). **System damage: still to do.** Engines, shields and weapons can each be hit; the
+4. **Power sharing: done 16 Dec** (R cycles balanced / engines / shields / weapons, with a card). **System damage: done 16 Dec** (a hit through the shields can knock out engines, shield generator or laser until the engineer repairs it; not yet seen on screen). Engines, shields and weapons can each be hit; the
    engineer repairs; a power dial shares reactor MW between them (energy-budget teaching).
-5. **More talk per race** and a clue log the player can reopen.
-6. **Trade depth**: prices by race and distance, 20+ contracts.
+5. **More talk per race: 15 new questions added 16 Dec** (37 in all, four shown at a time). The clue log already exists (Captain's Log). Left: longer branching talks.
+6. **Trade depth**: 16 contracts now (was 4). Left: prices by race and distance.
 7. **Walks**: rig the standing crew and the up/down directions; see eased stop and hear footfalls.
 8. Ally escorts; text-choice events between stars.
 
