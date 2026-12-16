@@ -28,3 +28,11 @@ a recording looked at, a local commit. Publish to the web after steps 1, 3 and 6
 - Battle Practice: dark panel and return to title, on screen.
 - 16 of the 17 new rigs on the deck; orbital-scan globe; shaders in the web build.
 - Web build is behind: everything after commit 3b3f51e is not live.
+
+
+## Added after the plan was finished (16 Dec, evening)
+
+- Crew skills count in fights (Navigator turn rate, Science officer laser range; both earn experience from a win).
+- Twelve arrival events (was six).
+- Flying lesson: the Target Drone practice walks a new player through turn, thrust, brake, fire, shields, power, one step at a time.
+- Vanguard seen flying in the system view and in orbit (`--vanguard`).

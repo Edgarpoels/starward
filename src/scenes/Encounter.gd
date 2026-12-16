@@ -441,6 +441,7 @@ func _fire_laser() -> void:
 	var s = GameState.ship
 	if me["cd"] > 0.0 or outcome != "":
 		return
+	coach_fired = true
 	if s.laser_mw() <= 0.0:
 		_say("No laser fitted — buy one at the Ship & TV Yard. For now: warp out (G) or HAIL.")
 		return
@@ -616,8 +617,59 @@ func _lose() -> void:
 	_say("Hull breached! Emergency beacon on...")
 	_keys()
 
+## Flying lesson: in Battle Practice against the target drone a coach line walks a new
+## player through each control, one at a time, moving on when they have tried it.
+const COACH := [
+	"1. Turn the ship: hold ← or → (A or D).",
+	"2. Push along the nose: hold ↑ (W). In space you keep drifting after you let go.",
+	"3. Slow down: hold X to brake against your drift.",
+	"4. Point your nose at the drone and press Space to fire the laser.",
+	"5. Press F to raise shields. They soak up hits, then need to recharge.",
+	"6. Press R to send reactor power to engines, shields or weapons.",
+	"7. Now finish the drone. A closer shot hits harder.",
+]
+var coach := -1
+var coach_t := 0.0
+var coach_fired := false
+var coach_head := 0.0
+
+func _coach_step(delta: float) -> void:
+	if coach < 0 or coach >= COACH.size():
+		return
+	var ok := false
+	match coach:
+		0:
+			coach_t += absf(wrapf(float(me["head"]) - coach_head, -PI, PI))      # any way of turning counts
+			coach_head = float(me["head"])
+			ok = coach_t > 1.2
+		1:
+			if thrust_k > 0.9:
+				coach_t += delta
+			ok = coach_t > 0.7
+		2:
+			if Input.is_key_pressed(KEY_X):
+				coach_t += delta
+			ok = coach_t > 0.4
+		3:
+			ok = coach_fired
+		4:
+			ok = bool(me["up"]) or GameState.ship.shield_mj() <= 0.0
+		5:
+			ok = power != "balanced"
+		6:
+			ok = outcome != ""
+	if outcome != "":
+		coach = COACH.size()
+	elif ok:
+		coach += 1
+		coach_t = 0.0
+		Sound.play("click")
+
 ## Battle practice from the title screen: the other ship attacks at once, nothing is saved.
 func _practice_start() -> void:
+	if String(c.get("id", "")) == "drone" and not autopilot:
+		coach = 0
+		coach_head = float(me["head"])
 	_go_hostile()
 	if not ally.is_empty():
 		_say("An allied %s is flying with you." % String(ally["name"]))
@@ -854,6 +906,7 @@ func _process(delta: float) -> void:
 	_missiles_step(delta)
 	_bolts_step(delta)
 	_sys_step(delta)
+	_coach_step(delta)
 	_ally_step(delta)
 	if helps_box and is_instance_valid(helps_box):
 		helps_box.visible = talk == null      # the cards hide while the comms panel is open
@@ -1191,6 +1244,11 @@ func _draw() -> void:
 		draw_rect(Rect2(wr.position + Vector2(20, 22), Vector2(180.0 * (1.0 - wait_t / WAIT_S), 4)), UI.LOGO)
 		draw_string(font, wr.position + Vector2(0, 34), "(the game waits)", HORIZONTAL_ALIGNMENT_CENTER, 220, 6, UI.PALE)
 	draw_string(font, Vector2(6, 12), "← → turn   ↑ thrust   ↓ reverse   X brake   Space fire   Q missile   F shields   R power   G warp   P pause", HORIZONTAL_ALIGNMENT_LEFT, 446, 7, Color(UI.PALE, 0.85))
+	if coach >= 0 and coach < COACH.size():
+		var cr := Rect2(30, 18, 392, 18)
+		draw_rect(cr, Color(UI.INK, 0.88))
+		draw_rect(cr, UI.GOLD, false, 1.0)
+		draw_string(font, cr.position + Vector2(0, 12), COACH[coach], HORIZONTAL_ALIGNMENT_CENTER, 392, 8, UI.GOLD)
 	# readout screen and message log
 	UI.screen().draw(ci, Rect2(456, 2, 180, 278))
 	draw_rect(Rect2(4, 236, 446, 44), Color(UI.INK, 0.6))
