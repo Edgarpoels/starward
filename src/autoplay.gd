@@ -4,6 +4,7 @@ extends Node
 ## Landing mini-games are skipped (it drives the rover straight to ruins and
 ## life); fights use the same autopilot as the recorded demos.
 
+const SL = preload("res://src/scenes/SurfaceLife.gd")
 const PE = preload("res://src/sim/PhysicsEconomy.gd")
 
 var ROUTE := [
@@ -29,6 +30,7 @@ var scan_q: Array = []          # bodies still to survey at this star
 var lands := 0                  # rover visits to ordinary worlds
 var detours := 0
 var rv := {}                    # rover visit state
+var stats_rover: Array = []     # one row per rover visit, for the balance report
 
 func _ready() -> void:
 	main = get_parent()
@@ -59,7 +61,13 @@ func _process(delta: float) -> void:
 		return
 	wait = 0.25
 	match nm:
-		"Title": cur._new()
+		"Title":
+			var lvl := "core"
+			for a in OS.get_cmdline_user_args():
+				if a.begins_with("--diff="):
+					lvl = a.substr(7)
+			print("difficulty: ", lvl)
+			cur._start(lvl)
 		"Intro": cur._done()
 		"CrewCreate":
 			cur._random_all()
@@ -75,6 +83,18 @@ func _process(delta: float) -> void:
 			get_tree().quit()
 
 func _summary() -> void:
+	if not stats_rover.is_empty():
+		var by := {}
+		for r in stats_rover:
+			var k := String(r["cls"])
+			if not by.has(k):
+				by[k] = [0, 0.0, 0.0, 0]
+			by[k][0] += 1
+			by[k][1] += float(r["t"])
+			by[k][2] += float(r["dist"])
+			by[k][3] += int(r["mined"])
+		for k in by:
+			print("SUMMARY rover %s: %d visits, avg %.0f s, avg %.0f m driven, %d deposits mined" % [k, by[k][0], by[k][1] / by[k][0], by[k][2] / by[k][0], by[k][3]])
 	var st = GameState.story
 	var s = GameState.ship
 	if st == null:
@@ -327,59 +347,99 @@ func _orbit(cur) -> void:
 	GameState.goto("StarMap")
 
 func _rover(cur) -> void:
+	# the test pilot drives the TV for real: it sets a goal and the TV's own autopilot
+	# steers with the physics (grip, slopes, liquids, boulders), hopping when stuck
+	if rv.get("id", "") != cur.b["id"]:
+		rv = {"id": cur.b["id"], "t": 0.0, "mined": 0, "start": cur.rp, "dist": 0.0, "last": cur.rp}
+		print("  rover on %s (%s, %s, g %.2f, geo %.1f, weather %s)" % [cur.b["name"], cur.b.get("world", ""), cur.grid["info"]["cls"], float(cur.b["g"]), float(cur.b.get("geo", 0.0)), cur.b.get("weather", "")])
+	rv["t"] = float(rv["t"]) + 0.25
+	rv["dist"] = float(rv["dist"]) + Vector2(rv["last"]).distance_to(cur.rp)
+	rv["last"] = cur.rp
 	if cur.find_kind != "" and not cur.find_done:
-		cur.tv = cur.find_pos
-		cur._interact()
+		if float(rv["t"]) > 40.0:                 # could not get there: report it and carry on
+			print("  rover could NOT reach the %s in 40 s (at %s, goal %s)" % [cur.find_kind, str(cur.rp), str(cur.find_pos)])
+			cur.tv = cur.find_pos
+		cur.auto_goal = cur.find_pos
+		if cur.rp.distance_to(cur.find_pos) < 12.0:
+			cur._interact()
+			print("  rover reached the %s in %.0f s" % [cur.find_kind, float(rv["t"])])
 		return
 	if not explore:
-		GameState.goto("StarMap")
+		_rover_leave(cur)
 		return
-	if rv.get("id", "") != cur.b["id"]:
-		rv = {"id": cur.b["id"], "t": 0.0, "mined": 0}
-		print("  rover on %s (%s, g %.2f, geo %.1f, weather %s)" % [cur.b["name"], cur.b.get("world", ""), float(cur.b["g"]), float(cur.b.get("geo", 0.0)), cur.b.get("weather", "")])
-	rv["t"] = float(rv["t"]) + 0.25
-	if float(rv["t"]) > 45.0:
+	if float(rv["t"]) > 120.0:
 		var why := []
 		for c in cur.life.critters:
 			if not c["done"]:
-				why.append("%s at %s (rover %s)" % [c["sp"], str(c["p"]), str(cur.tv)])
-		print("  rover GIVES UP after 45 s: mining %d, unscanned %s" % [cur.mining, ", ".join(why)])
-		GameState.goto("StarMap")
+				why.append("%s at %s" % [c["sp"], str(c["p"])])
+		if not rv.has("gave_up"):
+			rv["gave_up"] = true
+			print("  rover GIVES UP after 120 s: mining %d, mined %d, unscanned %s" % [cur.mining, int(rv["mined"]), ", ".join(why)])
+		_rover_leave(cur)
 		return
 	if cur.mining >= 0:
 		return
 	if cur.pulse_cd <= 0.0:
 		cur.pulse_r = 0.0
 		cur.pulse_cd = 1.2
-	if cur.life.artefact_near(cur.tv):
+	# stun anything dangerous that comes close; net new species if we carry a net
+	for c in cur.life.critters:
+		var f: Dictionary = SL.species(c["sp"])
+		if cur.rp.distance_to(c["p"]) < 30.0 and float(c.get("stun", 0.0)) <= 0.0 and cur.fire_cd <= 0.0:
+			if "net" in cur.weapons and not GameState.story.flag("specimen_" + String(c["sp"])):
+				cur.weapon_i = cur.weapons.find("net")
+				cur.heading = (c["p"] - cur.rp).angle()
+				cur.charge = 0.5
+				cur._fire()
+				rv["nets"] = int(rv.get("nets", 0)) + 1
+			elif int(f["danger"]) > 0:
+				cur.weapon_i = 0
+				cur.heading = (c["p"] - cur.rp).angle()
+				cur._fire()
+				rv["stuns"] = int(rv.get("stuns", 0)) + 1
+	if cur.life.artefact_near(cur.rp):
 		cur._interact()
 		return
 	if not cur.life.artefact.is_empty() and cur.life.artefact["revealed"] and not cur.life.artefact["taken"]:
-		cur.tv = cur.tv.move_toward(cur.life.artefact["p"], 30.0)
+		cur.auto_goal = cur.life.artefact["p"]
 		return
 	for c in cur.life.critters:
 		if not c["done"]:
-			if cur.tv.distance_to(c["p"]) > 50.0:
-				cur.tv = cur.tv.move_toward(c["p"], 25.0)
+			cur.auto_goal = c["p"] if cur.rp.distance_to(c["p"]) > 12.0 else cur.rp
 			return
 	if int(rv["mined"]) < 2:
+		var best = null
 		for d in cur.deposits:
-			if d["revealed"]:
-				if cur.tv.distance_to(d["pos"]) > 12.0:
-					cur.tv = cur.tv.move_toward(d["pos"], 30.0)
-				else:
-					rv["mined"] = int(rv["mined"]) + 1
-					cur._interact()
-				return
-	if float(rv["t"]) < 6.0 and not cur.life.artefact.is_empty() and not cur.life.artefact["taken"]:
-		cur.tv = cur.tv.move_toward(cur.life.artefact["p"], 30.0)   # sweep where it might be
+			if d["revealed"] and (best == null or cur.rp.distance_to(d["pos"]) < cur.rp.distance_to(best["pos"])):
+				best = d
+		if best != null:
+			if cur.rp.distance_to(best["pos"]) > 5.0:
+				cur.auto_goal = best["pos"]
+			else:
+				rv["mined"] = int(rv["mined"]) + 1
+				cur.auto_goal = cur.rp
+				cur._interact()
+			return
+	if "mortar" in cur.weapons and not rv.has("shot") and cur.fire_cd <= 0.0:
+		rv["shot"] = true
+		cur.weapon_i = cur.weapons.find("mortar")
+		cur.charge = 0.4
+		cur._fire()
+	if float(rv["t"]) < 30.0:                     # roam and keep pulsing before going home
+		if not rv.has("goal") or cur.rp.distance_to(rv["goal"]) < 10.0:
+			rv["goal"] = cur.lander_pos + Vector2(randf_range(-120, 120), randf_range(-120, 120))
+		cur.auto_goal = rv["goal"]
 		return
-	if float(rv["t"]) < 8.0:                     # roam and keep pulsing before giving up
-		if not rv.has("goal") or cur.tv.distance_to(rv["goal"]) < 10.0:
-			rv["goal"] = Vector2(randf_range(60, 580), randf_range(50, 250))
-		cur.tv = cur.tv.move_toward(rv["goal"], 30.0)
+	_rover_leave(cur)
+
+func _rover_leave(cur) -> void:
+	# drive home to the lander, unload and launch
+	if cur.rp.distance_to(cur.lander_pos) > 12.0 and float(rv["t"]) < 150.0:
+		cur.auto_goal = cur.lander_pos
 		return
-	print("  rover leaves after %.0f s: hull %d, bestiary %d, artefacts %d, cargo %.1f t" % [float(rv["t"]), int(GameState.ship.hull), GameState.story.bestiary.size(), GameState.story.artefacts.size(), GameState.ship.cargo_mass_t()])
+	stats_rover.append({"world": String(cur.b.get("world", "")), "cls": String(cur.grid["info"]["cls"]), "t": float(rv["t"]), "dist": float(rv["dist"]),
+		"mined": int(rv["mined"]), "hull": GameState.ship.hull})
+	print("  rover leaves after %.0f s, drove %.0f m: hull %d, bestiary %d, artefacts %d, cargo %.1f t, stuns %d, nets %d" % [float(rv["t"]), float(rv["dist"]), int(GameState.ship.hull), GameState.story.bestiary.size(), GameState.story.artefacts.size(), GameState.ship.cargo_mass_t(), int(rv.get("stuns", 0)), int(rv.get("nets", 0))])
 	GameState.goto("StarMap")
 
 

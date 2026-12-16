@@ -16,11 +16,13 @@ var regions: Dictionary = {}
 var stars: Dictionary = {}
 var wormholes: Array = []
 var wave: Dictionary = {}
+var base_wave_speed := 0.0
 
 
 func _init() -> void:
 	var d: Dictionary = Data.load_json("res://src/data/stars.json")
 	wave = d["wave"]
+	base_wave_speed = float(wave["speed_ly_day"])
 	for r in d["regions"]:
 		regions[r["id"]] = r
 	for s in d["stars"]:

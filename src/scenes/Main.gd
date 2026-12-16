@@ -108,6 +108,17 @@ func _ready() -> void:
 			if arg.begins_with("--body="):
 				GameState.ship.location = arg.substr(7)
 		GameState.ctx = {"site": Vector2(0.42, 0.08)}
+		for arg in OS.get_cmdline_user_args():
+			if arg.begins_with("--findsite="):     # first map point of that ground type (shore, valley, mountains...)
+				var want := arg.substr(11)
+				var bd: Dictionary = GameState.galaxy.body(GameState.ship.location)
+				var T = load("res://src/sim/Terrain.gd")
+				for k in 4000:
+					var sp := Vector2(fposmod(k * 0.618034, 1.0), 0.1 + 0.8 * fposmod(k * 0.381966 * 1.7, 1.0))
+					if T.classify(bd, sp)["cls"] == want:
+						GameState.ctx = {"site": sp}
+						print("findsite ", want, " at ", sp)
+						break
 		_goto("RoverSurface")
 	if "--surfdemo" in OS.get_cmdline_user_args():   # recorded orbit + landing + rover demo
 		GameState.ship.location = "mars" if "--mars" in OS.get_cmdline_user_args() else "moon"

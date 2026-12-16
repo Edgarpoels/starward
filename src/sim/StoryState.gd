@@ -6,9 +6,19 @@ extends RefCounted
 const Data = preload("res://src/sim/Data.gd")
 
 const WAVE_START_DAYS := 450.0     # days until the flare wave reaches Sol
+# Support / Core / Stretch: the same game and the same maths, with more or less slack.
+const DIFF := {
+	"support": {"name": "Support", "wave_days": 560.0, "credits": 5000.0, "damage": 0.6, "sell": 1.15, "grip": 0.15, "jet": 4.0, "reward": 1.2,
+		"text": "560 days before the wave. More money, gentler damage, grippier TV wheels, higher prices for ore."},
+	"core": {"name": "Core", "wave_days": 450.0, "credits": 3000.0, "damage": 1.0, "sell": 1.0, "grip": 0.0, "jet": 0.0, "reward": 1.0,
+		"text": "450 days before the wave. The game as designed."},
+	"stretch": {"name": "Stretch", "wave_days": 380.0, "credits": 2000.0, "damage": 1.35, "sell": 0.9, "grip": 0.0, "jet": 0.0, "reward": 0.8,
+		"text": "380 days. Less money, harder hits, lower prices: every calculation counts."},
+}
 const RACES := ["terran", "krellid", "sylvari", "vaurak", "aethel", "oort", "pyre"]
 
 var day: float = 0.0               # ship days since the commission
+var difficulty := "core"
 var flags: Dictionary = {}         # story beats that have happened
 var clues: Array = []              # clue ids found (see story.json)
 var lexicon: Dictionary = {}       # race -> 0..1 of their words you understand
@@ -34,7 +44,13 @@ func _init() -> void:
 		standing[r] = 0.0
 
 func days_left() -> float:
-	return maxf(0.0, WAVE_START_DAYS - day)
+	return maxf(0.0, wave_days() - day)
+
+func wave_days() -> float:
+	return float(d("wave_days"))
+
+func d(key: String) -> Variant:
+	return DIFF.get(difficulty, DIFF["core"])[key]
 
 func pass_days(d: float) -> void:
 	day += d
@@ -195,7 +211,7 @@ func path_progress() -> Dictionary:
 		"breakthrough": {"pyre_cipher": has_clue("resonance"), "clues": core_clues, "clues_need": 3},
 	}
 
-const SAVE_KEYS := ["day", "flags", "clues", "lexicon", "standing", "met", "flares_scanned", "samples", "ending",
+const SAVE_KEYS := ["difficulty", "day", "flags", "clues", "lexicon", "standing", "met", "flares_scanned", "samples", "ending",
 	"mail", "quests", "counts", "artefacts", "bestiary", "history_seen"]
 
 func to_dict() -> Dictionary:
@@ -269,8 +285,8 @@ func comms_tick(ship) -> Array:
 		if ok:
 			quests[id]["state"] = "done"
 			if ship != null:
-				ship.credits += float(q["reward"])
+				ship.credits += float(q["reward"]) * float(d("reward"))
 				ship.xp_for(String(q.get("skill", "Science")), 40.0)
-			send_mail("paid_" + id, q["from"], "Paid: " + String(q["title"]), "Job done. %d MU has been paid into your account. Thank you, Captain." % int(q["reward"]))
-			said.append("Job done: %s (+%d MU)" % [q["title"], int(q["reward"])])
+			send_mail("paid_" + id, q["from"], "Paid: " + String(q["title"]), "Job done. %d MU has been paid into your account. Thank you, Captain." % int(float(q["reward"]) * float(d("reward"))))
+			said.append("Job done: %s (+%d MU)" % [q["title"], int(float(q["reward"]) * float(d("reward")))])
 	return said

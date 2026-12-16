@@ -18,8 +18,31 @@ func _ready() -> void:
 	col.add_child(cont)
 	add_child(col)
 
+var picker: VBoxContainer
+
 func _new() -> void:
+	# choose how much slack the career gives: Support, Core or Stretch
+	if picker:
+		picker.queue_free()
+	picker = VBoxContainer.new()
+	picker.add_theme_constant_override("separation", 4)
+	picker.position = Vector2(320, 150)
+	picker.add_child(UI.label("Choose your level", UI.GOLD, 11))
+	var S = load("res://src/sim/StoryState.gd")
+	for id in ["support", "core", "stretch"]:
+		var d: Dictionary = S.DIFF[id]
+		var row := HBoxContainer.new()
+		row.add_child(UI.button(String(d["name"]).to_upper(), func(): _start(id), 96))
+		var lb := UI.label(String(d["text"]), UI.CREAM, 8)
+		lb.custom_minimum_size = Vector2(200, 0)
+		lb.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		row.add_child(lb)
+		picker.add_child(row)
+	add_child(picker)
+
+func _start(id: String) -> void:
 	GameState.new_game()
+	GameState.set_difficulty(id)
 	GameState.goto("CrewCreate")
 
 func _continue() -> void:

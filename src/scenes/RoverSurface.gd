@@ -1,49 +1,105 @@
 extends Control
-## Terrain Vehicle (TV) expedition around the landing site.
-## WASD / arrows drive. Space pulses the blue thermal mineral scanner.
-## E next to a revealed deposit mines it; E at the lander offers launch.
+## Terrain Vehicle (TV) expedition, seen from an isometric camera.
+## The ground around the landing site comes from Terrain.local_grid(): hills,
+## valleys, craters, boulders, and seas of water, methane or lava where the
+## world has them. The TV obeys real mechanics for this world's gravity and air:
+##   push  F = min(motor, μ × m × g × cosθ)   (grip falls with gravity!)
+##   slope pulls back with g sinθ, air drags with ½ ρ v² Cd A
+##   jets lift only if thrust > weight; shells fly v² ÷ g at 45°.
+## W/S or Up/Down drive, A/D or Left/Right steer, Space fires the jump jets,
+## Q pulses the mineral scanner, F fires (hold to charge lobbed shots),
+## R changes weapon, E mines / pumps / boards.
 
 const PlanetArt = preload("res://src/render/PlanetArt.gd")
 const SurfaceEvents = preload("res://src/scenes/SurfaceEvents.gd")
 const SurfaceLife = preload("res://src/scenes/SurfaceLife.gd")
 const UI = preload("res://src/scenes/ui_kit.gd")
-const ART = preload("res://src/render/PixelArtGen.gd")
-const PE = preload("res://src/sim/PhysicsEconomy.gd")
+const Terrain = preload("res://src/sim/Terrain.gd")
+const RoverModel = preload("res://src/render/RoverModel.gd")
 
-const TW := 160
-const TH := 84
-const SCALE := 4.0
-const BASE_SCAN := 150.0
+const K := 3.4                 # screen pixels per metre
+const SCR_C := Vector2(320, 150)
+const CD_A := 3.5              # drag coefficient × frontal area (m²)
+const CRR := 0.06              # rolling resistance on dust and rock
+const MINE_T := 2.4
 
 var b: Dictionary
 var site := Vector2(0.5, 0.5)
-var ground: Texture2D
+var grid: Dictionary
+var W := 512.0
+var mesh: ArrayMesh
+var atlas: ImageTexture
 var ground_mod := Color.WHITE
-var rover_tex: Texture2D
+var sky := Color(0.02, 0.02, 0.04)
+var stars: Array = []
+var liquid_spots: Array = []
 var lander_tex: Texture2D
-var glow_tex: Texture2D
-var tracks: Array = []
+var model := RoverModel.new()
 var t := 0.0
-const ROVER_W := 46.0
+
+# --- the TV's state (metres, seconds) ---
+var rp := Vector2.ZERO          # position on the ground plane
+var rz := 0.0                   # height
+var vel := Vector2.ZERO
+var vz := 0.0
+var heading := -PI * 0.75
+var grounded := true
+var jet_fuel := 1.0
+var jets_on := false
+var jets_hold := false
+var spin := 0.0
+var wheel_dz := [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+var load_t := 0.0               # ore in the TV's bin this trip
+var wheelspin := false
+var last_dry := Vector2.ZERO
+var air_t := 0.0
+var hop_peak := 0.0
+var hud_hop := ""
+var said := {}
+var tv: Vector2:
+	get: return rp
+	set(v):
+		rp = v
+		rz = Terrain.surface(grid, v)
+		vel = Vector2.ZERO
+
+var cam := Vector2.ZERO
+var cam_z := 0.0
+var tracks: Array = []
+var parts: Array = []           # dust, sparks, blasts: {p, z, v, vz, life, col, r}
+var shots: Array = []           # {kind, p, z, v, vz, life}
+var weapons: Array = ["stun"]
+var weapon_i := 0
+var fire_cd := 0.0
+var charge := -1.0
+var laser_t := 0.0
+var sonic_r := -1.0
+
 var deposits: Array = []
-var tv := Vector2(340, 170)
-var tv_angle := 0.0
-var lander_pos := Vector2(320, 167)
+var lander_pos := Vector2.ZERO
 var pulse_r := -1.0
 var pulse_cd := 0.0
 var mining := -1
 var mine_t := 0.0
+var arm := 0.0
+var drill_a := 0.0
 var hud: Label
+var hud2: Label
 var dialog: PanelContainer
 var dialog_box: VBoxContainer
 var nearest_r := 999.0
-var find_pos := Vector2(-999, -999)     # Forebear ruin or living colony, if this world has one
+var find_pos := Vector2(-999, -999)
 var find_kind := ""
 var find_done := false
 var ev: SurfaceEvents
 var life: SurfaceLife
 var storm_t := 0.0
 var storm_noted := false
+var auto_goal := Vector2(-1, -1)   # autopilot target (autoplay test pilot and demos)
+var auto_stuck := 0.0
+var auto_back := 0.0
+var auto_turn := 0.0
+var input_on := true
 
 func _ready() -> void:
 	b = GameState.galaxy.body(GameState.ship.location)
@@ -51,27 +107,38 @@ func _ready() -> void:
 	if site.x < 0.0:
 		site = Vector2(0.5, 0.5)
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-	ground = PlanetArt.ground(b)
+	grid = Terrain.local_grid(b, site)
+	W = float(grid["size"])
 	ground_mod = PlanetArt.ground_tint(b)
-	rover_tex = load("res://assets/surface/rover_top.png")
-	lander_tex = load("res://assets/surface/lander_top.png")
-	var gt := GradientTexture2D.new()
-	gt.fill = GradientTexture2D.FILL_RADIAL
-	gt.fill_from = Vector2(0.5, 0.5); gt.fill_to = Vector2(1.0, 0.5)
-	var gr := Gradient.new()
-	gr.set_color(0, Color(0.35, 0.7, 1.0, 0.75)); gr.set_color(1, Color(0.2, 0.5, 1.0, 0.0))
-	gt.gradient = gr
-	glow_tex = gt
-	deposits = GameState.galaxy.site_deposits(b["id"], site, 640.0, 300.0)   # keep ore above the HUD, where the rover can drive
+	lander_tex = load("res://assets/surface/lander_side.png")
+	_sky()
+	_build_mesh(PlanetArt.ground(b))
+	lander_pos = Vector2(W, W) * 0.5
+	rp = lander_pos + Vector2(12, 12)
+	rz = Terrain.surface(grid, rp)
+	last_dry = rp
+	cam = rp
+	cam_z = rz
+	weapons = GameState.ship.rover_weapons()
+	var key := "%s|%d|%d" % [b["id"], int(site.x * 1000.0), int(site.y * 1000.0)]
+	_make_deposits()
 	if GameState.ship.survey_mark(b["id"], "land"):
 		GameState.story.note("land_" + String(b["id"]))
 		GameState.story.note("land_" + String(b.get("world", "")))
-	ev = SurfaceEvents.new(b, "%s|%d|%d" % [b["id"], int(site.x * 1000.0), int(site.y * 1000.0)])
-	life = SurfaceLife.new(b, "%s|%d|%d" % [b["id"], int(site.x * 1000.0), int(site.y * 1000.0)], GameState.story.artefacts)
+	ev = SurfaceEvents.new(b, key, Vector2(W, W))
+	life = SurfaceLife.new(b, key, GameState.story.artefacts, Vector2(W, W), 0.4, 0.22)
+	for c in life.critters:
+		c["p"] = _dry_spot(c["p"])
+	if not life.artefact.is_empty():
+		life.artefact["p"] = _dry_spot(life.artefact["p"])
 	if not life.critters.is_empty():
 		GameState.say("Life scanner: %d creatures moving nearby. Drive close to scan them." % life.critters.size())
 	if "--roverdemo" in OS.get_cmdline_user_args():
-		ev.quake_cd = minf(ev.quake_cd, 3.0)
+		var wet := 0
+		for v in grid["h"]:
+			if v < float(grid["sea"]): wet += 1
+		print("rover grid: ", info_name(), " sea ", grid["sea"], " pad ", grid["pad"], " wet ", wet, " of ", (grid["h"] as PackedFloat32Array).size(), " liquid ", grid["liquid"].get("kind", "none"))
+		ev.quake_cd = minf(ev.quake_cd, 6.0)
 		ev.target = 0.9
 		for v in ev.vents:
 			v["cd"] = 1.0
@@ -82,20 +149,25 @@ func _ready() -> void:
 	if find_kind != "":
 		var fr := RandomNumberGenerator.new()
 		fr.seed = hash(b["id"])
-		find_pos = Vector2(fr.randf_range(90, 560), fr.randf_range(60, 260))
-		if find_pos.distance_to(lander_pos) < 90.0:
-			find_pos.x = 560.0 if find_pos.x > lander_pos.x else 90.0
+		var a := fr.randf() * TAU
+		find_pos = _dry_spot(lander_pos + Vector2.from_angle(a) * fr.randf_range(60.0, 130.0))
 		GameState.say("Sensors: %s on the surface!" % ("regular structures — ruins?" if find_kind == "ruin" else "movement and warmth — something alive?"))
-	hud = UI.label("", UI.CREAM, 9)
-	hud.position = Vector2(14, 295)
+	var info: Dictionary = grid["info"]
+	GameState.say("Landed on %s. %s" % [String(info["name"]).to_lower(), info["text"]])
+	hud = UI.label("", UI.CREAM, 8)
+	hud.position = Vector2(12, 292)
 	add_child(hud)
+	hud2 = UI.label("", UI.PALE, 7)
+	hud2.position = Vector2(8, 3)
+	add_child(hud2)
 	var helps := UI.row([
-		UI.help(func(): TelemetryExplain.show_card("scanner", {"r": nearest_r})),
+		UI.help(func(): _card_drive()),
+		UI.help(func(): _card_jump()),
+		UI.help(func(): _card_shot()),
 		UI.help(func(): TelemetryExplain.show_card("quake", ev.last_quake if not ev.last_quake.is_empty() else {"geo": ev.geo})),
 		UI.help(func(): TelemetryExplain.show_card("weather", {"body": b, "level": ev.level})),
-		UI.help(func(): var s = GameState.ship; TelemetryExplain.show_card("ascent", {"g_ms2": float(b["g_ms2"]), "radius_m": float(b["radius_m"]), "mass_t": s.total_mass_t()})),
 	])
-	helps.position = Vector2(536, 300)
+	helps.position = Vector2(498, 300)
 	add_child(helps)
 	dialog = PanelContainer.new()
 	dialog.position = Vector2(150, 60)
@@ -104,60 +176,453 @@ func _ready() -> void:
 	dialog.add_child(dialog_box)
 	add_child(dialog)
 
-func _scan_range() -> float:
-	return (BASE_SCAN + GameState.ship.scan_bonus_px()) * (ev.scan_mult() if ev != null else 1.0)
+func info_name() -> String:
+	return String(grid["info"]["cls"])
 
-var demo_done := false
-func _demo_dir() -> Vector2:
-	if t < 0.3 and pulse_r < 0.0 and pulse_cd <= 0.0:
-		pulse_r = 0.0; pulse_cd = 1.2
-	if t > 2.5 and t < 2.7 and pulse_cd <= 0.0:
-		pulse_r = 0.0; pulse_cd = 1.2
-	var best := -1
-	for i in deposits.size():
-		if deposits[i]["revealed"] and (best < 0 or tv.distance_to(deposits[i]["pos"]) < tv.distance_to(deposits[best]["pos"])):
-			best = i
-	if t > 12.0:
-		get_tree().quit()
-	if best < 0 or mining >= 0 or demo_done:
-		return Vector2(1, 0.3).normalized() if best < 0 and t < 6.0 else Vector2.ZERO
-	var to: Vector2 = deposits[best]["pos"] - tv
-	if to.length() < 12.0:
-		_interact(); demo_done = t > 9.0
-		return Vector2.ZERO
-	return to.normalized()
+func _sky() -> void:
+	var bar := float(b.get("pressure_bar", 0.0))
+	if bar > 0.05:
+		var cols: Array = b.get("colours", [])
+		var base := Color(cols[1]) if cols.size() > 1 else ground_mod
+		sky = base.lerp(Color(0.5, 0.6, 0.75), 0.3).darkened(0.55)
+	var r := RandomNumberGenerator.new()
+	r.seed = 7
+	for k in 70:
+		stars.append(Vector2(r.randf() * 640.0, r.randf() * 290.0))
 
-func _process(delta: float) -> void:
-	t += delta
+func _dry_spot(p: Vector2) -> Vector2:
+	# move a point off liquid and away from the edge
+	var r := RandomNumberGenerator.new()
+	r.seed = int(p.x * 13.0 + p.y * 7.0)
+	var q := p.clamp(Vector2(20, 20), Vector2(W - 20, W - 20))
+	for k in 40:
+		if Terrain.ground(grid, q) > float(grid["sea"]) + 1.0:
+			return q
+		q = (p + Vector2(r.randf_range(-1, 1), r.randf_range(-1, 1)) * (20.0 + k * 8.0)).clamp(Vector2(20, 20), Vector2(W - 20, W - 20))
+	return lander_pos + Vector2(30, 0)
+
+func _make_deposits() -> void:
+	var info: Dictionary = grid["info"]
+	deposits = GameState.galaxy.site_deposits(b["id"], site, W, W)
+	var r := RandomNumberGenerator.new()
+	r.seed = hash(String(b["id"]) + "|dep|" + str(site))
+	# the kind of ground changes what lies on it: mountains show more ore, plains less
+	var want := int(round(deposits.size() * float(info["ore"])))
+	while deposits.size() > maxi(want, 2):
+		deposits.remove_at(r.randi() % deposits.size())
+	var base := deposits.duplicate()
+	while deposits.size() < want and not base.is_empty():
+		var d: Dictionary = (base[r.randi() % base.size()] as Dictionary).duplicate()
+		d["pos"] = Vector2(r.randf_range(30, W - 30), r.randf_range(30, W - 30))
+		d["tonnes"] = snappedf(float(d["tonnes"]) * r.randf_range(0.6, 1.2), 0.1)
+		deposits.append(d)
+	for d in deposits:
+		# ore lies within a short drive of the lander, as the orbital map promised
+		d["pos"] = _dry_spot(lander_pos + (Vector2(d["pos"]) - lander_pos) * 0.7)
+		if info["cls"] == "mountains":
+			d["purity"] = minf(0.98, float(d["purity"]) + 0.1)
+			d["buried"] = false
+		elif info["cls"] == "valley":
+			d["buried"] = r.randf() < 0.55       # washed-down ore lies under the silt
+
+# --- the ground as one textured mesh -----------------------------------------------
+
+func _iso_raw(x: float, y: float, z: float) -> Vector2:
+	return Vector2((x - y) * K, (x + y) * 0.5 * K - z * K)
+
+func P(p: Vector2, z: float) -> Vector2:
+	var d := p - cam
+	return Vector2((d.x - d.y) * K, (d.x + d.y) * 0.5 * K - (z - cam_z) * K) + SCR_C
+
+func P3(v: Vector3) -> Vector2:
+	return P(Vector2(v.x, v.y), v.z)
+
+func PG(p: Vector2, lift := 0.0) -> Vector2:
+	return P(p, Terrain.surface(grid, p) + lift)
+
+func plane(p: Vector2, lift := 0.0) -> Transform2D:
+	# maps ground-plane metres at p to the screen (for decals and flat sprites)
+	return Transform2D(Vector2(K, K * 0.5), Vector2(-K, K * 0.5), PG(p, lift))
+
+func _build_mesh(gtex: Texture2D) -> void:
+	var n := int(grid["n"])
+	var tile := float(grid["tile"])
+	var sea := float(grid["sea"])
+	var hg: PackedFloat32Array = grid["h"]
+	var liq: Dictionary = grid["liquid"]
+	# atlas: the painted ground on the left, the liquid on the right
+	var gi := gtex.get_image()
+	if gi.is_compressed():
+		gi.decompress()
+	gi.convert(Image.FORMAT_RGBA8)
+	gi.resize(1024, 1024, Image.INTERPOLATE_BILINEAR)
+	var img := Image.create(2048, 1024, false, Image.FORMAT_RGBA8)
+	img.blit_rect(gi, Rect2i(0, 0, 1024, 1024), Vector2i(0, 0))
+	if not liq.is_empty():
+		var nz := FastNoiseLite.new()
+		nz.frequency = 0.03
+		var c0 := Color(liq["col"])
+		var c1 := Color(liq["deep"])
+		var lava := String(liq["kind"]) == "lava"
+		var li := Image.create(512, 512, false, Image.FORMAT_RGBA8)
+		for y in 512:
+			for x in 512:
+				var v := nz.get_noise_2d(x * 0.5, y)
+				var col := c1.lerp(c0, v)
+				if lava:
+					col = Color(0.25, 0.08, 0.04).lerp(c0, clampf((v - 0.35) * 2.5, 0.0, 1.0))
+				else:
+					col = col.lerp(Color(1, 1, 1), clampf((v - 0.82) * 2.0, 0.0, 0.35))
+				li.set_pixel(x, y, col)
+		li.resize(1024, 1024, Image.INTERPOLATE_BILINEAR)
+		img.blit_rect(li, Rect2i(0, 0, 1024, 1024), Vector2i(1024, 0))
+	img.generate_mipmaps()
+	atlas = ImageTexture.create_from_image(img)
+	var verts := PackedVector2Array()
+	var uvs := PackedVector2Array()
+	var cols := PackedColorArray()
+	var L := Vector3(-0.6, -0.25, 0.76).normalized()
+	var hmin := 1e9
+	for v in hg:
+		hmin = minf(hmin, v)
+	var shade := PackedFloat32Array()
+	shade.resize((n + 1) * (n + 1))
+	for j in n + 1:
+		for i in n + 1:
+			var hx := hg[j * (n + 1) + mini(i + 1, n)] - hg[j * (n + 1) + maxi(i - 1, 0)]
+			var hy := hg[mini(j + 1, n) * (n + 1) + i] - hg[maxi(j - 1, 0) * (n + 1) + i]
+			var nrm := Vector3(-hx / (2.0 * tile), -hy / (2.0 * tile), 1.0).normalized()
+			shade[j * (n + 1) + i] = clampf(0.45 + 0.75 * nrm.dot(L), 0.35, 1.25)
+	# back-to-front: tiles with equal i + j are at the same depth
+	for s in range(0, 2 * n - 1):
+		for i in range(maxi(0, s - n + 1), mini(s, n - 1) + 1):
+			var j := s - i
+			var idx := [j * (n + 1) + i, j * (n + 1) + i + 1, (j + 1) * (n + 1) + i + 1, (j + 1) * (n + 1) + i]
+			var ij := [Vector2(i, j), Vector2(i + 1, j), Vector2(i + 1, j + 1), Vector2(i, j + 1)]
+			var wet := false
+			for k in 4:
+				if hg[idx[k]] < sea:
+					wet = true
+			var q := []
+			var quv := []
+			var qc := []
+			for k in 4:
+				var g: Vector2 = ij[k]
+				var hh := maxf(hg[idx[k]], sea) if wet else hg[idx[k]]
+				q.append(_iso_raw(g.x * tile, g.y * tile, hh))
+				var u := g.x / n
+				var vv := g.y / n
+				if wet:
+					quv.append(Vector2(0.5 + u * 0.5, vv))
+					var depth := clampf((sea - hg[idx[k]]) / 6.0, 0.0, 1.0)
+					qc.append(Color(1, 1, 1).darkened(depth * 0.25))
+				else:
+					quv.append(Vector2(u * 0.5, vv))
+					var sh := shade[idx[k]]
+					var c := Color(ground_mod.r * sh, ground_mod.g * sh, ground_mod.b * sh)
+					if hg[idx[k]] < sea + 1.0:    # damp ground near the shore
+						c = c.darkened(0.18)
+					qc.append(c)
+			for k in [0, 1, 2, 0, 2, 3]:
+				verts.append(q[k]); uvs.append(quv[k]); cols.append(qc[k])
+	# the cut edge of the diorama, facing the camera
+	var bottom := hmin - 25.0
+	for e in 2:
+		for k in n:
+			var a: Vector2
+			var c: Vector2
+			if e == 0:
+				a = Vector2(n, k); c = Vector2(n, k + 1)
+			else:
+				a = Vector2(k, n); c = Vector2(k + 1, n)
+			var ha := maxf(hg[int(a.y) * (n + 1) + int(a.x)], sea)
+			var hc := maxf(hg[int(c.y) * (n + 1) + int(c.x)], sea)
+			var q := [_iso_raw(a.x * tile, a.y * tile, ha), _iso_raw(c.x * tile, c.y * tile, hc),
+				_iso_raw(c.x * tile, c.y * tile, bottom), _iso_raw(a.x * tile, a.y * tile, bottom)]
+			var col := ground_mod.darkened(0.55 if e == 0 else 0.4)
+			for kk in [0, 1, 2, 0, 2, 3]:
+				verts.append(q[kk]); uvs.append(Vector2(0.25, 0.25 + 0.1 * (kk % 2))); cols.append(col)
+	var arr := []
+	arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = verts
+	arr[Mesh.ARRAY_TEX_UV] = uvs
+	arr[Mesh.ARRAY_COLOR] = cols
+	mesh = ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	if not liq.is_empty():
+		for j in n:
+			for i in n:
+				if hg[j * (n + 1) + i] < sea - 0.5:
+					liquid_spots.append(Vector2(i + 0.5, j + 0.5) * tile)
+
+# --- physics ---------------------------------------------------------------------
+
+func _mass_kg() -> float:
+	return (GameState.ship.rover_mass_t() + load_t) * 1000.0
+
+func _g() -> float:
+	return float(b["g_ms2"])
+
+func _rho() -> float:
+	return float(b.get("rho", 0.0))
+
+func _surface_mu() -> float:
+	# ice is slippery; Titan's damp sand a little
+	var w := String(b.get("world", ""))
+	var m: float = GameState.ship.rover_grip()
+	if w in ["ice_shell", "geyser"]:
+		m *= 0.6
+	elif w == "hazy":
+		m *= 0.85
+	return m
+
+func _lava() -> bool:
+	return String(grid["liquid"].get("kind", "")) == "lava"
+
+func _controls() -> Vector3:
+	# x = throttle (-1..1), y = steer (-1..1), z = jets (0/1)
+	if auto_goal.x >= 0.0:
+		var a := _autopilot()
+		return Vector3(a.x, a.y, maxf(a.z, 1.0 if jets_hold else 0.0))
+	if not input_on or dialog.visible or mining >= 0:
+		return Vector3(0, 0, 1.0 if jets_hold else 0.0)
+	var thr := 0.0
+	var st := 0.0
+	var jet := 1.0 if jets_hold else 0.0
+	if Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP): thr += 1.0
+	if Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN): thr -= 1.0
+	if Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT): st -= 1.0
+	if Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT): st += 1.0
+	if Input.is_key_pressed(KEY_SPACE): jet = 1.0
+	return Vector3(thr, st, jet)
+
+func _autopilot() -> Vector3:
+	# steer to auto_goal; back off and hop when stuck; keep out of liquids we cannot cross
+	if mining >= 0 or dialog.visible:
+		return Vector3.ZERO
+	var to := auto_goal - rp
+	var fv := vel.dot(Vector2.from_angle(heading))
+	if to.length() < 4.0:
+		return Vector3(-clampf(fv, -1.0, 1.0), 0, 0)
+	var want := to.angle()
+	if auto_turn > 0.0:
+		want = heading + 1.4
+	elif _blocked_liquid(rp + Vector2.from_angle(heading) * 14.0) or _blocked_liquid(rp + Vector2.from_angle(want) * 14.0):
+		auto_turn = 1.0
+	var obst := [[lander_pos, 9.0]]
+	for bo in grid["boulders"]:
+		obst.append([bo["p"], float(bo["r"]) + 3.0])
+	for ob in obst:
+		var op: Vector2 = ob[0]
+		var od := op - rp
+		if od.length() < float(ob[1]) + 10.0 and od.length() < to.length():
+			var side := signf(Vector2.from_angle(want).cross(od))
+			want -= side * 0.9 * clampf((float(ob[1]) + 10.0 - od.length()) / 10.0, 0.0, 1.0)
+	var diff := wrapf(want - heading, -PI, PI)
+	var thr := 1.0 if absf(diff) < 1.0 else 0.35
+	if to.length() < 20.0:
+		thr = clampf(to.length() / 20.0, 0.25, 1.0)
+		if fv > 5.0:
+			thr = -1.0
+	if auto_back > 0.0:
+		return Vector3(-1.0, -signf(diff), 0.0)
+	var jet := 1.0 if auto_stuck > 1.5 else 0.0
+	return Vector3(thr, clampf(diff * 2.0, -1.0, 1.0), jet)
+
+func _blocked_liquid(p: Vector2) -> bool:
+	if not Terrain.wet(grid, p):
+		return false
+	if _lava():
+		return true
+	return not GameState.ship.rover_floats() and float(grid["sea"]) - Terrain.ground(grid, p) > 0.8
+
+func _stand_h(p: Vector2) -> float:
+	# the height the TV's wheels (or floats) rest at
+	if not Terrain.wet(grid, p) or _lava():
+		return Terrain.ground(grid, p)
+	if GameState.ship.rover_floats():
+		return float(grid["sea"]) - 0.3
+	return maxf(Terrain.ground(grid, p), float(grid["sea"]) - 0.8)
+
+func _physics(delta: float) -> void:
 	var s = GameState.ship
-	if "--roverdemo" in OS.get_cmdline_user_args() and not dialog.visible and mining < 0:
-		var dd := _demo_dir()
-		if dd != Vector2.ZERO:
-			tv_angle = dd.angle()
-			tv = (tv + dd * 100.0 * delta).clamp(Vector2(14, 14), Vector2(626, 280))
-			if tracks.is_empty() or tracks[-1]["p"].distance_to(tv) > 5.0:
-				tracks.append({"p": tv, "a": tv_angle})
-	if not dialog.visible and mining < 0:
-		var dir := Vector2.ZERO
-		if Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT): dir.x -= 1.0
-		if Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT): dir.x += 1.0
-		if Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP): dir.y -= 1.0
-		if Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN): dir.y += 1.0
-		if dir != Vector2.ZERO:
-			dir = dir.normalized()
-			tv_angle = dir.angle()
-			# lower gravity = more bounce and less grip, so the TV is a bit quicker
-			var speed := 90.0 + 40.0 * (1.0 - clampf(float(b["g"]) / 0.4, 0.0, 1.0))
-			# thicker air = more drag, so the TV is slower (Mars barely, Venus a crawl)
-			speed /= 1.0 + float(b["rho"]) * 0.5
-			speed *= GameState.ship.wheel_speed()
-			tv = (tv + dir * speed * delta).clamp(Vector2(14, 14), Vector2(626, 280))
-			if tracks.is_empty() or tracks[-1]["p"].distance_to(tv) > 5.0:
-				tracks.append({"p": tv, "a": tv_angle})
-				if tracks.size() > 260:
-					tracks.pop_front()
-	var wx: Dictionary = ev.update(delta, tv)
-	tv = (tv + Vector2(wx["push"]) * delta).clamp(Vector2(14, 14), Vector2(626, 280))
+	var c := _controls()
+	var m := _mass_kg()
+	var g := _g()
+	var fwd := Vector2.from_angle(heading)
+	var slope := Terrain.slope_vec(grid, rp)
+	var cos_t := 1.0 / sqrt(1.0 + slope.length_squared())
+	var floating: bool = Terrain.wet(grid, rp) and s.rover_floats() and not _lava()
+	var a := Vector2.ZERO
+	var spd := vel.length()
+	var fv := vel.dot(fwd)
+	wheelspin = false
+	if grounded:
+		var grip := _surface_mu() * m * g * cos_t
+		if floating:
+			grip = 1500.0                      # a propeller in the liquid, not wheels
+		var want: float = c.x * s.rover_motor_kn() * 1000.0
+		if c.x * fv > 0.0 and absf(fv) > s.rover_vmax():
+			want = 0.0                         # governor: faster than the springs can follow
+		if c.x * fv < -0.2:
+			want = c.x * grip                  # braking: wheels brake only as hard as they grip
+		if absf(want) > grip:
+			wheelspin = c.x * fv >= 0.0
+			want = signf(want) * grip
+		a += fwd * want / m
+		if not floating:                       # the slope pulls you downhill: g sinθ along the ground
+			a -= slope * g / (1.0 + slope.length_squared())
+		if spd > 0.05:                         # rolling resistance (or water drag on the floats)
+			a -= vel / spd * minf(CRR * g * cos_t * (4.0 if floating else 1.0), spd / delta)
+		# sideways grip: the tyres stop the TV sliding, up to μ g
+		var side := fwd.orthogonal()
+		var vs := vel.dot(side)
+		var lat := _surface_mu() * g * cos_t * delta * (0.3 if floating else 1.0)
+		vel -= side * clampf(vs, -lat, lat)
+		# skid steering: turns on the spot slowly, faster when rolling
+		var rate := 1.7 * clampf(0.35 + absf(fv) / 5.0, 0.35, 1.0) * (1.0 if fv >= -0.3 else -1.0)
+		heading += c.y * rate * delta
+	else:
+		heading += c.y * 0.6 * delta           # a little twist from the jets in the air
+	if spd > 0.01:                             # air drag: ½ ρ v² Cd A
+		a -= vel / spd * minf(0.5 * _rho() * spd * spd * CD_A / m, spd / delta)
+	vel += a * delta
+	var wx: Dictionary = ev.update(delta, rp)
+	# wind: the air pushes like drag, ½ ρ w² Cd A, where w is the wind speed (m/s)
+	var wind: Vector2 = ev.wind_ms()
+	var rel := wind - vel
+	vel += rel * rel.length() * 0.5 * _rho() * CD_A / m * delta
+	# geysers and plumes shove the TV directly
+	vel += (Vector2(wx["push"]) - ev.wind) * 0.15 * delta
+	_events(wx, delta)
+	# jump jets
+	jets_on = false
+	var jet_n: float = s.rover_jet_kn() * 1000.0
+	if c.z > 0.0 and jet_fuel > 0.0:
+		jets_on = true
+		jet_fuel = maxf(0.0, jet_fuel - delta * 0.45)
+		if jet_n <= m * g and grounded:
+			_say_once("jetweak", "Jets push %.1f kN but the TV weighs %.1f kN here: too heavy to lift off. (Better jets, or a lighter load.)" % [jet_n / 1000.0, m * g / 1000.0])
+		if grounded and jet_n > m * g:
+			grounded = false
+			vz = maxf(vz, 0.5)
+			hop_peak = rz
+			air_t = 0.0
+		if not grounded:
+			vz += jet_n / m * delta
+			vel += fwd * jet_n * 0.25 / m * delta     # the nozzles tilt back a little
+	elif grounded:
+		jet_fuel = minf(1.0, jet_fuel + delta * 0.12)
+	# move
+	var np := rp + vel * delta
+	if np.x < 6.0 or np.x > W - 6.0: vel.x *= -0.3
+	if np.y < 6.0 or np.y > W - 6.0: vel.y *= -0.3
+	np = np.clamp(Vector2(6, 6), Vector2(W - 6, W - 6))
+	# lava always stops a driving TV; deep water stops it without pontoons
+	if grounded and _blocked_liquid(np) and not _blocked_liquid(rp):
+		np = rp
+		vel = -vel * 0.25
+		var liq: Dictionary = grid["liquid"]
+		_say_once("liq", "Lava ahead! The TV would melt. Jump narrow channels with the jets." if _lava() \
+			else "Too deep: the TV would flood in the %s. Pontoons (at the Yard) let it float." % liq["name"])
+	if np.distance_to(lander_pos) < 7.5 and rz < Terrain.ground(grid, lander_pos) + 8.0:   # the lander's legs
+		var ln := (np - lander_pos).normalized()
+		np = lander_pos + ln * 7.5
+		if vel.dot(ln) < 0.0:
+			vel -= ln * vel.dot(ln) * 1.2
+	for bo in grid["boulders"]:
+		var bp: Vector2 = bo["p"]
+		var rr := float(bo["r"]) + 1.8
+		if np.distance_to(bp) < rr and rz < Terrain.ground(grid, bp) + float(bo["r"]) * 1.5:
+			var nrm := (np - bp).normalized()
+			np = bp + nrm * rr
+			var vn := vel.dot(nrm)
+			if vn < 0.0:
+				if -vn > 6.0:
+					s.damage((-vn - 6.0) * 0.8)
+					_burst(np, rz + 1.0, Color(1.0, 0.85, 0.5), 8)
+					GameState.say("Crunch! Hit a boulder at %.0f m/s." % -vn)
+				vel -= nrm * vn * 1.3
+	var gh := _stand_h(np)
+	if grounded:
+		var follow := (gh - rz) / delta        # vertical speed needed to stay on the ground
+		if follow < vz - g * delta * 1.5 and vel.length() > 2.0:
+			grounded = false                   # the ground drops away faster than gravity pulls: airborne!
+			hop_peak = rz
+			air_t = 0.0
+			vz -= g * delta
+			rz += vz * delta
+		else:
+			vz = clampf(follow, -30.0, 30.0)
+			rz = gh
+	else:
+		air_t += delta
+		vz -= g * delta
+		if _rho() > 0.0:
+			vz -= signf(vz) * minf(0.5 * _rho() * vz * vz * CD_A / m * delta, absf(vz))
+		rz += vz * delta
+		hop_peak = maxf(hop_peak, rz)
+		if rz <= gh:
+			# what the springs feel is the speed into the ground, not straight down:
+			# landing on a slope that falls away the way you are going is gentler
+			var gsl := Terrain.slope_vec(grid, rp)
+			var impact := maxf(0.0, -(vz - gsl.dot(vel))) / sqrt(1.0 + gsl.length_squared())
+			rz = gh
+			grounded = true
+			_burst(np, gh, ground_mod.lightened(0.2), int(clampf(impact * 3.0, 3.0, 20.0)))
+			if impact > s.rover_tol():
+				s.damage((impact - s.rover_tol()) * 1.2)
+				GameState.say("Hard landing at %.1f m/s (springs take %.0f m/s). Hull damaged." % [impact, s.rover_tol()])
+			if air_t > 0.6:
+				GameState.story.note("rover_jump")
+				hud_hop = "last hop %.1f s, %.1f m high" % [air_t, hop_peak - gh]
+			vz = 0.0
+			if Terrain.wet(grid, np) and _lava():
+				s.damage(12.0)
+				GameState.say("The TV came down in lava! Heavy damage. It scrambles back to solid ground.")
+				np = last_dry
+				vel = Vector2.ZERO
+				rz = Terrain.ground(grid, np)
+	rp = np
+	if not Terrain.wet(grid, rp):
+		last_dry = rp
+	# suspension: each wheel follows the ground under it
+	var fx := Vector2.from_angle(heading)
+	var fy := fx.orthogonal()
+	var xs := [1.15, 0.0, -1.15]
+	for i in 3:
+		for k in 2:
+			var side := 1.1 if k == 0 else -1.1
+			var wp := rp + (fx * float(xs[i]) + fy * side) * model.S
+			var target := clampf((_stand_h(wp) - rz) / model.S, -0.25, 0.25) if grounded else -0.18
+			wheel_dz[i * 2 + k] = lerpf(wheel_dz[i * 2 + k], target, clampf(delta * 14.0, 0.0, 1.0))
+	spin += vel.dot(fwd) / 0.45 * delta / model.S * (2.5 if wheelspin else 1.0)
+	if grounded and (vel.length() > 3.0 or wheelspin) and randf() < delta * (12.0 if wheelspin else 6.0):
+		var back := rp - fwd * 1.6 * model.S
+		parts.append({"p": back, "z": Terrain.surface(grid, back), "v": -vel * 0.2 + Vector2(randf_range(-2, 2), randf_range(-2, 2)),
+			"vz": randf_range(1.0, 3.0), "life": 1.2, "col": ground_mod.lightened(0.25), "r": 2.0, "dust": true})
+	if grounded and vel.length() > 0.5 and (tracks.is_empty() or tracks[-1]["p"].distance_to(rp) > 2.5):
+		tracks.append({"p": rp, "a": heading})
+		if tracks.size() > 300:
+			tracks.pop_front()
+	if auto_goal.x >= 0.0:                     # the autopilot notices being stuck
+		if vel.length() < 0.6 and c.x != 0.0 and mining < 0:
+			auto_stuck += delta
+		else:
+			auto_stuck = maxf(0.0, auto_stuck - delta)
+		if auto_stuck > 3.0:
+			auto_back = 1.2
+			auto_stuck = 0.0
+		auto_back = maxf(0.0, auto_back - delta)
+		auto_turn = maxf(0.0, auto_turn - delta)
+
+func _say_once(key: String, text: String) -> void:
+	if float(said.get(key, -99.0)) + 12.0 < t:
+		said[key] = t
+		GameState.say(text)
+
+func _events(wx: Dictionary, delta: float) -> void:
+	var s = GameState.ship
 	if float(wx["hurt"]) > 0.0:
 		s.damage(float(wx["hurt"]))
 	if String(wx["say"]) != "":
@@ -166,61 +631,323 @@ func _process(delta: float) -> void:
 		GameState.story.note("quake")
 		if float(wx["quake"]) >= 5.0:
 			GameState.story.note("quake5")
+		if grounded and mining < 0:            # the ground jolts the TV
+			grounded = false
+			vz = minf(float(wx["quake"]) * 0.4, 3.0)
 	if ev.level > 0.6:
 		storm_t += delta
 		if storm_t > 8.0 and not storm_noted:
 			storm_noted = true
 			GameState.story.note("storm_drive")
 			GameState.say("You drove through the storm. The Weather Office will want this data.")
-	var lr: Dictionary = life.update(delta, tv)
-	if float(lr["hurt"]) > 0.0:
-		s.damage(float(lr["hurt"]))
-	if String(lr["scanned"]) != "":
-		_catalogue(String(lr["scanned"]))
 	if wx["stop_mining"] and mining >= 0:
 		mining = -1
 		mine_t = 0.0
 	if wx["uncover"]:
 		for d in deposits:
-			if d.get("buried", false) and d["pos"].distance_to(tv) < 260.0:
+			if d.get("buried", false) and d["pos"].distance_to(rp) < 120.0:
 				d["buried"] = false
 				d["revealed"] = true
+
+# --- weapons -------------------------------------------------------------------------
+
+func _weapon() -> String:
+	return weapons[weapon_i % weapons.size()]
+
+func _muzzle_v(kind: String) -> float:
+	return {"mortar": lerpf(8.0, 30.0, clampf(charge, 0.0, 1.0)), "net": lerpf(6.0, 20.0, clampf(charge, 0.0, 1.0))}.get(kind, 45.0)
+
+func _fire() -> void:
+	var kind := _weapon()
+	var fwd := Vector2.from_angle(heading)
+	var mz := model.muzzle
+	var p0 := Vector2(mz.x, mz.y)
+	if p0 == Vector2.ZERO:
+		p0 = rp
+		mz = Vector3(rp.x, rp.y, rz + 3.0)
+	match kind:
+		"stun":
+			shots.append({"kind": kind, "p": p0, "z": mz.z, "v": fwd * 45.0 + vel, "vz": 0.0, "life": 1.4})
+			fire_cd = 0.4
+		"mortar", "net":
+			var v := _muzzle_v(kind)
+			var ang := deg_to_rad(45.0 if kind == "mortar" else 25.0)
+			shots.append({"kind": kind, "p": p0, "z": mz.z, "v": fwd * v * cos(ang) + vel, "vz": v * sin(ang), "life": 30.0})
+			fire_cd = 1.2 if kind == "mortar" else 0.8
+		"laser":
+			laser_t = 0.6
+			fire_cd = 0.7
+		"sonic":
+			if _rho() < 0.001:
+				GameState.say("No air here: the sonic pulse makes no sound at all. Sound needs something to travel through.")
+			else:
+				sonic_r = 0.0
+			fire_cd = 1.5
+	charge = -1.0
+
+func _update_shots(delta: float) -> void:
+	var g := _g()
+	for sh in shots.duplicate():
+		sh["life"] = float(sh["life"]) - delta
+		var p: Vector2 = sh["p"]
+		if sh["kind"] == "stun":
+			p += Vector2(sh["v"]) * delta
+			sh["z"] = maxf(float(sh["z"]) - delta * 1.0, Terrain.surface(grid, p) + 1.0)
+		else:
+			sh["vz"] = float(sh["vz"]) - g * delta
+			p += Vector2(sh["v"]) * delta
+			sh["z"] = float(sh["z"]) + float(sh["vz"]) * delta
+		sh["p"] = p
+		var hit := false
+		for c in life.critters:
+			if c["p"].distance_to(p) < 5.0 and absf(float(sh["z"]) - Terrain.surface(grid, c["p"])) < 6.0:
+				_hit_critter(c, String(sh["kind"]))
+				hit = true
+				break
+		if not hit:
+			for bo in grid["boulders"]:
+				if Vector2(bo["p"]).distance_to(p) < float(bo["r"]) + 1.0 and float(sh["z"]) < Terrain.ground(grid, bo["p"]) + float(bo["r"]) * 2.0:
+					_hit_boulder(bo, 3.0 if sh["kind"] == "mortar" else 0.6)
+					hit = true
+					break
+		if hit or float(sh["z"]) <= Terrain.surface(grid, p) or float(sh["life"]) <= 0.0 or p.x < 0 or p.y < 0 or p.x > W or p.y > W:
+			if sh["kind"] == "mortar":
+				_blast(p)
+			elif sh["kind"] == "net" and not hit:
+				_burst(p, Terrain.surface(grid, p), Color(0.6, 0.9, 0.6), 5)
+			shots.erase(sh)
+	if laser_t > 0.0:
+		laser_t -= delta
+		var fwd := Vector2.from_angle(heading)
+		for c in life.critters:
+			var off: Vector2 = c["p"] - rp
+			if off.dot(fwd) > 0.0 and off.dot(fwd) < 35.0 and absf(off.dot(fwd.orthogonal())) < 4.0:
+				_hit_critter(c, "laser")
+		for bo in (grid["boulders"] as Array).duplicate():
+			var off: Vector2 = Vector2(bo["p"]) - rp
+			if off.dot(fwd) > 0.0 and off.dot(fwd) < 35.0 and absf(off.dot(fwd.orthogonal())) < float(bo["r"]) + 1.0:
+				_hit_boulder(bo, delta * 4.0)
+	if sonic_r >= 0.0:
+		sonic_r += 40.0 * delta
+		for c in life.critters:
+			var off: Vector2 = c["p"] - rp
+			if absf(off.length() - sonic_r) < 3.0:
+				c["v"] = off.normalized() * 14.0
+				c["stun"] = maxf(float(c.get("stun", 0.0)), 1.5)
+		if sonic_r > 32.0:
+			sonic_r = -1.0
+
+func _hit_critter(c: Dictionary, kind: String) -> void:
+	var st = GameState.story
+	if kind == "net":
+		var f := SurfaceLife.species(c["sp"])
+		if not c["sp"] in st.bestiary:
+			c["done"] = true
+			c["scan"] = 1.0
+			_catalogue(String(c["sp"]))
+		var key := "specimen_" + String(c["sp"])
+		if not st.flag(key):
+			st.set_flag(key)
+			st.note("specimen")
+			GameState.ship.credits += 600.0
+			GameState.say("Netted a live %s for the Zoological Society: +600 MU. It is released after study." % f["name"])
+		else:
+			GameState.say("Another %s: the Society already has one. You let it go." % f["name"])
+		c["stun"] = 6.0
+		_burst(c["p"], Terrain.surface(grid, c["p"]) + 1.0, Color(0.6, 0.9, 0.6), 10)
+		return
+	c["stun"] = maxf(float(c.get("stun", 0.0)), 5.0 if kind != "laser" else 3.0)
+	_burst(c["p"], Terrain.surface(grid, c["p"]) + 2.0, Color(0.6, 0.8, 1.0), 6)
+
+func _hit_boulder(bo: Dictionary, dmg: float) -> void:
+	bo["hp"] = float(bo["hp"]) - dmg
+	if randf() < 0.3:
+		_burst(bo["p"], Terrain.ground(grid, bo["p"]) + float(bo["r"]), Color(0.75, 0.7, 0.6), 3)
+	if float(bo["hp"]) <= 0.0 and bo in grid["boulders"]:
+		grid["boulders"].erase(bo)
+		_burst(bo["p"], Terrain.ground(grid, bo["p"]) + 1.0, Color(0.8, 0.75, 0.65), 18)
+		var mins: Dictionary = b.get("minerals", {})
+		if not mins.is_empty() and randf() < 0.7:
+			var id: String = mins.keys()[randi() % mins.size()]
+			deposits.append({"id": id, "pos": bo["p"], "tonnes": snappedf(randf_range(0.4, 1.2), 0.1), "purity": snappedf(randf_range(0.5, 0.9), 0.01),
+				"revealed": true, "buried": false})
+			GameState.say("The boulder splits open: ore chips inside!")
+
+func _blast(p: Vector2) -> void:
+	var z := Terrain.surface(grid, p)
+	for k in 26:
+		parts.append({"p": p, "z": z, "v": Vector2.from_angle(randf() * TAU) * randf_range(2, 10), "vz": randf_range(3, 12),
+			"life": randf_range(0.8, 2.0), "col": Color(1.0, randf_range(0.5, 0.9), 0.3) if k < 10 else ground_mod.lightened(0.1), "r": 2.5})
+	for bo in (grid["boulders"] as Array).duplicate():
+		if Vector2(bo["p"]).distance_to(p) < 9.0:
+			_hit_boulder(bo, 5.0)
+	for c in life.critters:
+		if c["p"].distance_to(p) < 10.0:
+			_hit_critter(c, "mortar")
+	if p.distance_to(rp) < 6.0:
+		GameState.ship.damage(4.0)
+	# seismic echo: sound from the blast reflects off denser rock below
+	var n := 0
+	for d in deposits:
+		if not d["revealed"] and d["pos"].distance_to(p) < 45.0:
+			d["revealed"] = true
+			d["buried"] = false
+			n += 1
+	GameState.say("Seismic echo from the blast: %s." % ("%d buried deposits mapped" % n if n > 0 else "nothing dense below"))
+	GameState.story.note("seismic_shot")
+
+func _burst(p: Vector2, z: float, col: Color, n: int) -> void:
+	for k in n:
+		parts.append({"p": p, "z": z, "v": Vector2.from_angle(randf() * TAU) * randf_range(1, 5), "vz": randf_range(1, 5),
+			"life": randf_range(0.4, 1.0), "col": col, "r": 1.6})
+
+func _update_parts(delta: float) -> void:
+	var g := maxf(_g(), 0.3)
+	for p in parts.duplicate():
+		p["life"] = float(p["life"]) - delta
+		if p.get("dust", false) and _rho() > 0.0:
+			p["vz"] = float(p["vz"]) * (1.0 - delta * 1.5)      # dust hangs in air...
+		else:
+			p["vz"] = float(p["vz"]) - g * delta               # ...but flies in a clean arc where there is none
+		p["p"] = Vector2(p["p"]) + Vector2(p["v"]) * delta
+		p["z"] = maxf(float(p["z"]) + float(p["vz"]) * delta, Terrain.surface(grid, p["p"]))
+		if float(p["life"]) <= 0.0:
+			parts.erase(p)
+	if parts.size() > 400:
+		parts = parts.slice(parts.size() - 400)
+
+# --- main loop ------------------------------------------------------------------------
+
+func _scan_range() -> float:
+	return (60.0 + GameState.ship.scan_bonus_px() * 0.4) * (ev.scan_mult() if ev != null else 1.0)
+
+func _process(delta: float) -> void:
+	delta = minf(delta, 0.05)
+	t += delta
+	var s = GameState.ship
+	if "--roverdemo" in OS.get_cmdline_user_args():
+		_demo()
+	for k in 2:
+		_physics(delta * 0.5)
+	if charge >= 0.0:
+		charge = minf(1.0, charge + delta * 0.7)
+	fire_cd = maxf(0.0, fire_cd - delta)
+	_update_shots(delta)
+	_update_parts(delta)
+	var lr: Dictionary = life.update(delta, rp)
+	if float(lr["hurt"]) > 0.0:
+		s.damage(float(lr["hurt"]))
+	if String(lr["scanned"]) != "":
+		_catalogue(String(lr["scanned"]))
 	position = ev.offset()
 	if pulse_cd > 0.0:
 		pulse_cd -= delta
 	if pulse_r >= 0.0:
-		pulse_r += 380.0 * delta
+		pulse_r += 90.0 * delta
 		for d in deposits:
-			if not d["revealed"] and tv.distance_to(d["pos"]) <= pulse_r and pulse_r <= _scan_range() \
+			if not d["revealed"] and rp.distance_to(d["pos"]) <= pulse_r and pulse_r <= _scan_range() \
 					and (not d.get("buried", false) or s.deep_scan()):
 				d["revealed"] = true
-		if pulse_r <= _scan_range() and life.reveal(tv, pulse_r):
+		if pulse_r <= _scan_range() and life.reveal(rp, pulse_r):
 			GameState.say("The pulse finds something regular and very old under the dust. An artefact?")
 		if pulse_r > _scan_range():
 			pulse_r = -1.0
+	# the drill arm unfolds before the bit can bite
+	arm = move_toward(arm, 1.0 if mining >= 0 else 0.0, delta * 1.4)
 	if mining >= 0:
-		mine_t += delta * 1.8 * (1.0 + 0.15 * (s.skill("Engineering") - 1)) * s.drill_speed()
-		if mine_t >= 1.2:
-			_finish_mine()
+		vel = vel.move_toward(Vector2.ZERO, delta * 8.0)
+		if arm >= 1.0:
+			drill_a += delta * 18.0
+			mine_t += delta * (1.0 + 0.15 * (s.skill("Engineering") - 1)) * s.drill_speed()
+			if randf() < delta * 30.0:
+				var back := rp - Vector2.from_angle(heading) * 2.4 * model.S
+				parts.append({"p": back, "z": Terrain.surface(grid, back), "v": Vector2.from_angle(randf() * TAU) * randf_range(1, 4),
+					"vz": randf_range(2, 6), "life": 0.7, "col": Color(1.0, 0.85, 0.45) if randf() < 0.4 else ground_mod.lightened(0.1), "r": 1.3})
+			if mine_t >= MINE_T:
+				_finish_mine()
+	# the camera eases after the TV, looking a little ahead
+	var look := rp + vel * 0.8
+	var k2 := 1.0 - exp(-delta * 4.0)
+	cam = cam.lerp(look, k2)
+	cam_z = lerpf(cam_z, rz, k2)
 	nearest_r = 999.0
 	for d in deposits:
-		nearest_r = minf(nearest_r, tv.distance_to(d["pos"]))
-	var found := 0
-	for d in deposits:
-		if d["revealed"]:
-			found += 1
-	hud.text = "Space: pulse  E: mine / board   Found %d   Cargo %.1f / %d t  Hull %d%%  %s\n%s" % [
-		found, s.cargo_mass_t(), int(s.cargo_cap_t()), int(s.hull), "MINING…" if mining >= 0 else "", ev.hud()]
+		nearest_r = minf(nearest_r, rp.distance_to(d["pos"]))
+	_hud()
 	queue_redraw()
 
-func _unhandled_input(event: InputEvent) -> void:
-	if not (event is InputEventKey and event.pressed and not event.echo) or dialog.visible:
-		return
-	if event.keycode == KEY_SPACE and pulse_cd <= 0.0:
+func _hud() -> void:
+	var s = GameState.ship
+	var m := _mass_kg()
+	var g := _g()
+	var wpn := _weapon()
+	var lift: String = "lifts" if s.rover_jet_kn() * 1000.0 > m * g else "too weak"
+	hud.text = "W/S drive  A/D steer  Space jets  Q scan  F fire  R weapon  E mine/board   Hull %d%%  Cargo %.1f/%d t %s\n%s   %.1f m/s   slope %d°   %s%s" % [
+		int(s.hull), s.cargo_mass_t(), int(s.cargo_cap_t()), " DRILLING…" if mining >= 0 else (" WHEELSPIN" if wheelspin else ""),
+		ev.hud(), vel.length(), int(rad_to_deg(atan(Terrain.slope_vec(grid, rp).length()))), wpn.to_upper(),
+		("  range v²/g = %d m" % int(pow(_muzzle_v(wpn), 2) / g)) if wpn == "mortar" else ""]
+	hud2.text = "TV %.1f t (bin %.1f t)  weight %.1f kN  grip %.1f kN  motor %d kN  jets %d kN (%s) %d%%  g %.2f m/s²  %s" % [
+		m / 1000.0, load_t, m * g / 1000.0, _surface_mu() * m * g / 1000.0, int(s.rover_motor_kn()), int(s.rover_jet_kn()), lift, int(jet_fuel * 100.0), g, hud_hop]
+
+func _demo() -> void:
+	# --roverdemo: scan, drive to ore, drill, lob a seismic shell, hop with the jets
+	if t < 0.2 and pulse_r < 0.0:
 		pulse_r = 0.0
 		pulse_cd = 1.2
-	elif event.keycode in [KEY_E, KEY_ENTER]:
+	if t > 1.0 and t < 16.0 and auto_goal.x < 0.0 and mining < 0 and not said.has("demo_mined"):
+		var best := -1
+		for i in deposits.size():
+			if deposits[i]["revealed"] and (best < 0 or rp.distance_to(deposits[i]["pos"]) < rp.distance_to(deposits[best]["pos"])):
+				best = i
+		auto_goal = deposits[best]["pos"] if best >= 0 else rp + Vector2(-60, -40)
+	if auto_goal.x >= 0.0 and rp.distance_to(auto_goal) < 5.0 and mining < 0 and not said.has("demo_mined"):
+		auto_goal = Vector2(-1, -1)
+		vel = Vector2.ZERO
+		said["demo_mined"] = t
 		_interact()
+	if (said.has("demo_mined") or t > 16.0) and mining < 0 and arm < 0.05 and t > 3.0 and not said.has("demo_shot"):
+		said["demo_shot"] = t
+		auto_goal = Vector2(-1, -1)
+		if not "mortar" in weapons:
+			weapons.append("mortar")
+		weapon_i = weapons.find("mortar")
+		charge = 0.0
+	if said.has("demo_shot") and charge >= 0.7:
+		_fire()
+	if said.has("demo_shot") and t > float(said["demo_shot"]) + 4.0 and not said.has("demo_hop"):
+		said["demo_hop"] = t
+		auto_goal = rp + Vector2.from_angle(heading + 0.5) * 80.0
+	jets_hold = said.has("demo_hop") and t > float(said["demo_hop"]) + 1.5 and t < float(said["demo_hop"]) + 2.4
+	if t > 30.0:
+		get_tree().quit()
+
+func _unhandled_input(event: InputEvent) -> void:
+	if not event is InputEventKey or dialog.visible:
+		return
+	if event.keycode == KEY_F:
+		if _weapon() in ["mortar", "net"]:
+			if event.pressed and not event.echo and fire_cd <= 0.0:
+				charge = 0.0
+			elif not event.pressed and charge >= 0.0:
+				_fire()
+		elif event.pressed and not event.echo and fire_cd <= 0.0:
+			_fire()
+		return
+	if not (event.pressed and not event.echo):
+		return
+	match event.keycode:
+		KEY_Q, KEY_TAB:
+			if pulse_cd <= 0.0:
+				pulse_r = 0.0
+				pulse_cd = 1.2
+		KEY_R:
+			weapon_i = (weapon_i + 1) % weapons.size()
+			charge = -1.0
+			GameState.say("Weapon: %s." % {"stun": "stun bolt", "mortar": "seismic mortar (hold F to charge)", "net": "specimen net (hold F)", "laser": "cutting laser", "sonic": "sonic pulse"}.get(_weapon(), _weapon()))
+		KEY_E, KEY_ENTER:
+			_interact()
+
+# --- interactions ----------------------------------------------------------------------
 
 func _find() -> void:
 	find_done = true
@@ -253,38 +980,49 @@ func _find() -> void:
 func _interact() -> void:
 	if mining >= 0:
 		return
-	if tv.distance_to(lander_pos) < 22.0:
+	if rp.distance_to(lander_pos) < 14.0:
+		if load_t > 0.0:
+			GameState.say("Unloaded %.1f t of ore from the TV's bin into the lander's hold." % load_t)
+			load_t = 0.0
 		_launch_dialog()
 		return
-	if life.artefact_near(tv):
+	if life.artefact_near(rp):
 		_take_artefact()
 		return
-	if find_kind != "" and not find_done and tv.distance_to(find_pos) < 26.0:
+	if find_kind != "" and not find_done and rp.distance_to(find_pos) < 14.0:
 		_find()
 		return
 	for i in deposits.size():
 		var d: Dictionary = deposits[i]
-		if d["revealed"] and tv.distance_to(d["pos"]) < 16.0:
+		if d["revealed"] and rp.distance_to(d["pos"]) < 7.0:
 			mining = i
 			mine_t = 0.0
 			return
-	# no scanner contact here: dig blind, like the old prospectors
 	for i in deposits.size():
 		var d: Dictionary = deposits[i]
-		if not d["revealed"] and tv.distance_to(d["pos"]) < 18.0:
+		if not d["revealed"] and rp.distance_to(d["pos"]) < 8.0:
 			d["revealed"] = true
 			GameState.say("Digging blind… struck ore! A deposit your scanner %s." % ("missed" if d.get("buried", false) else "had not reached"))
 			mining = i
 			mine_t = 0.0
 			return
-	GameState.say("Test dig: only bare rock here. Scan first (Space).")
+	# at the edge of a lake: pump the liquid for the Spaceport to refine
+	var liq: Dictionary = grid["liquid"]
+	if String(liq.get("fuel", "")) != "":
+		var ahead := rp + Vector2.from_angle(heading) * 8.0
+		if Terrain.wet(grid, ahead) or Terrain.wet(grid, rp):
+			deposits.append({"id": liq["fuel"], "pos": rp, "tonnes": 2.0, "purity": 0.97, "revealed": true, "buried": false, "pump": true})
+			mining = deposits.size() - 1
+			mine_t = 0.0
+			GameState.say("Lowering the pump hose into the %s…" % liq["name"])
+			return
+	GameState.say("Test dig: only bare rock here. Scan first (Q).")
 
 func _catalogue(sp: String) -> void:
 	var st = GameState.story
 	var f: Dictionary = SurfaceLife.species(sp)
 	var s = GameState.ship
 	if sp in st.bestiary:
-		GameState.say("%s scanned again: already in the bestiary." % f["name"])
 		return
 	st.bestiary.append(sp)
 	st.note("fauna")
@@ -318,10 +1056,14 @@ func _finish_mine() -> void:
 		GameState.say("Cargo hold full. Sell or refine at the Spaceport.")
 	else:
 		var pur := " at %d%% purity" % int(float(d["purity"]) * 100.0) if s.skill("Science") >= 2 else " (train Science to read purity)"
-		GameState.say("Mined %.1f t of %s (%s)%s" % [got, md["name"], md["formula"], pur])
+		if d.get("pump", false):
+			GameState.say("Pumped %.1f t of %s%s. The Spaceport refines it into fuel." % [got, grid["liquid"]["name"], pur])
+		else:
+			GameState.say("Mined %.1f t of %s (%s)%s. The TV is heavier now." % [got, md["name"], md["formula"], pur])
 		GameState.story.note("mined_" + String(d["id"]), got)
+		load_t += got
 		d["tonnes"] = float(d["tonnes"]) - got
-		if float(d["tonnes"]) <= 0.05:
+		if float(d["tonnes"]) <= 0.05 or d.get("pump", false):
 			deposits.remove_at(mining)
 		s.xp_for("Engineering", 10.0)
 	mining = -1
@@ -357,124 +1099,364 @@ func _launch_dialog() -> void:
 		UI.help(func(): TelemetryExplain.show_card("ascent", {"g_ms2": float(b["g_ms2"]), "radius_m": float(b["radius_m"]), "mass_t": s.total_mass_t()}))]))
 	dialog.visible = true
 
+# --- [?] cards for the TV's mechanics ------------------------------------------------------
+
+func _card_drive() -> void:
+	var s = GameState.ship
+	var m := _mass_kg()
+	var g := _g()
+	var grip := _surface_mu() * m * g
+	var push: float = minf(s.rover_motor_kn() * 1000.0, grip)
+	var climb := rad_to_deg(atan(minf(_surface_mu(), s.rover_motor_kn() * 1000.0 / (m * g))))
+	TelemetryExplain.show_custom("Driving: force, grip and mass", "a = F ÷ m,   F ≤ μ × m × g", [
+		"TV mass m = %.1f t (bin %.1f t).  Gravity g = %.2f m/s².  Weight = m × g = %.1f kN." % [m / 1000.0, load_t, g, m * g / 1000.0],
+		"Grip = μ × weight = %.2f × %.1f = %.1f kN. The motor gives %d kN, so the push is %.1f kN." % [_surface_mu(), m * g / 1000.0, grip / 1000.0, int(s.rover_motor_kn()), push / 1000.0],
+		"Acceleration a = F ÷ m = %.0f ÷ %.0f = %.2f m/s²." % [push, m, push / m],
+		"Low gravity means low weight, so low grip: on the Moon the wheels spin long before the motor runs out.",
+		"Steepest climb: tan θ ≤ μ and sin θ ≤ F ÷ (m g), so about %d° here." % int(climb),
+		"Air drag = ½ ρ v² Cd A. With ρ = %.2f kg/m³, at 10 m/s that is %.0f N." % [_rho(), 0.5 * _rho() * 100.0 * CD_A]])
+
+func _card_jump() -> void:
+	var s = GameState.ship
+	var m := _mass_kg()
+	var g := _g()
+	var tn: float = s.rover_jet_kn() * 1000.0
+	var up := tn / m - g
+	var v := maxf(up, 0.0)
+	var h := v * 0.5 + v * v / (2.0 * g)
+	TelemetryExplain.show_custom("Jump jets", "lift if T > m × g;   time up = v ÷ g", [
+		"Jet thrust T = %.1f kN. Weight m × g = %.1f kN." % [tn / 1000.0, m * g / 1000.0],
+		("Net upward acceleration = T ÷ m − g = %.2f m/s². A 1 s burn reaches %.1f m/s and about %.1f m high." % [up, v, h]) if up > 0.0 else "Thrust is less than weight: the jets cannot lift the TV here.",
+		"After the burn it coasts up for v ÷ g = %.1f s, then falls: hops last much longer on small worlds." % (v / g if up > 0.0 else 0.0),
+		"Landing faster than %.0f m/s damages the TV (suspension rating). Falling h metres gives v = √(2 g h)." % s.rover_tol(),
+		"The jets empty their tank in about 2 s and refill on the ground."])
+
+func _card_shot() -> void:
+	var g := _g()
+	var rows := []
+	for v in [10.0, 20.0, 30.0]:
+		rows.append("Launch at %d m/s and 45°: range v² ÷ g = %d m, flight time %.1f s." % [int(v), int(v * v / g), v * sqrt(2.0) / g])
+	TelemetryExplain.show_custom("Lobbing shells and nets", "range = v² sin(2θ) ÷ g", [
+		"Here g = %.2f m/s². Hold F to charge the mortar: more speed, more range." % g] + rows + [
+		"On the Moon (g 1.62) the same shot flies six times further than on Earth (g 9.81).",
+		"A seismic shell's blast sends sound into the rock; echoes from denser ore map buried deposits within 45 m.",
+		"No air here, so no drag: the arc is a perfect parabola." if _rho() < 0.001 else "Air drag shortens real shots a little; the game uses the simple formula."])
+
+# --- drawing ---------------------------------------------------------------------------------
+
 func _draw() -> void:
-	# painted ground of this world, cropped to fill the view
-	var src_h := ground.get_width() * 334.0 / 640.0
-	draw_texture_rect_region(ground, Rect2(0, 0, 640, 334), Rect2(0, (ground.get_height() - src_h) * 0.5, ground.get_width(), src_h), ground_mod)
-	# tyre tracks left in the dust
-	for i in tracks.size():
-		var tr: Dictionary = tracks[i]
-		var n := Vector2.from_angle(tr["a"] + PI / 2.0) * 7.0
-		var a := 0.05 + 0.18 * float(i) / tracks.size()
-		draw_circle(tr["p"] + n, 1.6, Color(0, 0, 0, a))
-		draw_circle(tr["p"] - n, 1.6, Color(0, 0, 0, a))
+	draw_rect(Rect2(0, 0, 640, 334), sky)
+	if _rho() < 0.05:
+		for st in stars:
+			draw_circle(st, 0.8, Color(1, 1, 1, 0.5))
+	var off := SCR_C - _iso_raw(cam.x, cam.y, cam_z)
+	draw_mesh(mesh, atlas, Transform2D(0.0, off))
 	var font := get_theme_default_font()
-	if find_kind == "ruin":
-		# a broken ring of Forebear pillars round a dark disc
-		draw_circle(find_pos + Vector2(2, 3), 24.0, Color(0, 0, 0, 0.3))
-		draw_circle(find_pos, 13.0, Color(0.08, 0.07, 0.1))
-		draw_arc(find_pos, 13.0, 0, TAU, 32, Color(1.0, 0.6, 0.25, 0.4 + 0.3 * sin(t * 2.0)), 1.5)
-		for k in 9:
-			var an := k * TAU / 9.0
-			var pp := find_pos + Vector2(cos(an), sin(an) * 0.8) * 21.0
-			var h := 6.0 if k % 3 else 2.5
-			draw_rect(Rect2(pp - Vector2(2.5, h), Vector2(5, h + 2)), Color(0.62, 0.6, 0.55))
-			draw_rect(Rect2(pp - Vector2(2.5, h), Vector2(5, 1.5)), Color(0.82, 0.8, 0.74))
-		if not find_done:
-			draw_string(font, find_pos + Vector2(-40, -30), "Forebear ruins — drive in, E", HORIZONTAL_ALIGNMENT_CENTER, 80, 7, UI.GOLD)
-	elif find_kind == "life":
-		for k in 14:
-			var an := k * 2.4
-			var pp := find_pos + Vector2(cos(an), sin(an)) * (4.0 + k * 1.3)
-			var g := 0.5 + 0.5 * sin(t * 3.0 + k)
-			draw_circle(pp, 3.5 - k * 0.12, Color(0.3, 0.75 + g * 0.2, 0.55, 0.85))
-			draw_circle(pp, 1.2, Color(0.8, 1.0, 0.7, g))
-		if not find_done:
-			draw_string(font, find_pos + Vector2(-40, -26), "Living colony — drive in, E", HORIZONTAL_ALIGNMENT_CENTER, 80, 7, UI.GOLD)
-	# blue thermal glow around revealed deposits (brighter = more tonnes)
+	var liq: Dictionary = grid["liquid"]
+	if not liquid_spots.is_empty():               # liquid shimmer
+		var lava := _lava()
+		for k in mini(liquid_spots.size(), 220):
+			var sp: Vector2 = liquid_spots[(k * 37 + int(t * 2.0) * 11) % liquid_spots.size()]
+			var q := P(sp, float(grid["sea"]))
+			if q.x < -20 or q.x > 660 or q.y < -20 or q.y > 300:
+				continue
+			var ph := sin(t * 2.0 + sp.x * 0.3 + sp.y * 0.2)
+			if lava:
+				draw_circle(q, 3.0 + ph * 1.5, Color(1.0, 0.8, 0.3, 0.25 + 0.2 * ph))
+			else:
+				draw_line(q + Vector2(-4 - ph * 2, 0), q + Vector2(4 + ph * 2, 0), Color(1, 1, 1, 0.18 + 0.12 * ph), 1.0)
+	for i in tracks.size():                      # tyre tracks
+		var tr: Dictionary = tracks[i]
+		var n := Vector2.from_angle(tr["a"] + PI / 2.0) * 1.1 * model.S
+		var a := 0.06 + 0.2 * float(i) / tracks.size()
+		draw_circle(PG(tr["p"] + n), 1.3, Color(0, 0, 0, a))
+		draw_circle(PG(tr["p"] - n), 1.3, Color(0, 0, 0, a))
+	if pulse_r >= 0.0:                           # scanner pulse ring, flat on the ground
+		draw_set_transform_matrix(plane(rp))
+		for k in 3:
+			var rr := pulse_r - k * 2.5
+			if rr > 0.0:
+				draw_arc(Vector2.ZERO, rr, 0, TAU, 96, Color(0.45, 0.75, 1.0, 0.75 - k * 0.22), 0.8 - k * 0.2, true)
+		draw_set_transform_matrix(Transform2D())
+	if sonic_r >= 0.0:
+		draw_set_transform_matrix(plane(rp))
+		draw_arc(Vector2.ZERO, sonic_r, 0, TAU, 64, Color(0.9, 0.9, 1.0, 0.6 * (1.0 - sonic_r / 32.0)), 1.0, true)
+		draw_set_transform_matrix(Transform2D())
+	for d in deposits:                           # blue thermal glow round found ore
+		if d["revealed"]:
+			draw_set_transform_matrix(plane(d["pos"]))
+			var r := 5.0 + 0.8 * sin(t * 2.5 + float(d["pos"].x))
+			for k in 4:
+				draw_circle(Vector2.ZERO, r * (1.0 - k * 0.22), Color(0.35, 0.7, 1.0, 0.1 + 0.06 * k))
+			draw_set_transform_matrix(Transform2D())
+	if charge >= 0.0 and _weapon() in ["mortar", "net"]:
+		_draw_arc_preview()
+	# things that stand up, back to front
+	var objs := []
+	for bo in grid["boulders"]:
+		objs.append([Vector2(bo["p"]).x + Vector2(bo["p"]).y, 0, bo])
 	for d in deposits:
 		if d["revealed"]:
-			var md: Dictionary = GameState.galaxy.minerals[d["id"]]
-			var strength := clampf(float(d["tonnes"]) / 4.0, 0.35, 1.0)
-			var r := 22.0 + 3.0 * sin(t * 2.5 + float(d["pos"].x))
-			draw_texture_rect(glow_tex, Rect2(d["pos"] - Vector2(r, r), Vector2(r, r) * 2.0), false, Color(1, 1, 1, strength))
-			draw_circle(d["pos"], 3.0, Color(md["colour"]))
-			draw_arc(d["pos"], 3.5, 0, TAU, 16, Color(UI.PAPER, 0.8), 1.0, true)
-			draw_string(font, d["pos"] + Vector2(-34, -12), "%s ~%.0f t" % [_ore_name(d), float(d["tonnes"])], HORIZONTAL_ALIGNMENT_CENTER, 68, 7, UI.PAPER)
-	if pulse_r >= 0.0:
-		for k in 3:
-			var rr := pulse_r - k * 6.0
-			if rr > 0.0:
-				draw_arc(tv, rr, 0, TAU, 96, Color(0.45, 0.75, 1.0, 0.75 - k * 0.22), 2.0 - k * 0.5, true)
-	var lw := 42.0
-	draw_texture_rect(lander_tex, Rect2(lander_pos - Vector2(lw, lw) * 0.5, Vector2(lw, lw)), false)
-	var rh := ROVER_W * rover_tex.get_height() / rover_tex.get_width()
-	draw_set_transform(tv, tv_angle, Vector2.ONE)
-	draw_texture_rect(rover_tex, Rect2(-ROVER_W * 0.5, -rh * 0.5, ROVER_W, rh), false)
-	if mining >= 0:   # drill sparks
-		for k in 4:
-			draw_circle(Vector2(ROVER_W * 0.5 + randf() * 4.0, (randf() - 0.5) * rh), 0.9, Color(1.0, 0.85, 0.4))
-	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-	if mining >= 0:
-		draw_rect(Rect2(tv + Vector2(-14, -18), Vector2(28, 3)), Color(UI.INK, 0.7))
-		draw_rect(Rect2(tv + Vector2(-14, -18), Vector2(28 * clampf(mine_t / 1.2, 0, 1), 3)), UI.GOLD)
-	life.draw(self, font)
-	ev.draw(self)
+			objs.append([d["pos"].x + d["pos"].y, 1, d])
+	objs.append([lander_pos.x + lander_pos.y, 2, null])
+	if find_kind != "":
+		objs.append([find_pos.x + find_pos.y, 3, null])
+	for c in life.critters:
+		objs.append([c["p"].x + c["p"].y, 4, c])
+	if not life.artefact.is_empty():
+		objs.append([life.artefact["p"].x + life.artefact["p"].y, 5, null])
+	objs.append([rp.x + rp.y + 0.1, 6, null])
+	objs.sort_custom(func(x, y): return x[0] < y[0])
+	for o in objs:
+		if o[1] != 6:
+			var q: Vector2 = _obj_pos(o)
+			if q.x < -80 or q.x > 720 or q.y < -100 or q.y > 400:
+				continue
+		match o[1]:
+			0: _draw_boulder(o[2])
+			1: _draw_deposit(o[2], font)
+			2: _draw_lander(font)
+			3: _draw_find(font)
+			4: life.draw_critter(self, font, o[2], PG, plane)
+			5: life.draw_artefact(self, font, PG, plane)
+			6: _draw_rover()
+	ev.draw(self, PG, plane)
+	for sh in shots:
+		var p: Vector2 = sh["p"]
+		var q := P(p, sh["z"])
+		draw_circle(PG(p), 2.0, Color(0, 0, 0, 0.3))
+		match String(sh["kind"]):
+			"stun":
+				draw_line(q, P(p - Vector2(sh["v"]).normalized() * 4.0, sh["z"]), Color(0.5, 0.8, 1.0), 2.5)
+				draw_circle(q, 2.5, Color(0.8, 0.95, 1.0))
+			"mortar":
+				draw_circle(q, 2.8, Color(0.25, 0.25, 0.25))
+				draw_circle(q + Vector2(-0.8, -0.8), 1.0, Color(0.8, 0.8, 0.8))
+			"net":
+				draw_arc(q, 4.0, 0, TAU, 12, Color(0.6, 0.9, 0.6), 1.0)
+				draw_line(q - Vector2(4, 0), q + Vector2(4, 0), Color(0.6, 0.9, 0.6), 0.8)
+				draw_line(q - Vector2(0, 4), q + Vector2(0, 4), Color(0.6, 0.9, 0.6), 0.8)
+	if laser_t > 0.0:
+		var e := rp + Vector2.from_angle(heading) * 35.0
+		var ez := Terrain.surface(grid, e) + 1.0
+		var w := 1.0 + laser_t * 3.0
+		draw_line(P3(model.muzzle), P(e, ez), Color(1.0, 0.3, 0.2, 0.5), w + 2.0)
+		draw_line(P3(model.muzzle), P(e, ez), Color(1.0, 0.85, 0.8), w * 0.5)
+	for p in parts:
+		var q := P(p["p"], p["z"])
+		draw_circle(q, float(p["r"]) * clampf(float(p["life"]), 0.3, 1.0), Color(p["col"], clampf(float(p["life"]), 0.0, 1.0)))
+	ev.draw_weather(self)
 	_draw_scanner_panel(font)
-	UI.strip().draw(get_canvas_item(), Rect2(0, 290, 640, 44))
+	draw_rect(Rect2(0, 0, 640, 13), Color(0, 0, 0, 0.45))
+	UI.strip().draw(get_canvas_item(), Rect2(0, 288, 640, 46))
+
+func _obj_pos(o: Array) -> Vector2:
+	match o[1]:
+		0: return PG(o[2]["p"])
+		1: return PG(o[2]["pos"])
+		2: return PG(lander_pos)
+		3: return PG(find_pos)
+		4: return PG(o[2]["p"])
+		5: return PG(life.artefact["p"])
+	return P(rp, rz)
+
+func _draw_arc_preview() -> void:
+	var kind := _weapon()
+	var v := _muzzle_v(kind)
+	var ang := deg_to_rad(45.0 if kind == "mortar" else 25.0)
+	var fwd := Vector2.from_angle(heading)
+	var p0 := Vector2(model.muzzle.x, model.muzzle.y)
+	var p := p0
+	var z := model.muzzle.z
+	var hv := fwd * v * cos(ang) + vel
+	var vv := v * sin(ang)
+	var g := _g()
+	var last := P(p, z)
+	for k in 200:
+		var dt := 0.08
+		p += hv * dt
+		vv -= g * dt
+		z += vv * dt
+		var q := P(p, z)
+		if k % 2 == 0:
+			draw_line(last, q, Color(1.0, 0.85, 0.4, 0.8), 1.0)
+		last = q
+		if z <= Terrain.surface(grid, p) or p.x < 0 or p.y < 0 or p.x > W or p.y > W:
+			draw_set_transform_matrix(plane(p))
+			draw_arc(Vector2.ZERO, 4.0, 0, TAU, 24, Color(1.0, 0.5, 0.3), 0.8)
+			draw_set_transform_matrix(Transform2D())
+			draw_string(get_theme_default_font(), q + Vector2(6, -6), "%d m" % int(p.distance_to(p0)), HORIZONTAL_ALIGNMENT_LEFT, -1, 7, UI.GOLD)
+			break
+
+func _draw_boulder(bo: Dictionary) -> void:
+	var p: Vector2 = bo["p"]
+	var r := float(bo["r"])
+	var base := P(p, Terrain.ground(grid, p))
+	draw_set_transform_matrix(plane(p))
+	draw_circle(Vector2(1.2, 0.8), r * 1.1, Color(0, 0, 0, 0.3))
+	draw_set_transform_matrix(Transform2D())
+	var rr := RandomNumberGenerator.new()
+	rr.seed = int(bo["seed"])
+	var pts := PackedVector2Array()
+	for k in 9:
+		var a := PI + k * PI / 8.0
+		var rad := r * K * rr.randf_range(0.8, 1.15)
+		pts.append(base + Vector2(cos(a) * rad, sin(a) * rad * 0.85))
+	pts.append(base + Vector2(0, r * K * 0.35))
+	var col := ground_mod.darkened(0.25)
+	draw_colored_polygon(pts, col)
+	var hl := PackedVector2Array([base + Vector2(-r * K * 0.6, -r * K * 0.4), base + Vector2(-r * K * 0.1, -r * K * 0.75), base + Vector2(r * K * 0.2, -r * K * 0.45)])
+	draw_colored_polygon(hl, col.lightened(0.25))
+
+func _draw_deposit(d: Dictionary, font: Font) -> void:
+	var md: Dictionary = GameState.galaxy.minerals[d["id"]]
+	var base := PG(d["pos"])
+	var col := Color(md["colour"])
+	for k in 3:
+		var dx := (k - 1) * 3.0
+		var h := 6.0 + (k % 2) * 4.0
+		draw_colored_polygon(PackedVector2Array([base + Vector2(dx - 2, 0), base + Vector2(dx, -h), base + Vector2(dx + 2, 0)]), col.lightened(0.15 * k))
+	if rp.distance_to(d["pos"]) < 60.0:
+		draw_string(font, base + Vector2(-34, -16), "%s ~%.0f t" % [_ore_name(d), float(d["tonnes"])], HORIZONTAL_ALIGNMENT_CENTER, 68, 7, UI.PAPER)
+
+func _draw_lander(font: Font) -> void:
+	var base := PG(lander_pos)
+	var lw := 84.0
+	var lh := lw * lander_tex.get_height() / lander_tex.get_width()
+	draw_set_transform_matrix(plane(lander_pos))
+	draw_circle(Vector2(1.5, 1), 5.0, Color(0, 0, 0, 0.25))
+	draw_set_transform_matrix(Transform2D())
+	var see_through := rp.x + rp.y < lander_pos.x + lander_pos.y and rp.distance_to(lander_pos) < 22.0
+	draw_texture_rect(lander_tex, Rect2(base + Vector2(-lw * 0.5, -lh + 4), Vector2(lw, lh)), false, Color(1, 1, 1, 0.45 if see_through else 1.0))
+	if rp.distance_to(lander_pos) < 30.0:
+		draw_string(font, base + Vector2(-50, -lh - 2), "Lander — E to unload / launch", HORIZONTAL_ALIGNMENT_CENTER, 100, 7, UI.GOLD)
+
+func _draw_find(font: Font) -> void:
+	var base := PG(find_pos)
+	if find_kind == "ruin":
+		draw_set_transform_matrix(plane(find_pos))
+		draw_circle(Vector2.ZERO, 7.0, Color(0.08, 0.07, 0.1))
+		draw_arc(Vector2.ZERO, 7.0, 0, TAU, 32, Color(1.0, 0.6, 0.25, 0.4 + 0.3 * sin(t * 2.0)), 0.8)
+		draw_set_transform_matrix(Transform2D())
+		var cols := []
+		for k in 9:
+			var an := k * TAU / 9.0
+			var wp := find_pos + Vector2(cos(an), sin(an)) * 11.0
+			cols.append([wp.x + wp.y, wp, 16.0 if k % 3 else 6.0])
+		cols.sort_custom(func(x, y): return x[0] < y[0])
+		for c in cols:
+			var q := PG(c[1])
+			var h: float = c[2]
+			draw_rect(Rect2(q + Vector2(-3, -h), Vector2(6, h)), Color(0.62, 0.6, 0.55))
+			draw_rect(Rect2(q + Vector2(-3, -h), Vector2(6, 2)), Color(0.82, 0.8, 0.74))
+			draw_rect(Rect2(q + Vector2(1, -h), Vector2(2, h)), Color(0.45, 0.43, 0.4))
+		if not find_done:
+			draw_string(font, base + Vector2(-50, -34), "Forebear ruins — drive in, E", HORIZONTAL_ALIGNMENT_CENTER, 100, 7, UI.GOLD)
+	else:
+		for k in 14:
+			var an := k * 2.4
+			var wp := find_pos + Vector2(cos(an), sin(an)) * (1.5 + k * 0.5)
+			var g := 0.5 + 0.5 * sin(t * 3.0 + k)
+			var q := PG(wp, 0.5 + g)
+			draw_circle(q, 3.5 - k * 0.12, Color(0.3, 0.75 + g * 0.2, 0.55, 0.85))
+			draw_circle(q, 1.2, Color(0.8, 1.0, 0.7, g))
+		if not find_done:
+			draw_string(font, base + Vector2(-50, -26), "Living colony — drive in, E", HORIZONTAL_ALIGNMENT_CENTER, 100, 7, UI.GOLD)
+
+func _draw_rover() -> void:
+	var s = GameState.ship
+	var n := Vector3(0, 0, 1)
+	if grounded:
+		var sl := Terrain.slope_vec(grid, rp)
+		n = Vector3(-sl.x, -sl.y, 1.0).normalized()
+	# shadow on the ground (smaller and fainter as the TV flies higher)
+	var gz := Terrain.surface(grid, rp)
+	var hgt := maxf(rz - gz, 0.0)
+	draw_set_transform_matrix(plane(rp) * Transform2D(heading, Vector2(1, 0.6) / (1.0 + hgt * 0.05), 0.0, Vector2.ZERO))
+	draw_circle(Vector2.ZERO, 1.8 * model.S, Color(0, 0, 0, 0.32 / (1.0 + hgt * 0.1)))
+	draw_set_transform_matrix(Transform2D())
+	var bounce := sin(t * 18.0) * 0.03 if grounded and vel.length() > 2.0 else 0.0
+	model.build(Vector3(rp.x, rp.y, rz + bounce), heading, n, {
+		"spin": spin, "wheel_dz": wheel_dz, "arm": arm, "drill": drill_a, "load": clampf(load_t / 6.0, 0.0, 1.0),
+		"weapon": _weapon(), "aim": heading, "tracks": s.rover_grip() >= 1.0, "floats": s.rover_floats()}, P3)
+	if jets_on:                                  # jet flames under the pods
+		for jp in model.jet_pts:
+			var q := P3(jp)
+			var fl := 8.0 + randf() * 6.0
+			draw_colored_polygon(PackedVector2Array([q + Vector2(-3, 0), q + Vector2(3, 0), q + Vector2(0, fl)]), Color(1.0, 0.75, 0.3, 0.9))
+			draw_colored_polygon(PackedVector2Array([q + Vector2(-1.5, 0), q + Vector2(1.5, 0), q + Vector2(0, fl * 0.6)]), Color(1.0, 1.0, 0.85))
+	model.draw(self)
+	if mining >= 0:
+		var q := P(rp, rz) + Vector2(-16, -46)
+		draw_rect(Rect2(q, Vector2(32, 3)), Color(UI.INK, 0.7))
+		draw_rect(Rect2(q, Vector2(32 * clampf(mine_t / MINE_T, 0, 1), 3)), UI.GOLD)
 
 func _ore_name(d: Dictionary) -> String:
-	# class 2+ scanners (or a trained Science officer) read the mineral's spectrum
 	var s = GameState.ship
+	if d.get("pump", false):
+		return String(grid["liquid"]["name"])
 	if s.scanner_class() >= 2 or s.skill("Science") >= 2:
 		return GameState.galaxy.minerals[d["id"]]["name"]
 	return "Unknown ore"
 
 func _draw_scanner_panel(font: Font) -> void:
-	# the mineral scanner screen: a sweeping radar and a list of contacts
+	# the mineral scanner: a radar turned to match the view (up the screen = up the radar)
 	var s = GameState.ship
-	var r := Rect2(470, 4, 166, 150)
+	var r := Rect2(486, 16, 150, 122)
 	UI.screen().draw(get_canvas_item(), r)
 	var cls: int = s.scanner_class()
-	draw_string(font, Vector2(484, 22), "MINERAL SCANNER  C%d" % cls, HORIZONTAL_ALIGNMENT_LEFT, -1, 8, UI.GOLD)
-	var c := Vector2(512, 62)
-	var rad := 30.0
+	draw_string(font, Vector2(498, 32), "MINERAL SCANNER  C%d" % cls, HORIZONTAL_ALIGNMENT_LEFT, -1, 7, UI.GOLD)
+	var c := Vector2(524, 72)
+	var rad := 28.0
 	draw_circle(c, rad, Color(0.02, 0.1, 0.06, 0.9))
 	draw_arc(c, rad, 0, TAU, 48, Color(UI.LOGO, 0.6), 1.0, true)
 	draw_arc(c, rad * 0.5, 0, TAU, 32, Color(UI.LOGO, 0.25), 1.0, true)
 	var sweep := fmod(t * 2.2, TAU)
 	for k in 10:
 		draw_line(c, c + Vector2.from_angle(sweep - k * 0.06) * rad, Color(UI.LOGO, 0.5 - k * 0.05), 1.0, true)
-	var scale_px := rad / _scan_range()
+	var sc := rad / _scan_range()
 	var near := []
 	for d in deposits:
 		if d["revealed"]:
-			var off: Vector2 = (d["pos"] - tv)
+			var off: Vector2 = (d["pos"] - rp)
+			var so := Vector2(off.x - off.y, (off.x + off.y) * 0.5)
 			if off.length() <= _scan_range():
-				draw_circle(c + off * scale_px, 1.6, Color(0.5, 0.8, 1.0))
+				draw_circle(c + so * sc * 0.7, 1.6, Color(0.5, 0.8, 1.0))
 			near.append(d)
+	var lo := lander_pos - rp
+	var lso := Vector2(lo.x - lo.y, (lo.x + lo.y) * 0.5) * sc * 0.7
+	if lso.length() < rad:
+		draw_rect(Rect2(c + lso - Vector2(1.5, 1.5), Vector2(3, 3)), UI.GOLD)
+	else:
+		draw_circle(c + lso.normalized() * rad, 2.0, UI.GOLD)
 	draw_circle(c, 1.5, UI.CREAM)
-	near.sort_custom(func(a, bb): return tv.distance_to(a["pos"]) < tv.distance_to(bb["pos"]))
-	draw_string(font, Vector2(548, 40), "range %d m" % int(_scan_range() * 2.0), HORIZONTAL_ALIGNMENT_LEFT, -1, 7, UI.PALE)
-	draw_string(font, Vector2(548, 52), "found %d" % near.size(), HORIZONTAL_ALIGNMENT_LEFT, -1, 7, UI.PALE)
-	draw_string(font, Vector2(548, 64), "deep: %s" % ("yes" if s.deep_scan() else "no"), HORIZONTAL_ALIGNMENT_LEFT, -1, 7, UI.PALE)
-	var y := 104.0
-	for d in near.slice(0, 4):
-		var off: Vector2 = d["pos"] - tv
-		var brg := int(fposmod(rad_to_deg(off.angle()) + 90.0, 360.0))
-		draw_string(font, Vector2(482, y), "%s  ~%.0f t  %d m  %03d°" % [_ore_name(d), float(d["tonnes"]), int(off.length() * 2.0), brg], HORIZONTAL_ALIGNMENT_LEFT, 150, 7, UI.CREAM)
-		y += 10.0
+	near.sort_custom(func(a, bb): return rp.distance_to(a["pos"]) < rp.distance_to(bb["pos"]))
+	draw_string(font, Vector2(558, 54), "range %d m" % int(_scan_range()), HORIZONTAL_ALIGNMENT_LEFT, -1, 6, UI.PALE)
+	draw_string(font, Vector2(558, 64), "found %d" % near.size(), HORIZONTAL_ALIGNMENT_LEFT, -1, 6, UI.PALE)
+	draw_string(font, Vector2(558, 74), "deep: %s" % ("yes" if s.deep_scan() else "no"), HORIZONTAL_ALIGNMENT_LEFT, -1, 6, UI.PALE)
+	draw_string(font, Vector2(558, 84), "■ lander", HORIZONTAL_ALIGNMENT_LEFT, -1, 6, UI.GOLD)
+	var y := 108.0
+	for d in near.slice(0, 2):
+		draw_string(font, Vector2(496, y), "%s ~%.0f t  %d m" % [_ore_name(d), float(d["tonnes"]), int(rp.distance_to(d["pos"]))], HORIZONTAL_ALIGNMENT_LEFT, 136, 6, UI.CREAM)
+		y += 9.0
 	if near.is_empty():
-		draw_string(font, Vector2(482, y), "Press Space to pulse", HORIZONTAL_ALIGNMENT_LEFT, 150, 7, UI.PALE)
+		draw_string(font, Vector2(496, y), "Press Q to pulse", HORIZONTAL_ALIGNMENT_LEFT, 136, 7, UI.PALE)
 
 func smoke_test() -> void:
-	tv = deposits[0]["pos"] if deposits.size() > 0 else tv
+	if deposits.size() > 0:
+		tv = deposits[0]["pos"]
 	pulse_r = 0.0
 	for i in 30:
 		_process(0.05)
 	_interact()
-	for i in 40:
+	for i in 80:
 		_process(0.05)
+	weapon_i = 0
+	_fire()
+	jets_hold = true
+	for i in 20:
+		_process(0.05)
+	jets_hold = false
 	tv = lander_pos
 	_launch_dialog()
-	print("SMOKE rover cargo t = ", GameState.ship.cargo_mass_t())
+	print("SMOKE rover cargo t = ", GameState.ship.cargo_mass_t(), " grid ", grid["info"]["cls"])

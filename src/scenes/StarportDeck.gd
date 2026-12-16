@@ -169,7 +169,7 @@ func _ops() -> void:
 	_title("Operations — the flares")
 	if not st.flag("briefed"):
 		st.set_flag("briefed")
-	_text("Briefing: stars are flaring one after another, in a wave spreading from the Galactic Core. Science says it reaches Sol on day 450 — %d days from now. Find out why, and stop it. Every scan, contact and ruin goes in the Captain's Log." % int(st.days_left()), UI.CREAM)
+	_text("Briefing: stars are flaring one after another, in a wave spreading from the Galactic Core. Science says it reaches Sol on day %d — %d days from now. Find out why, and stop it. Every scan, contact and ruin goes in the Captain's Log." % [int(st.wave_days()), int(st.days_left())], UI.CREAM)
 	st.set_crew(s.crew)
 	var p: Dictionary = st.path_progress()
 	var cu: Dictionary = p["cure"]
@@ -296,7 +296,9 @@ const YARD_GROUPS := [
 	["engine", "Landing engine", "450 kN"], ["tank", "Fuel tank", "30 t"], ["shield", "Heat shield", "600 kW/m²"],
 	["chute", "Parachute", "none"], ["radar", "Landing radar", "sees 900 m"], ["armour", "Hull armour", "standard"],
 	["cargo", "Cargo hold", "20 t"], ["scanner", "Rover scanner", "standard"], ["drill", "Rover drill", "steel bit"],
-	["wheels", "Rover wheels", "standard"]]
+	["wheels", "TV wheels", "grip 0.65"], ["rv_motor", "TV motor", "6 kN"], ["rv_susp", "TV suspension", "lands from 4 m/s"],
+	["rv_jets", "TV jump jets", "6 kN"], ["rv_float", "TV pontoons", "none"], ["rv_mortar", "TV seismic mortar", "none"],
+	["rv_net", "TV specimen net", "none"], ["rv_laser", "TV cutting laser", "none"], ["rv_sonic", "TV sonic pulse", "none"]]
 
 func _yard() -> void:
 	var s = GameState.ship

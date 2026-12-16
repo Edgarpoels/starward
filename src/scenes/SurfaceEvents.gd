@@ -37,7 +37,10 @@ var shake := 0.0
 var last_quake := {}       # for the [?] card
 var log_lines: Array = []
 
-func _init(body: Dictionary, seed_key: String) -> void:
+var area := Vector2(640, 300)
+
+func _init(body: Dictionary, seed_key: String, world_area := Vector2(640, 300)) -> void:
+	area = world_area
 	b = body
 	kind = String(b.get("weather", "none"))
 	geo = float(b.get("geo", 0.0))
@@ -46,7 +49,7 @@ func _init(body: Dictionary, seed_key: String) -> void:
 	if kind in ["geysers", "plumes", "ash"]:
 		var n := 3 if kind != "ash" else 4
 		for k in n:
-			vents.append({"p": Vector2(rng.randf_range(60, 580), rng.randf_range(40, 260)), "cd": rng.randf_range(3.0, 12.0), "on": 0.0,
+			vents.append({"p": Vector2(rng.randf_range(0.1, 0.9) * area.x, rng.randf_range(0.1, 0.9) * area.y), "cd": rng.randf_range(3.0, 12.0), "on": 0.0,
 				"r": 26.0 if kind == "geysers" else (40.0 if kind == "plumes" else 18.0)})
 	for k in 90:
 		drops.append(Vector2(rng.randf() * 640.0, rng.randf() * 290.0))
@@ -144,6 +147,13 @@ func update(delta: float, rover_pos: Vector2) -> Dictionary:
 				out["say"] = "The ground settles. The shaking has uncovered buried deposits."
 	return out
 
+func wind_ms() -> Vector2:
+	# the actual wind speed in m/s (thin air blows fast, thick air slow): gusts up to ~25 m/s on Mars, ~2 m/s on Titan
+	var wspeed := 25.0 / (1.0 + pow(maxf(float(b.get("pressure_bar", 0.0)), 0.0001) * 10.0, 0.7))
+	if not kind in ["dust", "storms", "methane_rain", "acid", "ash"]:
+		return Vector2.ZERO
+	return Vector2.from_angle(0.6 + 0.4 * sin(t * 0.13)) * wspeed * level
+
 func offset() -> Vector2:
 	if shake <= 0.0:
 		return Vector2.ZERO
@@ -160,29 +170,37 @@ func hud() -> String:
 		q = "QUAKE M%.1f" % quake_mag
 	return "%s   %s" % [w, q]
 
-func draw(ci: CanvasItem) -> void:
-	# vents under the weather
+func draw(ci: CanvasItem, proj: Callable, plane: Callable) -> void:
+	# vents on the ground (proj: world point -> screen; plane: ground-plane transform there)
 	for v in vents:
 		var p: Vector2 = v["p"]
 		var on := float(v["on"]) > 0.0
+		var sp: Vector2 = proj.call(p)
+		if sp.x < -60 or sp.x > 700 or sp.y < -80 or sp.y > 360:
+			continue
+		ci.draw_set_transform_matrix(plane.call(p))
 		match kind:
 			"geysers":
-				ci.draw_circle(p, 6.0, Color(0.75, 0.9, 1.0, 0.7))
-				if on:
-					for k in 18:
-						var a := rng.randf() * TAU
-						ci.draw_circle(p + Vector2.from_angle(a) * rng.randf() * float(v["r"]), rng.randf_range(1.0, 3.0), Color(0.9, 0.97, 1.0, 0.8))
+				ci.draw_circle(Vector2.ZERO, 3.0, Color(0.75, 0.9, 1.0, 0.7))
+				ci.draw_arc(Vector2.ZERO, float(v["r"]) * 0.5, 0, TAU, 24, Color(0.8, 0.95, 1.0, 0.25), 1.0)
 			"plumes":
-				ci.draw_circle(p, 8.0, Color(0.2, 0.12, 0.05, 0.8))
-				ci.draw_arc(p, 8.0, 0, TAU, 24, Color(0.95, 0.85, 0.2, 0.7), 1.5)
-				if on:
-					for k in 26:
-						var a := rng.randf() * TAU
-						ci.draw_circle(p + Vector2.from_angle(a) * rng.randf() * float(v["r"]), rng.randf_range(1.0, 3.5), Color(0.95, 0.88, 0.3, 0.75))
+				ci.draw_circle(Vector2.ZERO, 4.0, Color(0.2, 0.12, 0.05, 0.8))
+				ci.draw_arc(Vector2.ZERO, 4.0, 0, TAU, 24, Color(0.95, 0.85, 0.2, 0.7), 1.0)
+				ci.draw_arc(Vector2.ZERO, float(v["r"]) * 0.5, 0, TAU, 24, Color(0.95, 0.85, 0.2, 0.2), 1.0)
 			"ash":
-				var glow := 0.4 + 0.4 * sin(t * 2.0 + p.x) + (0.4 if on else 0.0)
-				ci.draw_line(p - Vector2(20, 6), p + Vector2(22, 4), Color(1.0, 0.45, 0.1, clampf(glow, 0.0, 1.0)), 3.0)
-				ci.draw_line(p + Vector2(-4, -2), p + Vector2(8, 14), Color(1.0, 0.6, 0.15, clampf(glow, 0.0, 1.0)), 2.0)
+				var glow := clampf(0.4 + 0.4 * sin(t * 2.0 + p.x) + (0.4 if on else 0.0), 0.0, 1.0)
+				ci.draw_line(Vector2(-10, -3), Vector2(11, 2), Color(1.0, 0.45, 0.1, glow), 1.5)
+				ci.draw_line(Vector2(-2, -1), Vector2(4, 7), Color(1.0, 0.6, 0.15, glow), 1.0)
+		ci.draw_set_transform_matrix(Transform2D())
+		if on:   # the eruption rises straight up the screen
+			var hgt: float = {"geysers": 110.0, "plumes": 150.0, "ash": 50.0}.get(kind, 60.0)
+			var col: Color = {"geysers": Color(0.9, 0.97, 1.0, 0.8), "plumes": Color(0.95, 0.88, 0.3, 0.75), "ash": Color(0.35, 0.3, 0.3, 0.7)}.get(kind, Color.WHITE)
+			for k in 30:
+				var f := rng.randf()
+				var spread := f * float(v["r"]) * 0.9
+				ci.draw_circle(sp + Vector2(rng.randf_range(-1.0, 1.0) * spread, -f * hgt * (0.6 + 0.4 * rng.randf())), rng.randf_range(1.0, 3.0) * (1.0 + f), col)
+
+func draw_weather(ci: CanvasItem) -> void:
 	if level > 0.02:
 		var col := Color(0.7, 0.5, 0.3)
 		match kind:

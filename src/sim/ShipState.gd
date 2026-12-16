@@ -18,6 +18,10 @@ const TOW_COST := 900.0
 const ROLES := ["Science", "Navigation", "Engineering", "Communications", "Medicine"]
 
 var credits: float = 3000.0
+var diff_damage := 1.0     # set from the difficulty (Support / Core / Stretch)
+var diff_sell := 1.0
+var diff_grip := 0.0
+var diff_jet := 0.0
 var fuel_t: float = 30.0
 var hull: float = 100.0
 var modules: Array = []
@@ -135,9 +139,24 @@ func chute_cda() -> float: return _mod_sum("chute")
 func radar_m() -> float: return 900.0 + _mod_sum("radar_m")
 func armour() -> float: return _mod_sum("armour")
 func drill_speed() -> float: return 1.0 + _mod_sum("drill_x")
-func wheel_speed() -> float: return 1.0 + _mod_sum("wheel_x")
+# --- the Terrain Vehicle (TV) -------------------------------------------------
+const TV_BASE_T := 2.4
+func rover_mass_t() -> float: return TV_BASE_T + _mod_sum("rv_t")
+func rover_grip() -> float: return 0.65 + _mod_sum("rv_mu") + diff_grip
+func rover_motor_kn() -> float: return 6.0 + _mod_sum("rv_kn")
+func rover_jet_kn() -> float: return 6.0 + _mod_sum("rv_jet") + diff_jet
+func rover_tol() -> float: return 4.0 + _mod_sum("rv_tol")
+func rover_vmax() -> float: return 9.0 + _mod_sum("rv_vmax")
+func rover_floats() -> bool: return _mod_sum("rv_float") > 0.0
+func rover_weapons() -> Array:
+	var out := ["stun"]
+	for id in modules:
+		var w := String(module_table[id].get("rv_weapon", ""))
+		if w != "":
+			out.append(w)
+	return out
 func damage(pc: float) -> void:
-	hull = maxf(0.0, hull - pc * (1.0 - armour()))
+	hull = maxf(0.0, hull - pc * (1.0 - armour()) * diff_damage)
 
 const HULL_MJ := 200.0   # energy that takes the hull from 100% to 0% with no armour
 const MISSILE_LOAD := 4
@@ -152,7 +171,7 @@ func damage_mj(mj: float) -> void:
 
 func fitted_class(group: String) -> int:
 	# class 1 is the standard kit every ship starts with (no parachute at all: class 0)
-	var c := 0 if group in ["chute", "deflector", "laser", "missile"] else 1
+	var c := 0 if group in ["chute", "deflector", "laser", "missile", "rv_float", "rv_mortar", "rv_net", "rv_laser", "rv_sonic"] else 1
 	for id in modules:
 		if module_table[id].get("group", "") == group:
 			c = maxi(c, int(module_table[id]["class"]))
@@ -220,7 +239,7 @@ func add_cargo(id: String, tonnes: float, purity: float) -> float:
 	return added
 
 func lot_value(lot: Dictionary) -> float:
-	return PE.assay_value(float(lot["tonnes"]), float(lot["purity"]), float(mineral_table[lot["id"]]["price"]))
+	return PE.assay_value(float(lot["tonnes"]), float(lot["purity"]), float(mineral_table[lot["id"]]["price"])) * diff_sell
 
 func sell_lot(i: int) -> float:
 	if i < 0 or i >= cargo.size():

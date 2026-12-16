@@ -43,7 +43,7 @@ func _draw() -> void:
 	var shown := String(e.get("text", "")).substr(0, int(t * 60.0))
 	draw_multiline_string(font, Vector2(24, 92), shown, HORIZONTAL_ALIGNMENT_LEFT, 290, 9, 14, UI.CREAM)
 	var y := 230.0
-	for ln in ["Captain %s, day %d of 450" % [s.captain, int(st.day)],
+	for ln in ["Captain %s, day %d of %d" % [s.captain, int(st.day), int(st.wave_days())],
 			"Clues found: %d of 9   ·   flares recorded: %d   ·   samples: %d" % [st.clues.size(), st.flares_scanned.size(), st.samples.size()],
 			"Credits: %s" % TelemetryExplain.mu(s.credits)]:
 		draw_string(font, Vector2(24, y), ln, HORIZONTAL_ALIGNMENT_LEFT, -1, 8, UI.PALE)

@@ -7,6 +7,7 @@ const UI = preload("res://src/scenes/ui_kit.gd")
 const ART = preload("res://src/render/PixelArtGen.gd")
 const PE = preload("res://src/sim/PhysicsEconomy.gd")
 const PlanetArt = preload("res://src/render/PlanetArt.gd")
+const Terrain = preload("res://src/sim/Terrain.gd")
 
 const MAP_W := 384
 const MAP_H := 192
@@ -109,6 +110,9 @@ func _refresh() -> void:
 func _land_pressed() -> void:
 	if site.x < 0.0:
 		GameState.say("Choose a landing site on the MAP first.")
+		_map_mode()
+	elif Terrain.classify(b, site)["cls"] == "sea":
+		GameState.say("That site is open %s. Choose dry ground or a shoreline." % Terrain.liquid(b)["name"])
 		_map_mode()
 	else:
 		_entry_mode()
@@ -265,6 +269,35 @@ func _difficulty_text() -> String:
 
 var show_minerals := false
 var min_tex: ImageTexture
+var liq_tex: ImageTexture
+var site_info := {}
+var hover_info := {}
+var hover_at := Vector2(-1, -1)
+
+func _liquid_tex() -> ImageTexture:
+	# seas, lakes and lava drawn over the relief, from the same height map
+	var l := Terrain.liquid(b)
+	if l.is_empty():
+		return null
+	var sea := Terrain.sea_level(b)
+	var hazy := String(b.get("world", "")) == "hazy"
+	var img := Image.create(MAP_W, MAP_H, false, Image.FORMAT_RGBA8)
+	var c0 := Color(l["col"])
+	var c1 := Color(l["deep"])
+	for y in MAP_H:
+		var lv := sea
+		if hazy:
+			var pole := minf(float(y) / MAP_H, 1.0 - float(y) / MAP_H)
+			lv += clampf((0.18 - pole) / 0.18, 0.0, 1.0) * 0.08
+		for x in MAP_W:
+			var v := heights[y * MAP_W + x]
+			if v < lv:
+				var dd := clampf((lv - v) / 0.12, 0.0, 1.0)
+				img.set_pixel(x, y, Color(c0.lerp(c1, dd), 0.92))
+			elif v < lv + 0.012:
+				img.set_pixel(x, y, Color(c0.lightened(0.35), 0.5))
+	img.generate_mipmaps()
+	return ImageTexture.create_from_image(img)
 
 func _mineral_tex() -> ImageTexture:
 	# orbital spectrometer map: dark blue = poor, gold = rich
@@ -285,7 +318,8 @@ func _map_mode() -> void:
 	if heights.is_empty():
 		heights = GameState.galaxy.height_map(b["id"], MAP_W, MAP_H)
 		map_tex = _relief_tex()
-	var tip := UI.label("Click the map to choose where to land. Dark = low ground, light = high ground. Poles hold the most ice.", UI.PALE, 9)
+		liq_tex = _liquid_tex()
+	var tip := UI.label("Click to choose a landing site. Mountains hold more ore but are hard to land and drive on.", UI.PALE, 9)
 	_place(tip, Vector2(96, 4))
 	_place(UI.label(_difficulty_text(), UI.GOLD, 9), Vector2(96, 14))
 	_console()
@@ -302,7 +336,12 @@ func _map_mode() -> void:
 		_place(UI.label("Site %.1f°%s %.1f°%s   altitude %d m%s" % [absf(lat), "N" if lat >= 0 else "S", absf(lon), "E" if lon >= 0 else "W",
 			int((alt - 0.5) * 8000.0), "   (polar)" if GameState.galaxy.is_polar(site) else ""], UI.GOLD, 9), Vector2(230, 256))
 		var rich: float = GameState.galaxy.richness(b["id"], site)
+		site_info = Terrain.classify(b, site)
 		_place(UI.label("Mineral reading here: %s (%d%%)" % [["very poor", "poor", "fair", "good", "rich"][clampi(int(rich * 5.0), 0, 4)], int(rich * 100.0)], UI.CREAM, 9), Vector2(230, 268))
+		var tl := UI.label("%s: %s" % [site_info["name"], site_info["text"]], UI.DANGER if site_info["cls"] == "sea" else UI.PALE, 8)
+		tl.custom_minimum_size = Vector2(200, 0)
+		tl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_place(tl, Vector2(430, 252))
 	queue_redraw()
 
 func _gui_input(event: InputEvent) -> void:
@@ -561,6 +600,8 @@ func _build_terrain() -> void:
 	mean /= N_PTS
 	# smaller worlds keep steeper, rougher ground (weaker gravity, no air to wear it down)
 	var rugged := clampf(1.6 - float(b["g_ms2"]) / 8.0, 0.8, 1.5) * (0.85 if float(b["pressure_bar"]) > 0.0 else 1.0)
+	var tinfo := Terrain.classify(b, site)
+	rugged *= maxf(float(tinfo["rough"]), 0.5)        # mountains are rough, plains and shores smooth
 	terrain.resize(N_PTS)
 	for i in N_PTS:
 		terrain[i] = (raw[i] - mean) * 1100.0 * rugged
@@ -573,6 +614,10 @@ func _build_terrain() -> void:
 		terrain[i] = clampf(terrain[i] + rng.randf_range(-6.0, 6.0) * rugged, -130.0, 180.0)
 	# 1-4 flat stretches, some of them slightly tilted
 	var n := rng.randi_range(4, 8)
+	match String(tinfo["cls"]):
+		"mountains": n = rng.randi_range(2, 3)
+		"hills": n = rng.randi_range(3, 5)
+		"plains", "shore": n = rng.randi_range(6, 9)
 	for z in n:
 		var c := rng.randf_range(1500.0, WORLD_M - 600.0)
 		var half := rng.randf_range(90.0, 220.0)
@@ -806,6 +851,9 @@ func _draw() -> void:
 			UI.screen().draw(ci, MAP_RECT.grow(12))
 			draw_texture_rect(map_tex, MAP_RECT, false)
 			draw_texture_rect(ground_tex, MAP_RECT, false, Color(1, 1, 1, 0.22))
+			if liq_tex:
+				var glow := 1.0 if Terrain.liquid(b).get("kind", "") != "lava" else 0.85 + 0.15 * sin(t * 3.0)
+				draw_texture_rect(liq_tex, MAP_RECT, false, Color(glow, glow, glow))
 			if show_minerals and min_tex:
 				draw_texture_rect(min_tex, MAP_RECT, false)
 			var font := get_theme_default_font()
@@ -819,6 +867,16 @@ func _draw() -> void:
 			var mp := get_local_mouse_position()
 			if MAP_RECT.has_point(mp):
 				draw_arc(mp, 5, 0, TAU, 16, Color(UI.CREAM, 0.5), 1.0, true)
+				var hs := ((mp - MAP_RECT.position) / MAP_RECT.size).snapped(Vector2(0.01, 0.01))
+				if hs != hover_at:
+					hover_at = hs
+					hover_info = Terrain.classify(b, hs)
+				var nm := String(hover_info.get("name", ""))
+				var tw := font.get_string_size(nm, HORIZONTAL_ALIGNMENT_LEFT, -1, 7).x + 6
+				var bx := mp + Vector2(8, -14)
+				if bx.x + tw > MAP_RECT.end.x: bx.x = mp.x - 8 - tw
+				draw_rect(Rect2(bx, Vector2(tw, 10)), Color(0, 0, 0, 0.7))
+				draw_string(font, bx + Vector2(3, 8), nm, HORIZONTAL_ALIGNMENT_LEFT, -1, 7, UI.DANGER if hover_info.get("cls", "") == "sea" else UI.CREAM)
 			if site.x >= 0.0:
 				var p := MAP_RECT.position + site * MAP_RECT.size
 				draw_arc(p, 6 + sin(t * 5.0), 0, TAU, 24, UI.GOLD, 2.0, true)

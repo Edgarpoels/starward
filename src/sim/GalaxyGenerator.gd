@@ -80,6 +80,9 @@ func height_at(n: FastNoiseLite, u: float, v: float) -> float:
 	var z := sin(lat)
 	return clampf(n.get_noise_3d(x * 100.0, y * 100.0, z * 100.0) * 0.5 + 0.5, 0.0, 1.0)
 
+func site_height(id: String, site: Vector2) -> float:
+	return height_at(_noise(id, 0.012), fposmod(site.x, 1.0), clampf(site.y, 0.0, 1.0))
+
 func height_map(id: String, w: int, h: int) -> PackedFloat32Array:
 	var n := _noise(id, 0.012)
 	var out := PackedFloat32Array()

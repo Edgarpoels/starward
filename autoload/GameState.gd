@@ -24,6 +24,21 @@ func new_game(p_seed: int = 1991) -> void:
 	story = StoryScript.new()
 	ctx = {}
 
+func apply_difficulty(fresh: bool) -> void:
+	# the wave moves faster or slower so it reaches Sol on the chosen day
+	var k: float = 450.0 / float(story.wave_days())
+	galaxy.chart.wave["speed_ly_day"] = float(galaxy.chart.base_wave_speed) * k
+	ship.diff_damage = float(story.d("damage"))
+	ship.diff_sell = float(story.d("sell"))
+	ship.diff_grip = float(story.d("grip"))
+	ship.diff_jet = float(story.d("jet"))
+	if fresh:
+		ship.credits = float(story.d("credits"))
+
+func set_difficulty(id: String) -> void:
+	story.difficulty = id
+	apply_difficulty(true)
+
 func story_start() -> void:
 	# the commission: day 0, the briefing waits at Operations
 	story.set_flag("commissioned")
@@ -70,5 +85,6 @@ func load_game(slot: int = 1) -> bool:
 	ship.from_dict(d["ship"])
 	if d.has("story"):
 		story.from_dict(d["story"])
+	apply_difficulty(false)
 	changed.emit()
 	return true

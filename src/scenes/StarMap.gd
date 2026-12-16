@@ -423,7 +423,7 @@ func _draw_galaxy(font: Font) -> void:
 	draw_string(font, Vector2(130, 266), "THE GALAXY", HORIZONTAL_ALIGNMENT_LEFT, -1, 7, UI.GOLD)
 	draw_string(font, Vector2(130, 278), "Wave: %d ly from Core" % int(chart.wave_radius(st.day)), HORIZONTAL_ALIGNMENT_LEFT, -1, 6, Color(1.0, 0.6, 0.4))
 	draw_string(font, Vector2(130, 288), "Sol: 26,000 ly", HORIZONTAL_ALIGNMENT_LEFT, -1, 6, UI.PALE)
-	draw_string(font, Vector2(130, 298), "Day %d of 450" % int(st.day), HORIZONTAL_ALIGNMENT_LEFT, -1, 6, UI.PALE)
+	draw_string(font, Vector2(130, 298), "Day %d of %d" % [int(st.day), int(st.wave_days())], HORIZONTAL_ALIGNMENT_LEFT, -1, 6, UI.PALE)
 
 func _demo(delta: float) -> void:
 	demo_t += delta

@@ -9,6 +9,7 @@ extends Control
 
 const ShipParts = preload("res://src/render/ShipParts.gd")
 const UI = preload("res://src/scenes/ui_kit.gd")
+const RoomProps = preload("res://src/render/RoomProps.gd")
 
 const ROOMS := ["BRIDGE", "WEAPONS", "SHIELDS", "O2", "ENGINES", "REACTOR"]
 const SYS := ["SHIELDS", "WEAPONS", "ENGINES", "O2"]       # systems that take power
@@ -92,7 +93,7 @@ var focus_to := Vector2(320, 128)
 # trial: a tilted (isometric-style) view. V or the VIEW key switches; stays for the session.
 static var iso := false
 const ISO_X := Vector2(1.0, 0.0)               # where a world step right lands on screen
-const ISO_Y := Vector2(-0.5, 0.6)              # where a world step down lands on screen
+const ISO_Y := Vector2(0.0, 0.78)              # 3/4 view: floor seen at a slant, walls stand up
 var tilt := 0.0                                # 0 flat .. 1 tilted, eased
 
 func setup(e) -> void:
@@ -368,7 +369,7 @@ func _build_keys() -> void:
 			_key("RECALL", false, _recall, 56, not fin),
 			_key("VENT " + (sel_room if sel_room != "" else "room"), sel_room != "" and sides[0]["rooms"][sel_room]["vent"], _vent, 96, not fin and sel_room != ""),
 			_key("PAUSED" if paused else "PAUSE", paused, _toggle_pause, 58, not fin),
-			_key("VIEW: TILT" if iso else "VIEW: FLAT", iso, toggle_view, 70),
+			_key("VIEW: 3/4" if iso else "VIEW: PLAN", iso, toggle_view, 70),
 			UI.help(func(): TelemetryExplain.show_card("power", {"bars": MY_BARS, "mw_per_bar": MW_PER_BAR})),
 			UI.help(func(): TelemetryExplain.show_card("fire", {})),
 			UI.help(func(): TelemetryExplain.show_card("boarding", {})),
@@ -699,7 +700,7 @@ func _upright(p: Vector2) -> void:
 
 func toggle_view() -> void:
 	iso = not iso
-	_say("Tilted view (trial). Press V to go back." if iso else "Flat plan view.")
+	_say("3/4 view: walls stand up, like looking in from above. Press V to go back." if iso else "Plan view, straight down.")
 	_build_keys()
 
 func set_zoom(z: float, at: Vector2) -> void:
@@ -1004,9 +1005,8 @@ func _on_world_draw() -> void:
 	var font := get_theme_default_font()
 	# their ship sits in a target frame, like a gun-sight view
 	var rc: Color = RACE_COL.get(c["race"], UI.CREAM)
-	rc.a = 1.0 - tilt
-	cv.draw_rect(PANEL, Color(0.02, 0.03, 0.05, 0.55 * (1.0 - tilt)))
-	cv.draw_rect(PANEL, Color(rc, 0.7 * (1.0 - tilt)), false, 1.5)
+	cv.draw_rect(PANEL, Color(0.02, 0.03, 0.05, 0.55))
+	cv.draw_rect(PANEL, Color(rc, 0.7), false, 1.5)
 	for k in 4:                                         # corner ticks
 		var cx := PANEL.position.x + (0.0 if k % 2 == 0 else PANEL.size.x)
 		var cy := PANEL.position.y + (0.0 if k < 2 else PANEL.size.y)
@@ -1109,10 +1109,17 @@ func _draw_ship(side: int, font: Font) -> void:
 			col = FLOOR.lerp(Color(0.78, 0.36, 0.42), clampf((85.0 - float(r["o2"])) / 85.0, 0.0, 1.0))
 			if r["vent"]:
 				col = col.darkened(0.25)
-		cv.draw_rect(tr.grow(-0.5), col)
-		cv.draw_rect(tr.grow(-0.5), Color(0, 0, 0, 0.22), false, 1.0)
-		cv.draw_line(tr.position + Vector2(1.5, 1.5), tr.position + Vector2(T - 2.0, 1.5), Color(1, 1, 1, 0.08), 1.0)
-	# room contents under the walls
+		RoomProps.floor_tile(cv, tr, col, rn == "HALL", tl.x * 7 + tl.y * 3)
+	# lamps, machines and furniture, then the room's status on top
+	for rn in sides[side]["rooms"]:
+		var rr: Rect2 = sides[side]["rooms"][rn]["rect"]
+		var lit := 1.0
+		if rn in SYS and _eff(side, rn) <= 0:
+			lit = 0.35
+		RoomProps.light(cv, rr, Color(1.0, 0.95, 0.85), lit, enc.glow_tex)
+		RoomProps.draw(cv, rn, rr, T, 1.0 if side == 0 else -1.0, t, lit, int(sides[side]["rooms"][rn]["hp"]))
+		if lit < 0.5:
+			cv.draw_rect(rr, Color(0, 0, 0.02, 0.3))
 	for rn in sides[side]["rooms"]:
 		_draw_room(side, rn, font)
 	# walls and doors on every tile edge between two different spaces
@@ -1146,10 +1153,18 @@ func _draw_ship(side: int, font: Font) -> void:
 				cv.draw_line(p1.lerp(p0, 0.12), mid.lerp(p1, gap), DOOR, 2.5)
 			else:
 				cv.draw_line(p0, p1, WALL, 3.0 if other == "" else 2.5)
-				if tilt > 0.01:                     # raised wall in the tilted view
-					var up := _up(T * 0.45 * tilt)
-					cv.draw_colored_polygon(PackedVector2Array([p0, p1, p1 + up, p0 + up]), Color(0.42, 0.46, 0.52, 0.85))
-					cv.draw_line(p0 + up, p1 + up, Color(0.75, 0.8, 0.86), 1.0)
+				if tilt > 0.01:                     # 3/4 view: walls stand up towards the camera
+					var up := _up(T * 0.55 * tilt)
+					if dv.y != 0:
+						cv.draw_colored_polygon(PackedVector2Array([p0, p1, p1 + up, p0 + up]), Color(0.36, 0.4, 0.46) if dv.y > 0 else Color(0.28, 0.31, 0.36))
+						for k in 3:                 # panel seams on the wall face
+							var sx := p0.lerp(p1, (k + 0.5) / 3.0)
+							cv.draw_line(sx, sx + up, Color(0, 0, 0, 0.25), 1.0)
+						cv.draw_line(p0 + up, p1 + up, Color(0.78, 0.82, 0.88), 2.0)
+					else:
+						var top := minf(p0.y, p1.y) + up.y
+						cv.draw_rect(Rect2(Vector2(p0.x - 1.5, top), Vector2(3.0, maxf(p0.y, p1.y) - top)), Color(0.3, 0.33, 0.38))
+						cv.draw_line(p0 + up, p1 + up, Color(0.78, 0.82, 0.88), 2.0)
 
 func _door_at(side: int, a: Vector2i, b: Vector2i) -> bool:
 	for dr in lay[side]["doors"]:
@@ -1172,7 +1187,8 @@ func _draw_room(side: int, rn: String, font: Font) -> void:
 	var hp := int(r["hp"])
 	var icol := UI.LOGO if hp == ROOM_HP else (UI.GOLD if hp > 0 else UI.DANGER)
 	# system mark painted on the floor
-	_draw_icon(rn, rr.get_center(), T * 0.42, Color(icol, 0.55), side)
+	if not rn in ["BRIDGE", "WEAPONS", "SHIELDS", "O2", "ENGINES", "REACTOR", "LAB", "QUARTERS", "MEDBAY", "COMMS", "BAY"]:
+		_draw_icon(rn, rr.get_center(), T * 0.42, Color(icol, 0.55), side)
 	if rn == "BAY":
 		_draw_bay(rr, T)
 	# console against the wall
