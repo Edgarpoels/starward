@@ -62,11 +62,11 @@ func _new() -> void:
 ## Straight into a ship battle, to learn the fighting before (or apart from) the career.
 ## Uses a throwaway ship: it never writes a save, so a career in slot 1 is untouched.
 const PRACTICE := [
-	["drone", "Target drone", "Does not shoot back much. Learn to steer and fire."],
-	["raiders", "Claim-jumper", "Shields and two missiles. A fair first fight."],
-	["vaurak_middle", "Toll cruiser", "Tough hull and strong shields."],
-	["pyre_middle", "Flare cutter", "Fast and fierce. It will not talk."],
-	["terran_late", "Union cruiser", "A long, hard fight. Use everything."],
+	["drone", "Target drone", "Does not shoot back much. Learn to steer and fire.", 2],
+	["raiders", "Claim-jumper", "Shields and two missiles. A fair first fight.", 2],
+	["vaurak_middle", "Toll cruiser", "Tough hull and strong shields.", 4],
+	["pyre_middle", "Flare cutter", "Fast and fierce. It will not talk.", 4],
+	["terran_late", "Union cruiser", "A long, hard fight. Use everything.", 5],
 ]
 
 func _practice() -> void:
@@ -93,8 +93,14 @@ func _fight(cid: String) -> void:
 	GameState.set_difficulty("core")
 	var s = GameState.ship
 	s.credits = 30000.0
-	for m in ["laser_2", "missile_2", "deflector_2", "armour_2"]:
-		s.install(m)
+	# the practice ship is fitted to suit the opponent, so every fight is a fair one
+	var lv := 2
+	for p in PRACTICE:
+		if p[0] == cid:
+			lv = int(p[3])
+	s.credits = 900000.0
+	for m in ["laser_%d", "missile_%d", "deflector_%d", "armour_%d"]:
+		s.install(m % lv)
 	s.credits = 3000.0
 	GameState.ctx = {"contact": cid, "practice": true}
 	GameState.goto("Encounter")

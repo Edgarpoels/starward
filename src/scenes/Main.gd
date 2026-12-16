@@ -155,6 +155,11 @@ func _ready() -> void:
 		_goto("Title")
 		current._practice()
 		get_tree().create_timer(1.5).timeout.connect(func(): current._fight("raiders"))
+	for a in OS.get_cmdline_user_args():                  # time a practice fight flown by the test pilot
+		if a.begins_with("--practicetime="):
+			_goto("Title")
+			current._fight(a.substr(15))
+			current.autopilot = true
 	if "--fightdemo" in OS.get_cmdline_user_args():   # recorded encounter demo
 		var s = GameState.ship
 		s.credits = 30000.0

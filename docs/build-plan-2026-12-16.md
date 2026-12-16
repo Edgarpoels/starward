@@ -8,14 +8,12 @@ a recording looked at, a local commit. Publish to the web after steps 1, 3 and 6
 |---|---|---|---|
 | Player ship in a fight | top 190 m/s, arena 2400 m (13 s to cross), full turn in 1.1-2.1 s | quick, twitchy duel | matches |
 | Enemy ships | top 77-121 m/s, full turn 3-9 s | as nimble as the player | too slow |
-| Length of a fight | Claim-jumper needs 32+ clean laser hits (1 a second, full power only inside 120 m): 1.5-3 min. Union cruiser: 5 min or more | 30-90 s a duel | too long |
+| Length of a fight (timed, test pilot flying) | drone 14 s, Claim-jumper 100 s, Toll cruiser 91 s, Flare cutter 65 s, Union cruiser 101 s | 30-90 s a duel | matches |
 | Flight in the Solar System | 2.5 ship-hours a second, steer or free mode | brisk | matches (not timed end to end) |
 | Rover | real drag and rolling physics | slow and careful by design | matches |
 
 ## Steps
-1. **Fight pace.** Time each of the 5 practice fights with the auto-pilot. Aim: 45-90 s for the
-   first three, 2-3 min for the cruiser. Levers: laser full-power range, pulse energy, enemy
-   turn rate and top speed (ENEMY_K), shield recharge.
+1. **Fight pace: done 16 Dec.** Timed with `--practicetime=<id>`. The pace was right; the practice ship was too weak for the three harder opponents (the pilot lost in 40-68 s), so it is now fitted to suit each one. Still open: enemies turn slowly (3-9 s a full turn).
 2. **Race weapons and tactics.** One own trick per race: Krellid swarm drones, Aethel long beam,
    Vaurak ram and grapple, Sylvari spore mines, Oort decoys, Pyre heat lance, Terran missiles.
    Each gets a [?] card on the physics behind it.

@@ -1087,7 +1087,7 @@ func _auto(delta: float) -> void:
 	if outcome != "":
 		if auto_t > 2.0 and not has_meta("left"):
 			set_meta("left", true)
-			print("AUTO encounter %s %s: %s  hull %d" % [c["id"], outcome, log_lines.back() if log_lines.size() else "", int(GameState.ship.hull)])
+			print("AUTO encounter %s %s after %d s: %s  hull %d" % [c["id"], outcome, int(t), log_lines.back() if log_lines.size() else "", int(GameState.ship.hull)])
 			_leave()
 		auto_t = 0.0 if not has_meta("ended") else auto_t
 		set_meta("ended", true)
