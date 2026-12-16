@@ -162,6 +162,7 @@ func _ready() -> void:
 		for a in OS.get_cmdline_user_args():
 			if a.begins_with("--contact="):
 				pid = a.substr(10)
+		current.practice_ally = "--ally" in OS.get_cmdline_user_args()
 		get_tree().create_timer(1.5).timeout.connect(func(): current._fight(pid))
 		if "--sys" in OS.get_cmdline_user_args():      # show system damage and repair
 			get_tree().create_timer(2.6).timeout.connect(func():
@@ -170,6 +171,7 @@ func _ready() -> void:
 	for a in OS.get_cmdline_user_args():                  # time a practice fight flown by the test pilot
 		if a.begins_with("--practicetime="):
 			_goto("Title")
+			current.practice_ally = "--ally" in OS.get_cmdline_user_args()
 			current._fight(a.substr(15))
 			current.autopilot = true
 	if "--fightdemo" in OS.get_cmdline_user_args():   # recorded encounter demo

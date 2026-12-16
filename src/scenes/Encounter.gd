@@ -153,6 +153,7 @@ func _ready() -> void:
 	trust = float(c["trust"])
 	hostile = false
 	silent = not bool(c["talks"])
+	_ally_setup(id)
 	if GameState.ctx.get("practice", false):
 		_practice_start.call_deferred()
 	var s = GameState.ship
@@ -494,6 +495,53 @@ func _hit_me(mj: float, text: String) -> void:
 	if s.hull <= 0.0 and outcome == "":
 		_lose()
 
+## Ally escort: a race you have made firm friends with (standing 60+) sends a small ship
+## that fights beside you. It follows you until shooting starts, then harries the enemy.
+var ally: Dictionary = {}
+var ally_tex: Texture2D
+const ALLY_MW := 8.0
+const ALLY_CD := 2.2
+
+func _ally_setup(contact_id: String) -> void:
+	var race := String(GameState.ctx.get("ally", ""))
+	if race == "" and GameState.story != null:
+		var best := 59.9
+		for r in GameState.story.standing:
+			var v := float(GameState.story.standing[r])
+			if v > best and r != String(c.get("race", "")) and r != "pyre":
+				best = v
+				race = String(r)
+	if race == "" or contact_id.begins_with(race):
+		return
+	for d in Data.load_json("res://src/data/contacts.json"):
+		if d["id"] == race + "_early":
+			ally_tex = load(d.get("sprite", "res://assets/map/ship.png"))
+			ally = {"p": Vector2(me["p"]) + Vector2(-70, 60), "v": Vector2(me["v"]), "head": 0.0, "cd": 1.5, "name": String(d["name"]), "race": race}
+
+func _ally_step(delta: float) -> void:
+	if ally.is_empty():
+		return
+	var fighting := hostile and outcome == ""
+	var goal: Vector2 = them["p"] if fighting else me["p"]
+	var to: Vector2 = _rel(ally["p"], goal)
+	var r := to.length()
+	var hold := 170.0 if fighting else 90.0
+	var want: Vector2 = to.normalized() * clampf((r - hold) * 0.6, -40.0, 150.0) + to.normalized().orthogonal() * (25.0 if fighting else 0.0)
+	want += (them["v"] if fighting else me["v"]) * 0.6
+	var dv: Vector2 = want - ally["v"]
+	ally["v"] += dv.limit_length(110.0 * delta) + _gravity(ally["p"]) * delta
+	if (ally["p"] as Vector2).length() < PLANET_R * 2.6:
+		ally["v"] += (ally["p"] as Vector2).normalized() * 260.0 * delta      # keep clear of the world
+	ally["p"] = _wrap(ally["p"] + ally["v"] * delta)
+	ally["head"] = _turn_to(float(ally["head"]), to.angle(), deg_to_rad(200.0) * delta)
+	ally["cd"] = float(ally["cd"]) - delta
+	if fighting and float(ally["cd"]) <= 0.0 and r < 420.0:
+		ally["cd"] = ALLY_CD
+		beams.append({"a": ally["p"], "b": them["p"], "life": PULSE_S, "mine": true})
+		var mj := _laser_hit_mj(ALLY_MW, r)
+		if mj > 0.05:
+			_hit_them(mj, "Your %s escort hits: %.1f MJ" % [String(ally["race"]).capitalize(), mj])
+
 ## System damage: a hit that gets through the shields can knock out one system for a while.
 ## The engineer repairs it; a better engineer is quicker. (seconds left out of action)
 var sys_out := {"engines": 0.0, "shields": 0.0, "weapons": 0.0}
@@ -554,6 +602,8 @@ func _lose() -> void:
 ## Battle practice from the title screen: the other ship attacks at once, nothing is saved.
 func _practice_start() -> void:
 	_go_hostile()
+	if not ally.is_empty():
+		_say("An allied %s is flying with you." % String(ally["name"]))
 	_say("BATTLE PRACTICE: %s is attacking. Nothing here is saved, so try every key." % c["name"])
 	_keys()
 
@@ -785,6 +835,7 @@ func _process(delta: float) -> void:
 	_missiles_step(delta)
 	_bolts_step(delta)
 	_sys_step(delta)
+	_ally_step(delta)
 	if helps_box and is_instance_valid(helps_box):
 		helps_box.visible = talk == null      # the cards hide while the comms panel is open
 	for bm in beams:
@@ -1074,6 +1125,10 @@ func _draw() -> void:
 		draw_circle(q, 2.0, UI.CREAM if m["mine"] else UI.DANGER)
 		if float(m["dv"]) > 0.0:
 			draw_line(q, q - m["v"].normalized() * 6.0, Color(1, 0.7, 0.3, 0.8), 1.5)
+	if not ally.is_empty():
+		var ap := _w2s(ally["p"], cam)
+		_draw_ship(ally_tex, ap, float(ally["head"]), Color(0.85, 1.0, 0.88), false, maxf(12.0, 22.0 / PX_PER_M * zoom))
+		draw_string(font, ap + Vector2(-10, -12), "ally", HORIZONTAL_ALIGNMENT_LEFT, -1, 6, UI.LOGO)
 	var their_px := maxf(14.0, them_h / PX_PER_M * zoom)
 	if outcome != "won":
 		var tp := _w2s(them["p"], cam)

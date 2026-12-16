@@ -61,6 +61,7 @@ func _new() -> void:
 
 ## Straight into a ship battle, to learn the fighting before (or apart from) the career.
 ## Uses a throwaway ship: it never writes a save, so a career in slot 1 is untouched.
+var practice_ally := false       # fly with an allied escort ship
 var practice_hull := ""           # "" = the ship that suits the fight, or "scout" / "vanguard"
 const PRACTICE := [
 	["drone", "Target drone", "Does not shoot back much. Learn to steer and fire.", 2],
@@ -75,7 +76,7 @@ func _practice() -> void:
 		picker.queue_free()
 	picker = VBoxContainer.new()
 	picker.add_theme_constant_override("separation", 4)
-	picker.position = Vector2(320, 96)
+	picker.position = Vector2(320, 84)
 	picker.add_child(UI.label("Battle practice: choose an opponent", UI.GOLD, 11))
 	for p in PRACTICE:
 		var row := HBoxContainer.new()
@@ -93,6 +94,13 @@ func _practice() -> void:
 		hl.call())
 	hl.call()
 	picker.add_child(hb)
+	var ab := UI.button("", func(): pass, 200)
+	var al := func(): ab.text = "ALLY ESCORT: " + ("ON (OORT NOMADS)" if practice_ally else "OFF")
+	ab.pressed.connect(func():
+		practice_ally = not practice_ally
+		al.call())
+	al.call()
+	picker.add_child(ab)
 	picker.add_child(UI.label("Nothing is saved. Your career is not touched.", UI.PALE, 8))
 	add_child(picker)
 
@@ -119,6 +127,8 @@ func _fight(cid: String) -> void:
 		s.buy_hull("vanguard")
 	s.credits = 3000.0
 	GameState.ctx = {"contact": cid, "practice": true}
+	if practice_ally:
+		GameState.ctx["ally"] = "oort"
 	GameState.goto("Encounter")
 
 func _start(id: String) -> void:
@@ -146,7 +156,7 @@ func _draw() -> void:
 	# a dark band for the words
 	draw_rect(Rect2(0, 0, 300, size.y), Color(0, 0, 0, 0.55))
 	if picker and is_instance_valid(picker):      # the choices sit on a dark panel, clear of the ship
-		draw_rect(Rect2(310, 88, 322, 236), Color(0, 0, 0, 0.72))
+		draw_rect(Rect2(310, 78, 322, 256), Color(0, 0, 0, 0.72))
 	draw_string(font, Vector2(24, 64), "PROJECT", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, UI.PALE)
 	draw_string(font, Vector2(22, 100), "STARWARD", HORIZONTAL_ALIGNMENT_LEFT, -1, 34, UI.GOLD)
 	draw_multiline_string(font, Vector2(24, 124), "The stars are flaring, one after another, in a wave that is coming this way. Find out why — and stop it.",
