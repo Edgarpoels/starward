@@ -114,20 +114,22 @@ func draw(ci: CanvasItem, at: Vector2, face: float, phase: float) -> void:
 	var hip := Vector2(0, -low)
 	var lean := deg_to_rad(4.0 if walking else 0.0)
 	var sw := sin(TAU * pn) if walking else 0.0
-	var arm_far := deg_to_rad(18.0 * sw)
-	var arm_near := deg_to_rad(-18.0 * sw)
-	var elb := func(a: float) -> float: return a + deg_to_rad(-(12.0 + 14.0 * maxf(0.0, -sin(a * 3.0))))
+	# arms hang a touch forward and swing against the legs; elbows bend FORWARD, more as the
+	# arm comes forward (as in the antiques-trader puppet)
+	var arm_far := deg_to_rad(4.0 + 17.0 * sw)
+	var arm_near := deg_to_rad(4.0 - 17.0 * sw)
+	var elb := func(a: float, fwd: float) -> float: return a + deg_to_rad(8.0 + 20.0 * maxf(0.0, fwd))
 	var torso_rot := -lean
 	var shoulder: Vector2 = hip + (bot["torso"] - top["torso"]).rotated(torso_rot)
 	var neck_at: Vector2 = hip + (neck - top["torso"]).rotated(torso_rot)
 	var dark := Color(0.62, 0.62, 0.66)
 	# far arm, far leg, torso, head, near leg, near arm
-	_limb(ci, base, shoulder, arm_far, elb.call(arm_far), dark, true)
+	_limb(ci, base, shoulder, arm_far, elb.call(arm_far, sw), dark, true)
 	_draw_leg(ci, base, hip, far, dark)
 	_part(ci, base, "head", neck_at, torso_rot * 0.3 + (deg_to_rad(1.5) * sw if walking else 0.0), Color.WHITE)
 	_part(ci, base, "torso", hip, torso_rot, Color.WHITE)
 	_draw_leg(ci, base, hip, near, Color.WHITE)
-	_limb(ci, base, shoulder, arm_near, elb.call(arm_near), Color.WHITE, true)
+	_limb(ci, base, shoulder, arm_near, elb.call(arm_near, -sw), Color.WHITE, true)
 	ci.draw_set_transform_matrix(Transform2D.IDENTITY)
 
 func _stand_leg() -> Array:
