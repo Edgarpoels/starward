@@ -89,8 +89,8 @@ const RACE_LINES := {
 
 var c: Dictionary               # the contact we met
 var t := 0.0
-var me := {"p": Vector2(-1100, 360), "v": Vector2(14, 0), "head": 0.0, "shield": 0.0, "up": false, "armed": false, "cd": 0.0}
-var them := {"p": Vector2(1100, -360), "v": Vector2(-10, 4), "head": PI, "hull": 0.0, "shield": 0.0, "up": false, "cd": 1.5, "missiles": 0, "mcd": 4.0}
+var me := {"p": Vector2(-1100, 520), "v": Vector2(14, 0), "head": 0.0, "shield": 0.0, "up": false, "armed": false, "cd": 0.0}
+var them := {"p": Vector2(1100, 140), "v": Vector2(-10, 4), "head": PI, "hull": 0.0, "shield": 0.0, "up": false, "cd": 1.5, "missiles": 0, "mcd": 4.0}
 var trust := 50.0
 var hostile := false            # they are attacking
 var fired_first := ""           # "" / "me" / "them"
@@ -1036,6 +1036,14 @@ func _their_ai(delta: float) -> void:
 		want = to.normalized() * clampf((r - float(c["range_m"])) * 0.4, -12.0, 50.0 + 170.0 * far) + side + me["v"] * 0.5
 	else:
 		want = to.normalized() * clampf((r - 300.0) * 0.2, -20.0, 20.0 + 150.0 * far) + me["v"]
+	# on the run-in, go round the world, not through it: drop the inward part of the course near the planet
+	var tp: Vector2 = them["p"]
+	if has_planet and tp.length() < PLANET_R * 4.0:
+		var inward := -tp.normalized()
+		var k := want.dot(inward)
+		if k > 0.0:
+			var tang := inward.orthogonal() * (1.0 if inward.orthogonal().dot(to) >= 0.0 else -1.0)
+			want = want - inward * k + tang * k
 	want = want.limit_length(top)
 	var dv: Vector2 = want - them["v"]
 	var w: Dictionary = c["weapon"]
@@ -1247,9 +1255,9 @@ func _draw() -> void:
 			draw_line(q, q - m["v"].normalized() * 6.0, Color(1, 0.7, 0.3, 0.8), 1.5)
 	if not ally.is_empty():
 		var ap := _w2s(ally["p"], cam)
-		_draw_ship(ally_tex, ap, float(ally["head"]), Color(0.85, 1.0, 0.88), false, maxf(12.0, 22.0 / PX_PER_M * zoom))
+		_draw_ship(ally_tex, ap, float(ally["head"]), Color(0.85, 1.0, 0.88), false, maxf(8.0, 22.0 / PX_PER_M * zoom))
 		draw_string(font, ap + Vector2(-10, -12), "ally", HORIZONTAL_ALIGNMENT_LEFT, -1, 6, UI.LOGO)
-	var their_px := maxf(14.0, them_h / PX_PER_M * zoom)
+	var their_px := maxf(9.0, them_h / PX_PER_M * zoom)
 	if outcome != "won":
 		var tp := _w2s(them["p"], cam)
 		_draw_ship(them_tex, tp, float(them["head"]), Color.WHITE, them["up"], their_px)
@@ -1264,7 +1272,7 @@ func _draw() -> void:
 		draw_texture_rect(glow_tex, Rect2(bq - Vector2(5, 5), Vector2(10, 10)), false, bc)
 		draw_circle(bq, 1.5, Color(1, 1, 0.9))
 	if outcome != "lost":
-		var my_px := maxf(16.0, 30.0 / PX_PER_M * zoom) * float(GameState.ship.hull_spec()["size"])
+		var my_px := maxf(10.0, 30.0 / PX_PER_M * zoom) * float(GameState.ship.hull_spec()["size"])
 		if thrusting:
 			# the flame grows with the push, so you can see the engine's power
 			var back := -Vector2.from_angle(float(me["head"]))
