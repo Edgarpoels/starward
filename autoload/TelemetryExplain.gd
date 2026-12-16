@@ -71,6 +71,11 @@ func build(kind: String, n: Dictionary) -> Dictionary:
 		"language": return _language(n)
 		"ftl": return _ftl(n)
 		"wave": return _wave(n)
+		"quake": return _quake(n)
+		"weather": return _weather(n)
+		"tidal": return _tidal(n)
+		"habitable": return _habitable(n)
+		"world_type": return _world_type(n)
 	return {"title": kind, "equation": "", "lines": []}
 
 func _rocketry(n: Dictionary) -> Dictionary:
@@ -480,3 +485,77 @@ func _ftl(n: Dictionary) -> Dictionary:
 			"Your drive reaches %s ly in one jump. Farther stars need hops, or a wormhole." % f1(rng),
 			"Light itself would take %s years to make this trip." % f1(ly),
 			"Every day you spend, the flare wave comes 29 light years closer to Sol."]}
+
+func _quake(n: Dictionary) -> Dictionary:
+	var vp: float = n.get("vp", 6.0)
+	var vs: float = n.get("vs", 3.5)
+	var km: float = n.get("km", 30.0)
+	var gap: float = n.get("gap", km / vs - km / vp)
+	var mag: float = n.get("mag", 4.0)
+	return {"title": "Quakes: finding the epicentre", "equation": "d = Δt × vP × vS ÷ (vP − vS)",
+		"lines": [
+			"A quake sends out two waves. The P-wave pushes and pulls the rock (fast, %s km/s)." % f1(vp),
+			"The S-wave shakes it side to side (slower, %s km/s), so it always arrives second." % f1(vs),
+			"The gap between them grows with distance. This one: Δt = %s s." % f1(gap),
+			"d = %s × %s × %s ÷ (%s − %s) = %s km." % [f1(gap), f1(vp), f1(vs), f1(vp), f1(vs), str(int(round(gap * vp * vs / (vp - vs))))],
+			"Three seismometers in different places pin down the exact spot (triangulation).",
+			"Magnitude %s. Each step of 1 on the scale is about 32 times more energy." % f1(mag),
+			"So a magnitude 6 quake releases about 1,000 times the energy of a magnitude 4 (32 × 32).",
+			"Active worlds (Io, Earth) shake often; dead ones (the Moon, Callisto) almost never.",
+			"Shaking loosens rock, so a quake can uncover buried ore."]}
+
+func _weather(n: Dictionary) -> Dictionary:
+	var b: Dictionary = n.get("body", {})
+	var bar: float = float(b.get("pressure_bar", 0.0))
+	var rho: float = float(b.get("rho", 0.0))
+	var v: float = PE.surface_wind_ms(bar)
+	var lines := [
+		"Weather needs an atmosphere. No air, no wind, no rain: the Moon is always calm.",
+		"Here: %s bar, air density %s kg/m³, typical gust %s m/s." % [str(bar), f2(rho), f1(v)],
+		"Wind force ∝ air density × speed². Thin Mars air gusts fast but pushes weakly.",
+		"Thick air (Titan, Venus) moves slowly but shoves hard.",
+		"Drops fall at their terminal speed, where drag balances weight.",
+		"On Titan (low gravity, thick air) methane raindrops fall about 6 times slower than rain on Earth, and can grow twice as large.",
+	]
+	match String(b.get("weather", "")):
+		"dust": lines.append("Dust storms: on Mars they can cover the whole planet for weeks.")
+		"plumes": lines.append("Io's volcano plumes throw sulfur 400 km high; it falls back as yellow frost.")
+		"geysers": lines.append("Geysers vent an ocean under the ice: the water boils and freezes at once in the vacuum.")
+		"acid": lines.append("Venus's clouds are sulfuric acid, H₂SO₄, made from volcanic SO₂ and water.")
+	return {"title": "Weather on %s" % String(b.get("name", "this world")), "equation": "F ∝ ρ v²", "lines": lines}
+
+func _tidal(n: Dictionary) -> Dictionary:
+	return {"title": "Tidal heating", "equation": "tide ∝ M ÷ d³",
+		"lines": [
+			"A big planet's gravity pulls harder on a moon's near side than its far side.",
+			"If the moon's orbit is not a perfect circle, that stretch changes every orbit.",
+			"Squeezing and relaxing rock heats it, like bending a paper clip back and forth.",
+			"Io is squeezed every 42 hours: its surface rises and falls by up to 100 m, and it erupts constantly.",
+			"Europa and Enceladus get less heat, just enough to keep oceans liquid under the ice.",
+			"Tides fall off with distance cubed: twice as far → 1 ÷ 8 of the stretch."]}
+
+func _habitable(n: Dictionary) -> Dictionary:
+	var b: Dictionary = n.get("body", {})
+	var checks: Array = n.get("checks", [])
+	var lines := ["Could people live here without a sealed dome? Check four things:"]
+	for c in checks:
+		lines.append(("✓ " if c["ok"] else "✗ ") + String(c["text"]))
+	lines.append("Life needs liquid water: between 0 °C and 100 °C at Earth's pressure.")
+	lines.append("Too little pressure and water boils away; too much crushes and cooks.")
+	return {"title": "Is %s habitable?" % String(b.get("name", "it")), "equation": "0 °C < T < 50 °C, 0.5–3 bar, 0.4–1.6 g, O₂",
+		"lines": lines}
+
+func _world_type(n: Dictionary) -> Dictionary:
+	var w: Dictionary = n.get("world", {})
+	var b: Dictionary = n.get("body", {})
+	var g: float = float(b.get("g", 1.0))
+	var r_km: float = float(b.get("radius_m", 6.4e6)) / 1000.0
+	var rho: float = float(b.get("mass_kg", 6e24)) / (4.0 / 3.0 * PI * pow(float(b.get("radius_m", 6.4e6)), 3))
+	return {"title": String(w.get("name", "World type")), "equation": "g = G M ÷ r²,  M = ρ × (4/3) π r³",
+		"lines": [
+			"Type: %s, %s." % [String(w.get("name", "")), String(w.get("real", ""))],
+			"Radius %d km, average density %d kg/m³ (water 1,000, rock 3,000, iron 7,900)." % [int(r_km), int(rho)],
+			"Surface gravity %s g. Gravity grows with radius when density stays the same:" % f2(g),
+			"g = (4/3) π G ρ r, so twice the size → twice the gravity.",
+			"Low density means ice and gas; high density means a big iron core.",
+			"Its temperature comes from its star: T = 278 K × L^¼ ÷ √d (d in AU), plus any greenhouse warming."]}

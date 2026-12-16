@@ -6,6 +6,7 @@ extends Control
 const UI = preload("res://src/scenes/ui_kit.gd")
 const ART = preload("res://src/render/PixelArtGen.gd")
 const PE = preload("res://src/sim/PhysicsEconomy.gd")
+const PlanetArt = preload("res://src/render/PlanetArt.gd")
 
 const MAP_W := 384
 const MAP_H := 192
@@ -41,15 +42,13 @@ const INFO_RECT := Rect2(172, 2, 462, 176)
 func _ready() -> void:
 	b = GameState.galaxy.body(GameState.ship.location)
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-	globe_tex = load("res://assets/map/%s.png" % b.get("tex", b["id"]))
+	globe_tex = PlanetArt.globe(b)
 	backdrop = load("res://assets/map/backdrop.jpg")
-	var hp := "res://assets/surface/%s_horizon.jpg" % b.get("tex", b["id"])
-	horizon = load(hp) if ResourceLoader.exists(hp) else load("res://assets/surface/moon_horizon.jpg")
+	horizon = PlanetArt.horizon(b)
 	lander = load("res://assets/surface/lander_side.png")
 	ship_tex = load("res://assets/map/ship.png")
 	lander_top = load("res://assets/surface/lander_top.png")
-	var gp := "res://assets/surface/%s_ground.jpg" % b.get("tex", b["id"])
-	ground_tex = load(gp) if ResourceLoader.exists(gp) else load("res://assets/surface/moon_ground.jpg")
+	ground_tex = PlanetArt.ground(b)
 	var gt := GradientTexture2D.new()
 	gt.fill = GradientTexture2D.FILL_RADIAL
 	gt.fill_from = Vector2(0.5, 0.5); gt.fill_to = Vector2(1.0, 0.5)
@@ -114,10 +113,24 @@ func _land_pressed() -> void:
 	else:
 		_entry_mode()
 
+func _world_lines() -> Array:
+	var wd: Dictionary = GameState.galaxy.chart.WORLDS.get(b.get("world", ""), {})
+	var geo := float(b.get("geo", 0.0))
+	var out := []
+	if not wd.is_empty():
+		out.append("Type: %s — %s" % [wd["name"], wd["real"]])
+	out.append("Geology: %s    Weather: %s" % [["dead (no quakes)", "quiet", "active (quakes)", "very active (volcanoes, quakes)"][clampi(int(geo * 3.99), 0, 3)],
+		{"none": "none", "dust": "dust storms", "storms": "storms", "methane_rain": "methane rain", "acid": "acid rain",
+		"plumes": "volcano plumes", "geysers": "geysers", "ash": "lava and ash"}.get(String(b.get("weather", "none")), "none")])
+	if b.has("real"):
+		out.append(String(b["real"]))
+	return out
+
 func _scan_mode() -> void:
 	mode = "scan"
 	page = "scan"
 	_clear_ui()
+	GameState.ship.survey_mark(b["id"], "scan")
 	var atm: Dictionary = b["atmosphere"]
 	var lines := [
 		"ORBITAL SURVEY — %s" % String(b["name"]).to_upper(),
@@ -126,17 +139,29 @@ func _scan_mode() -> void:
 		"Orbital speed here %d m/s" % int(PE.orbital_speed(float(b["g_ms2"]), float(b["radius_m"]))),
 		"Air pressure %s bar%s" % [str(b["pressure_bar"]), "  (vacuum)" if atm.is_empty() else ""],
 		"Temperature %d °C to %d °C" % [int(b["temp_min_c"]), int(b["temp_max_c"])],
-		"Sunlight %.2f × Earth's" % PE.stellar_flux(1.0, float(b["orbit_au"])),
-		"",
+		"Sunlight %.2f × Earth's" % PE.stellar_flux(float(b.get("lum", 1.0)), float(b["orbit_au"])),
 		_difficulty_text(),
 	]
+	lines.append_array(_world_lines())
 	info = UI.label("\n".join(lines), UI.CREAM, 9)
+	info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	info.custom_minimum_size = Vector2(430, 0)
 	_place(info, Vector2(190, 16))
-	_place(UI.row([
+	var s = GameState.ship
+	var tag: String = s.survey.get(b["id"], {}).get("tag", "")
+	var helps := [
 		UI.label("How it works:", UI.PALE, 9),
 		UI.help(func(): TelemetryExplain.show_card("gravity", {"body": b})),
 		UI.help(func(): TelemetryExplain.show_card("flux", {"au": float(b["orbit_au"])})),
-	]), Vector2(190, 238))
+		UI.help(func(): TelemetryExplain.show_card("world_type", {"body": b, "world": GameState.galaxy.chart.WORLDS.get(b.get("world", ""), {})})),
+		UI.help(func(): TelemetryExplain.show_card("habitable", {"body": b, "checks": PE.habitable_checks(b)})),
+	]
+	if String(b.get("world", "")) in ["volcanic", "geyser", "ice_shell"] or b["id"] in ["io", "europa", "enceladus", "ganymede"]:
+		helps.append(UI.help(func(): TelemetryExplain.show_card("tidal", {})))
+	helps.append(UI.label("   Tag for the Colony Office:", UI.PALE, 9))
+	helps.append(_key("HABITABLE", tag == "habitable", func(): s.survey_tag(b["id"], "habitable"); GameState.say("Tagged %s as habitable." % b["name"]); _scan_mode(), 76))
+	helps.append(_key("HOSTILE", tag == "hostile", func(): s.survey_tag(b["id"], "hostile"); GameState.say("Tagged %s as hostile." % b["name"]); _scan_mode(), 62))
+	_place(UI.row(helps), Vector2(176, 252))
 	_console()
 	queue_redraw()
 
@@ -153,7 +178,8 @@ func _analyse_mode() -> void:
 		for gid in atm:
 			parts.append("%s %s%%" % [gid, str(atm[gid])])
 		gas_txt = ", ".join(parts)
-	var lines := ["SENSOR ANALYSIS — %s" % String(b["name"]).to_upper(), "Atmosphere: " + gas_txt]
+	s.survey_mark(b["id"], "analyse")
+	var lines := ["SENSOR ANALYSIS — %s" % String(b["name"]).to_upper(), "Atmosphere: " + gas_txt + (" (%s)" % b["atm_note"] if b.has("atm_note") else "")]
 	if sci >= 2:
 		var ms := []
 		for mid in b["minerals"]:
@@ -824,7 +850,7 @@ func _draw_globe(scanning: bool = false) -> void:
 	# globe with a sweeping scanner beam and a faint survey grid
 	var g := GLOBE_RECT
 	draw_circle(g.get_center(), g.size.x * 0.5 + 6.0, Color(0.35, 0.65, 1.0, 0.06))
-	draw_texture_rect(globe_tex, g, false)
+	draw_texture_rect(globe_tex, g, false, PlanetArt.tint(b))
 	var c := g.get_center()
 	var rad := g.size.x * 0.5
 	for k in range(1, 6):
@@ -846,7 +872,7 @@ func _draw_entry(ci: RID) -> void:
 	var cx := 300.0
 	var rad := 560.0
 	var cy := 250.0 + rad
-	draw_texture_rect(globe_tex, Rect2(cx - rad, cy - rad, rad * 2.0, rad * 2.0), false)
+	draw_texture_rect(globe_tex, Rect2(cx - rad, cy - rad, rad * 2.0, rad * 2.0), false, PlanetArt.tint(b))
 	if float(b["rho"]) > 0.0:
 		var glow := Color(b.get("glow", "#9fc7ff"))
 		for k in 10:
@@ -895,7 +921,7 @@ func _draw_entry(ci: RID) -> void:
 	UI.strip().draw(ci, Rect2(0, 284, 640, 50))
 
 func _draw_descent(ci: RID) -> void:
-	draw_texture_rect(horizon, Rect2(0, -70, 640, 360), false)
+	draw_texture_rect(horizon, Rect2(0, -70, 640, 360), false, PlanetArt.ground_tint(b))
 	# wind-blown dust streaks (only where there is air)
 	if absf(wind) > 0.5:
 		for i in 26:

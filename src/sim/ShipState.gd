@@ -25,6 +25,7 @@ var cargo: Array = []        # [{id, tonnes, purity}]
 var crew: Array = []
 var location: String = "earth"
 var logged: Array = []
+var survey: Dictionary = {}   # body id -> {scan, analyse, land, tag, sold}
 var active: Array = []
 var done: Array = []
 var loan: float = 0.0
@@ -387,10 +388,50 @@ func rescue_tow() -> void:
 	star = "sol"
 	location = "earth"
 
+# --- Survey data (sold at Operations, like the old planet-survey trade) ---------
+
+func survey_mark(id: String, step: String) -> void:
+	if not survey.has(id):
+		survey[id] = {}
+	if survey[id].get("sold", false) and step != "tag":
+		return
+	survey[id][step] = true
+
+func survey_tag(id: String, tag: String) -> void:
+	survey_mark(id, "scan")
+	survey[id]["tag"] = tag
+
+func survey_unsold() -> Array:
+	var out := []
+	for id in survey:
+		if not survey[id].get("sold", false):
+			out.append(id)
+	return out
+
+func survey_value(id: String, b: Dictionary) -> Dictionary:
+	# what Earth's Colony Office pays for this world's data
+	var r: Dictionary = survey.get(id, {})
+	var mu := 0.0
+	var parts := []
+	if r.get("scan", false): mu += 150.0; parts.append("orbit scan")
+	if r.get("analyse", false): mu += 250.0; parts.append("analysis")
+	if r.get("land", false): mu += 400.0; parts.append("ground survey")
+	var verdict := ""
+	if r.has("tag"):
+		var truth := PE.is_habitable(b)
+		var said: bool = r["tag"] == "habitable"
+		if said == truth:
+			mu += 1500.0 if truth else 300.0
+			verdict = "habitable ✓" if truth else "hostile ✓"
+		else:
+			mu -= 300.0
+			verdict = "tag wrong ✗"
+	return {"mu": maxf(mu, 0.0), "parts": parts, "verdict": verdict}
+
 # --- Save -------------------------------------------------------------------
 
 const SAVE_KEYS := ["credits", "fuel_t", "hull", "modules", "cargo", "crew", "location",
-		"logged", "active", "done", "loan", "trips", "missiles", "captain", "star"]
+		"logged", "active", "done", "loan", "trips", "missiles", "captain", "star", "survey"]
 
 func to_dict() -> Dictionary:
 	var d := {}

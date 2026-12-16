@@ -4,6 +4,7 @@ extends Control
 ## motion to brake. Slow down near a world and press E to enter orbit.
 ## 1 second of play = 1 hour of ship time.
 
+const PlanetArt = preload("res://src/render/PlanetArt.gd")
 const UI = preload("res://src/scenes/ui_kit.gd")
 const ART = preload("res://src/render/PixelArtGen.gd")
 const PE = preload("res://src/sim/PhysicsEconomy.gd")
@@ -11,7 +12,8 @@ const PE = preload("res://src/sim/PhysicsEconomy.gd")
 const TIME_SCALE := 9000.0     # ship seconds per real second (2.5 h a second: travel stays brisk)
 const PX_PER_KMS := 11.0       # map pixels per second for each km/s
 const ORBIT_SPEED_MAX := 8.0   # km/s
-const BODY_PX := {"sun": 120, "earth": 42, "moon": 17, "mars": 30, "ceres": 16, "jupiter": 84, "europa": 18}
+const BODY_PX := {"sun": 120, "earth": 42, "moon": 17, "mars": 30, "ceres": 16, "jupiter": 84, "europa": 18,
+	"mercury": 20, "venus": 38, "io": 18, "ganymede": 24, "callisto": 22, "saturn": 96, "titan": 24, "enceladus": 12, "neptune": 60, "triton": 16}
 const SHIP_PX := 30.0          # ship sprite height on the map
 const CREW := ["SCIENCE", "NAVIGATION", "ENGINEERING", "COMMS", "MEDICAL"]
 
@@ -37,7 +39,7 @@ func _ready() -> void:
 	backdrop = _tex("res://assets/map/backdrop.jpg")
 	ship_tex = _tex("res://assets/map/ship.png")
 	for id in g.order:
-		tex[id] = _tex("res://assets/map/%s.png" % id)
+		tex[id] = _tex("res://assets/map/%s.png" % id) if ResourceLoader.exists("res://assets/map/%s.png" % id) else PlanetArt.globe(g.body(id))
 	glow_tex = _radial(Color(1.0, 0.85, 0.45, 0.32))
 	flame_tex = _radial(Color(0.65, 0.85, 1.0, 0.95))
 	var from: String = GameState.ship.location

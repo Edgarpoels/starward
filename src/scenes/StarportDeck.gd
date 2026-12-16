@@ -2,6 +2,7 @@ extends Control
 ## Earth Orbital Spaceport (LEO): a side-scrolling deck with 5 doors.
 ## Walk with A/D or the arrow keys, press E / Enter / Up at a door, or click it.
 
+const PE = preload("res://src/sim/PhysicsEconomy.gd")
 const UI = preload("res://src/scenes/ui_kit.gd")
 const CK = preload("res://src/scenes/crew_kit.gd")
 const ART = preload("res://src/render/PixelArtGen.gd")
@@ -217,6 +218,25 @@ func _ops() -> void:
 			btn.disabled = true
 		panel_box.add_child(UI.row([lbl, btn]))
 		_text("    " + c["text"], UI.PALE)
+	_title("Colony Office — survey data")
+	var unsold: Array = s.survey_unsold()
+	if unsold.is_empty():
+		_text("No new survey data. Scan, analyse, land on and tag worlds, then sell the data here.", UI.PALE)
+	else:
+		var total := 0.0
+		for id in unsold:
+			var bd: Dictionary = GameState.galaxy.body(id)
+			var v: Dictionary = s.survey_value(id, bd)
+			total += float(v["mu"])
+			_text("    %s: %s %s → %s" % [bd.get("name", id), ", ".join(v["parts"]), v["verdict"], TelemetryExplain.mu(float(v["mu"]))], UI.PALE)
+		panel_box.add_child(UI.row([UI.button("Sell %d worlds' data (%s)" % [unsold.size(), TelemetryExplain.mu(total)], func():
+			for id in unsold:
+				var v2: Dictionary = s.survey_value(id, GameState.galaxy.body(id))
+				s.credits += float(v2["mu"])
+				s.survey[id]["sold"] = true
+				s.xp_for("Science", 15.0)
+			GameState.say("The Colony Office pays %s for your survey data." % TelemetryExplain.mu(total))
+			_refresh(), 220), UI.help(func(): TelemetryExplain.show_card("habitable", {"body": GameState.galaxy.body("earth"), "checks": PE.habitable_checks(GameState.galaxy.body("earth"))}))]))
 	_title("Spaceport bank")
 	_text("Loan owed: %s  (2%% added each launch)" % TelemetryExplain.mu(s.loan))
 	var take := UI.button("Borrow 5,000 MU", func(): s.take_loan(5000.0); _refresh())

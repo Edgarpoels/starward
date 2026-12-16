@@ -6,6 +6,7 @@ extends RefCounted
 ## work on them like on Sol's worlds.
 
 const Data = preload("res://src/sim/Data.gd")
+const PE = preload("res://src/sim/PhysicsEconomy.gd")
 
 const FUEL_PER_LY := 0.3           # tonnes of fuel per light year jumped
 const DAYS_PER_LY := 0.25          # cruising inside the jump
@@ -16,8 +17,6 @@ var stars: Dictionary = {}
 var wormholes: Array = []
 var wave: Dictionary = {}
 
-# Body templates borrowed from Sol for generated worlds (their art and minerals)
-const LOOKS := ["moon", "mars", "ceres", "europa"]
 
 func _init() -> void:
 	var d: Dictionary = Data.load_json("res://src/data/stars.json")
@@ -89,43 +88,98 @@ func wormhole_other(w: Dictionary, id: String) -> String:
 	return w["b"] if w["a"] == id else w["a"]
 
 # --- planets ----------------------------------------------------------------------
+# World types. "real" ones are modelled on worlds we have measured in the Solar
+# System; "predicted" ones are types astronomers expect from exoplanet surveys
+# (lava worlds, hycean worlds, carbon planets...). Temperature comes from the
+# star's luminosity and the orbit; gravity from radius and density (g = GM/r²).
+const WORLDS := {
+	"rock": {"name": "Airless rock", "real": "like the Moon, Mercury and Callisto", "tex": "moon", "r": [1.2e6, 3.0e6], "rho": [3000.0, 3600.0], "albedo": 0.12, "gh": [0.0, 0.0], "bar": [0.0, 0.0], "atm": [{}], "geo": [0.0, 0.1], "weather": "none", "min": {"ilmenite": 3, "olivine": 2, "nickel_iron": 1, "platinum": 1, "water_ice": 1}},
+	"desert": {"name": "Cold desert", "real": "like Mars", "tex": "mars", "r": [2.4e6, 4.5e6], "rho": [3700.0, 4200.0], "albedo": 0.25, "gh": [2.0, 12.0], "bar": [0.004, 0.3], "atm": [{"CO2": 95, "N2": 3, "Ar": 2}, {"CO2": 80, "N2": 18, "Ar": 2}], "geo": [0.05, 0.3], "weather": "dust", "min": {"iron_oxide": 4, "olivine": 2, "water_ice": 1, "rare_earths": 1}},
+	"ice_shell": {"name": "Ice-shell ocean world", "real": "like Europa and Ganymede", "tex": "europa", "r": [1.3e6, 2.8e6], "rho": [1800.0, 3000.0], "albedo": 0.6, "gh": [0.0, 0.0], "bar": [0.0, 0.0], "atm": [{}], "geo": [0.2, 0.5], "weather": "none", "min": {"water_ice": 6, "sulfate_salts": 2, "olivine": 1}},
+	"carbon": {"name": "Carbon-rich dwarf", "real": "like Ceres", "tex": "ceres", "r": [0.4e6, 1.2e6], "rho": [2000.0, 2600.0], "albedo": 0.09, "gh": [0.0, 0.0], "bar": [0.0, 0.0], "atm": [{}], "geo": [0.0, 0.15], "weather": "none", "min": {"nickel_iron": 3, "water_ice": 2, "olivine": 2, "platinum": 1}},
+	"volcanic": {"name": "Tidally heated volcanic world", "real": "like Io", "tex": "io", "r": [1.5e6, 2.2e6], "rho": [3300.0, 3600.0], "albedo": 0.6, "gh": [0.0, 0.0], "bar": [0.0, 0.0], "atm": [{"SO2": 90, "Na": 5, "O2": 5}], "geo": [0.85, 1.0], "weather": "plumes", "min": {"sulfur": 6, "basalt": 3, "rare_earths": 1}},
+	"hazy": {"name": "Hazy hydrocarbon world", "real": "like Titan", "tex": "titan", "r": [2.0e6, 3.0e6], "rho": [1800.0, 2000.0], "albedo": 0.22, "gh": [8.0, 25.0], "bar": [0.8, 3.0], "atm": [{"N2": 95, "CH4": 5}, {"N2": 90, "CH4": 8, "H2": 2}], "geo": [0.15, 0.35], "weather": "methane_rain", "min": {"hydrocarbons": 6, "water_ice": 3, "ammonia_ice": 1}},
+	"greenhouse": {"name": "Runaway greenhouse", "real": "like Venus", "tex": "venus", "r": [4.5e6, 6.4e6], "rho": [5000.0, 5400.0], "albedo": 0.75, "gh": [400.0, 520.0], "bar": [60.0, 120.0], "atm": [{"CO2": 96, "N2": 3, "SO2": 1}], "geo": [0.3, 0.6], "weather": "acid", "land": false, "min": {"basalt": 4, "sulfur": 2}},
+	"geyser": {"name": "Geyser moon", "real": "like Enceladus and Triton", "tex": "enceladus", "r": [0.25e6, 1.4e6], "rho": [1600.0, 2100.0], "albedo": 0.8, "gh": [0.0, 0.0], "bar": [0.0, 0.0001], "atm": [{"H2O": 91, "N2": 4, "CO2": 3, "CH4": 2}, {"N2": 99, "CH4": 1}], "geo": [0.5, 0.75], "weather": "geysers", "min": {"water_ice": 5, "sulfate_salts": 2, "nitrogen_ice": 2, "ammonia_ice": 1}},
+	"garden": {"name": "Living world", "real": "like Earth", "tex": "earth", "r": [5.0e6, 7.0e6], "rho": [5000.0, 5600.0], "albedo": 0.3, "gh": [25.0, 40.0], "bar": [0.7, 1.6], "atm": [{"N2": 76, "O2": 22, "Ar": 1, "H2O": 1}, {"N2": 70, "O2": 26, "CO2": 2, "H2O": 2}], "geo": [0.3, 0.6], "weather": "storms", "min": {"olivine": 2, "iron_oxide": 2, "water_ice": 1, "rare_earths": 1}},
+	"gas": {"name": "Gas giant", "real": "like Jupiter and Saturn", "tex": "jupiter", "r": [2.5e7, 7.5e7], "rho": [700.0, 1400.0], "albedo": 0.34, "gh": [0.0, 0.0], "bar": [1000.0, 1000.0], "atm": [{"H2": 90, "He": 10}, {"H2": 86, "He": 13, "CH4": 1}, {"H2": 80, "He": 18, "CH4": 2}], "geo": [0.0, 0.0], "weather": "storms", "land": false, "min": {}},
+	"lava": {"name": "Lava world (predicted)", "real": "predicted for very close-in planets such as 55 Cancri e", "tex": "lava", "r": [5.0e6, 9.0e6], "rho": [5500.0, 6500.0], "albedo": 0.1, "gh": [0.0, 100.0], "bar": [0.0, 0.05], "atm": [{"Na": 60, "SO2": 30, "O2": 10}], "geo": [0.9, 1.0], "weather": "ash", "min": {"basalt": 4, "nickel_iron": 3, "platinum": 2, "rare_earths": 1}},
+	"super_earth": {"name": "Super-Earth (predicted)", "real": "predicted rocky planets 1.3–2 times Earth's size, like LHS 1140 b", "tex": "mars", "r": [8.0e6, 1.1e7], "rho": [5800.0, 7200.0], "albedo": 0.3, "gh": [5.0, 40.0], "bar": [0.5, 5.0], "atm": [{"N2": 80, "CO2": 18, "Ar": 2}, {"CO2": 70, "N2": 28, "H2O": 2}], "geo": [0.4, 0.8], "weather": "storms", "min": {"nickel_iron": 3, "iron_oxide": 2, "olivine": 2, "rare_earths": 1}},
+	"hycean": {"name": "Hycean ocean world (predicted)", "real": "predicted: a deep ocean under hydrogen air, as suggested for K2-18 b", "tex": "hycean", "r": [1.2e7, 1.6e7], "rho": [2000.0, 3000.0], "albedo": 0.3, "gh": [60.0, 120.0], "bar": [10.0, 50.0], "atm": [{"H2": 85, "He": 10, "H2O": 3, "CH4": 1, "CO2": 1}], "geo": [0.2, 0.4], "weather": "storms", "land": false, "min": {}},
+	"iron": {"name": "Iron planet (predicted)", "real": "predicted from very dense exoplanets such as Kepler-107 c", "tex": "iron", "r": [2.0e6, 5.0e6], "rho": [7800.0, 9500.0], "albedo": 0.1, "gh": [0.0, 0.0], "bar": [0.0, 0.0], "atm": [{}], "geo": [0.1, 0.4], "weather": "none", "min": {"nickel_iron": 6, "platinum": 2, "rare_earths": 1}},
+	"diamond": {"name": "Carbon planet (predicted)", "real": "predicted where stars have more carbon than oxygen: graphite crust, diamond below", "tex": "diamond", "r": [3.0e6, 6.0e6], "rho": [3500.0, 4500.0], "albedo": 0.05, "gh": [0.0, 30.0], "bar": [0.0, 0.5], "atm": [{}, {"CO2": 60, "CH4": 30, "N2": 10}], "geo": [0.2, 0.5], "weather": "none", "min": {"diamond": 2, "hydrocarbons": 3, "nickel_iron": 2}},
+}
+
+func world_choices(temp_k: float, k: int, n: int) -> Array:
+	# which world types fit this temperature (Kelvin, before any greenhouse)
+	if temp_k > 900.0: return ["lava", "lava", "iron"]
+	if temp_k > 500.0: return ["lava", "iron", "greenhouse", "rock"]
+	if temp_k > 330.0: return ["greenhouse", "rock", "rock", "iron", "desert", "desert", "diamond"]
+	if temp_k > 220.0: return ["desert", "desert", "super_earth", "hycean", "rock", "rock", "diamond"]
+	if temp_k > 150.0: return ["desert", "ice_shell", "carbon", "carbon", "super_earth", "gas", "rock"]
+	if temp_k > 90.0: return ["ice_shell", "hazy", "volcanic", "carbon", "geyser", "gas", "gas"]
+	return ["geyser", "ice_shell", "hazy", "carbon", "gas"]
 
 func planets(id: String) -> Array:
 	var s := star(id)
 	var out := []
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash(id) ^ 1991
+	var lum := PE.luminosity(String(s.get("type", "G2")))
+	var spread := sqrt(maxf(lum, 0.0005))
 	var n := int(s.get("planets", 0))
+	var story_n := n
+	if lum > 0.0 and n > 0:
+		n += 2 + rng.randi() % 3              # outer worlds beyond the story planets: cold giants, ice and hazy moons
 	var life_left := int(s.get("life", 0))
 	for k in n:
-		var look: String = LOOKS[rng.randi() % LOOKS.size()]
-		var orbit := 0.4 + k * 0.7 + rng.randf() * 0.4
-		var radius := rng.randf_range(1.2e6, 5.5e6)
-		var density := rng.randf_range(2800.0, 5500.0)
+		var orbit := snappedf(spread * (0.35 + k * 0.6 + rng.randf() * 0.3), 0.001) if lum > 0.0 else 0.5 + k
+		if k >= story_n:
+			orbit = snappedf(spread * (2.2 + (k - story_n) * 2.6 + rng.randf() * 1.2), 0.001)
+		var t_k := 278.0 * pow(maxf(lum, 0.00001), 0.25) / sqrt(orbit) * 0.917   # albedo 0.3
+		var life := life_left > 0 and k == story_n - 1 - (life_left - 1)
+		var choices := world_choices(t_k, k, n)
+		var w: String = "garden" if life else choices[rng.randi() % choices.size()]
+		if w == "garden" and not life:
+			w = "desert"
+		var wd: Dictionary = WORLDS[w]
+		var radius := rng.randf_range(wd["r"][0], wd["r"][1])
+		var density := rng.randf_range(wd["rho"][0], wd["rho"][1])
 		var mass := density * 4.0 / 3.0 * PI * pow(radius, 3)
-		var b := {"id": "%s_%d" % [id, k], "name": "%s %s" % [s["name"].split(" (")[0], ["b", "c", "d", "e"][k]],
-			"type": "planet", "parent": id, "orbit_au": orbit, "mass_kg": mass, "radius_m": radius,
-			"pressure_bar": 0.0 if look != "mars" else rng.randf_range(0.004, 0.9), "rho": 0.0, "atmosphere": {},
-			"temp_min_c": -180 + int(60.0 / orbit), "temp_max_c": -60 + int(120.0 / orbit),
-			"landable": true, "colours": [], "tex": look, "star": id,
-			"minerals": _minerals(rng, look)}
-		if look == "mars":
-			b["atmosphere"] = {"CO2": 90, "N2": 7, "Ar": 3}
-			b["rho"] = 0.02
-		if life_left > 0 and k == n - 1 - (life_left - 1):
+		var gh := rng.randf_range(wd["gh"][0], wd["gh"][1])
+		var tc := PE.equilibrium_temp_c(maxf(lum, 0.00001), orbit, float(wd["albedo"]), gh)
+		if w == "garden":
+			tc = clampf(tc, -10.0, 30.0)              # life keeps its world mild (and the story needs it reachable)
+		var swing := 15.0 if float(wd["bar"][1]) > 0.5 else 110.0
+		if float(wd["bar"][1]) > 50.0:
+			swing = 3.0
+		var atm: Dictionary = (wd["atm"][rng.randi() % wd["atm"].size()] as Dictionary).duplicate()
+		var bar := snappedf(rng.randf_range(wd["bar"][0], wd["bar"][1]), 0.001)
+		var geo := snappedf(rng.randf_range(wd["geo"][0], wd["geo"][1]), 0.01)
+		var base_name: String = s["name"].split(" (")[0]
+		var b := {"id": "%s_%d" % [id, k], "name": "%s %s" % [base_name, ["b", "c", "d", "e", "f", "g", "h"][k]],
+			"type": "gas_giant" if w == "gas" else "planet", "parent": id, "orbit_au": orbit, "mass_kg": mass, "radius_m": radius,
+			"pressure_bar": bar, "rho": snappedf(bar * 1.2, 0.01) if bar < 900.0 else 0.2, "atmosphere": atm if bar > 0.0 or w in ["volcanic", "geyser", "lava"] else {},
+			"temp_min_c": int(tc - swing), "temp_max_c": int(tc + swing),
+			"landable": bool(wd.get("land", true)), "colours": [], "tex": wd["tex"], "star": id, "lum": lum,
+			"world": w, "geo": geo, "weather": wd["weather"], "minerals": _minerals(rng, wd["min"]),
+			"tint": Color.from_hsv(rng.randf(), rng.randf_range(0.0, 0.25), 1.0).to_html(false)}
+		if w == "desert" and bar < 0.01:
+			b["weather"] = "none"
+		if life:
 			b["life"] = true
 			life_left -= 1
 		if s.has("ruin") and k == 0:
 			b["ruin"] = s["ruin"]
+			b["landable"] = true
 		out.append(b)
 	return out
 
-func _minerals(rng: RandomNumberGenerator, look: String) -> Dictionary:
-	var pools := {"moon": ["ilmenite", "nickel_iron", "platinum"], "mars": ["iron_oxide", "olivine", "water_ice"],
-		"ceres": ["water_ice", "olivine", "platinum"], "europa": ["water_ice", "ilmenite"]}
+func _minerals(rng: RandomNumberGenerator, pool: Dictionary) -> Dictionary:
 	var m := {}
-	for id in pools.get(look, ["olivine"]):
-		m[id] = 1 + rng.randi() % 4
+	for mid in pool:
+		if rng.randf() < 0.85:
+			m[mid] = maxi(1, int(pool[mid]) + rng.randi_range(-1, 1))
 	return m
 
 # --- encounters ---------------------------------------------------------------------

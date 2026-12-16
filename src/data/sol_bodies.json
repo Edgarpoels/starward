@@ -1,9 +1,525 @@
 [
-  {"id":"sun","name":"The Sun","type":"star","parent":"","orbit_au":0,"mass_kg":1.989e30,"radius_m":6.957e8,"pressure_bar":0,"rho":0,"atmosphere":{},"temp_min_c":5500,"temp_max_c":5500,"landable":false,"colours":["#ffd66b","#ffb43b"],"minerals":{}},
-  {"id":"earth","name":"Earth","type":"planet","parent":"sun","orbit_au":1.0,"mass_kg":5.972e24,"radius_m":6.371e6,"pressure_bar":1.013,"rho":1.22,"atmosphere":{"N2":78,"O2":21,"Ar":1},"temp_min_c":-89,"temp_max_c":57,"landable":false,"dock":true,"colours":["#2f6fb3","#3da24b"],"ice_caps":true,"glow":"#8fc7ff","minerals":{}},
-  {"id":"moon","name":"The Moon","type":"moon","parent":"earth","moon_px":64,"orbit_au":1.0,"mass_kg":7.342e22,"radius_m":1.7374e6,"pressure_bar":0,"rho":0,"atmosphere":{},"temp_min_c":-173,"temp_max_c":127,"landable":true,"colours":["#8d8a83","#cfcbc0"],"polar_ice":true,"minerals":{"water_ice":3,"ilmenite":3,"olivine":2}},
-  {"id":"mars","name":"Mars","type":"planet","parent":"sun","orbit_au":1.524,"mass_kg":6.417e23,"radius_m":3.3895e6,"pressure_bar":0.006,"rho":0.020,"atmosphere":{"CO2":95,"N2":3,"Ar":2},"temp_min_c":-125,"temp_max_c":20,"landable":true,"colours":["#a4492a","#d9864f"],"ice_caps":true,"glow":"#e8a27a","polar_ice":true,"minerals":{"iron_oxide":4,"water_ice":2,"olivine":2}},
-  {"id":"ceres","name":"Ceres","type":"dwarf","parent":"sun","orbit_au":2.77,"mass_kg":9.384e20,"radius_m":4.73e5,"pressure_bar":0,"rho":0,"atmosphere":{},"temp_min_c":-143,"temp_max_c":-38,"landable":true,"colours":["#5e5a55","#8f8a80"],"minerals":{"nickel_iron":4,"olivine":2,"water_ice":2,"platinum":1}},
-  {"id":"jupiter","name":"Jupiter","type":"gas_giant","parent":"sun","orbit_au":5.2,"mass_kg":1.898e27,"radius_m":6.9911e7,"pressure_bar":1000,"rho":0.16,"atmosphere":{"H2":90,"He":10},"temp_min_c":-145,"temp_max_c":-108,"landable":false,"colours":["#c9a27a","#efe0c2"],"banded":true,"glow":"#f2dcb4","minerals":{}},
-  {"id":"europa","name":"Europa","type":"moon","parent":"jupiter","moon_px":86,"orbit_au":5.2,"mass_kg":4.80e22,"radius_m":1.5608e6,"pressure_bar":0,"rho":0,"atmosphere":{},"temp_min_c":-220,"temp_max_c":-160,"landable":true,"colours":["#d8cfbf","#a7724f"],"cracks":true,"minerals":{"water_ice":6,"olivine":1}}
+ {
+  "id": "sun",
+  "name": "The Sun",
+  "type": "star",
+  "parent": "",
+  "orbit_au": 0,
+  "mass_kg": 1.989e+30,
+  "radius_m": 695700000.0,
+  "pressure_bar": 0,
+  "rho": 0,
+  "atmosphere": {},
+  "temp_min_c": 5500,
+  "temp_max_c": 5500,
+  "landable": false,
+  "colours": [
+   "#ffd66b",
+   "#ffb43b"
+  ],
+  "minerals": {},
+  "world": "star"
+ },
+ {
+  "id": "earth",
+  "name": "Earth",
+  "type": "planet",
+  "parent": "sun",
+  "orbit_au": 1.0,
+  "mass_kg": 5.972e+24,
+  "radius_m": 6371000.0,
+  "pressure_bar": 1.013,
+  "rho": 1.22,
+  "atmosphere": {
+   "N2": 78,
+   "O2": 21,
+   "Ar": 1
+  },
+  "temp_min_c": -89,
+  "temp_max_c": 57,
+  "landable": false,
+  "dock": true,
+  "colours": [
+   "#2f6fb3",
+   "#3da24b"
+  ],
+  "ice_caps": true,
+  "glow": "#8fc7ff",
+  "minerals": {},
+  "world": "garden",
+  "geo": 0.5,
+  "weather": "storms"
+ },
+ {
+  "id": "moon",
+  "name": "The Moon",
+  "type": "moon",
+  "parent": "earth",
+  "moon_px": 64,
+  "orbit_au": 1.0,
+  "mass_kg": 7.342e+22,
+  "radius_m": 1737400.0,
+  "pressure_bar": 0,
+  "rho": 0,
+  "atmosphere": {},
+  "temp_min_c": -173,
+  "temp_max_c": 127,
+  "landable": true,
+  "colours": [
+   "#8d8a83",
+   "#cfcbc0"
+  ],
+  "polar_ice": true,
+  "minerals": {
+   "water_ice": 3,
+   "ilmenite": 3,
+   "olivine": 2
+  },
+  "world": "rock",
+  "geo": 0.05,
+  "weather": "none"
+ },
+ {
+  "id": "mars",
+  "name": "Mars",
+  "type": "planet",
+  "parent": "sun",
+  "orbit_au": 1.524,
+  "mass_kg": 6.417e+23,
+  "radius_m": 3389500.0,
+  "pressure_bar": 0.006,
+  "rho": 0.02,
+  "atmosphere": {
+   "CO2": 95,
+   "N2": 3,
+   "Ar": 2
+  },
+  "temp_min_c": -125,
+  "temp_max_c": 20,
+  "landable": true,
+  "colours": [
+   "#a4492a",
+   "#d9864f"
+  ],
+  "ice_caps": true,
+  "glow": "#e8a27a",
+  "polar_ice": true,
+  "minerals": {
+   "iron_oxide": 4,
+   "water_ice": 2,
+   "olivine": 2
+  },
+  "world": "desert",
+  "geo": 0.15,
+  "weather": "dust"
+ },
+ {
+  "id": "ceres",
+  "name": "Ceres",
+  "type": "dwarf",
+  "parent": "sun",
+  "orbit_au": 2.77,
+  "mass_kg": 9.384e+20,
+  "radius_m": 473000.0,
+  "pressure_bar": 0,
+  "rho": 0,
+  "atmosphere": {},
+  "temp_min_c": -143,
+  "temp_max_c": -38,
+  "landable": true,
+  "colours": [
+   "#5e5a55",
+   "#8f8a80"
+  ],
+  "minerals": {
+   "nickel_iron": 4,
+   "olivine": 2,
+   "water_ice": 2,
+   "platinum": 1
+  },
+  "world": "carbon",
+  "geo": 0.1,
+  "weather": "none"
+ },
+ {
+  "id": "jupiter",
+  "name": "Jupiter",
+  "type": "gas_giant",
+  "parent": "sun",
+  "orbit_au": 5.2,
+  "mass_kg": 1.898e+27,
+  "radius_m": 69911000.0,
+  "pressure_bar": 1000,
+  "rho": 0.16,
+  "atmosphere": {
+   "H2": 90,
+   "He": 10
+  },
+  "temp_min_c": -145,
+  "temp_max_c": -108,
+  "landable": false,
+  "colours": [
+   "#c9a27a",
+   "#efe0c2"
+  ],
+  "banded": true,
+  "glow": "#f2dcb4",
+  "minerals": {},
+  "world": "gas"
+ },
+ {
+  "id": "europa",
+  "name": "Europa",
+  "type": "moon",
+  "parent": "jupiter",
+  "moon_px": 86,
+  "orbit_au": 5.2,
+  "mass_kg": 4.8e+22,
+  "radius_m": 1560800.0,
+  "pressure_bar": 0,
+  "rho": 0,
+  "atmosphere": {},
+  "temp_min_c": -220,
+  "temp_max_c": -160,
+  "landable": true,
+  "colours": [
+   "#d8cfbf",
+   "#a7724f"
+  ],
+  "cracks": true,
+  "minerals": {
+   "water_ice": 6,
+   "olivine": 1
+  },
+  "world": "ice_shell",
+  "geo": 0.45,
+  "weather": "none"
+ },
+ {
+  "id": "mercury",
+  "name": "Mercury",
+  "type": "planet",
+  "parent": "sun",
+  "orbit_au": 0.387,
+  "mass_kg": 3.301e+23,
+  "radius_m": 2439700.0,
+  "pressure_bar": 0,
+  "rho": 0,
+  "atmosphere": {
+   "Na": 40,
+   "He": 30,
+   "O2": 30
+  },
+  "atm_note": "a wisp of an exosphere, not a real atmosphere",
+  "temp_min_c": -173,
+  "temp_max_c": 427,
+  "landable": true,
+  "colours": [
+   "#6e6a66",
+   "#b4aca2"
+  ],
+  "world": "rock",
+  "geo": 0.05,
+  "weather": "none",
+  "polar_ice": true,
+  "minerals": {
+   "nickel_iron": 4,
+   "rare_earths": 1,
+   "basalt": 2,
+   "water_ice": 1
+  },
+  "real": "The smallest planet. Its iron core fills 85% of its radius, and ice hides in craters at the poles that never see the Sun."
+ },
+ {
+  "id": "venus",
+  "name": "Venus",
+  "type": "planet",
+  "parent": "sun",
+  "orbit_au": 0.723,
+  "mass_kg": 4.867e+24,
+  "radius_m": 6051800.0,
+  "pressure_bar": 92,
+  "rho": 65,
+  "atmosphere": {
+   "CO2": 96,
+   "N2": 3,
+   "SO2": 1
+  },
+  "temp_min_c": 462,
+  "temp_max_c": 467,
+  "landable": false,
+  "colours": [
+   "#d9b26b",
+   "#f2dca0"
+  ],
+  "world": "greenhouse",
+  "geo": 0.4,
+  "weather": "acid",
+  "minerals": {
+   "basalt": 4,
+   "sulfur": 2
+  },
+  "real": "A runaway greenhouse: 92 times Earth's air pressure and hot enough to melt lead. Clouds of sulfuric acid rain that boils away before it lands."
+ },
+ {
+  "id": "io",
+  "name": "Io",
+  "type": "moon",
+  "parent": "jupiter",
+  "moon_px": 60,
+  "orbit_au": 5.2,
+  "mass_kg": 8.932e+22,
+  "radius_m": 1821600.0,
+  "pressure_bar": 3e-09,
+  "rho": 0,
+  "atmosphere": {
+   "SO2": 90,
+   "Na": 5,
+   "O2": 5
+  },
+  "atm_note": "thin SO2 from the volcanoes",
+  "temp_min_c": -183,
+  "temp_max_c": 1600,
+  "landable": true,
+  "colours": [
+   "#c9a63a",
+   "#f0e27a"
+  ],
+  "world": "volcanic",
+  "geo": 1.0,
+  "weather": "plumes",
+  "minerals": {
+   "sulfur": 6,
+   "basalt": 3,
+   "rare_earths": 1
+  },
+  "real": "The most volcanic world we know: over 400 active volcanoes, heated by Jupiter's tides squeezing it every 42 hours."
+ },
+ {
+  "id": "ganymede",
+  "name": "Ganymede",
+  "type": "moon",
+  "parent": "jupiter",
+  "moon_px": 112,
+  "orbit_au": 5.2,
+  "mass_kg": 1.4819e+23,
+  "radius_m": 2634100.0,
+  "pressure_bar": 0,
+  "rho": 0,
+  "atmosphere": {
+   "O2": 100
+  },
+  "atm_note": "a trace of oxygen knocked off the ice",
+  "temp_min_c": -203,
+  "temp_max_c": -121,
+  "landable": true,
+  "colours": [
+   "#7d7468",
+   "#c8bfae"
+  ],
+  "world": "ice_shell",
+  "geo": 0.2,
+  "weather": "none",
+  "minerals": {
+   "water_ice": 5,
+   "sulfate_salts": 2,
+   "olivine": 1,
+   "nickel_iron": 1
+  },
+  "real": "The largest moon in the Solar System, bigger than Mercury, and the only moon with its own magnetic field. A salty ocean may lie under its ice."
+ },
+ {
+  "id": "callisto",
+  "name": "Callisto",
+  "type": "moon",
+  "parent": "jupiter",
+  "moon_px": 140,
+  "orbit_au": 5.2,
+  "mass_kg": 1.0759e+23,
+  "radius_m": 2410300.0,
+  "pressure_bar": 0,
+  "rho": 0,
+  "atmosphere": {
+   "CO2": 100
+  },
+  "atm_note": "a trace of carbon dioxide",
+  "temp_min_c": -193,
+  "temp_max_c": -108,
+  "landable": true,
+  "colours": [
+   "#3e3a36",
+   "#8a8070"
+  ],
+  "world": "rock",
+  "geo": 0.0,
+  "weather": "none",
+  "minerals": {
+   "water_ice": 3,
+   "olivine": 2,
+   "ilmenite": 2,
+   "platinum": 1
+  },
+  "real": "The most cratered surface in the Solar System: geologically dead for 4 billion years, so every impact is still there."
+ },
+ {
+  "id": "saturn",
+  "name": "Saturn",
+  "type": "gas_giant",
+  "parent": "sun",
+  "orbit_au": 9.54,
+  "mass_kg": 5.683e+26,
+  "radius_m": 58232000.0,
+  "pressure_bar": 1000,
+  "rho": 0.19,
+  "atmosphere": {
+   "H2": 96,
+   "He": 3,
+   "CH4": 1
+  },
+  "temp_min_c": -178,
+  "temp_max_c": -139,
+  "landable": false,
+  "banded": true,
+  "glow": "#f2e2b0",
+  "colours": [
+   "#c8a86a",
+   "#f2e2b0"
+  ],
+  "world": "gas",
+  "geo": 0,
+  "weather": "storms",
+  "minerals": {},
+  "real": "Less dense than water. Its rings are 280,000 km wide but mostly only about 10 m thick."
+ },
+ {
+  "id": "titan",
+  "name": "Titan",
+  "type": "moon",
+  "parent": "saturn",
+  "moon_px": 80,
+  "orbit_au": 9.54,
+  "mass_kg": 1.3452e+23,
+  "radius_m": 2574700.0,
+  "pressure_bar": 1.47,
+  "rho": 5.3,
+  "atmosphere": {
+   "N2": 95,
+   "CH4": 5
+  },
+  "temp_min_c": -180,
+  "temp_max_c": -178,
+  "landable": true,
+  "colours": [
+   "#b5822e",
+   "#e2b25a"
+  ],
+  "world": "hazy",
+  "geo": 0.25,
+  "weather": "methane_rain",
+  "minerals": {
+   "hydrocarbons": 6,
+   "water_ice": 3,
+   "ammonia_ice": 1
+  },
+  "real": "The only moon with a thick atmosphere, 1.5 times Earth's pressure. It rains methane into lakes and seas of liquid methane and ethane."
+ },
+ {
+  "id": "enceladus",
+  "name": "Enceladus",
+  "type": "moon",
+  "parent": "saturn",
+  "moon_px": 50,
+  "orbit_au": 9.54,
+  "mass_kg": 1.08e+20,
+  "radius_m": 252100.0,
+  "pressure_bar": 0,
+  "rho": 0,
+  "atmosphere": {
+   "H2O": 91,
+   "N2": 4,
+   "CO2": 3,
+   "CH4": 2
+  },
+  "atm_note": "vapour from the south-pole geysers",
+  "temp_min_c": -240,
+  "temp_max_c": -128,
+  "landable": true,
+  "colours": [
+   "#d8e8f0",
+   "#ffffff"
+  ],
+  "world": "geyser",
+  "geo": 0.7,
+  "weather": "geysers",
+  "minerals": {
+   "water_ice": 6,
+   "sulfate_salts": 3,
+   "ammonia_ice": 1
+  },
+  "real": "Geysers at its south pole spray salty water from a hidden ocean into space. The whitest, most reflective body in the Solar System."
+ },
+ {
+  "id": "neptune",
+  "name": "Neptune",
+  "type": "gas_giant",
+  "parent": "sun",
+  "orbit_au": 30.07,
+  "mass_kg": 1.024e+26,
+  "radius_m": 24622000.0,
+  "pressure_bar": 1000,
+  "rho": 0.45,
+  "atmosphere": {
+   "H2": 80,
+   "He": 19,
+   "CH4": 1
+  },
+  "temp_min_c": -218,
+  "temp_max_c": -200,
+  "landable": false,
+  "banded": true,
+  "glow": "#7aa8ff",
+  "colours": [
+   "#2a4fb0",
+   "#6b9bff"
+  ],
+  "world": "gas",
+  "geo": 0,
+  "weather": "storms",
+  "minerals": {},
+  "real": "The windiest planet: storms reach 2,100 km/h. Methane in its air soaks up red light, so it looks blue."
+ },
+ {
+  "id": "triton",
+  "name": "Triton",
+  "type": "moon",
+  "parent": "neptune",
+  "moon_px": 50,
+  "orbit_au": 30.07,
+  "mass_kg": 2.139e+22,
+  "radius_m": 1353400.0,
+  "pressure_bar": 1.4e-05,
+  "rho": 0,
+  "atmosphere": {
+   "N2": 99,
+   "CH4": 1
+  },
+  "atm_note": "very thin nitrogen",
+  "temp_min_c": -235,
+  "temp_max_c": -235,
+  "landable": true,
+  "colours": [
+   "#c8a8a0",
+   "#f0dcd4"
+  ],
+  "world": "geyser",
+  "geo": 0.5,
+  "weather": "geysers",
+  "polar_ice": true,
+  "minerals": {
+   "nitrogen_ice": 5,
+   "water_ice": 3,
+   "ammonia_ice": 1
+  },
+  "real": "Orbits Neptune backwards, so it was probably a captured dwarf planet. Nitrogen geysers shoot dark plumes 8 km high."
+ }
 ]

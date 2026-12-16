@@ -130,7 +130,8 @@ func _at_star() -> void:
 				tag += " · life?"
 			if body.has("ruin"):
 				tag += " · structures?"
-			var pb := UI.button("Orbit %s  (%.2f g)%s" % [body["name"], float(body["g"]), tag], func(): _orbit(body["id"]), 172)
+			var wname: String = String(GameState.galaxy.chart.WORLDS.get(body.get("world", ""), {}).get("name", "")).split(" (")[0]
+			var pb := UI.button("Orbit %s  %s %.2f g%s" % [body["name"], wname.to_lower(), float(body["g"]), tag], func(): _orbit(body["id"]), 172)
 			pb.add_theme_font_size_override("font_size", 7)
 			pb.alignment = HORIZONTAL_ALIGNMENT_LEFT
 			side.add_child(pb)

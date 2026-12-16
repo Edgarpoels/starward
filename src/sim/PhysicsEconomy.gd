@@ -96,7 +96,7 @@ static func lander_step(s: Dictionary, dt: float, g_ms2: float, thrust_n: float,
 	out["drag_n"] = drag
 	return out
 
-const GAS_MOLAR_KG := {"CO2": 0.044, "N2": 0.028, "O2": 0.032, "Ar": 0.040, "H2": 0.002, "He": 0.004, "CH4": 0.016, "H2O": 0.018, "SO2": 0.064, "NH3": 0.017}
+const GAS_MOLAR_KG := {"CO2": 0.044, "N2": 0.028, "O2": 0.032, "Ar": 0.040, "H2": 0.002, "He": 0.004, "CH4": 0.016, "H2O": 0.018, "SO2": 0.064, "NH3": 0.017, "Na": 0.023, "Ne": 0.020}
 
 static func molar_mass_kg(atmosphere: Dictionary) -> float:
 	# average mass of one mole of the air, weighted by each gas's share
@@ -231,6 +231,45 @@ static func stellar_flux(luminosity_sun: float, distance_au: float) -> float:
 static func habitable_zone(luminosity_sun: float) -> Vector2:
 	# inner and outer edge in AU (flux 1.1 and 0.53 of Earth's)
 	return Vector2(sqrt(luminosity_sun / 1.1), sqrt(luminosity_sun / 0.53))
+
+static func luminosity(spectral: String) -> float:
+	# rough luminosity (Sun = 1) from the spectral class letter and number
+	if spectral == "" or spectral == "BH":
+		return 0.0
+	var base := {"O": 40000.0, "B": 800.0, "A": 20.0, "F": 3.0, "G": 1.0, "K": 0.35, "M": 0.03}
+	var next := {"O": 800.0, "B": 20.0, "A": 3.0, "F": 1.0, "G": 0.35, "K": 0.03, "M": 0.001}
+	var c := spectral.substr(0, 1)
+	var n := clampf(float(spectral.substr(1)) / 10.0, 0.0, 1.0) if spectral.length() > 1 else 0.0
+	var a: float = base.get(c, 1.0)
+	var b: float = next.get(c, 0.5)
+	return a * pow(b / a, n)
+
+static func equilibrium_temp_c(lum: float, au: float, albedo: float, greenhouse_k: float = 0.0) -> float:
+	# T = 278 K × L^¼ × (1 − albedo)^¼ / √d, plus any greenhouse warming
+	if au <= 0.0:
+		return 0.0
+	return 278.0 * pow(lum, 0.25) * pow(1.0 - albedo, 0.25) / sqrt(au) + greenhouse_k - 273.15
+
+static func habitable_checks(b: Dictionary) -> Array:
+	# the four tests for a world people could live on outside a dome
+	var t_lo := float(b.get("temp_min_c", -100))
+	var t_hi := float(b.get("temp_max_c", -100))
+	var mid := (t_lo + t_hi) * 0.5
+	var bar := float(b.get("pressure_bar", 0.0))
+	var g := float(b.get("g", 1.0))
+	var o2 := float((b.get("atmosphere", {}) as Dictionary).get("O2", 0.0))
+	return [
+		{"ok": mid > 0.0 and mid < 50.0, "text": "Temperature: average %d °C (needs 0–50 °C for liquid water)" % int(mid)},
+		{"ok": bar >= 0.5 and bar <= 3.0, "text": "Air pressure: %s bar (needs 0.5–3 bar)" % str(snappedf(bar, 0.001))},
+		{"ok": g >= 0.4 and g <= 1.6, "text": "Gravity: %.2f g (needs 0.4–1.6 g for human bodies)" % g},
+		{"ok": o2 >= 15.0 and bar >= 0.5, "text": "Oxygen: %d%% of the air (needs 15%% or more to breathe)" % int(o2)},
+	]
+
+static func is_habitable(b: Dictionary) -> bool:
+	for c in habitable_checks(b):
+		if not c["ok"]:
+			return false
+	return true
 
 static func signal_strength(source: float, distance: float) -> float:
 	# thermal scanner reading falls off as 1 / r^2

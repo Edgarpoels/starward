@@ -3,6 +3,8 @@ extends Control
 ## WASD / arrows drive. Space pulses the blue thermal mineral scanner.
 ## E next to a revealed deposit mines it; E at the lander offers launch.
 
+const PlanetArt = preload("res://src/render/PlanetArt.gd")
+const SurfaceEvents = preload("res://src/scenes/SurfaceEvents.gd")
 const UI = preload("res://src/scenes/ui_kit.gd")
 const ART = preload("res://src/render/PixelArtGen.gd")
 const PE = preload("res://src/sim/PhysicsEconomy.gd")
@@ -15,6 +17,7 @@ const BASE_SCAN := 150.0
 var b: Dictionary
 var site := Vector2(0.5, 0.5)
 var ground: Texture2D
+var ground_mod := Color.WHITE
 var rover_tex: Texture2D
 var lander_tex: Texture2D
 var glow_tex: Texture2D
@@ -36,6 +39,7 @@ var nearest_r := 999.0
 var find_pos := Vector2(-999, -999)     # Forebear ruin or living colony, if this world has one
 var find_kind := ""
 var find_done := false
+var ev: SurfaceEvents
 
 func _ready() -> void:
 	b = GameState.galaxy.body(GameState.ship.location)
@@ -43,8 +47,8 @@ func _ready() -> void:
 	if site.x < 0.0:
 		site = Vector2(0.5, 0.5)
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-	var gp := "res://assets/surface/%s_ground.jpg" % b.get("tex", b["id"])
-	ground = load(gp) if ResourceLoader.exists(gp) else load("res://assets/surface/moon_ground.jpg")
+	ground = PlanetArt.ground(b)
+	ground_mod = PlanetArt.ground_tint(b)
 	rover_tex = load("res://assets/surface/rover_top.png")
 	lander_tex = load("res://assets/surface/lander_top.png")
 	var gt := GradientTexture2D.new()
@@ -55,6 +59,8 @@ func _ready() -> void:
 	gt.gradient = gr
 	glow_tex = gt
 	deposits = GameState.galaxy.site_deposits(b["id"], site, 640.0, 334.0)
+	GameState.ship.survey_mark(b["id"], "land")
+	ev = SurfaceEvents.new(b, "%s|%d|%d" % [b["id"], int(site.x * 1000.0), int(site.y * 1000.0)])
 	if b.has("ruin"):
 		find_kind = "ruin"
 	elif b.get("life", false):
@@ -71,9 +77,11 @@ func _ready() -> void:
 	add_child(hud)
 	var helps := UI.row([
 		UI.help(func(): TelemetryExplain.show_card("scanner", {"r": nearest_r})),
+		UI.help(func(): TelemetryExplain.show_card("quake", ev.last_quake if not ev.last_quake.is_empty() else {"geo": ev.geo})),
+		UI.help(func(): TelemetryExplain.show_card("weather", {"body": b, "level": ev.level})),
 		UI.help(func(): var s = GameState.ship; TelemetryExplain.show_card("ascent", {"g_ms2": float(b["g_ms2"]), "radius_m": float(b["radius_m"]), "mass_t": s.total_mass_t()})),
 	])
-	helps.position = Vector2(560, 300)
+	helps.position = Vector2(536, 300)
 	add_child(helps)
 	dialog = PanelContainer.new()
 	dialog.position = Vector2(150, 60)
@@ -83,7 +91,7 @@ func _ready() -> void:
 	add_child(dialog)
 
 func _scan_range() -> float:
-	return BASE_SCAN + GameState.ship.scan_bonus_px()
+	return (BASE_SCAN + GameState.ship.scan_bonus_px()) * (ev.scan_mult() if ev != null else 1.0)
 
 var demo_done := false
 func _demo_dir() -> Vector2:
@@ -134,6 +142,21 @@ func _process(delta: float) -> void:
 				tracks.append({"p": tv, "a": tv_angle})
 				if tracks.size() > 260:
 					tracks.pop_front()
+	var wx: Dictionary = ev.update(delta, tv)
+	tv = (tv + Vector2(wx["push"]) * delta).clamp(Vector2(14, 14), Vector2(626, 280))
+	if float(wx["hurt"]) > 0.0:
+		s.damage(float(wx["hurt"]))
+	if String(wx["say"]) != "":
+		GameState.say(wx["say"])
+	if wx["stop_mining"] and mining >= 0:
+		mining = -1
+		mine_t = 0.0
+	if wx["uncover"]:
+		for d in deposits:
+			if d.get("buried", false) and d["pos"].distance_to(tv) < 260.0:
+				d["buried"] = false
+				d["revealed"] = true
+	position = ev.offset()
 	if pulse_cd > 0.0:
 		pulse_cd -= delta
 	if pulse_r >= 0.0:
@@ -155,8 +178,8 @@ func _process(delta: float) -> void:
 	for d in deposits:
 		if d["revealed"]:
 			found += 1
-	hud.text = "Space: thermal pulse   E: mine / board lander   Deposits found %d   Cargo %.1f / %d t   %s" % [
-		found, s.cargo_mass_t(), int(s.cargo_cap_t()), "MINING…" if mining >= 0 else ""]
+	hud.text = "Space: pulse  E: mine / board   Found %d   Cargo %.1f / %d t  Hull %d%%  %s\n%s" % [
+		found, s.cargo_mass_t(), int(s.cargo_cap_t()), int(s.hull), "MINING…" if mining >= 0 else "", ev.hud()]
 	queue_redraw()
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -272,7 +295,7 @@ func _launch_dialog() -> void:
 func _draw() -> void:
 	# painted ground of this world, cropped to fill the view
 	var src_h := ground.get_width() * 334.0 / 640.0
-	draw_texture_rect_region(ground, Rect2(0, 0, 640, 334), Rect2(0, (ground.get_height() - src_h) * 0.5, ground.get_width(), src_h))
+	draw_texture_rect_region(ground, Rect2(0, 0, 640, 334), Rect2(0, (ground.get_height() - src_h) * 0.5, ground.get_width(), src_h), ground_mod)
 	# tyre tracks left in the dust
 	for i in tracks.size():
 		var tr: Dictionary = tracks[i]
@@ -330,6 +353,7 @@ func _draw() -> void:
 	if mining >= 0:
 		draw_rect(Rect2(tv + Vector2(-14, -18), Vector2(28, 3)), Color(UI.INK, 0.7))
 		draw_rect(Rect2(tv + Vector2(-14, -18), Vector2(28 * clampf(mine_t / 1.2, 0, 1), 3)), UI.GOLD)
+	ev.draw(self)
 	_draw_scanner_panel(font)
 	UI.strip().draw(get_canvas_item(), Rect2(0, 290, 640, 44))
 

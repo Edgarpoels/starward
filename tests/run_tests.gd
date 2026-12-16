@@ -271,7 +271,16 @@ func _story() -> void:
 	check("perseus not yet", not ch.flaring("veil", 400.0))
 	var jc := ch.jump_cost("sol", "sirius", 1)
 	check("jump fuel", near(jc["fuel"], jc["ly"] * 0.3, 0.01))
-	check("planets made", ch.planets("tau_ceti").size() == 3)
+	var tc: Array = ch.planets("tau_ceti")
+	check("planets made: 3 story worlds + outer ones", tc.size() >= 5 and tc.size() <= 7, str(tc.size()))
+	var lifes := tc.filter(func(x): return x.get("life", false))
+	check("life world is a landable garden", lifes.size() == 1 and lifes[0]["world"] == "garden" and lifes[0]["landable"])
+	var PEt = load("res://src/sim/PhysicsEconomy.gd")
+	check("sun luminosity 1", near(PEt.luminosity("G2"), 1.0, 0.25), str(PEt.luminosity("G2")))
+	check("earth equilibrium about 15 C with greenhouse", near(PEt.equilibrium_temp_c(1.0, 1.0, 0.3, 33.0), 15.0, 4.0), str(PEt.equilibrium_temp_c(1.0, 1.0, 0.3, 33.0)))
+	var earth := {"temp_min_c": -10, "temp_max_c": 40, "pressure_bar": 1.0, "g": 1.0, "atmosphere": {"N2": 78, "O2": 21}}
+	check("earth habitable", PEt.is_habitable(earth))
+	check("mars not habitable", not PEt.is_habitable({"temp_min_c": -125, "temp_max_c": 20, "pressure_bar": 0.006, "g": 0.38, "atmosphere": {"CO2": 95}}))
 	check("ruin placed", ch.planets("old_lantern")[0].get("ruin", "") == "forebears")
 	# officers: race ceilings stop training; XP goes to the post's skill
 	var s := ShipScript.new()
