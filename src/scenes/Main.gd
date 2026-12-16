@@ -216,6 +216,19 @@ func _ready() -> void:
 	if "--starmapdemo" in OS.get_cmdline_user_args():
 		GameState.story.day = 120.0
 		_goto("StarMap")
+	if "--kindlingdemo" in OS.get_cmdline_user_args():   # the last screen, with every clue found
+		GameState.ship.star = "kindling"
+		for cl in GameState.story.data.get("clues", []):
+			GameState.story.add_clue(String(cl["id"]))
+		_goto("StarMap")
+		for k in 14:                                      # close the history scenes the clues open
+			get_tree().create_timer(0.5 + k * 0.3).timeout.connect(func():
+				for down in [true, false]:
+					var ev := InputEventKey.new()
+					ev.keycode = KEY_ESCAPE
+					ev.physical_keycode = KEY_ESCAPE
+					ev.pressed = down
+					Input.parse_input_event(ev))
 	if "--tradedemo" in OS.get_cmdline_user_args():      # selling cargo at a Krellid star
 		GameState.ship.star = "wolf359"
 		GameState.ship.add_cargo("nickel_iron", 6.0, 0.8)
