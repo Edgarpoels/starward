@@ -1,5 +1,5 @@
 extends Node
-## Music and sound effects (all made locally by tools/audio/make_audio.py).
+## Sound effects (tools/audio/make_audio.py) and generative ambient music (tools/audio/make_ambient.py).
 ## Music follows the scene; Sound.play("laser") anywhere plays an effect.
 ## M+S keys are taken by the game, so volume lives here: Sound.music_on / sfx_on.
 
@@ -35,26 +35,80 @@ func _load(path: String) -> AudioStreamWAV:
 	cache[path] = w
 	return w
 
+# Generative ambient music: soft chord pads and sparse bells picked at random, so it never loops.
+const MOODS := {
+	"title": {"pads": ["c_dmaj9", "c_gmaj7", "c_bm9", "c_em9", "c_asus"], "bells": [66, 69, 71, 74, 78, 81], "pad_s": 7.5, "bell": [2.5, 7.0], "pulse": false},
+	"port": {"pads": ["c_dmaj9", "c_f#m7", "c_gmaj7", "c_asus", "c_bm9"], "bells": [62, 66, 69, 71, 73, 74, 78], "pad_s": 7.0, "bell": [3.0, 8.0], "pulse": false},
+	"space": {"pads": ["c_em9", "c_dmaj9", "c_bm9", "c_gmaj7", "c_asus", "c_f#m7"], "bells": [71, 74, 76, 78, 81, 83, 86], "pad_s": 8.0, "bell": [4.0, 11.0], "pulse": false},
+	"surface": {"pads": ["c_gmaj7", "c_em9", "c_asus", "c_dmaj9"], "bells": [64, 67, 69, 71, 74, 76, 79], "pad_s": 7.5, "bell": [3.0, 9.0], "pulse": false},
+	"combat": {"pads": ["d_dm9", "d_bbmaj7", "d_gm9", "d_asus", "d_fmaj7"], "bells": [62, 65, 69, 70, 74, 77, 81], "pad_s": 6.0, "bell": [3.5, 8.0], "pulse": true},
+	"ending": {"pads": ["c_dmaj9", "c_gmaj7", "c_asus", "c_bm9", "c_em9"], "bells": [66, 69, 74, 78, 81, 86], "pad_s": 7.5, "bell": [1.8, 5.0], "pulse": false},
+}
+var pads: Array = []
+var pad_i := 0
+var pad_t := 0.0
+var bell_t := 3.0
+var pulse_t := 0.0
+var last_pad := ""
+var rng := RandomNumberGenerator.new()
+
 func music(name: String) -> void:
-	if quiet or name == "" or name == now:
+	if quiet or name == "" or name == now or not MOODS.has(name):
 		return
 	now = name
-	var w := _load("res://assets/audio/music/%s.wav" % name)
+	pad_t = 0.0
+	bell_t = rng.randf_range(2.0, 4.0)
+
+func _process(delta: float) -> void:
+	if quiet or not music_on or now == "":
+		return
+	var m: Dictionary = MOODS[now]
+	pad_t -= delta
+	if pad_t <= 0.0:
+		pad_t = float(m["pad_s"]) * rng.randf_range(0.9, 1.15)
+		var choices: Array = (m["pads"] as Array).filter(func(x): return x != last_pad)
+		last_pad = choices[rng.randi() % choices.size()]
+		_amb("pad_" + last_pad, -9.0)
+	bell_t -= delta
+	if bell_t <= 0.0:
+		var r: Array = m["bell"]
+		bell_t = rng.randf_range(r[0], r[1])
+		var b: Array = m["bells"]
+		_amb("bell_%d" % b[rng.randi() % b.size()], rng.randf_range(-17.0, -11.0))
+		if rng.randf() < 0.3:
+			_amb("bell_%d" % b[rng.randi() % b.size()], rng.randf_range(-20.0, -15.0))
+	if m["pulse"]:
+		pulse_t -= delta
+		if pulse_t <= 0.0:
+			pulse_t = 1.6
+			_amb("pulse", -13.0)
+
+func _amb(file: String, db: float) -> void:
+	var w := _load("res://assets/audio/amb/%s.wav" % file)
 	if w == null:
 		return
-	w.loop_mode = AudioStreamWAV.LOOP_FORWARD
-	w.loop_begin = 0
-	w.loop_end = w.data.size() / 2
-	player.stream = w
-	if music_on:
-		player.play()
+	var p: AudioStreamPlayer = null
+	for q in pads:
+		if not q.playing:
+			p = q
+			break
+	if p == null:
+		if pads.size() >= 8:
+			return
+		p = AudioStreamPlayer.new()
+		add_child(p)
+		pads.append(p)
+	p.stream = w
+	p.volume_db = db
+	p.play()
 
 func set_music(on: bool) -> void:
 	music_on = on
-	if on and player.stream:
-		player.play()
+	if not on:
+		for q in pads:
+			q.stop()
 	else:
-		player.stop()
+		pad_t = 0.0
 
 func play(name: String, vol_db: float = 0.0) -> void:
 	if quiet or not sfx_on:
