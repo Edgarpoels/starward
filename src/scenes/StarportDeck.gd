@@ -91,7 +91,15 @@ func _process(delta: float) -> void:
 		GameState.ship.credits = 9000.0
 		GameState.ship.install("heavy_thrusters")
 		GameState.ship.install("chute_1")
+		if "--rich" in OS.get_cmdline_user_args():     # show the cruiser offer and affordable upgrades
+			GameState.ship.credits = 90000.0
+			GameState.story.add_clue("toll_way")
 		_open("yard")
+	if "--yarddemo" in OS.get_cmdline_user_args():
+		for a in OS.get_cmdline_user_args():
+			if a.begins_with("--scroll="):
+				for sc in find_children("*", "ScrollContainer", true, false):
+					(sc as ScrollContainer).scroll_vertical = int(a.substr(9))
 	cam = clampf(px - 320.0, 0.0, DECK_W - 640.0)
 	queue_redraw()
 

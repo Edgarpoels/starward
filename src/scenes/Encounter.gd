@@ -28,6 +28,7 @@ const PLANET_R := 120.0         # metres
 const PLANET_G := 42.0          # m/s² at the planet's surface; falls off as 1/r²
 const TOP_SPEED := 190.0        # m/s; only a slingshot round the planet beats it
 const MIN_PUSH := 70.0          # m/s²: combat thrusters at least this strong
+const ENEMY_TURN_K := 2.4      # enemy turn rate scaled so they feel as nimble as the player
 const ENEMY_K := 2.2            # enemy push and top speed scaled to the same feel
 const AIM_CONE := 0.32          # radians either side of the nose the laser can reach
 const WARP_S := 3.0             # hold G this long to warp out
@@ -873,7 +874,7 @@ func _their_ai(delta: float) -> void:
 	var face := dv.angle() if dv.length() > 4.0 else aim
 	if hostile and outcome == "" and r < float(w.get("range_m", 0.0)) * 1.1 and dv.length() < 25.0:
 		face = aim                       # point the guns
-	them["head"] = _turn_to(float(them["head"]), face, deg_to_rad(float(c["turn_dps"]) * 1.5) * delta)
+	them["head"] = _turn_to(float(them["head"]), face, deg_to_rad(float(c["turn_dps"]) * ENEMY_TURN_K) * delta)
 	var fwd := Vector2.from_angle(float(them["head"]))
 	var main := maxf(0.0, fwd.dot(dv.normalized())) if dv.length() > 0.5 else 0.0
 	them["v"] += fwd * minf(acc * main * delta, dv.length()) + dv.limit_length(acc * 0.25 * delta)

@@ -137,6 +137,10 @@ func _ready() -> void:
 		if ps.cap.is_empty():   # a sample crew so the recording shows bodies on the deck
 			var humans := "--humans" in OS.get_cmdline_user_args()
 			ps.cap = {"race": "terran" if humans else "sylvari", "portrait": 0, "sex": "m" if humans else "f"}
+			for a in OS.get_cmdline_user_args():      # --cap=vaurak_m picks the captain's race and sex
+				if a.begins_with("--cap="):
+					ps.cap["race"] = a.substr(6).get_slice("_", 0)
+					ps.cap["sex"] = a.substr(6).get_slice("_", 1)
 			var races := ["terran", "terran", "terran", "terran", "terran"] if humans else ["vaurak", "aethel", "oort", "sylvari", "krellid"]
 			var sexes := ["f", "m", "x", "m", "x"]
 			for i in ps.crew.size():
