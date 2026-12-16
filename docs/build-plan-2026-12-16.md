@@ -20,7 +20,7 @@ a recording looked at, a local commit. Publish to the web after steps 1, 3 and 6
 4. **Power sharing: done 16 Dec** (R cycles balanced / engines / shields / weapons, with a card). **System damage: done 16 Dec** (a hit through the shields can knock out engines, shield generator or laser until the engineer repairs it; not yet seen on screen). Engines, shields and weapons can each be hit; the
    engineer repairs; a power dial shares reactor MW between them (energy-budget teaching).
 5. **More talk per race: 15 new questions added 16 Dec** (37 in all, four shown at a time). The clue log already exists (Captain's Log). Left: longer branching talks.
-6. **Trade depth**: 16 contracts now (was 4). Left: prices by race and distance.
+6. **Trade depth**: 16 contracts now (was 4). Prices by race: done 16 Dec (each race pays 70% more for what it is short of; sell the hold at any friendly star).
 7. **Walks**: rig the standing crew and the up/down directions; see eased stop and hear footfalls.
 8. **Arrival events with two choices: six built 16 Dec** (40% of quiet arrivals). Enemy ships turn quicker (done). Left: ally escorts.
 

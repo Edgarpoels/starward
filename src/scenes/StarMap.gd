@@ -162,6 +162,20 @@ func _at_star() -> void:
 		fb.add_theme_font_size_override("font_size", 7)
 		fb.disabled = want < 1.0
 		side.add_child(fb)
+	if here != "sol" and owner != "pyre" and not s.cargo.is_empty():
+		var total := 0.0
+		for lot in s.cargo:
+			total += s.lot_value(lot) * trade_mult(owner, String(lot["id"]))
+		var wants: Array = WANTS.get(owner, [])
+		var names: Array = []
+		for wid in wants:
+			if s.mineral_table.has(wid):
+				names.append(String(s.mineral_table[wid]["name"]).to_lower())
+		if not names.is_empty():
+			_line("The %s pay well for:\n%s." % [CK.race(owner)["short"], ", ".join(names)], UI.PALE, 7)
+		var sb := UI.button("Sell all cargo to the %s: %s" % [CK.race(owner)["short"], TelemetryExplain.mu(total)], func(): _sell_all(owner), 172)
+		sb.add_theme_font_size_override("font_size", 7)
+		side.add_child(sb)
 	if here != "sol":
 		for b in GameState.galaxy.star_bodies(here):
 			var body: Dictionary = b
@@ -175,6 +189,34 @@ func _at_star() -> void:
 			pb.add_theme_font_size_override("font_size", 7)
 			pb.alignment = HORIZONTAL_ALIGNMENT_LEFT
 			side.add_child(pb)
+
+## What each race is short of, so pays more for. Carrying the right cargo to the right
+## people is worth the fuel: supply and demand.
+const WANTS := {
+	"terran": ["platinum", "rare_earths"],
+	"krellid": ["nickel_iron", "ilmenite", "iron_oxide"],
+	"sylvari": ["water_ice", "ammonia_ice", "sulfate_salts"],
+	"vaurak": ["platinum", "nickel_iron", "sulfur"],
+	"aethel": ["rare_earths", "olivine", "basalt"],
+	"oort": ["hydrocarbons", "sulfur", "nitrogen_ice"],
+}
+
+func trade_mult(owner: String, item: String) -> float:
+	# wanted goods fetch 70% more, the rest 15% less than at Earth; friends pay up to 20% more
+	var stand: float = clampf(float(GameState.story.standing.get(owner, 0.0)), -50.0, 100.0)
+	return (1.7 if item in WANTS.get(owner, []) else 0.85) * (1.0 + stand / 500.0)
+
+func _sell_all(owner: String) -> void:
+	var s = GameState.ship
+	var total := 0.0
+	for lot in s.cargo:
+		total += s.lot_value(lot) * trade_mult(owner, String(lot["id"]))
+	s.credits += total
+	s.cargo.clear()
+	GameState.say("Sold the hold to the %s for %s." % [CK.race(owner)["short"], TelemetryExplain.mu(total)])
+	GameState.notify()
+	GameState.save_game(1)
+	_build()
 
 func fuel_price(owner: String) -> float:
 	# dearer far from home, cheaper with friends

@@ -163,6 +163,10 @@ func _ready() -> void:
 			if a.begins_with("--contact="):
 				pid = a.substr(10)
 		get_tree().create_timer(1.5).timeout.connect(func(): current._fight(pid))
+		if "--sys" in OS.get_cmdline_user_args():      # show system damage and repair
+			get_tree().create_timer(2.6).timeout.connect(func():
+				for i in 6:
+					current._system_hit(100.0))
 	for a in OS.get_cmdline_user_args():                  # time a practice fight flown by the test pilot
 		if a.begins_with("--practicetime="):
 			_goto("Title")
@@ -190,6 +194,11 @@ func _ready() -> void:
 		_goto("Encounter")
 	if "--starmapdemo" in OS.get_cmdline_user_args():
 		GameState.story.day = 120.0
+		_goto("StarMap")
+	if "--tradedemo" in OS.get_cmdline_user_args():      # selling cargo at a Krellid star
+		GameState.ship.star = "wolf359"
+		GameState.ship.add_cargo("nickel_iron", 6.0, 0.8)
+		GameState.ship.add_cargo("water_ice", 4.0, 0.9)
 		_goto("StarMap")
 	if "--eventdemo" in OS.get_cmdline_user_args():      # an arrival event on the star map
 		_goto("StarMap")

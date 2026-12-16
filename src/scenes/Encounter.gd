@@ -507,6 +507,8 @@ func _system_hit(through_mj: float) -> void:
 	if rng.randf() > clampf(through_mj / 40.0, 0.1, 0.6):
 		return
 	var k: String = ["engines", "shields", "weapons"][rng.randi() % 3]
+	if not _sys_ok(k):
+		return                      # already being repaired
 	var secs := maxf(5.0, 15.0 - 1.5 * float(GameState.ship.skill("Engineering")))
 	sys_out[k] = maxf(float(sys_out[k]), secs)
 	_say("%s damaged (%s)! Engineering is on it: about %d s." % [SYS_NAME[k], SYS_EFFECT[k], int(secs)])
