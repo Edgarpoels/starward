@@ -1,6 +1,6 @@
 # Project Starward — progress
 
-DNEP Education game. Godot 4.3, GDScript, 640×360, no image or audio files (all art made in code).
+DNEP Education game. Godot 4.3, GDScript, 640×360. Painted art (Gemini), 3D ships (Blender), music and sound made locally.
 Brief: `Starward brief (Godot 4 v3).pdf` in this folder.
 Godot: `E:\Tools\Godot\Godot_v4.3-stable_win64.exe` (console build alongside for tests).
 
@@ -25,10 +25,9 @@ Godot: `E:\Tools\Godot\Godot_v4.3-stable_win64.exe` (console build alongside for
       determinism, save round trip, Earth → Moon ice → refine → sell → upgrade loop
 
 ## Not done yet / known gaps
-- No on-screen controls for tablets yet (keyboard + mouse only).
-- Rover surface has no craters or slopes that matter; no flora/fauna (Milestone 3).
-- No sound yet (Milestone 3: procedural PCM chimes).
-- Export presets not made (Milestone 3). JSON data must be included in the export filter (`*.json`).
+- Web and Android builds need the Godot 4.3 export templates (~1 GB download, owner to allow). See docs/platforms.md.
+- Crew in the 3D fight are still the Blender sprites; Gemini crew sheets per character not made yet.
+- Enemy ships in 3D are kit hulls; hulls shaped from each race's Gemini art not made yet.
 
 ## Overnight build, 15–16 Dec 2026 (Fable, working alone — see docs/overnight-plan.md)
 - [x] Title screen (New career / Continue) and painted intro slides (Gemini)
@@ -63,6 +62,25 @@ Godot: `E:\Tools\Godot\Godot_v4.3-stable_win64.exe` (console build alongside for
 - [x] Ship upgrades drawn on the hull: tanks, pods, turret, missile racks, emitters, armour, dishes, nozzles
 - [x] Autoplay explorer mode (`-- --autoplay --explore`): surveys every world, detours to faint stars,
       lands, catalogues, mines, sells data, refines and builds
+
+## 16 Dec 2026 (day) — painted 3D ship, boarding gear, touch, sound (Fable, working alone)
+- [x] Every room of our ship painted over its Blender model (Gemini repaints of top and 3/4 renders,
+      projected back as UVs): `tools/blender/cockpit_room.py`, `room_paint.py`, `art/3d/rooms/S_*.glb`
+- [x] Boarding gear (`src/data/gear.json`, `src/sim/Gear.gd`): hand weapons, guns, suits, armour, helmet,
+      locker kit (medkit, patch kit, breach charge, door seal, foam and flash grenades), blast doors, armoury.
+      Outfitter in Personnel, per officer. Swaps refund half
+- [x] Fight rules in close combat: stances (G: attack / guard / grapple), guns vs melee by range,
+      damage = weapon × strength ÷ (1 + armour), riot shield, stun, foam glue, arc pistol dead in vacuum,
+      guns can hole the hull, zero-g push when engines are out (m₁v₁ = m₂v₂), suits give air,
+      breach charges (F = Δp × A ≈ 50 kN, knock-down unless mag boots), door seals (D) and cutting,
+      flash grenades (F), enemy guard and retreat at 30%, status tags over heads, a [?] Boarding physics card
+- [x] Difficulty adds: boarder strength, gear prices, suit air, better enemy guns on Stretch
+- [x] Test pilot: reroutes after a tow, repairs at Sol, buys gear; reaches the breakthrough ending (day 273)
+- [x] Touch pad for phones and tablets (`autoload/TouchPad.gd`, `--touch` to try on PC); export presets
+      for Windows, Web and Android (`docs/platforms.md`)
+- [x] Music (6 original FM tracks) and 20 sound effects made by `tools/audio/make_audio.py`, no downloads;
+      `autoload/Sound.gd`, MUSIC/SOUND toggles on the title screen
+- 120 tests pass
 
 ## Milestone 2 — next
 Galaxy map (Orion Spur, Perseus, Sagittarius, Core), charged FTL jumps, wormholes,
