@@ -120,6 +120,8 @@ func _build() -> void:
 		var topic: Dictionary = tp
 		if topic["id"] in asked:
 			continue
+		if topic.has("after") and not topic["after"] in asked:
+			continue                  # a follow-up: appears once its first question has been asked
 		if topic.has("needs_clue") and st and not st.has_clue(topic["needs_clue"]):
 			continue
 		shown += 1

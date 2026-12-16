@@ -17,7 +17,7 @@ class V extends Node2D:
 				continue
 			var x := 38.0 + (i % 9) * 70.0
 			var y := 172.0 + (i / 9) * 180.0
-			rigs[i].draw(self, Vector2(x, y), -1.0, fposmod(d / rigs[i].cycle + i * 0.13, 1.0))
+			rigs[i].draw(self, Vector2(x, y), -1.0, 0.25 if "--ampramp" in OS.get_cmdline_user_args() else fposmod(d / rigs[i].cycle + i * 0.13, 1.0), (i % 9) / 8.0 if "--ampramp" in OS.get_cmdline_user_args() else 1.0)
 			draw_string(f, Vector2(x - 35, y - 160), names[i], HORIZONTAL_ALIGNMENT_CENTER, 70, 6)
 
 func _initialize() -> void:

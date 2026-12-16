@@ -26,6 +26,13 @@
     "ask": "Any advice for a new captain?",
     "say": "Watch your mass. Every tonne of ore you load is a tonne your engine has to push. Sell before you fight.",
     "need": 0
+   },
+   {
+    "id": "belt2",
+    "ask": "How do you find ore in all that empty space?",
+    "say": "Spectra. Sunlight bouncing off a rock tells you what it is made of. Metal reflects flat and grey, stony rock dips in the infrared. We read rocks like labels.",
+    "need": 0,
+    "after": "belt"
    }
   ]
  },
@@ -64,6 +71,13 @@
     "ask": "Any advice?",
     "say": "Keep your shields up near strangers, captain, but not in front of friends. Raised shields look like a raised fist.",
     "need": 0
+   },
+   {
+    "id": "ship2",
+    "ask": "Why not use missiles instead?",
+    "say": "Missiles are slow and they can be shot down. But a missile carries its energy all the way; a laser beam spreads out and weakens with distance. Each has its range.",
+    "need": 0,
+    "after": "ship"
    }
   ]
  },
@@ -111,6 +125,13 @@
     "ask": "Why does your ship fire three stings?",
     "say": "One sting can miss. Three stings in a fan cover three paths. The Hive counted: you are hit more often.",
     "need": 0.5
+   },
+   {
+    "id": "home2",
+    "ask": "Why build under ice?",
+    "say": "Ice stops radiation. Three metres of ice is as good as your whole sky of air. Above the ice: death. Below: the Hive. Simple.",
+    "need": 0.4,
+    "after": "home"
    }
   ]
  },
@@ -157,6 +178,13 @@
     "ask": "Is your ship alive?",
     "say": "It grows. Cut it and it closes the wound, as a tree does. You must cut faster than it heals. We would rather you did not cut at all.",
     "need": 0.5
+   },
+   {
+    "id": "home2",
+    "ask": "How do you fly without burning fuel?",
+    "say": "Light pushes. Very gently, but it never stops. Our sail-leaves catch the push of the sun for years. You are fast and hungry; we are slow and fed.",
+    "need": 0.4,
+    "after": "home"
    }
   ]
  },
@@ -197,6 +225,13 @@
     "ask": "How do your ships move so fast?",
     "say": "Afterburners. We throw fuel into the flame and triple the push. It cannot last: the engine would melt. Two seconds. Enough to catch you.",
     "need": 0.5
+   },
+   {
+    "id": "home2",
+    "ask": "How do you launch from such a heavy world?",
+    "say": "With great fire and great waste. To leave twice the gravity you need far more than twice the fuel. This is why we take tolls: we know what a road costs.",
+    "need": 0.4,
+    "after": "home"
    }
   ]
  },
@@ -238,6 +273,13 @@
     "ask": "How does your ship jump aside?",
     "say": "It does not move through the space between. It is here, then it is there. Your word 'blink' is imprecise but we accept it.",
     "need": 0.5
+   },
+   {
+    "id": "home2",
+    "ask": "Is a white dwarf safe to live beside?",
+    "say": "It will cool for longer than the galaxy has existed. Nothing is more stable than a star that has finished. We chose it for the quiet.",
+    "need": 0.4,
+    "after": "home"
    }
   ]
  },
@@ -277,6 +319,13 @@
     "ask": "Why do my missiles miss you?",
     "say": "Decoys, friend! A little heater and a little mirror look just like a ship to a missile. It chases the warm lie and we wave goodbye.",
     "need": 0.5
+   },
+   {
+    "id": "home2",
+    "ask": "How do you stay warm out there?",
+    "say": "Slowly! A comet's heart of ice keeps the cold out as well as the heat in. And we burn the hydrogen we mine. One tonne lasts a family a year.",
+    "need": 0.4,
+    "after": "home"
    }
   ]
  },
@@ -290,6 +339,13 @@
     "ask": "Where do you come from?",
     "say": "From the fire. We were made near the heart of the galaxy, where the stars crowd close. We do not remember being made.",
     "need": 0.5
+   },
+   {
+    "id": "home2",
+    "ask": "Who made you?",
+    "say": "The ones who built the fire-machine. We answer when it calls. It has been calling more and more. We do not know how to stop answering.",
+    "need": 0.6,
+    "after": "home"
    }
   ]
  }

@@ -19,9 +19,9 @@ a recording looked at, a local commit. Publish to the web after steps 1, 3 and 6
 3. **Choose your ship in Battle Practice: done 16 Dec** (scout, Vanguard, or best for the fight).
 4. **Power sharing: done 16 Dec** (R cycles balanced / engines / shields / weapons, with a card). **System damage: done 16 Dec** (a hit through the shields can knock out engines, shield generator or laser until the engineer repairs it; not yet seen on screen). Engines, shields and weapons can each be hit; the
    engineer repairs; a power dial shares reactor MW between them (energy-budget teaching).
-5. **More talk per race: 15 new questions added 16 Dec** (37 in all, four shown at a time). The clue log already exists (Captain's Log). Left: longer branching talks.
+5. **More talk per race: 15 new questions added 16 Dec** (37 in all, four shown at a time). The clue log already exists (Captain's Log). Follow-up questions added (45 in all): a second question appears once the first is asked.
 6. **Trade depth**: 16 contracts now (was 4). Prices by race: done 16 Dec (each race pays 70% more for what it is short of; sell the hold at any friendly star).
-7. **Walks**: rig the standing crew and the up/down directions; see eased stop and hear footfalls.
+7. **Walks**: eased start and stop seen 16 Dec; four alien captains seen walking on the deck. Left: footfall sound not heard; the standing crew and the up/down directions still use painted frames (a rig for those needs new front and back art).
 8. **Arrival events with two choices: six built 16 Dec** (40% of quiet arrivals). Enemy ships turn quicker (done). **Ally escorts: done 16 Dec** (a race at standing 60+ sends a small ship that fights beside you; a toggle in Battle Practice).
 
 ## Owed checks
