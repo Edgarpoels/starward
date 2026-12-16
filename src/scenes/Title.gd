@@ -61,6 +61,7 @@ func _new() -> void:
 
 ## Straight into a ship battle, to learn the fighting before (or apart from) the career.
 ## Uses a throwaway ship: it never writes a save, so a career in slot 1 is untouched.
+var practice_hull := ""           # "" = the ship that suits the fight, or "scout" / "vanguard"
 const PRACTICE := [
 	["drone", "Target drone", "Does not shoot back much. Learn to steer and fire.", 2],
 	["raiders", "Claim-jumper", "Shields and two missiles. A fair first fight.", 2],
@@ -74,7 +75,7 @@ func _practice() -> void:
 		picker.queue_free()
 	picker = VBoxContainer.new()
 	picker.add_theme_constant_override("separation", 4)
-	picker.position = Vector2(320, 130)
+	picker.position = Vector2(320, 96)
 	picker.add_child(UI.label("Battle practice: choose an opponent", UI.GOLD, 11))
 	for p in PRACTICE:
 		var row := HBoxContainer.new()
@@ -85,6 +86,13 @@ func _practice() -> void:
 		lb.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		row.add_child(lb)
 		picker.add_child(row)
+	var hb := UI.button("", func(): pass, 200)
+	var hl := func(): hb.text = "YOUR SHIP: " + {"": "BEST FOR THE FIGHT", "scout": "SURVEY SCOUT", "vanguard": "VANGUARD CRUISER"}[practice_hull]
+	hb.pressed.connect(func():
+		practice_hull = {"": "scout", "scout": "vanguard", "vanguard": ""}[practice_hull]
+		hl.call())
+	hl.call()
+	picker.add_child(hb)
 	picker.add_child(UI.label("Nothing is saved. Your career is not touched.", UI.PALE, 8))
 	add_child(picker)
 
@@ -105,7 +113,7 @@ func _fight(cid: String) -> void:
 	if lv >= 3:
 		for m in ["thruster_2", "lens_1", "capacitor_1"]:
 			s.install(m)
-	if cid == "terran_late":
+	if practice_hull == "vanguard" or (practice_hull == "" and cid == "terran_late"):
 		s.buy_hull("vanguard")
 	s.credits = 3000.0
 	GameState.ctx = {"contact": cid, "practice": true}
@@ -136,7 +144,7 @@ func _draw() -> void:
 	# a dark band for the words
 	draw_rect(Rect2(0, 0, 300, size.y), Color(0, 0, 0, 0.55))
 	if picker and is_instance_valid(picker):      # the choices sit on a dark panel, clear of the ship
-		draw_rect(Rect2(310, 120, 322, 190), Color(0, 0, 0, 0.72))
+		draw_rect(Rect2(310, 88, 322, 236), Color(0, 0, 0, 0.72))
 	draw_string(font, Vector2(24, 64), "PROJECT", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, UI.PALE)
 	draw_string(font, Vector2(22, 100), "STARWARD", HORIZONTAL_ALIGNMENT_LEFT, -1, 34, UI.GOLD)
 	draw_multiline_string(font, Vector2(24, 124), "The stars are flaring, one after another, in a wave that is coming this way. Find out why — and stop it.",

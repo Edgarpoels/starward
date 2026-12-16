@@ -36,6 +36,16 @@ const CloseCombat = preload("res://src/scenes/CloseCombat.gd")
 const TalkPanel = preload("res://src/scenes/TalkPanel.gd")
 
 ## What each race says when hailed: speaker, three talk lines, leave, angry.
+## what each race's special trick is, told on the scan so the player can plan for it
+const TRICKS := {
+	"point_defence": "point defence. Small guns shoot down about half your missiles. Use the laser.",
+	"swarm": "a stinger swarm. Three slow bolts at once: turn across them, do not fly straight in.",
+	"regrow": "a living hull that regrows. Keep hitting it; damage you stop doing heals back.",
+	"afterburner": "afterburners. Three times the push for 2 seconds (a = F ÷ m), then a long cool-down.",
+	"blink": "a blink drive. It jumps aside when hit hard. Short, quick shots work best.",
+	"decoy": "decoys. About half your missiles chase a false target. Use the laser.",
+	"flare": "a plasma flare inside 120 m. Stay further out than that.",
+}
 const RACE_LINES := {
 	"sol": ["Cutter", "This is our patch. What are you hauling?", "Hand over some cargo and we'll let you pass.", "We're watching you, miner.", "...Fine. Not worth the trouble. Safe flying.", "Wrong answer."],
 	"terran": ["Union patrol", "Union patrol here. Transmit your licence.", "Your licence checks out... mostly.", "Keep your weapons cold in Union space.", "Carry on, captain. Fly safe.", "You are under arrest. Power down!"],
@@ -331,6 +341,9 @@ func _scan_result() -> void:
 		"laser": wt = "laser %d MW" % int(w["mw"])
 		"bolt": wt = "%s%s %d MJ at %d m/s" % [w["name"], (" ×%d" % int(w["n"])) if int(w.get("n", 1)) > 1 else "", int(w["mj"]), int(w["speed"])]
 	_say("Science: %s; shields %d MJ; cruise %d m/s; turns %d°/s; crew %d." % [wt, int(c["shield_mj"]), int(c["top_speed"]), int(c["turn_dps"]), int(c["crew"])])
+	var trick: String = TRICKS.get(String(c.get("special", "")), "")
+	if trick != "":
+		_say("Science: watch for this — " + trick)
 	GameState.ship.xp_for("Science", 5.0)
 	_keys()
 

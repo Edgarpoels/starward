@@ -21,7 +21,7 @@ Items marked (check) I have not confirmed in play.
 | What it does well | Starward now | Gap | Size |
 |---|---|---|---|
 | A battle mode you can play alone, straight from the menu | **Added today: Battle Practice, 5 opponents, nothing saved** | Player always flies the same ship | small |
-| Every ship fights differently | 24 contacts, but they differ mostly in hull, shield and missile numbers | Each race needs its own weapon or trick (Krellid swarm, Aethel beam, Vaurak ram...) | large |
+| Every ship fights differently | **Corrected 16 Dec: already built.** Each race has its own weapon and trick: Terran point defence, Krellid stinger swarm, Sylvari spore pods and regrowing hull, Vaurak mass driver and afterburner, Aethel blink, Oort decoys, Pyre plasma and flare | The player is not told what the trick is before meeting it; no [?] card per trick (check) | small |
 | Gravity well in the arena | Planet gravity and collisions in the fight | Good match | none |
 | Distinct alien voices, long branching talks | Hail menu, trust, talk data (48 lines) | Short. Each race needs more lines and a clear personality | large |
 | A clock that makes the galaxy change | Flare wave reaches Sol in 450 days | Good match; the wave should visibly swallow stars on the map (check) | small |
@@ -39,7 +39,7 @@ Items marked (check) I have not confirmed in play.
 
 ## 4. Recommended order
 
-1. **Race-specific weapons and tactics** in fights (biggest gain for Battle Practice and the career).
+1. ~~Race-specific weapons and tactics~~ already in the game (my first read missed them). Left: tell the player each trick on the scan, with a [?] card.
 2. **System damage and power sharing** in a fight: engines, shields, weapons can each be hit and repaired by the engineer. This is also good physics teaching (energy budgets).
 3. **More talk per race**, with a re-openable clue log.
 4. **Trade depth**: prices by race and distance, more contracts.
