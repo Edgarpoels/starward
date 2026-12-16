@@ -103,6 +103,18 @@ Godot: `E:\Tools\Godot\Godot_v4.3-stable_win64.exe` (console build alongside for
 - [x] Symbol fonts: the web build has no system fonts, so arrows, subscripts and ticks showed as boxes.
       Noto Sans Symbols 2 and DejaVu Sans Mono (free, from Blender) are added as fallbacks in GameState
 
+- [x] **Fights and trade, 16 Dec evening** (plan: `docs/build-plan-2026-12-16.md`, audit: `docs/gameplay-audit-2026-12-16.md`):
+      - Battle Practice on the title: eight opponents (one per race trick), ship choice, ally toggle, nothing saved.
+        The Target Drone is a flying lesson, one control at a time. A score card ends every practice fight
+      - Fight upgrades (combat thrusters, focusing mirror, capacitor bank) and the Vanguard endgame cruiser
+      - Reactor power sharing (R), system damage with engineer repairs, ally escorts at standing 60+
+      - Crew skills count in fights (Navigation: turn rate; Science: laser range)
+      - Scan names each race's trick; a TRICK card gives the physics
+      - Twelve arrival events with two choices; cargo sells at alien stars (each race pays more for what it lacks);
+        16 contracts; 45 talk questions with follow-ups
+      - Bone-rig walks for all 18 captain figures (`art/pipeline/build_rig_from_base.py`, `src/render/CutoutRig.gd`)
+      - Every `--` flag now uses the test save slot. Time a fight: `-- --practicetime=<contact id>` (headless)
+
 ## Milestone 2 — next
 Galaxy map (Orion Spur, Perseus, Sagittarius, Core), charged FTL jumps, wormholes,
 proximity (≤100 km) FTL cutaway combat with Space pause, power routing, crew movement, O2/fire venting.
