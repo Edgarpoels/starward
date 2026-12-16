@@ -21,6 +21,8 @@ const CREW := ["SCIENCE", "NAVIGATION", "ENGINEERING", "COMMS", "MEDICAL"]
 var pos := Vector2.ZERO
 var vel := Vector2.ZERO        # km/s
 var heading := -PI / 2.0
+const TURN_RATE := 3.2         # radians a second
+var mode_btn: Button
 var thrusting := false
 var backdrop: Texture2D
 var ship_tex: Texture2D
@@ -70,6 +72,10 @@ func _ready() -> void:
 	])
 	bar.position = Vector2(614, 309)
 	add_child(bar)
+	mode_btn = UI.button("", _toggle_mode, 120)
+	mode_btn.position = Vector2(396, 262)
+	add_child(mode_btn)
+	_mode_text()
 	var sm := UI.button("STAR MAP (M)", func(): GameState.ship.star = "sol"; GameState.goto("StarMap"), 90)
 	sm.position = Vector2(520, 262)
 	add_child(sm)
@@ -102,25 +108,54 @@ func _process(delta: float) -> void:
 	t += delta
 	var s = GameState.ship
 	var dir := Vector2.ZERO
-	if Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT): dir.x -= 1.0
-	if Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT): dir.x += 1.0
-	if Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP): dir.y -= 1.0
-	if Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN): dir.y += 1.0
+	var power := 1.0
+	var keys := Vector2.ZERO
+	if Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT): keys.x -= 1.0
+	if Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT): keys.x += 1.0
+	if Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP): keys.y -= 1.0
+	if Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN): keys.y += 1.0
+	var stick := Vector2(Input.get_joy_axis(0, JOY_AXIS_LEFT_X), Input.get_joy_axis(0, JOY_AXIS_LEFT_Y))
+	if stick.length() < 0.3:
+		stick = Vector2.ZERO
+	if GameState.flight_mode == "rotate":
+		# steer and thrust: left/right turn the ship, up pushes forwards, down pushes backwards
+		var turn := keys.x if keys.x != 0.0 else stick.x
+		heading += turn * TURN_RATE * delta
+		var fwd := -keys.y if keys.y != 0.0 else -stick.y
+		if fwd > 0.1:
+			dir = Vector2.from_angle(heading)
+			power = minf(fwd, 1.0)
+		elif fwd < -0.1:
+			dir = -Vector2.from_angle(heading)
+			power = minf(-fwd, 1.0) * 0.5      # the small nose thrusters are weaker
+	else:
+		# free flight: push any way (8 directions on keys, all round on a stick); the ship turns
+		# smoothly to face it and the push grows as the nose comes round
+		var want := keys.normalized() if keys != Vector2.ZERO else stick
+		if want != Vector2.ZERO:
+			heading = _turn_to(heading, want.angle(), TURN_RATE * 1.4 * delta)
+			var line := cos(wrapf(want.angle() - heading, -PI, PI))
+			if line > 0.0:
+				dir = Vector2.from_angle(heading)
+				power = line * minf(want.length(), 1.0)
 	if (Input.is_key_pressed(KEY_X) or Input.is_key_pressed(KEY_SHIFT)) and vel.length() > 0.05:
 		dir = -vel.normalized()
+		power = 1.0
 	if "--mapdemo" in OS.get_cmdline_user_args():
 		var to_mars: Vector2 = GameState.galaxy.map_pos("mars") - pos
-		if t < 2.5: dir = to_mars.normalized()
+		if t < 2.5:
+			heading = _turn_to(heading, to_mars.angle(), TURN_RATE * 1.4 * delta)
+			dir = Vector2.from_angle(heading)
+			power = 1.0
 		elif t > 9.0 and vel.length() > 0.3: dir = -vel.normalized()
 		if t > 12.0: get_tree().quit()
 	thrusting = dir != Vector2.ZERO and s.fuel_t > 0.0
 	if thrusting:
-		dir = dir.normalized()
-		heading = dir.angle()
+		dir = dir.normalized() * power
 		var m_kg: float = s.total_mass_t() * 1000.0
 		var a: float = PE.acceleration(s.CRUISE_THRUST_KN * 1000.0, m_kg)   # m/s^2
 		vel += dir * a * delta * TIME_SCALE / 1000.0
-		s.burn_cruise(delta * TIME_SCALE)
+		s.burn_cruise(delta * TIME_SCALE * power)
 		GameState.notify()
 	pos += vel * PX_PER_KMS * delta
 	pos = pos.clamp(Vector2(-1400, -1400), Vector2(1400, 1400))
@@ -166,7 +201,21 @@ func _prompt() -> String:
 		return "%s: %.1f g at the cloud tops — no surface. Try its moon Europa." % [b["name"], float(b["g"])]
 	return "E: enter orbit of %s" % b["name"]
 
+static func _turn_to(a: float, b: float, step: float) -> float:
+	return a + clampf(wrapf(b - a, -PI, PI), -step, step)
+
+func _toggle_mode() -> void:
+	GameState.set_flight_mode("rotate" if GameState.flight_mode == "free" else "free")
+	_mode_text()
+	GameState.say("Controls: " + ("steer and thrust — left/right turn, up forwards, down backwards." if GameState.flight_mode == "rotate" else "free flight — push the way you want to go."))
+
+func _mode_text() -> void:
+	mode_btn.text = "CONTROLS: " + ("STEER (V)" if GameState.flight_mode == "rotate" else "FREE (V)")
+
 func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_V:
+		_toggle_mode()
+		return
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode in [KEY_E, KEY_ENTER]:
 		_enter()
 	elif event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_M:

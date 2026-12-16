@@ -18,6 +18,7 @@ var ctx: Dictionary = {}   # hand-over between scenes (landing site, flight posi
 func _init() -> void:
 	_add_symbol_fonts()
 	new_game()
+	load_settings()
 
 # The built-in font has no arrows, subscripts, stars or ticks. On the desktop the system
 # fills them in, but in the web build they show as boxes, so bundle two free fonts as backups.
@@ -31,6 +32,24 @@ func _add_symbol_fonts() -> void:
 		if f is Font:
 			extra.append(f)
 	base.fallbacks = extra
+
+# flight controls: "free" (push the way you want to go) or "rotate" (steer and thrust).
+# Kept in its own small settings file, not in the save slots.
+var flight_mode := "free"
+
+func load_settings() -> void:
+	var cf := ConfigFile.new()
+	if cf.load("user://settings.cfg") == OK:
+		flight_mode = String(cf.get_value("controls", "flight", "free"))
+
+func set_flight_mode(m: String) -> void:
+	flight_mode = m
+	if "--smoke" in OS.get_cmdline_user_args() or "--autoplay" in OS.get_cmdline_user_args():
+		return
+	var cf := ConfigFile.new()
+	cf.load("user://settings.cfg")
+	cf.set_value("controls", "flight", m)
+	cf.save("user://settings.cfg")
 
 func new_game(p_seed: int = 1991) -> void:
 	ship = ShipStateScript.new()

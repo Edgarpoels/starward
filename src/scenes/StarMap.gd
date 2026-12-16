@@ -20,13 +20,47 @@ var side: VBoxContainer
 var keys: HBoxContainer
 var rng := RandomNumberGenerator.new()
 var backdrop: Texture2D
+var glow_tex: Texture2D
+var galaxy_tex: Texture2D
 var demo_t := 0.0
 
+# a star as a telescope sees it: a soft halo in the star's colour, a white-hot core,
+# and four faint diffraction spikes on the brighter ones
+func _star(p: Vector2, col: Color, k: float, spikes: bool) -> void:
+	var tw := 0.92 + 0.08 * sin(t * 2.3 + p.x * 0.37 + p.y)
+	var h := 13.0 * k
+	draw_texture_rect(glow_tex, Rect2(p - Vector2(h, h), Vector2(h, h) * 2.0), false, Color(col, 0.55 * tw))
+	var c := 4.0 * k
+	draw_texture_rect(glow_tex, Rect2(p - Vector2(c, c), Vector2(c, c) * 2.0), false, Color(col.lerp(Color.WHITE, 0.6), 1.0))
+	draw_circle(p, 1.1 * k, Color(1, 1, 1, 0.95))
+	if spikes:
+		var L := 11.0 * k * tw
+		for d in [Vector2(1, 0), Vector2(0, 1)]:
+			for st in 4:
+				var a := 0.45 * (1.0 - st / 4.0)
+				var r0 := L * st / 4.0
+				var r1 := L * (st + 1) / 4.0
+				var cc := Color(col.lerp(Color.WHITE, 0.5), a)
+				draw_line(p + d * r0, p + d * r1, cc, 1.0, true)
+				draw_line(p - d * r0, p - d * r1, cc, 1.0, true)
+
 func _ready() -> void:
+	var gt := GradientTexture2D.new()
+	gt.fill = GradientTexture2D.FILL_RADIAL
+	gt.fill_from = Vector2(0.5, 0.5)
+	gt.fill_to = Vector2(1.0, 0.5)
+	gt.width = 64
+	gt.height = 64
+	var gr := Gradient.new()
+	gr.offsets = PackedFloat32Array([0.0, 0.15, 0.45, 1.0])
+	gr.colors = PackedColorArray([Color(1, 1, 1, 1), Color(1, 1, 1, 0.55), Color(1, 1, 1, 0.12), Color(1, 1, 1, 0)])
+	gt.gradient = gr
+	glow_tex = gt
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	chart = GameState.galaxy.chart
 	rng.seed = Time.get_ticks_usec()
-	backdrop = load("res://assets/map/backdrop.jpg")
+	backdrop = load("res://assets/map/starfield.jpg") if ResourceLoader.exists("res://assets/map/starfield.jpg") else load("res://assets/map/backdrop.jpg")
+	galaxy_tex = load("res://assets/map/galaxy.jpg") if ResourceLoader.exists("res://assets/map/galaxy.jpg") else null
 	var s = GameState.ship
 	region = chart.star(s.star).get("region", "sol")
 	s.location = ""
@@ -365,7 +399,9 @@ func _draw() -> void:
 	var s = GameState.ship
 	draw_rect(Rect2(Vector2.ZERO, size), Color(0.02, 0.03, 0.05))
 	if backdrop:
-		draw_texture_rect(backdrop, MAP, false, Color(1, 1, 1, 0.35))
+		var bs: Vector2 = backdrop.get_size()
+		var src_h: float = bs.x * MAP.size.y / MAP.size.x
+		draw_texture_rect_region(backdrop, MAP, Rect2(0, (bs.y - src_h) * 0.5, bs.x, src_h), Color(1, 1, 1, 0.9))
 	draw_rect(MAP, Color(0.4, 0.6, 0.5, 0.5), false, 1.0)
 	var reg: Dictionary = chart.regions[region]
 	draw_string(font, MAP.position + Vector2(6, 12), reg["name"].to_upper(), HORIZONTAL_ALIGNMENT_LEFT, -1, 10, UI.GOLD)
@@ -374,10 +410,10 @@ func _draw() -> void:
 	for k in range(-20, 80, 5):
 		var x := _to_px(Vector2(k, 0)).x
 		if x > MAP.position.x and x < MAP.end.x:
-			draw_line(Vector2(x, MAP.position.y + 28), Vector2(x, MAP.end.y), Color(0.4, 0.6, 0.5, 0.1))
+			draw_line(Vector2(x, MAP.position.y + 28), Vector2(x, MAP.end.y), Color(0.4, 0.6, 0.5, 0.06))
 		var y := _to_px(Vector2(0, k)).y
 		if y > MAP.position.y + 28 and y < MAP.end.y:
-			draw_line(Vector2(MAP.position.x, y), Vector2(MAP.end.x, y), Color(0.4, 0.6, 0.5, 0.1))
+			draw_line(Vector2(MAP.position.x, y), Vector2(MAP.end.x, y), Color(0.4, 0.6, 0.5, 0.06))
 	draw_string(font, MAP.end - Vector2(80, 4), "grid: 5 light years", HORIZONTAL_ALIGNMENT_LEFT, -1, 6, UI.PALE)
 	var here := _here()
 	var hp := _to_px(chart.pos(here))
@@ -412,11 +448,11 @@ func _draw() -> void:
 			if flaring:
 				var pulse := 0.5 + 0.5 * sin(t * 4.0 + p.x)
 				draw_circle(p, 8.0 + pulse * 4.0, Color(1.0, 0.3, 0.1, 0.25))
-			var sm := 0.65 if stt.get("minor", false) else 1.0
-			draw_circle(p, 6.0 * sm, Color(col, 0.25))
-			draw_circle(p, (3.2 if ty[0] in ["O", "B", "A"] else 2.6) * sm, col)
+			var sm := 0.6 if stt.get("minor", false) else 1.0
+			var hot: bool = ty[0] in ["O", "B", "A", "F"]
+			_star(p, col, sm * (1.25 if hot else 1.0), not stt.get("minor", false))
 		if not stt.get("minor", false):
-			draw_arc(p, 5.5, 0, TAU, 16, Color(CK.colour(stt.get("owner", "terran")), 0.7), 1.0)
+			draw_arc(p, 7.5, 0, TAU, 24, Color(CK.colour(stt.get("owner", "terran")), 0.45), 1.0, true)
 		var minor: bool = stt.get("minor", false)
 		if not minor or id == sel or id == here or _visited(id):
 			draw_string(font, p + Vector2(7, -3), stt["name"], HORIZONTAL_ALIGNMENT_LEFT, -1, 7 if not minor else 6, (UI.CREAM if not minor else UI.PALE) if id != sel else UI.GOLD)
@@ -438,10 +474,13 @@ func _draw_galaxy(font: Font) -> void:
 	# the whole galaxy, face on: the Core, the regions, and the flare wave as a circle
 	var st = GameState.story
 	var c := Vector2(70, 296)
-	var sc := 52.0 / 34000.0
-	draw_rect(Rect2(8, 252, 216, 80), Color(0, 0, 0, 0.5))
-	for k in 5:
-		draw_arc(c, (8 + k * 9) * 1.0, k * 1.3, k * 1.3 + 2.6, 20, Color(0.6, 0.6, 0.8, 0.18), 3.0)
+	var sc := 46.0 / 34000.0
+	draw_rect(Rect2(8, 250, 216, 84), Color(0, 0, 0, 0.75))
+	if galaxy_tex:
+		draw_texture_rect(galaxy_tex, Rect2(c - Vector2(50, 50), Vector2(100, 100)), false)
+	else:
+		for k in 5:
+			draw_arc(c, (8 + k * 9) * 1.0, k * 1.3, k * 1.3 + 2.6, 20, Color(0.6, 0.6, 0.8, 0.18), 3.0)
 	var wr: float = chart.wave_radius(st.day) * sc
 	draw_circle(c, wr, Color(1.0, 0.35, 0.1, 0.12))
 	draw_arc(c, wr, 0, TAU, 48, Color(1.0, 0.4, 0.1, 0.8), 1.0)

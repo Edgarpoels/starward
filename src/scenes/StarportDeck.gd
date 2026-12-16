@@ -172,10 +172,14 @@ func _draw_body(b: Dictionary, x: float, dir: int, walk: float) -> void:
 	if walk >= 0.0 and wk.size() > 0 and (dir == 2 or dir == 6):
 		# painted walk cycle (drawn walking left; mirrored for right)
 		var wt: Texture2D = wk[int(walk * wk.size()) % wk.size()]
-		var wh := BODY_H
+		# frames share one canvas (art/pipeline/align_walk.py): same scale, feet on the edge,
+		# chest on the centre line, figure 90% of the canvas height
+		var wh := BODY_H / 0.9
 		var ww := wh * wt.get_width() / float(wt.get_height())
+		draw_set_transform(Vector2(x, FLOOR_Y + 1), 0.0, Vector2(1.0, 0.28))
+		draw_circle(Vector2.ZERO, BODY_H * 0.2, Color(0, 0, 0, 0.22))
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 		draw_texture_rect(wt, Rect2(x - ww * 0.5 * (1 if dir == 2 else -1), FLOOR_Y - wh, ww * (1 if dir == 2 else -1), wh), false)
-		draw_circle(Vector2(x, FLOOR_Y + 1), ww * 0.25, Color(0, 0, 0, 0.18))
 		return
 	var h := BODY_H
 	var w := h * tex.get_width() / float(tex.get_height())

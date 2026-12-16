@@ -321,7 +321,7 @@ func _script() -> Array:
 		{"scene": "SpaceFlight", "wait": "next", "title": "The Sol system",
 		"text": "This is your ship, just above Earth. The planets are where they really are around the Sun, only scaled down. The Moon is the small world right next to Earth."},
 		{"scene": "SpaceFlight", "wait": func(sc): return (sc.vel as Vector2).length() > 0.5, "title": "Engines",
-		"text": "Push W or Up (or the stick) to fire the engine in that direction; A/D or Left/Right go sideways. The flame grows with the power you use, and the fuel number falls. Give it a push now."},
+		"text": "Push the way you want to go with WASD or the arrows (any direction with the stick): the ship turns to face it and fires. The flame shows the power, and the fuel number falls. Prefer steering? Press V (or CONTROLS) for steer-and-thrust: left/right turn, up forwards, down backwards. Give it a push now."},
 		{"scene": "SpaceFlight", "wait": func(sc): return _braked(sc), "title": "Braking",
 		"text": "In space nothing slows you down — there is no air. Hold X (or Shift; X on a controller) to brake. Speed up a little, then brake."},
 		{"scene": "SpaceFlight", "wait": "next", "title": "Contacts",
