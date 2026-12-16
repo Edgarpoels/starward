@@ -4,6 +4,7 @@ extends Control
 ## motion to brake. Slow down near a world and press E to enter orbit.
 ## 1 second of play = 1 hour of ship time.
 
+const ShipParts = preload("res://src/render/ShipParts.gd")
 const PlanetArt = preload("res://src/render/PlanetArt.gd")
 const UI = preload("res://src/scenes/ui_kit.gd")
 const ART = preload("res://src/render/PixelArtGen.gd")
@@ -213,6 +214,7 @@ func _draw() -> void:
 			draw_texture_rect(flame_tex, Rect2(Vector2(k * SHIP_PX - 3.0, SHIP_PX * 0.42), Vector2(6.0, fl)), false)
 	var sw := ship_tex.get_width() * sc
 	draw_texture_rect(ship_tex, Rect2(Vector2(-sw * 0.5, -SHIP_PX * 0.5), Vector2(sw, SHIP_PX)), false)
+	ShipParts.draw(self, GameState.ship.modules, GameState.ship.module_table, sw, SHIP_PX, t)
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	if vel.length() > 0.1:
 		draw_line(c + vel.normalized() * 18.0, c + vel.normalized() * 34.0, Color(UI.GOLD, 0.7), 1.0, true)

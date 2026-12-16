@@ -6,6 +6,7 @@ extends Control
 ## Hits are energy (MJ). Shields soak energy and recharge (MW = MJ per second);
 ## armour turns part of what gets through aside. Lasers fade with 1/r².
 
+const ShipParts = preload("res://src/render/ShipParts.gd")
 const UI = preload("res://src/scenes/ui_kit.gd")
 const PE = preload("res://src/sim/PhysicsEconomy.gd")
 const Data = preload("res://src/sim/Data.gd")
@@ -450,6 +451,9 @@ func _process(delta: float) -> void:
 		_go_hostile()
 	t += delta
 	var s = GameState.ship
+	if "--closedemo" in OS.get_cmdline_user_args() and cc == null and t > 0.5 and outcome == "":
+		_go_hostile()
+		_start_close()
 	if "--fightdemo" in OS.get_cmdline_user_args():
 		_demo()
 	elif autopilot:
@@ -748,6 +752,8 @@ func _draw_ship(tex: Texture2D, p: Vector2, head: float, tint: Color, shield: bo
 	var w := h * tex.get_width() / tex.get_height()
 	draw_set_transform(p, head + PI / 2.0, Vector2.ONE)
 	draw_texture_rect(tex, Rect2(-w * 0.5, -h * 0.5, w, h), false, tint)
+	if tex == ship_tex:
+		ShipParts.draw(self, GameState.ship.modules, GameState.ship.module_table, w, h, t)
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	if shield:
 		draw_arc(p, h * 0.75, 0, TAU, 40, Color(0.45, 0.75, 1.0, 0.35 + 0.15 * sin(t * 6.0)), 2.0, true)

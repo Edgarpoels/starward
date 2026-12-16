@@ -311,6 +311,17 @@ func _yard() -> void:
 	_title("Ship & TV Yard — upgrades")
 	_text("Dry mass %.1f t  ·  Fuel %d t  ·  Cargo %d t  ·  Landing thrust %d kN  ·  Heat shield %d kW/m²  ·  Radar %d m" % [s.dry_mass_t(), int(s.fuel_cap_t()), int(s.cargo_cap_t()), int(s.retro_thrust_kn()), int(s.heat_limit_kw()), int(s.radar_m())])
 	_text("Every part has a class. Better classes cost more and most weigh more: a heavier ship needs more fuel and a stronger engine. Your old part is traded in for half its price.", UI.PALE)
+	var pv := Control.new()                     # the ship as it looks now, parts and all
+	pv.custom_minimum_size = Vector2(0, 150)
+	pv.draw.connect(func():
+		var tex: Texture2D = load("res://assets/map/ship.png")
+		var h := 140.0
+		var w := h * tex.get_width() / tex.get_height()
+		pv.draw_set_transform(Vector2(pv.size.x * 0.5, 75), 0.0, Vector2.ONE)
+		pv.draw_texture_rect(tex, Rect2(-w * 0.5, -h * 0.5, w, h), false)
+		load("res://src/render/ShipParts.gd").draw(pv, s.modules, s.module_table, w, h, 0.0)
+		pv.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE))
+	panel_box.add_child(pv)
 	panel_box.add_child(UI.row([UI.label("Mass, thrust and fuel"), UI.help(func(): TelemetryExplain.show_card("rocketry", {"mass_t": s.total_mass_t(), "fuel_t": s.fuel_t, "thrust_kn": s.CRUISE_THRUST_KN, "ve": s.CRUISE_VE}))]))
 	for gr in YARD_GROUPS:
 		var cls: int = s.fitted_class(gr[0])

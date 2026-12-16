@@ -7,6 +7,7 @@ extends Control
 ## pick an enemy room for your guns; board them. Space pauses (orders still work).
 ## Knock out enough and they surrender.
 
+const ShipParts = preload("res://src/render/ShipParts.gd")
 const UI = preload("res://src/scenes/ui_kit.gd")
 
 const ROOMS := ["BRIDGE", "WEAPONS", "SHIELDS", "O2", "ENGINES", "REACTOR"]
@@ -88,6 +89,11 @@ var zoom := 1.0
 var zoom_to := 1.0
 var focus := Vector2(320, 128)  # world point at the middle of the view
 var focus_to := Vector2(320, 128)
+# trial: a tilted (isometric-style) view. V or the VIEW key switches; stays for the session.
+static var iso := false
+const ISO_X := Vector2(1.0, 0.0)               # where a world step right lands on screen
+const ISO_Y := Vector2(-0.5, 0.6)              # where a world step down lands on screen
+var tilt := 0.0                                # 0 flat .. 1 tilted, eased
 
 func setup(e) -> void:
 	enc = e
@@ -143,6 +149,8 @@ func _ready() -> void:
 	sides[1]["target"] = "WEAPONS"
 	_say("Locked in orbit round each other, %d m apart — neither ship can flee. Click one of their rooms to aim." % int(enc.me["p"].distance_to(enc.them["p"])))
 	_say("Click a crew member (or press 1–5), then a room. Mouse wheel or Z zooms in. Space pauses.")
+	if "--iso" in OS.get_cmdline_user_args():
+		iso = true
 	_build_keys()
 
 func _load_sprites() -> void:
@@ -360,6 +368,7 @@ func _build_keys() -> void:
 			_key("RECALL", false, _recall, 56, not fin),
 			_key("VENT " + (sel_room if sel_room != "" else "room"), sel_room != "" and sides[0]["rooms"][sel_room]["vent"], _vent, 96, not fin and sel_room != ""),
 			_key("PAUSED" if paused else "PAUSE", paused, _toggle_pause, 58, not fin),
+			_key("VIEW: TILT" if iso else "VIEW: FLAT", iso, toggle_view, 70),
 			UI.help(func(): TelemetryExplain.show_card("power", {"bars": MY_BARS, "mw_per_bar": MW_PER_BAR})),
 			UI.help(func(): TelemetryExplain.show_card("fire", {})),
 			UI.help(func(): TelemetryExplain.show_card("boarding", {})),
@@ -418,6 +427,8 @@ func _input(event: InputEvent) -> void:
 		if event.keycode == KEY_SPACE and done == "" and not offer:
 			_toggle_pause()
 			get_viewport().set_input_as_handled()
+		elif event.keycode == KEY_V:
+			toggle_view()
 		elif event.keycode == KEY_Z:
 			if zoom_to > 1.01:
 				set_zoom(1.0, VIEW.get_center())
@@ -665,11 +676,31 @@ func _camera(delta: float) -> void:
 	var half := VIEW.size / (2.0 * zoom)
 	focus.x = clampf(focus.x, VIEW.position.x + half.x, VIEW.end.x - half.x)
 	focus.y = clampf(focus.y, VIEW.position.y + half.y, VIEW.end.y - half.y)
-	world.scale = Vector2(zoom, zoom)
-	world.position = VIEW.get_center() - focus * zoom - VIEW.position
+	tilt = move_toward(tilt, 1.0 if iso else 0.0, delta * 3.0)
+	var e := tilt * tilt * (3.0 - 2.0 * tilt)
+	var bx := Vector2(1, 0).lerp(ISO_X, e) * zoom
+	var by := Vector2(0, 1).lerp(ISO_Y, e) * zoom
+	var lin := Transform2D(bx, by, Vector2.ZERO)
+	world.transform = Transform2D(bx, by, VIEW.get_center() - VIEW.position - lin * focus)
 
 func _to_world(p: Vector2) -> Vector2:
-	return (p - VIEW.position - world.position) / zoom
+	return world.transform.affine_inverse() * (p - VIEW.position)
+
+# world-space vector that points straight up the screen (for wall height and upright crew)
+func _up(h: float) -> Vector2:
+	var lin := Transform2D(world.transform.x, world.transform.y, Vector2.ZERO).affine_inverse()
+	return lin * Vector2(0, -h) * zoom
+
+func _upright(p: Vector2) -> void:
+	if tilt <= 0.001:
+		return
+	var lin := Transform2D(world.transform.x / zoom, world.transform.y / zoom, Vector2.ZERO).affine_inverse()
+	cv.draw_set_transform_matrix(Transform2D(0.0, p) * lin * Transform2D(0.0, -p))
+
+func toggle_view() -> void:
+	iso = not iso
+	_say("Tilted view (trial). Press V to go back." if iso else "Flat plan view.")
+	_build_keys()
 
 func set_zoom(z: float, at: Vector2) -> void:
 	zoom_to = clampf(z, 1.0, 3.0)
@@ -973,8 +1004,9 @@ func _on_world_draw() -> void:
 	var font := get_theme_default_font()
 	# their ship sits in a target frame, like a gun-sight view
 	var rc: Color = RACE_COL.get(c["race"], UI.CREAM)
-	cv.draw_rect(PANEL, Color(0.02, 0.03, 0.05, 0.55))
-	cv.draw_rect(PANEL, Color(rc, 0.7), false, 1.5)
+	rc.a = 1.0 - tilt
+	cv.draw_rect(PANEL, Color(0.02, 0.03, 0.05, 0.55 * (1.0 - tilt)))
+	cv.draw_rect(PANEL, Color(rc, 0.7 * (1.0 - tilt)), false, 1.5)
 	for k in 4:                                         # corner ticks
 		var cx := PANEL.position.x + (0.0 if k % 2 == 0 else PANEL.size.x)
 		var cy := PANEL.position.y + (0.0 if k < 2 else PANEL.size.y)
@@ -1052,8 +1084,13 @@ func _draw_ship(side: int, font: Font) -> void:
 		cv.draw_colored_polygon(pts, Color(0.35, 0.65, 1.0, a * 0.25))
 		cv.draw_polyline(pts, Color(0.5, 0.8, 1.0, a * (0.8 + 0.2 * sin(t * 5.0))), 1.5, true)
 	# painted hull, nose towards the other ship
+	if tilt > 0.01:
+		cv.draw_set_transform(deck.get_center() - _up(9.0 * tilt), PI / 2.0 if side == 0 else -PI / 2.0, Vector2.ONE)
+		cv.draw_texture_rect(tex, Rect2(-wid * 0.5, -len * 0.5, wid, len), false, Color(0.25, 0.25, 0.3, 0.9))
 	cv.draw_set_transform(deck.get_center(), PI / 2.0 if side == 0 else -PI / 2.0, Vector2.ONE)
 	cv.draw_texture_rect(tex, Rect2(-wid * 0.5, -len * 0.5, wid, len), false, Color(0.78, 0.78, 0.84))
+	if side == 0:
+		ShipParts.draw(cv, GameState.ship.modules, GameState.ship.module_table, wid, len, t)
 	cv.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	# cutaway: dark plating under every room and corridor
 	var pieces: Array = []
@@ -1109,6 +1146,10 @@ func _draw_ship(side: int, font: Font) -> void:
 				cv.draw_line(p1.lerp(p0, 0.12), mid.lerp(p1, gap), DOOR, 2.5)
 			else:
 				cv.draw_line(p0, p1, WALL, 3.0 if other == "" else 2.5)
+				if tilt > 0.01:                     # raised wall in the tilted view
+					var up := _up(T * 0.45 * tilt)
+					cv.draw_colored_polygon(PackedVector2Array([p0, p1, p1 + up, p0 + up]), Color(0.42, 0.46, 0.52, 0.85))
+					cv.draw_line(p0 + up, p1 + up, Color(0.75, 0.8, 0.86), 1.0)
 
 func _door_at(side: int, a: Vector2i, b: Vector2i) -> bool:
 	for dr in lay[side]["doors"]:
@@ -1289,7 +1330,9 @@ func _draw_crew(i: int, font: Font) -> void:
 		cv.draw_circle(p, r * 1.6, Color(0.6, 0.65, 0.7))
 		cv.draw_arc(p, r * 1.6, 0, TAU, 16, Color(0.2, 0.22, 0.25), 1.0)
 		cv.draw_circle(p - Vector2(r * 1.9, 0) * (1.0 if int(m["to_ship"]) == 1 else -1.0), r * 0.6, Color(1.0, 0.7, 0.3, 0.8))
+	_upright(p)
 	_draw_person(p, fw, m, r, walking, t * 9.0 + i, act)
+	cv.draw_set_transform_matrix(Transform2D.IDENTITY)
 	if i == sel:
 		cv.draw_arc(p, r * 1.7, 0, TAU, 16, UI.GOLD, 1.5, true)
 	# what they are doing
