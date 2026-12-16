@@ -166,7 +166,7 @@ func _scan_mode() -> void:
 	var s = GameState.ship
 	var tag: String = s.survey.get(b["id"], {}).get("tag", "")
 	var helps := [
-		UI.label("How it works:", UI.PALE, 9),
+		UI.label("Cards:", UI.PALE, 9),
 		UI.help(func(): TelemetryExplain.show_card("gravity", {"body": b})),
 		UI.help(func(): TelemetryExplain.show_card("flux", {"au": float(b["orbit_au"])})),
 		UI.help(func(): TelemetryExplain.show_card("world_type", {"body": b, "world": GameState.galaxy.chart.WORLDS.get(b.get("world", ""), {})})),
@@ -174,7 +174,7 @@ func _scan_mode() -> void:
 	]
 	if String(b.get("world", "")) in ["volcanic", "geyser", "ice_shell"] or b["id"] in ["io", "europa", "enceladus", "ganymede"]:
 		helps.append(UI.help(func(): TelemetryExplain.show_card("tidal", {})))
-	helps.append(UI.label("   Tag for the Colony Office:", UI.PALE, 9))
+	helps.append(UI.label(" Tag it:", UI.PALE, 9))
 	helps.append(_key("HABITABLE", tag == "habitable", func(): s.survey_tag(b["id"], "habitable"); GameState.say("Tagged %s as habitable." % b["name"]); _scan_mode(), 76))
 	helps.append(_key("HOSTILE", tag == "hostile", func(): s.survey_tag(b["id"], "hostile"); GameState.say("Tagged %s as hostile." % b["name"]); _scan_mode(), 62))
 	_place(UI.row(helps), Vector2(176, 252))
