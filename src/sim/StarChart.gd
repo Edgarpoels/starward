@@ -195,10 +195,14 @@ func planets(id: String) -> Array:
 	if lum > 0.0 and n > 0:
 		n += 2 + rng.randi() % 3              # outer worlds beyond the story planets: cold giants, ice and hazy moons
 	var life_left := int(s.get("life", 0))
+	var hot_rng := RandomNumberGenerator.new()    # own dice, so the other worlds stay as they were
+	hot_rng.seed = hash(id) ^ 7717
 	for k in n:
 		var orbit := snappedf(spread * (0.35 + k * 0.6 + rng.randf() * 0.3), 0.001) if lum > 0.0 else 0.5 + k
 		if k >= story_n:
 			orbit = snappedf(spread * (2.2 + (k - story_n) * 2.6 + rng.randf() * 1.2), 0.001)
+		if k == 0 and lum > 0.0 and not s.has("ruin") and life_left == 0 and hot_rng.randf() < 0.3:
+			orbit = snappedf(spread * hot_rng.randf_range(0.02, 0.07), 0.0001)   # a scorched world hugging its star
 		var t_k := 278.0 * pow(maxf(lum, 0.00001), 0.25) / sqrt(orbit) * 0.917   # albedo 0.3
 		var life := life_left > 0 and k == story_n - 1 - (life_left - 1)
 		var choices := world_choices(t_k, k, n)
@@ -212,7 +216,7 @@ func planets(id: String) -> Array:
 		var gh := rng.randf_range(wd["gh"][0], wd["gh"][1])
 		var tc := PE.equilibrium_temp_c(maxf(lum, 0.00001), orbit, float(wd["albedo"]), gh)
 		if w == "garden":
-			tc = clampf(tc, -10.0, 30.0)              # life keeps its world mild (and the story needs it reachable)
+			tc = clampf(tc, 4.0, 28.0)                # life means liquid water: a living world stays mild
 		var swing := 15.0 if float(wd["bar"][1]) > 0.5 else 110.0
 		if float(wd["bar"][1]) > 50.0:
 			swing = 3.0

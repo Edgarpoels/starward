@@ -230,15 +230,7 @@ func _ops() -> void:
 			total += float(v["mu"])
 			_text("    %s: %s %s → %s" % [bd.get("name", id), ", ".join(v["parts"]), v["verdict"], TelemetryExplain.mu(float(v["mu"]))], UI.PALE)
 		panel_box.add_child(UI.row([UI.button("Sell %d worlds' data (%s)" % [unsold.size(), TelemetryExplain.mu(total)], func():
-			for id in unsold:
-				var v2: Dictionary = s.survey_value(id, GameState.galaxy.body(id))
-				s.credits += float(v2["mu"])
-				s.survey[id]["sold"] = true
-				GameState.story.note("worlds_sold")
-				if String(v2["verdict"]) == "habitable ✓":
-					GameState.story.note("habitable_found")
-				s.xp_for("Science", 15.0)
-			GameState.say("The Colony Office pays %s for your survey data." % TelemetryExplain.mu(total))
+			sell_survey()
 			_refresh(), 220), UI.help(func(): TelemetryExplain.show_card("habitable", {"body": GameState.galaxy.body("earth"), "checks": PE.habitable_checks(GameState.galaxy.body("earth"))}))]))
 	_title("Spaceport bank")
 	_text("Loan owed: %s  (2%% added each launch)" % TelemetryExplain.mu(s.loan))
@@ -391,6 +383,22 @@ func _trade() -> void:
 			UI.help(func(): TelemetryExplain.show_card("trade", {"name": md["name"], "tonnes": float(lot["tonnes"]), "purity": float(lot["purity"]), "price": float(md["price"])})),
 		]))
 	_workshop()
+
+func sell_survey() -> float:
+	var s = GameState.ship
+	var total := 0.0
+	for id in s.survey_unsold():
+		var v2: Dictionary = s.survey_value(id, GameState.galaxy.body(id))
+		s.credits += float(v2["mu"])
+		total += float(v2["mu"])
+		s.survey[id]["sold"] = true
+		GameState.story.note("worlds_sold")
+		if String(v2["verdict"]) == "habitable ✓":
+			GameState.story.note("habitable_found")
+		s.xp_for("Science", 15.0)
+	if total != 0.0:
+		GameState.say("The Colony Office pays %s for your survey data." % TelemetryExplain.mu(total))
+	return total
 
 func _workshop() -> void:
 	var s = GameState.ship

@@ -62,7 +62,7 @@ func _ready() -> void:
 	gr.set_color(0, Color(0.35, 0.7, 1.0, 0.75)); gr.set_color(1, Color(0.2, 0.5, 1.0, 0.0))
 	gt.gradient = gr
 	glow_tex = gt
-	deposits = GameState.galaxy.site_deposits(b["id"], site, 640.0, 334.0)
+	deposits = GameState.galaxy.site_deposits(b["id"], site, 640.0, 300.0)   # keep ore above the HUD, where the rover can drive
 	if GameState.ship.survey_mark(b["id"], "land"):
 		GameState.story.note("land_" + String(b["id"]))
 		GameState.story.note("land_" + String(b.get("world", "")))

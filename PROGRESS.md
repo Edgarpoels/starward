@@ -46,6 +46,24 @@ Godot: `E:\Tools\Godot\Godot_v4.3-stable_win64.exe` (console build alongside for
 - [x] Autoplay test pilot (`-- --autoplay`) plays a whole career; used to find bugs and set balance
 - [x] 105 tests pass; smoke run clean
 
+## Night of 16 Dec 2026 — next-features build (Fable, see docs/next-features.md)
+- [x] Real worlds: 15 world types, real and predicted (lava, hycean, iron, diamond, super-Earth, carbon,
+      geyser, hazy, greenhouse…). Gravity from radius and density (g = GM/r²), temperature from star
+      brightness, distance and greenhouse. 10 new Sol worlds with real data: Mercury, Venus, Io, Ganymede,
+      Callisto, Saturn, Titan, Enceladus, Neptune, Triton
+- [x] Weather (dust, storms, methane rain, acid, plumes, geysers, ash) and quakes (P-wave warning, then S-wave;
+      magnitude ×32 energy). Geologically active worlds (Io) shake; calm ones (Moon) don't
+- [x] 190 faint stars added (32 per region, seeded), so 226 stars in all; painted globes for every type
+- [x] Survey log: scan, analyse, land, tag HABITABLE/HOSTILE; Colony Office buys the data (wrong tags cost)
+- [x] COMMS (C key): inbox mail, 16 side quests with rewards, leads for every clue, archive
+- [x] 9 creatures (scan rings, some dangerous), 9 artefacts with history scenes (Gemini paintings), bestiary
+- [x] Workshop: refine ore by mass fraction (Fe₂O₃ → 70% iron, H₂SO₄ from sulfur…), build parts from metals
+      and artefacts
+- [x] Close combat tilted view trial (V key or VIEW key), stays for the session
+- [x] Ship upgrades drawn on the hull: tanks, pods, turret, missile racks, emitters, armour, dishes, nozzles
+- [x] Autoplay explorer mode (`-- --autoplay --explore`): surveys every world, detours to faint stars,
+      lands, catalogues, mines, sells data, refines and builds
+
 ## Milestone 2 — next
 Galaxy map (Orion Spur, Perseus, Sagittarius, Core), charged FTL jumps, wormholes,
 proximity (≤100 km) FTL cutaway combat with Space pause, power routing, crew movement, O2/fire venting.

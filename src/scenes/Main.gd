@@ -214,6 +214,12 @@ func _goto(scene_name: String) -> void:
 		var said: Array = GameState.story.comms_tick(GameState.ship)
 		if not said.is_empty():
 			_toast(" · ".join(said))
+		# big story moments play their history scene once
+		if scene_name != "Ending":
+			for pair in [["forebears", "forebears_rise"], ["array_purpose", "kindling_built"], ["resonance", "first_fire"]]:
+				if GameState.story.has_clue(pair[0]) and not pair[1] in GameState.story.history_seen:
+					GameState.show_history.call_deferred(pair[1])
+					break
 	_refresh_hud()
 
 func _refresh_hud() -> void:

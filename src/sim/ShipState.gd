@@ -483,15 +483,15 @@ func survey_value(id: String, b: Dictionary) -> Dictionary:
 	var r: Dictionary = survey.get(id, {})
 	var mu := 0.0
 	var parts := []
-	if r.get("scan", false): mu += 150.0; parts.append("orbit scan")
-	if r.get("analyse", false): mu += 250.0; parts.append("analysis")
-	if r.get("land", false): mu += 400.0; parts.append("ground survey")
+	if r.get("scan", false): mu += 50.0; parts.append("orbit scan")
+	if r.get("analyse", false): mu += 80.0; parts.append("analysis")
+	if r.get("land", false): mu += 200.0; parts.append("ground survey")
 	var verdict := ""
 	if r.has("tag"):
 		var truth := PE.is_habitable(b)
 		var said: bool = r["tag"] == "habitable"
 		if said == truth:
-			mu += 1500.0 if truth else 300.0
+			mu += 1200.0 if truth else 50.0
 			verdict = "habitable ✓" if truth else "hostile ✓"
 		else:
 			mu -= 300.0

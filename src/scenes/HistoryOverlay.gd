@@ -17,6 +17,7 @@ func _ready() -> void:
 	position = Vector2(0, 16)
 	size = Vector2(640, 334)
 	mouse_filter = Control.MOUSE_FILTER_STOP
+	process_mode = Node.PROCESS_MODE_ALWAYS     # runs while the game underneath is paused
 	visible = false
 
 func play(id: String) -> void:
@@ -28,6 +29,11 @@ func play(id: String) -> void:
 	idx = 0
 	_load()
 	visible = true
+	get_tree().paused = true                    # creatures, quakes and clocks wait while you watch
+
+func close() -> void:
+	visible = false
+	get_tree().paused = false
 
 func _load() -> void:
 	shown = 0.0
@@ -49,7 +55,7 @@ func _next() -> void:
 		return
 	idx += 1
 	if idx >= slides.size():
-		visible = false
+		close()
 		return
 	_load()
 
@@ -65,7 +71,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		_next()
 		get_viewport().set_input_as_handled()
 	elif event.keycode == KEY_ESCAPE:
-		visible = false
+		close()
 		get_viewport().set_input_as_handled()
 
 func _draw() -> void:

@@ -4,6 +4,8 @@ extends Node
 ## Landing mini-games are skipped (it drives the rover straight to ruins and
 ## life); fights use the same autopilot as the recorded demos.
 
+const PE = preload("res://src/sim/PhysicsEconomy.gd")
+
 var ROUTE := [
 	# Sol neighbourhood, then through the Flux to the Spur, out to Perseus,
 	# back and down the Rootway to Sagittarius, the Clan Gate, Scutum, the Core.
@@ -22,9 +24,15 @@ var steps := 0
 var last_scene := ""
 var visited: Dictionary = {}
 var did: Dictionary = {}
+var explore := "--explore" in OS.get_cmdline_user_args()   # also survey, land, catalogue, craft
+var scan_q: Array = []          # bodies still to survey at this star
+var lands := 0                  # rover visits to ordinary worlds
+var detours := 0
+var rv := {}                    # rover visit state
 
 func _ready() -> void:
 	main = get_parent()
+	process_mode = Node.PROCESS_MODE_ALWAYS
 	GameState.toast.connect(func(tx): print("  say: ", tx))
 
 func _process(delta: float) -> void:
@@ -38,6 +46,11 @@ func _process(delta: float) -> void:
 		wait = 0.4
 		_status("→ " + nm)
 	if wait > 0.0:
+		return
+	if main.history and main.history.visible:   # a history scene is showing: read it, then close
+		print("  history: ", main.history.title)
+		main.history.close()
+		wait = 0.25
 		return
 	steps += 1
 	if steps > 40000:
@@ -55,13 +68,30 @@ func _process(delta: float) -> void:
 		"SpaceFlight": GameState.goto("StarMap")
 		"StarMap": _map(cur)
 		"Encounter": _encounter(cur)
-		"OrbitalScan": GameState.goto("StarMap")
+		"OrbitalScan": _orbit(cur)
 		"RoverSurface": _rover(cur)
 		"Ending":
 			_status("ENDING " + String(cur.kind))
 			get_tree().quit()
 
+func _summary() -> void:
+	var st = GameState.story
+	var s = GameState.ship
+	if st == null:
+		return
+	var done := []
+	var open := []
+	for id in st.quests:
+		(done if st.quests[id]["state"] == "done" else open).append(id)
+	print("SUMMARY quests done %d %s" % [done.size(), str(done)])
+	print("SUMMARY quests open %d %s" % [open.size(), str(open)])
+	print("SUMMARY bestiary %d, artefacts %s, history seen %s" % [st.bestiary.size(), str(st.artefacts), str(st.history_seen)])
+	print("SUMMARY surveyed %d worlds, mail %d, counts %s" % [s.survey.size(), st.mail.size(), str(st.counts)])
+	print("SUMMARY modules %s, materials %s" % [str(s.modules), str(s.materials)])
+
 func _status(tag: String) -> void:
+	if tag.begins_with("STOP") or tag.begins_with("ENDING"):
+		_summary()
 	var s = GameState.ship
 	var st = GameState.story
 	if st == null:
@@ -82,6 +112,22 @@ func _deck(cur) -> void:
 	var s = GameState.ship
 	if not did.has("deck%d" % leg):
 		did["deck%d" % leg] = true
+		if explore:
+			var got: float = cur.sell_survey()
+			if got != 0.0:
+				_status("sold survey data %d MU" % int(got))
+			var i := 0
+			while i < s.cargo.size():
+				var r: Dictionary = s.refine_lot(i)
+				if r.is_empty():
+					i += 1
+				else:
+					print("  refined → %.2f t %s" % [float(r["t"]), r["to"]])
+			for r in s.craft_data()["build"]:
+				if s.build(r, GameState.story.artefacts):
+					GameState.story.note("crafted")
+					_status("built " + String(r["id"]))
+			print("  materials ", s.materials)
 		cur._open("ops")
 		cur._open("crew")
 		# train the comms officer and the navigator while money allows
@@ -118,6 +164,10 @@ func _map(cur) -> void:
 	# things to do here first
 	if not visited.has(here):
 		visited[here] = true
+		if explore:
+			scan_q = []
+			for b in GameState.galaxy.star_bodies(here):
+				scan_q.append(b["id"])
 		if here != "sol" and ch.flaring(here, st.day) and not here in st.flares_scanned:
 			cur._scan_star()
 			return
@@ -128,6 +178,28 @@ func _map(cur) -> void:
 				GameState.ctx = {"site": Vector2(0.5, 0.5)}
 				GameState.goto("RoverSurface")
 				return
+	if explore and not scan_q.is_empty():
+		s.location = scan_q.pop_front()
+		GameState.goto("OrbitalScan")
+		return
+	# explorer: now and then hop out to a faint star nearby and back
+	if explore and detours < 12 and s.fuel_t > s.fuel_cap_t() * 0.7 and not did.has("det_" + here):
+		did["det_" + here] = true
+		var best := ""
+		var bd := 99.0
+		for sid in ch.stars:
+			var sd: Dictionary = ch.star(sid)
+			if sd.get("minor", false) and not visited.has(sid) and sd.get("region", "") == ch.star(here).get("region", ""):
+				var c0: Dictionary = ch.jump_cost(here, sid, s.skill("Navigation"))
+				if float(c0["fuel"]) * 2.2 < s.fuel_t and float(c0["ly"]) < bd and float(c0["ly"]) <= ch.jump_range(s.skill("Navigation")):
+					bd = float(c0["ly"])
+					best = sid
+		if best != "":
+			detours += 1
+			ROUTE.insert(leg, here)
+			ROUTE.insert(leg, best)
+			_status("detour to faint star " + best)
+			return
 	if ch.star(here).get("kindling", false):
 		_status("at the Kindling")
 		for c in cur.side.get_children():
@@ -146,6 +218,11 @@ func _map(cur) -> void:
 			return
 	var goal: String = ROUTE[leg]
 	if here == goal:
+		if explore and here == "sol" and not did.has("dock%d" % leg):
+			did["dock%d" % leg] = true                # home: sell data, refine, build
+			s.location = "earth"
+			GameState.goto("StarportDeck")
+			return
 		leg += 1
 		return
 	# wormhole if the goal is through it
@@ -233,11 +310,76 @@ func _encounter(cur) -> void:
 		tk._bye()
 		return
 
+func _orbit(cur) -> void:
+	if not explore:
+		GameState.goto("StarMap")
+		return
+	var s = GameState.ship
+	var b: Dictionary = cur.b
+	s.survey_tag(b["id"], "habitable" if PE.is_habitable(b) else "hostile")
+	cur._analyse_mode()
+	print("  surveyed %-14s %-28s %s" % [b["name"], String(b.get("world", "")), "HABITABLE" if PE.is_habitable(b) else ""])
+	if b.get("landable", false) and lands < 40 and not b.has("ruin") and float(b["g"]) < 1.6 and randf() < 0.5:
+		lands += 1
+		GameState.ctx = {"site": Vector2(randf_range(0.2, 0.8), randf_range(0.3, 0.7))}
+		GameState.goto("RoverSurface")
+		return
+	GameState.goto("StarMap")
+
 func _rover(cur) -> void:
 	if cur.find_kind != "" and not cur.find_done:
 		cur.tv = cur.find_pos
 		cur._interact()
 		return
+	if not explore:
+		GameState.goto("StarMap")
+		return
+	if rv.get("id", "") != cur.b["id"]:
+		rv = {"id": cur.b["id"], "t": 0.0, "mined": 0}
+		print("  rover on %s (%s, g %.2f, geo %.1f, weather %s)" % [cur.b["name"], cur.b.get("world", ""), float(cur.b["g"]), float(cur.b.get("geo", 0.0)), cur.b.get("weather", "")])
+	rv["t"] = float(rv["t"]) + 0.25
+	if float(rv["t"]) > 45.0:
+		var why := []
+		for c in cur.life.critters:
+			if not c["done"]:
+				why.append("%s at %s (rover %s)" % [c["sp"], str(c["p"]), str(cur.tv)])
+		print("  rover GIVES UP after 45 s: mining %d, unscanned %s" % [cur.mining, ", ".join(why)])
+		GameState.goto("StarMap")
+		return
+	if cur.mining >= 0:
+		return
+	if cur.pulse_cd <= 0.0:
+		cur.pulse_r = 0.0
+		cur.pulse_cd = 1.2
+	if cur.life.artefact_near(cur.tv):
+		cur._interact()
+		return
+	if not cur.life.artefact.is_empty() and cur.life.artefact["revealed"] and not cur.life.artefact["taken"]:
+		cur.tv = cur.tv.move_toward(cur.life.artefact["p"], 30.0)
+		return
+	for c in cur.life.critters:
+		if not c["done"]:
+			if cur.tv.distance_to(c["p"]) > 50.0:
+				cur.tv = cur.tv.move_toward(c["p"], 25.0)
+			return
+	if int(rv["mined"]) < 2:
+		for d in cur.deposits:
+			if d["revealed"]:
+				if cur.tv.distance_to(d["pos"]) > 12.0:
+					cur.tv = cur.tv.move_toward(d["pos"], 30.0)
+				else:
+					rv["mined"] = int(rv["mined"]) + 1
+					cur._interact()
+				return
+	if float(rv["t"]) < 6.0 and not cur.life.artefact.is_empty() and not cur.life.artefact["taken"]:
+		cur.tv = cur.tv.move_toward(cur.life.artefact["p"], 30.0)   # sweep where it might be
+		return
+	if float(rv["t"]) < 8.0:                     # roam and keep pulsing before giving up
+		if not rv.has("goal") or cur.tv.distance_to(rv["goal"]) < 10.0:
+			rv["goal"] = Vector2(randf_range(60, 580), randf_range(50, 250))
+		cur.tv = cur.tv.move_toward(rv["goal"], 30.0)
+		return
+	print("  rover leaves after %.0f s: hull %d, bestiary %d, artefacts %d, cargo %.1f t" % [float(rv["t"]), int(GameState.ship.hull), GameState.story.bestiary.size(), GameState.story.artefacts.size(), GameState.ship.cargo_mass_t()])
 	GameState.goto("StarMap")
 
 
