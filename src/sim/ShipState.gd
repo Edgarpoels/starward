@@ -4,6 +4,7 @@ extends RefCounted
 
 const PE = preload("res://src/sim/PhysicsEconomy.gd")
 const Data = preload("res://src/sim/Data.gd")
+const Gear = preload("res://src/sim/Gear.gd")
 
 const BASE_DRY_T := 30.0
 const BASE_FUEL_CAP_T := 30.0
@@ -36,6 +37,8 @@ var done: Array = []
 var loan: float = 0.0
 var trips: int = 0
 var missiles: int = 0
+var kit: Dictionary = {"medkit": 3}          # boarding consumables: medkit, patch_kit, breach_charge, ...
+var outfit: Array = []            # ship fittings for boarding: blast_doors, armoury
 
 var captain: String = "Captain"
 var star: String = "sol"           # which star system the ship is in
@@ -95,6 +98,7 @@ func _sync(i: int) -> void:
 	c["xp"] = float(c["skills"][c["role"]]["xp"])
 
 func _ensure_skills(c: Dictionary) -> void:
+	Gear.ensure(c)
 	if not c.has("skills"):
 		var sk := {}
 		for r in ROLES:
@@ -517,10 +521,59 @@ func survey_value(id: String, b: Dictionary) -> Dictionary:
 			verdict = "tag wrong ✗"
 	return {"mu": maxf(mu, 0.0), "parts": parts, "verdict": verdict}
 
+# --- Outfitter: crew gear for boarding fights ----------------------------------
+
+## buy an item for one officer; whatever it replaces is sold back at half price
+func buy_gear(i: int, id: String) -> bool:
+	var it: Dictionary = Gear.item(id)
+	if it.is_empty():
+		return false
+	var c: Dictionary = crew[i]
+	Gear.ensure(c)
+	var slot: String = it["slot"]
+	var cost: float = Gear.price(id)
+	if slot == "armour_extra":
+		if c["gear"]["helmet"] or credits < cost:
+			return false
+		credits -= cost
+		c["gear"]["helmet"] = true
+		return true
+	if String(c["gear"][slot]) == id or credits < cost:
+		return false
+	var old: String = c["gear"][slot]
+	credits -= cost
+	if old != "":
+		credits += Gear.price(old) * 0.5
+	c["gear"][slot] = id
+	return true
+
+func buy_kit(id: String) -> bool:
+	var k: Dictionary = Gear.data()["kit"].get(id, {})
+	var cost: float = Gear.price(id)
+	if k.is_empty() or credits < cost:
+		return false
+	credits -= cost
+	kit[id] = int(kit.get(id, 0)) + int(k["count"])
+	return true
+
+func use_kit(id: String) -> bool:
+	if int(kit.get(id, 0)) <= 0:
+		return false
+	kit[id] = int(kit[id]) - 1
+	return true
+
+func buy_outfit(id: String) -> bool:
+	var cost: float = Gear.price(id)
+	if outfit.has(id) or credits < cost or not Gear.data()["ship"].has(id):
+		return false
+	credits -= cost
+	outfit.append(id)
+	return true
+
 # --- Save -------------------------------------------------------------------
 
 const SAVE_KEYS := ["credits", "fuel_t", "hull", "modules", "cargo", "crew", "location",
-		"logged", "active", "done", "loan", "trips", "missiles", "captain", "star", "survey", "materials"]
+		"logged", "active", "done", "loan", "trips", "missiles", "captain", "star", "survey", "materials", "kit", "outfit"]
 
 func to_dict() -> Dictionary:
 	var d := {}

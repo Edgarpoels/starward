@@ -158,6 +158,13 @@ func _deck(cur) -> void:
 					s.train(i)
 		if s.hull < 100.0:
 			s.repair()
+		# boarding gear, like a careful captain: guns and armour once the money allows
+		for i in s.crew.size():
+			for g in [["sidearm", 6000.0], ["armour_1", 8000.0], ["suit_1", 10000.0]]:
+				if s.credits > float(g[1]) and s.buy_gear(i, g[0]):
+					_status("outfitted %s: %s" % [String(s.crew[i]["name"]).split(" ")[0], g[0]])
+		if int(s.kit.get("medkit", 0)) < 3 and s.credits > 5000.0:
+			s.buy_kit("medkit")
 		if s.laser_mw() <= 0.0 and s.credits > 2500.0:
 			for m in ["laser_1"]:
 				if s.install(m):
@@ -238,7 +245,7 @@ func _map(cur) -> void:
 			return
 	var goal: String = ROUTE[leg]
 	if here == goal:
-		if explore and here == "sol" and not did.has("dock%d" % leg):
+		if here == "sol" and (s.hull < 70.0 or (explore and not did.has("dock%d" % leg))):
 			did["dock%d" % leg] = true                # home: sell data, refine, build
 			s.location = "earth"
 			GameState.goto("StarportDeck")
@@ -268,6 +275,15 @@ func _map(cur) -> void:
 	# hop towards the goal inside the region
 	var nxt := _next_hop(ch, here, goal, s.skill("Navigation"))
 	if nxt == "":
+		# towed home or blown off course: pick the route up again from where we are
+		var back: int = leg - 1
+		while back >= 0 and String(ROUTE[back]) != here:
+			back -= 1
+		if back >= 0 and not did.has("rewind%d_%d" % [leg, back]):
+			did["rewind%d_%d" % [leg, back]] = true
+			_status("rerouting: picking the plan up again at %s (leg %d → %d)" % [here, leg, back])
+			leg = back
+			return
 		_status("STOP: no hop from %s to %s (range %.1f, fuel %.1f)" % [here, goal, ch.jump_range(s.skill("Navigation")), s.fuel_t])
 		get_tree().quit()
 		return

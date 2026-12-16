@@ -8,11 +8,11 @@ const Data = preload("res://src/sim/Data.gd")
 const WAVE_START_DAYS := 450.0     # days until the flare wave reaches Sol
 # Support / Core / Stretch: the same game and the same maths, with more or less slack.
 const DIFF := {
-	"support": {"name": "Support", "wave_days": 560.0, "credits": 5000.0, "damage": 0.6, "sell": 1.15, "grip": 0.15, "jet": 4.0, "reward": 1.2,
+	"support": {"name": "Support", "wave_days": 560.0, "credits": 5000.0, "damage": 0.6, "sell": 1.15, "grip": 0.15, "jet": 4.0, "reward": 1.2, "boarder": 0.75, "gear_price": 0.8, "suit_air": 1.0, "foe_gear": 0,
 		"text": "560 days before the wave. More money, gentler damage, grippier TV wheels, higher prices for ore."},
-	"core": {"name": "Core", "wave_days": 450.0, "credits": 3000.0, "damage": 1.0, "sell": 1.0, "grip": 0.0, "jet": 0.0, "reward": 1.0,
+	"core": {"name": "Core", "wave_days": 450.0, "credits": 3000.0, "damage": 1.0, "sell": 1.0, "grip": 0.0, "jet": 0.0, "reward": 1.0, "boarder": 1.0, "gear_price": 1.0, "suit_air": 1.0, "foe_gear": 0,
 		"text": "450 days before the wave. The game as designed."},
-	"stretch": {"name": "Stretch", "wave_days": 380.0, "credits": 2000.0, "damage": 1.35, "sell": 0.9, "grip": 0.0, "jet": 0.0, "reward": 0.8,
+	"stretch": {"name": "Stretch", "wave_days": 380.0, "credits": 2000.0, "damage": 1.35, "sell": 0.9, "grip": 0.0, "jet": 0.0, "reward": 0.8, "boarder": 1.0, "gear_price": 1.0, "suit_air": 0.7, "foe_gear": 1,
 		"text": "380 days. Less money, harder hits, lower prices: every calculation counts."},
 }
 const RACES := ["terran", "krellid", "sylvari", "vaurak", "aethel", "oort", "pyre"]

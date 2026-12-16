@@ -6,6 +6,7 @@ const PE = preload("res://src/sim/PhysicsEconomy.gd")
 const UI = preload("res://src/scenes/ui_kit.gd")
 const CK = preload("res://src/scenes/crew_kit.gd")
 const ART = preload("res://src/render/PixelArtGen.gd")
+const Gear = preload("res://src/sim/Gear.gd")
 
 # Painted deck (Gemini art: art/gemini/port/deck.jpg) shown 304 px tall; doors sit at fixed fractions of it.
 const DECK_H := 304.0
@@ -290,6 +291,69 @@ func _crew() -> void:
 		panel_box.add_child(UI.row([lbl, b]))
 	_text("Each session gives 60 XP, times the race's learning speed. Officers also learn on the job: scans, repairs, talks and jumps. Only the skill of their post (▶) counts on duty.", UI.PALE)
 	panel_box.add_child(UI.row([UI.label("Training curve"), UI.help(func(): TelemetryExplain.show_card("xp"))]))
+	_outfitter(crew_sel)
+
+## The Outfitter: gear for boarding fights, worn by the officer picked above.
+func _outfitter(i: int) -> void:
+	var s = GameState.ship
+	var c: Dictionary = s.crew[i]
+	Gear.ensure(c)
+	var g: Dictionary = c["gear"]
+	_title("Outfitter — %s's gear" % String(c["name"]).split(" ")[0])
+	var st: Dictionary = Gear.stats(g, String(c.get("race", "terran")))
+	_text("Wearing: %s, %s, %s, %s%s.   Armour %.1f (damage ÷ %.1f), air %d s, %s." % [
+		Gear.item(g["hand"]).get("name", "bare hands"), Gear.item(g["gun"]).get("name", "no gun"),
+		Gear.item(g["suit"]).get("name", "no suit"), Gear.item(g["armour"]).get("name", "no armour"),
+		", helmet" if g["helmet"] else "", st["armour"], 1.0 + st["armour"], int(st["air"]),
+		"hull risk %d%% a second" % int(st["hull"] * 100.0) if st["gun"] != "" else "no gun"], UI.PALE)
+	var items: Dictionary = Gear.data()["items"]
+	for slot in ["hand", "gun", "suit", "armour", "armour_extra"]:
+		var row := []
+		for id in items:
+			var it: Dictionary = items[id]
+			if it["slot"] != slot:
+				continue
+			var gid: String = id
+			var have: bool = (bool(g["helmet"]) if slot == "armour_extra" else String(g.get(slot, "")) == gid)
+			var label: String = ("✓ " if have else "") + "%s %s" % [String(it["name"]).replace("Body armour", "Armour").replace("(gel rounds)", ""), TelemetryExplain.mu(Gear.price(gid))]
+			var b := UI.button(label, func():
+				if not s.buy_gear(i, gid):
+					GameState.say("Already wearing it, or not enough MU.")
+				else:
+					GameState.say("%s: %s" % [it["name"], it["text"]])
+				_refresh(), 150)
+			b.add_theme_font_size_override("font_size", 7)
+			b.tooltip_text = String(it["text"])
+			b.disabled = have
+			row.append(b)
+		for k in range(0, row.size(), 3):
+			panel_box.add_child(UI.row(row.slice(k, k + 3)))
+	_text("Inside a ship you must not hole the hull: a gun's hull risk is the chance each second that a miss punches through an outer wall.", UI.PALE)
+	_title("Ship's locker (shared by the crew)")
+	var kit: Dictionary = Gear.data()["kit"]
+	var krow := []
+	for id in kit:
+		var kid: String = id
+		var b := UI.button("%s %s  (have %d)" % [kit[id]["name"], TelemetryExplain.mu(Gear.price(kid)), int(s.kit.get(kid, 0))], func():
+			if not s.buy_kit(kid):
+				GameState.say("Not enough MU.")
+			_refresh(), 150)
+		b.add_theme_font_size_override("font_size", 7)
+		b.tooltip_text = String(kit[id]["text"])
+		krow.append(b)
+	var ship: Dictionary = Gear.data()["ship"]
+	for id in ship:
+		var sid: String = id
+		var b := UI.button(("✓ " if s.outfit.has(sid) else "") + "%s %s" % [ship[id]["name"], TelemetryExplain.mu(Gear.price(sid))], func():
+			if not s.buy_outfit(sid):
+				GameState.say("Already fitted, or not enough MU.")
+			_refresh(), 150)
+		b.add_theme_font_size_override("font_size", 7)
+		b.tooltip_text = String(ship[id]["text"])
+		b.disabled = s.outfit.has(sid)
+		krow.append(b)
+	for k in range(0, krow.size(), 3):
+		panel_box.add_child(UI.row(krow.slice(k, k + 3)))
 
 const YARD_GROUPS := [
 	["deflector", "Deflector shields", "none"], ["laser", "Laser", "none"], ["missile", "Missile rack", "none"],

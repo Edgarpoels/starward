@@ -218,7 +218,9 @@ func _make_deposits() -> void:
 		deposits.append(d)
 	for d in deposits:
 		# ore lies within a short drive of the lander, as the orbital map promised
-		d["pos"] = _dry_spot(lander_pos + (Vector2(d["pos"]) - lander_pos) * 0.7)
+		# (by a shore the liquid is in the way, so the salts lie on the near, dry side)
+		var pull := 0.45 if info["cls"] == "shore" else 0.7
+		d["pos"] = _dry_spot(lander_pos + (Vector2(d["pos"]) - lander_pos) * pull)
 		if info["cls"] == "mountains":
 			d["purity"] = minf(0.98, float(d["purity"]) + 0.1)
 			d["buried"] = false

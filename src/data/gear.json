@@ -1,0 +1,45 @@
+{
+  "_about": "Crew gear for boarding fights (docs/boarding-combat-plan.md sections 4-5). Prices in MU. dmg = health per second of fighting; range in tiles; hull = chance per second of firing that a miss holes an outer wall.",
+  "slots": ["suit", "armour", "gun", "hand"],
+  "items": {
+    "stun_baton":   {"slot": "hand", "name": "Stun baton", "price": 0, "dmg": 8, "range": 1, "hull": 0.0, "stun": 2.0, "text": "Every crew member starts with one. Low damage, stuns for 2 s."},
+    "cutter_knife": {"slot": "hand", "name": "Cutter knife", "price": 150, "dmg": 9, "range": 1, "hull": 0.0, "cuts": true, "text": "Medium damage. Also cuts through sealed doors, slowly."},
+    "riot_shield":  {"slot": "hand", "name": "Riot shield", "price": 900, "dmg": 3, "range": 1, "hull": 0.0, "shield": 0.6, "slow": 0.8, "text": "Cover you carry: 60% less damage from the front, but you walk slower."},
+    "sidearm":      {"slot": "gun", "name": "Sidearm (gel rounds)", "price": 600, "dmg": 10, "range": 4, "hull": 0.01, "recoil": 0.2, "text": "Gel rounds flatten on walls: very low hull risk."},
+    "arc_pistol":   {"slot": "gun", "name": "Arc pistol", "price": 1200, "dmg": 9, "range": 3, "hull": 0.0, "arc": true, "text": "The arc jumps to a second foe. Needs air to carry it: useless in a vented room."},
+    "carbine":      {"slot": "gun", "name": "Flechette carbine", "price": 2200, "dmg": 16, "range": 6, "hull": 0.06, "recoil": 0.5, "text": "Strong, but a miss can hole the hull (medium risk)."},
+    "foam_gun":     {"slot": "gun", "name": "Foam gun", "price": 800, "dmg": 0, "range": 3, "hull": 0.0, "glue": 4.0, "foam": true, "text": "Glues a foe for 4 s and puts out fires."},
+    "breach_shotgun": {"slot": "gun", "name": "Breach shotgun", "price": 3000, "dmg": 24, "range": 2, "hull": 0.15, "recoil": 1.0, "text": "Blows doors open. Very high damage and high hull risk."},
+    "suit_1":   {"slot": "suit", "name": "EVA suit 1", "price": 800, "air": 60, "text": "60 s of air in a vented room."},
+    "suit_2":   {"slot": "suit", "name": "EVA suit 2", "price": 2000, "air": 120, "text": "120 s of air."},
+    "suit_3":   {"slot": "suit", "name": "EVA suit 3", "price": 4500, "air": 300, "mag": true, "text": "300 s of air and magnetic boots: you stay standing when air rushes out."},
+    "armour_1": {"slot": "armour", "name": "Body armour 1", "price": 600, "armour": 0.3, "slow": 0.95, "text": "Armour 0.3: damage ÷ 1.3."},
+    "armour_2": {"slot": "armour", "name": "Body armour 2", "price": 1500, "armour": 0.6, "slow": 0.9, "text": "Armour 0.6: damage ÷ 1.6. Heavier, so slower."},
+    "armour_3": {"slot": "armour", "name": "Body armour 3", "price": 3500, "armour": 1.0, "slow": 0.85, "text": "Armour 1.0: damage halved. Slowest."},
+    "helmet":   {"slot": "armour_extra", "name": "Helmet", "price": 300, "text": "25% less stun, and flash grenades do not blind you."}
+  },
+  "kit": {
+    "medkit":       {"name": "Medkits (×3)", "price": 250, "count": 3, "text": "+40 health in 3 s; used by itself when someone is badly hurt."},
+    "patch_kit":    {"name": "Patch kit", "price": 400, "count": 1, "text": "Seals breaches 50% faster."},
+    "breach_charge": {"name": "Breach charges (×3)", "price": 900, "count": 3, "text": "Boarders blow a hole into the room they board: air rushes out and knocks the foes down."},
+    "door_seal":    {"name": "Door seal kits (×2)", "price": 500, "count": 2, "text": "Weld a door shut for 20 s."},
+    "foam_grenade": {"name": "Foam grenades (×3)", "price": 450, "count": 3, "text": "Put out a fire in one go, and glue boarders."},
+    "flash_grenade": {"name": "Flash grenades (×3)", "price": 450, "count": 3, "text": "Stun everyone in a room for 3 s (yours too, unless helmeted)."}
+  },
+  "ship": {
+    "blast_doors": {"name": "Internal blast doors", "price": 3000, "text": "Doors you can seal from the bridge."},
+    "armoury":     {"name": "Crew armoury", "price": 2500, "text": "Crew re-arm and heal to full between fights."}
+  },
+  "foes": {
+    "_about": "Gear by race (plan section 6). Stretch moves every foe one step up (gun_up).",
+    "sol":     {"gun": "sidearm", "hand": "cutter_knife", "armour": "armour_1", "charges": 1},
+    "terran":  {"gun": "sidearm", "hand": "stun_baton", "armour": "armour_1", "charges": 1},
+    "krellid": {"gun": "", "hand": "cutter_knife", "armour": "armour_2", "claws": 1.4},
+    "aethel":  {"gun": "arc_pistol", "hand": "stun_baton", "armour": "", "flash": 1},
+    "vaurak":  {"gun": "sidearm", "hand": "riot_shield", "armour": "armour_3"},
+    "sylvari": {"gun": "foam_gun", "hand": "stun_baton", "armour": "armour_1"},
+    "oort":    {"gun": "foam_gun", "hand": "stun_baton", "armour": "", "suit": "suit_2"},
+    "pyre":    {"gun": "foam_gun", "hand": "cutter_knife", "armour": "armour_2"},
+    "gun_up":  {"": "sidearm", "sidearm": "carbine", "foam_gun": "sidearm", "arc_pistol": "carbine", "carbine": "carbine"}
+  }
+}

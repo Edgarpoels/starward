@@ -11,6 +11,10 @@ const ShipParts = preload("res://src/render/ShipParts.gd")
 const UI = preload("res://src/scenes/ui_kit.gd")
 const RoomProps = preload("res://src/render/RoomProps.gd")
 const CombatView3D = preload("res://src/render/CombatView3D.gd")
+const Gear = preload("res://src/sim/Gear.gd")
+const STANCES := ["attack", "guard", "grapple"]
+const DEAL := {"attack": 1.3, "guard": 0.6, "grapple": 0.0}
+const TAKE := {"attack": 1.15, "guard": 0.5, "grapple": 0.4}
 
 const ROOMS := ["BRIDGE", "WEAPONS", "SHIELDS", "O2", "ENGINES", "REACTOR"]
 const SYS := ["SHIELDS", "WEAPONS", "ENGINES", "O2"]       # systems that take power
@@ -74,6 +78,9 @@ var offer := false              # surrender offer on screen
 var offered := false
 var ai_t := 0.0
 var boarded := false
+var charge_room := ""            # our breach charge goes off when the party reaches this room
+var foe_charges := 0
+var told := {}                   # teaching hints said once per fight
 var miss_cd := 0.0
 var my_tex: Texture2D
 var their_tex: Texture2D
@@ -144,11 +151,15 @@ func _ready() -> void:
 	for m in s.crew:
 		var rc := String(m.get("race", "terran"))
 		_add_crew(String(m["name"]).split(" ")[0], 0, HOME.get(m["role"], "O2"), ROLE_COL.get(m["role"], UI.LOGO), "human" if rc == "terran" else rc)
+		Gear.ensure(m)
+		_set_gear(crew[crew.size() - 1], (m["gear"] as Dictionary).duplicate())
 	var posts := ["BRIDGE", "WEAPONS", "SHIELDS", "ENGINES", "O2", "REACTOR", "WEAPONS", "SHIELDS"]
 	var race := String(c["race"])
 	for i in mini(int(c["crew"]), 8):
 		_add_crew("%s %d" % [race.capitalize(), i + 1], 1, posts[i], RACE_COL.get(race, UI.DANGER),
 			"human" if race in ["sol", "terran"] else race)
+		_set_gear(crew[crew.size() - 1], Gear.foe_gear(race, int(GameState.story.d("foe_gear")) > 0))
+	foe_charges = int(Gear.foe_extra(race, "charges"))
 	_ai_power()
 	sides[1]["target"] = "WEAPONS"
 	_say("Locked in orbit round each other, %d m apart — neither ship can flee. Click one of their rooms to aim." % int(enc.me["p"].distance_to(enc.them["p"])))
@@ -216,11 +227,56 @@ func _add_crew(nm: String, team: int, rn: String, col: Color, race: String) -> v
 	var hairs := [Color(0.15, 0.1, 0.06), Color(0.55, 0.3, 0.12), Color(0.85, 0.7, 0.35), Color(0.08, 0.08, 0.1), Color(0.6, 0.6, 0.62)]
 	var m := {"skin": skins[(k * 3) % 5], "hair": hairs[(k * 2 + 1) % 5], "style": k % 4, "name": nm, "team": team, "ship": team, "room": rn, "hp": 100.0, "move": 0.0, "fly": 0.0,
 		"path": [], "col": col, "race": race, "act": "", "face": Vector2(1 if team == 0 else -1, 0), "to_ship": team, "to_room": rn}
+	m["stance"] = "attack"
+	m["stun"] = 0.0
+	m["glue"] = 0.0
+	m["down"] = 0.0
+	m["pin"] = 0.0
+	m["hit_t"] = 0.0
+	_set_gear(m, Gear.default_gear())
 	crew.append(m)
 	var tl := _pick_tile(team, rn, crew.size() - 1)
 	m["tile"] = tl
 	m["dest"] = tl
 	m["pos"] = Vector2(tl)
+
+func _set_gear(m: Dictionary, g: Dictionary) -> void:
+	m["gear"] = g
+	m["st"] = Gear.stats(g, String(m["race"]) if m["race"] != "human" else "terran")
+	m["air"] = float(m["st"]["air"]) * float(GameState.story.d("suit_air"))
+
+## a room with a wall onto space (a miss there can hole the hull)
+func _outer(side: int, rn: String) -> bool:
+	for tl in lay[side]["tiles"][rn]:
+		for dv in DIRS:
+			if not lay[side]["walk"].has(tl + dv):
+				return true
+	return false
+
+## no working engines, no spin: the ship floats in zero g
+func _zero_g(side: int) -> bool:
+	return sides[side]["rooms"].has("ENGINES") and int(sides[side]["rooms"]["ENGINES"]["hp"]) <= 0
+
+func _hint(id: String, text: String) -> void:
+	if not told.has(id):
+		told[id] = true
+		_say(text)
+
+## a breach charge (or a stray shot) blows a hole: air rushes out and knocks people down
+func _blow(side: int, rn: String, why: String) -> void:
+	var r: Dictionary = sides[side]["rooms"][rn]
+	r["breach"] = true
+	var tl: Array = lay[side]["tiles"][rn]
+	r["hole"] = tl[rng.randi() % tl.size()]
+	booms.append({"p": _px(side, Vector2(r["hole"])), "life": 0.6})
+	var down := 0
+	for o in crew:
+		if o["hp"] > 0.0 and int(o["ship"]) == side and o["room"] == rn and float(o["move"]) <= 0.0 and not o["st"]["mag"]:
+			o["down"] = 2.0
+			down += 1
+	var kn: float = Gear.vent_force_kn(101.0 * float(r["o2"]) / 100.0, 0.5)
+	_say("%s Air rushes out of %s: %.0f kPa × 0.5 m² = %.0f kN.%s" % [why, rn, 101.0 * float(r["o2"]) / 100.0, kn,
+		" %d knocked down." % down if down > 0 else ""])
 
 # --- deck plans ---------------------------------------------------------------
 
@@ -390,6 +446,7 @@ func _build_keys() -> void:
 			UI.help(func(): TelemetryExplain.show_card("power", {"bars": MY_BARS, "mw_per_bar": MW_PER_BAR})),
 			UI.help(func(): TelemetryExplain.show_card("fire", {})),
 			UI.help(func(): TelemetryExplain.show_card("boarding", {})),
+			UI.help(_gear_card),
 			UI.help(func(): TelemetryExplain.show_card("orbit_lock", {"m1": _mass(0), "m2": _mass(1), "d": _gap()})),
 		])
 	keys_box.position = Vector2(8, 293)
@@ -404,7 +461,7 @@ func _build_keys() -> void:
 		n += 1
 		var idx := i
 		var where := " ✈" if float(m["fly"]) > 0.0 else (" ⚔" if int(m["ship"]) == 1 else "")
-		var b := _key("%d %s %d%s" % [n, m["name"], int(maxf(m["hp"], 0.0)), where], sel == i, func(): _select(idx), 54, m["hp"] > 0.0 and not fin)
+		var b := _key("%d %s %d%s %s" % [n, m["name"], int(maxf(m["hp"], 0.0)), where, String(m["stance"]).substr(0, 1).to_upper()], sel == i, func(): _select(idx), 54, m["hp"] > 0.0 and not fin)
 		b.add_theme_font_size_override("font_size", 7)
 		crew_box.add_child(b)
 	crew_box.position = Vector2(4, 44)
@@ -436,6 +493,36 @@ func _select(i: int) -> void:
 	sel = -1 if sel == i else i
 	_build_keys()
 
+## stance: attack (more damage, less guard) / guard (block) / grapple (pin a foe)
+func _cycle_stance(i: int) -> void:
+	var m: Dictionary = crew[i]
+	m["stance"] = STANCES[(STANCES.find(m["stance"]) + 1) % STANCES.size()]
+	_say("%s: %s." % [m["name"], {"attack": "ATTACK — hits harder, guards less", "guard": "GUARD — blocks half, pushes forward slowly",
+		"grapple": "GRAPPLE — pins one foe so they cannot reach a console"}[m["stance"]]])
+	_build_keys()
+
+## flash grenade into the selected crew member's room: everyone there is stunned, unless helmeted
+func _flash() -> void:
+	if sel < 0 or done != "" or not GameState.ship.use_kit("flash_grenade"):
+		_say("Pick a crew member first, and carry flash grenades (Outfitter).")
+		return
+	var m: Dictionary = crew[sel]
+	var n := 0
+	for o in crew:
+		if o["hp"] > 0.0 and o["ship"] == m["ship"] and o["room"] == m["room"] and float(o["move"]) <= 0.0 and not o["st"]["helmet"]:
+			o["stun"] = 3.0
+			n += 1
+	_say("FLASH! %d stunned in %s for 3 s (helmets protect)." % [n, m["room"]])
+
+func _gear_card() -> void:
+	TelemetryExplain.show_custom("Boarding physics", "F = Δp × A      m₁v₁ = m₂v₂      damage = weapon × strength ÷ (1 + armour)", [
+		"A hole in the hull: air at 101 kPa pushes through a 0.5 m² hole with 101 000 × 0.5 = 50 500 N, about the weight of a large car. People are knocked off their feet unless their boots are magnetic.",
+		"In zero g (engines out, no spin) every blow pushes BOTH fighters apart. Momentum is shared: a 30 kg·m/s punch moves a 45 kg Aethel at 0.67 m/s but a 140 kg Vaurak at only 0.21 m/s.",
+		"Armour divides damage: armour 0.6 means damage ÷ 1.6. A riot shield stops 60% from the front.",
+		"Guns inside a ship can hole the hull. The hull risk is the chance per second that a miss punches through an outer wall.",
+		"Keys: G changes the picked crew member's stance (Attack / Guard / Grapple). F throws a flash grenade into their room.",
+	])
+
 func _toggle_pause() -> void:
 	paused = not paused
 	_build_keys()
@@ -447,6 +534,10 @@ func _input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 		elif event.keycode == KEY_V:
 			toggle_view()
+		elif event.keycode == KEY_G and sel >= 0:
+			_cycle_stance(sel)
+		elif event.keycode == KEY_F:
+			_flash()
 		elif event.keycode == KEY_Z:
 			if zoom_to > 1.01:
 				set_zoom(1.0, VIEW.get_center())
@@ -555,6 +646,9 @@ func _board() -> void:
 				sent.append(i)
 	for i in sent:
 		_move(i, 1, tgt)
+	if not sent.is_empty() and GameState.ship.use_kit("breach_charge"):
+		charge_room = tgt
+		_say("They carry a breach charge for the %s wall." % tgt)
 	sel = -1
 	_say("Boarding party (%d) crossing to their %s!" % [sent.size(), tgt])
 	_build_keys()
@@ -840,37 +934,59 @@ func _crew_step(delta: float) -> void:
 					m["path"] = []
 					m["move"] = 0.0
 					booms.append({"p": _crew_pos(i), "life": 0.3})
+					if m["team"] == 0 and int(m["ship"]) == 1 and charge_room == m["room"]:
+						charge_room = ""
+						_blow(1, m["room"], "Breach charge!")
+					elif m["team"] == 1 and int(m["ship"]) == 0 and foe_charges > 0:
+						foe_charges -= 1
+						_blow(0, m["room"], "They blew a breach charge!")
 			else:
 				_walk(m, delta)
 			continue
 		var r: Dictionary = sides[m["ship"]]["rooms"][m["room"]]
+		# stunned, glued, knocked down or pinned: no fighting, no work
+		var held := 0.0
+		for k in ["stun", "glue", "down", "pin"]:
+			m[k] = maxf(0.0, float(m[k]) - delta)
+			held = maxf(held, float(m[k]))
+		m["hit_t"] = maxf(0.0, float(m["hit_t"]) - delta)
+		# medkits: used by themselves when one of ours is badly hurt
+		if m["team"] == 0 and float(m["hp"]) < 35.0 and GameState.ship.use_kit("medkit"):
+			m["hp"] = float(m["hp"]) + 40.0
+			_say("%s uses a medkit (+40)." % m["name"])
 		# enemies in the same room fight
 		var foes := []
 		for o in crew:
 			if o["team"] != m["team"] and o["hp"] > 0.0 and o["ship"] == m["ship"] and o["room"] == m["room"] and float(o["move"]) <= 0.0:
 				foes.append(o)
-		if not foes.is_empty():
+		if held > 0.0:
+			m["act"] = "held"
+		elif not foes.is_empty():
 			var f: Dictionary = foes[0]
-			m["act"] = "fight"
-			m["face"] = (Vector2(f["pos"]) - Vector2(m["pos"])).normalized() if Vector2(f["pos"]) != Vector2(m["pos"]) else m["face"]
-			f["hp"] = float(f["hp"]) - 9.0 * delta
-			if f["hp"] <= 0.0:
-				_say("%s is down%s." % [f["name"], " (hurt, will recover)" if f["team"] == 0 else ""])
-				booms.append({"p": _px(f["ship"], f["pos"]), "life": 0.4})
+			for o in foes:
+				if Vector2(o["pos"]).distance_to(Vector2(m["pos"])) < Vector2(f["pos"]).distance_to(Vector2(m["pos"])):
+					f = o
+			_fight(m, f, foes, r, delta)
 		elif m["ship"] == m["team"]:
 			# on your own ship: put out fires, then mend the room, else work the console
 			var cd: Vector2i = lay[m["ship"]]["cdir"][m["room"]]
+			if float(r["fire"]) > 0.4 and m["team"] == 0 and GameState.ship.use_kit("foam_grenade"):
+				r["fire"] = 0.0
+				_say("%s throws a foam grenade: the fire in %s is out." % [m["name"], m["room"]])
 			if float(r["fire"]) > 0.0:
 				m["act"] = "fire"
 				r["fire"] = maxf(0.0, float(r["fire"]) - 0.22 * delta)
 			elif r["breach"] or int(r["hp"]) < ROOM_HP:
 				m["act"] = "fix"
 				m["face"] = Vector2(cd)
-				r["fix"] = float(r["fix"]) + delta / 4.0
+				var patch := 1.5 if r["breach"] and m["team"] == 0 and int(GameState.ship.kit.get("patch_kit", 0)) > 0 else 1.0
+				r["fix"] = float(r["fix"]) + delta / 4.0 * patch
 				if float(r["fix"]) >= 1.0:
 					r["fix"] = 0.0
 					if r["breach"]:
 						r["breach"] = false
+						if patch > 1.0:
+							GameState.ship.use_kit("patch_kit")
 					else:
 						r["hp"] = int(r["hp"]) + 1
 			elif m["room"] == "MEDBAY" and int(r["hp"]) > 0 and float(m["hp"]) < 100.0:
@@ -883,10 +999,71 @@ func _crew_step(delta: float) -> void:
 			m["act"] = "sabotage"                   # boarders smash what they can reach
 		if float(r["fire"]) > 0.0:
 			m["hp"] = float(m["hp"]) - 4.0 * float(r["fire"]) * delta
-		if float(r["o2"]) < 15.0:
+		if float(r["o2"]) < 15.0 and float(m["air"]) > 0.0:
+			m["air"] = float(m["air"]) - delta              # the suit's own air
+			_hint("suit", "%s's suit is feeding them air (%d s left)." % [m["name"], int(m["air"])])
+		elif float(r["o2"]) < 15.0 and m["race"] != "aethel":
 			m["hp"] = float(m["hp"]) - 7.0 * delta
 			if m["hp"] <= 0.0:
 				_say("%s ran out of air%s." % [m["name"], " (rescued later)" if m["team"] == 0 else ""])
+
+## one second of close fighting between m and the foe f (scaled by delta)
+func _fight(m: Dictionary, f: Dictionary, foes: Array, r: Dictionary, delta: float) -> void:
+	var st: Dictionary = m["st"]
+	var fst: Dictionary = f["st"]
+	m["act"] = "fight"
+	var d := Vector2(f["pos"]) - Vector2(m["pos"])
+	if d.length() > 0.01:
+		m["face"] = d.normalized()
+	var dist := d.length()
+	var vacuum := float(r["o2"]) < 15.0
+	var use_gun: bool = st["gun"] != "" and dist <= float(st["range"]) and (dist > 1.2 or float(st["gun_dmg"]) > float(st["melee"]) * float(st["strength"]))
+	if m["stance"] == "grapple":
+		f["pin"] = maxf(float(f["pin"]), 0.3)        # pinned: cannot reach a console or hit back hard
+		m["act"] = "grapple"
+		return
+	var dmg: float = Gear.dps(st, fst, use_gun, vacuum) * DEAL[m["stance"]] * TAKE[f["stance"]]
+	if m["team"] == 1:
+		dmg *= float(GameState.story.d("boarder"))
+		dmg *= maxf(1.0, Gear.foe_extra(String(c["race"]), "claws")) if not use_gun else 1.0
+	if float(fst["shield"]) > 0.0 and f["stance"] != "grapple":
+		dmg *= 1.0 - float(fst["shield"])
+	f["hp"] = float(f["hp"]) - dmg * delta
+	if use_gun and bool(st["arc"]) and not vacuum and foes.size() > 1:
+		var g2: Dictionary = foes[1] if foes[0] == f else foes[0]
+		g2["hp"] = float(g2["hp"]) - dmg * 0.5 * delta   # the arc jumps to a second foe
+	if use_gun and bool(st["arc"]) and vacuum:
+		_hint("arc", "%s's arc pistol fizzles: with no air there is nothing to carry the spark." % m["name"])
+	if use_gun and float(st["glue"]) > 0.0 and rng.randf() < 0.35 * delta:
+		f["glue"] = float(st["glue"])
+		r["fire"] = 0.0
+		_hint("foam", "Foam! %s is glued to the floor for %d s (and the foam smothers fire)." % [f["name"], int(st["glue"])])
+	if not use_gun and float(st["stun"]) > 0.0 and rng.randf() < 0.25 * delta:
+		f["stun"] = float(st["stun"]) * (0.75 if fst["helmet"] else 1.0)
+	# a miss can hole the hull
+	if use_gun and float(st["hull"]) > 0.0 and _outer(int(m["ship"]), m["room"]) and not r["breach"] and rng.randf() < float(st["hull"]) * delta:
+		_blow(int(m["ship"]), m["room"], "A stray %s round holed the hull!" % Gear.item(st["gun"]).get("name", "gun"))
+	# zero g: every blow pushes both apart, equal and opposite momentum
+	if _zero_g(int(m["ship"])) and float(m["hit_t"]) <= 0.0 and dmg > 0.0:
+		m["hit_t"] = 1.0
+		var p: float = (30.0 + 40.0 * float(st["recoil"])) if use_gun else 30.0     # kg·m/s in one blow
+		var v: Array = Gear.push(p, float(st["mass"]), float(fst["mass"]))
+		var dir := d.normalized() if d.length() > 0.01 else Vector2.RIGHT
+		f["pos"] = _clamp_room(int(f["ship"]), f["room"], Vector2(f["pos"]) + dir * float(v[1]) * 0.6)
+		m["pos"] = _clamp_room(int(m["ship"]), m["room"], Vector2(m["pos"]) - dir * float(v[0]) * 0.6)
+		_hint("zerog", "Zero g (their engines are out): each blow pushes both apart. p = 30 kg·m/s → %s %.2f m/s, %s %.2f m/s. Heavier moves less." % [m["name"], v[0], f["name"], v[1]])
+	if f["hp"] <= 0.0:
+		_say("%s is down%s." % [f["name"], " (hurt, will recover)" if f["team"] == 0 else ""])
+		booms.append({"p": _px(f["ship"], f["pos"]), "life": 0.4})
+
+func _clamp_room(side: int, rn: String, p: Vector2) -> Vector2:
+	var tl: Array = lay[side]["tiles"][rn]
+	var lo := Vector2(tl[0])
+	var hi := Vector2(tl[0])
+	for t2 in tl:
+		lo = Vector2(minf(lo.x, t2.x), minf(lo.y, t2.y))
+		hi = Vector2(maxf(hi.x, t2.x), maxf(hi.y, t2.y))
+	return p.clamp(lo, hi)
 
 func _shoot(side: int, rn: String, mj: float, missile: bool) -> void:
 	var o := 1 - side

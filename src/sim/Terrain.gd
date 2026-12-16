@@ -89,7 +89,7 @@ static func classify(b: Dictionary, site: Vector2) -> Dictionary:
 			out.merge({"name": "%s sea" % String(l["name"]).capitalize(), "rough": 0.0, "amp": 0.0, "ore": 0.0,
 				"text": "Open %s. The lander cannot set down here." % l["name"]})
 		"shore":
-			out.merge({"name": "Shoreline", "rough": 0.6, "amp": 5.0, "ore": 1.0,
+			out.merge({"name": "Shoreline", "rough": 0.6, "amp": 5.0, "ore": 1.2,
 				"text": "Flat ground by the %s.%s Salts are left where liquid dried." % [l["name"],
 					" The rover can pump it as fuel." if String(l["fuel"]) != "" else " Keep the rover out of it!"]})
 		"mountains":
