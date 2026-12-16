@@ -1,0 +1,278 @@
+extends Control
+## The two ships of a close-combat fight in real 3D: yours in the big window,
+## theirs in the target frame. Each has its own camera; both share one angle,
+## from straight down through 3/4 and isometric to side-on and from below.
+## Drag with the right mouse button to swing round, or press V for the next view.
+## CloseCombat still runs the fight in its 2D "logic" pixels; this class converts.
+
+const Ship3D = preload("res://src/render/Ship3D.gd")
+
+const VIEWS := [
+	{"name": "TOP", "pitch": -89.0, "yaw": 0.0},
+	{"name": "3/4", "pitch": -58.0, "yaw": 0.0},
+	{"name": "ISO", "pitch": -35.3, "yaw": 45.0},
+	{"name": "SIDE", "pitch": -8.0, "yaw": 0.0},
+	{"name": "BELOW", "pitch": 50.0, "yaw": 20.0},
+	{"name": "OUTSIDE", "pitch": -40.0, "yaw": 30.0},
+]
+const SS := 2                     # render at twice the 640×360 screen for crisp pixels
+
+var cc                            # the CloseCombat scene
+var rects: Array = []             # screen rect of each ship window
+var vps: Array = []
+var cams: Array = []
+var ships: Array = []
+var shows: Array = []
+var view_i := 1
+var pitch := -58.0
+var yaw := 0.0
+var pitch_to := -58.0
+var yaw_to := 0.0
+var zoom := 1.0
+var dragging := false
+var drag_moved := 0.0
+var crew_spr := {}                # crew index -> Sprite3D
+var crew_ring := {}
+var t := 0.0
+
+func setup(combat, my_rect: Rect2, their_rect: Rect2) -> void:
+	cc = combat
+	rects = [my_rect, their_rect]
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	set_anchors_preset(Control.PRESET_FULL_RECT)
+	for side in 2:
+		var vp := SubViewport.new()
+		vp.size = Vector2i(rects[side].size * SS)
+		vp.own_world_3d = true
+		vp.transparent_bg = false
+		vp.msaa_3d = Viewport.MSAA_4X
+		vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+		add_child(vp)
+		var env := WorldEnvironment.new()
+		var e := Environment.new()
+		e.background_mode = Environment.BG_COLOR
+		e.background_color = Color(0.015, 0.02, 0.035)
+		e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+		e.ambient_light_color = Color(0.55, 0.6, 0.7)
+		e.ambient_light_energy = 0.55
+		e.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+		e.glow_enabled = true
+		e.glow_intensity = 0.6
+		e.glow_bloom = 0.1
+		env.environment = e
+		vp.add_child(env)
+		var sun := DirectionalLight3D.new()
+		sun.rotation_degrees = Vector3(-55, 35, 0)
+		sun.light_energy = 0.9
+		sun.shadow_enabled = true
+		vp.add_child(sun)
+		var ship: Node3D = Ship3D.new()
+		vp.add_child(ship)
+		ship.build(cc.lay[side], _deck_key(side), side)
+		ships.append(ship)
+		var cam := Camera3D.new()
+		cam.fov = 32.0
+		cam.far = 400.0
+		vp.add_child(cam)
+		cams.append(cam)
+		vps.append(vp)
+		var show := TextureRect.new()
+		show.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		show.stretch_mode = TextureRect.STRETCH_SCALE
+		show.texture = vp.get_texture()
+		show.position = rects[side].position
+		show.size = rects[side].size
+		show.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		show.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+		add_child(show)
+		shows.append(show)
+	_make_crew()
+	set_view(view_i)
+
+func _deck_key(side: int) -> String:
+	if side == 0:
+		return "S"
+	return String(cc.RACE_DECK.get(String(cc.c["race"]), "A"))
+
+func set_view(i: int) -> void:
+	view_i = posmod(i, VIEWS.size())
+	pitch_to = float(VIEWS[view_i]["pitch"])
+	yaw_to = float(VIEWS[view_i]["yaw"])
+	for s in ships:
+		s.show_roof(VIEWS[view_i]["name"] == "OUTSIDE")
+
+func view_name() -> String:
+	return String(VIEWS[view_i]["name"])
+
+func next_view() -> void:
+	set_view(view_i + 1)
+
+func orbit(rel: Vector2) -> void:
+	yaw_to -= rel.x * 0.4
+	pitch_to = clampf(pitch_to - rel.y * 0.4, -89.0, 70.0)
+
+func _place_cams(delta: float) -> void:
+	var k := 1.0 - exp(-delta * 6.0)
+	pitch = lerpf(pitch, pitch_to, k)
+	yaw = lerpf(yaw, yaw_to, k)
+	for side in 2:
+		var ship: Node3D = ships[side]
+		var cam: Camera3D = cams[side]
+		var c: Vector3 = ship.centre()
+		var span: float = maxf(float(cc.lay[side]["W"]) * Ship3D.TILE + 8.0, float(cc.lay[side]["H"]) * Ship3D.TILE * rects[side].size.x / rects[side].size.y)
+		var dist: float = span * 0.5 / tan(deg_to_rad(cam.fov * 0.5)) / (rects[side].size.x / rects[side].size.y) * 1.05 / zoom
+		var yw := yaw if side == 0 else -yaw
+		var dir := Vector3(cos(deg_to_rad(pitch)) * sin(deg_to_rad(yw)), -sin(deg_to_rad(pitch)), cos(deg_to_rad(pitch)) * cos(deg_to_rad(yw)))
+		cam.position = c + dir * dist
+		var up := Vector3.UP if absf(pitch) < 88.5 else Vector3(0, 0, -1)
+		cam.look_at(c, up)
+
+# --- crew: the old 4-direction sheets for now, one Sprite3D per person ---------------
+func _make_crew() -> void:
+	for i in cc.crew.size():
+		var m: Dictionary = cc.crew[i]
+		var tex := _crew_tex(m)
+		var sp := Sprite3D.new()
+		sp.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
+		sp.texture = tex
+		sp.hframes = 8
+		sp.vframes = 4
+		sp.pixel_size = 2.3 / float(tex.get_height() / 4)
+		sp.offset = Vector2(0, float(tex.get_height() / 4) * 0.5 * 0.86)
+		sp.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
+		sp.shaded = false
+		sp.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+		crew_spr[i] = sp
+		var ring := MeshInstance3D.new()
+		var tm := TorusMesh.new()
+		tm.inner_radius = 0.45
+		tm.outer_radius = 0.55
+		var rm := StandardMaterial3D.new()
+		rm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		rm.albedo_color = Color(0.88, 0.7, 0.24)
+		tm.material = rm
+		ring.mesh = tm
+		ring.visible = false
+		crew_ring[i] = ring
+
+func _crew_tex(m: Dictionary) -> Texture2D:
+	# paint the layers (uniform, skin, kit, hair) into one sheet in the person's colours
+	if not cc.spr.has("uniform"):
+		var img := Image.create(64, 64, false, Image.FORMAT_RGBA8)
+		img.fill(Color(m["col"]))
+		return ImageTexture.create_from_image(img)
+	var base: Image = (cc.spr["uniform"] as Texture2D).get_image()
+	base.convert(Image.FORMAT_RGBA8)
+	var out := Image.create(base.get_width(), base.get_height(), false, Image.FORMAT_RGBA8)
+	var race: String = m["race"]
+	var skin: Color = cc.RACE_SKIN.get(race, m["skin"])
+	var style := int(m["style"])
+	var hair: Color = m["hair"]
+	if race == "sylvari":
+		style = 0
+		hair = Color(0.3, 0.6, 0.2)
+	elif race in ["vaurak", "aethel"]:
+		style = 2
+	var layers := [["uniform", Color(m["col"])], ["skin", skin], ["fixed", Color.WHITE]]
+	if style != 2 and cc.spr.has("hair%d" % style):
+		layers.append(["hair%d" % style, hair])
+	for ly in layers:
+		var li: Image = (cc.spr[ly[0]] as Texture2D).get_image()
+		li.convert(Image.FORMAT_RGBA8)
+		var col: Color = ly[1]
+		for y in li.get_height():
+			for x in li.get_width():
+				var p := li.get_pixel(x, y)
+				if p.a > 0.01:
+					var q := Color(p.r * col.r, p.g * col.g, p.b * col.b, p.a)
+					out.set_pixel(x, y, out.get_pixel(x, y).blend(q))
+	return ImageTexture.create_from_image(out)
+
+func _update_crew(delta: float) -> void:
+	for i in cc.crew.size():
+		var m: Dictionary = cc.crew[i]
+		var sp: Sprite3D = crew_spr[i]
+		var ring: MeshInstance3D = crew_ring[i]
+		var side: int = m["to_ship"] if float(m["fly"]) > 0.0 else m["ship"]
+		var vp: SubViewport = vps[side]
+		if sp.get_parent() != vp:
+			if sp.get_parent():
+				sp.get_parent().remove_child(sp)
+				ring.get_parent().remove_child(ring)
+			vp.add_child(sp)
+			vp.add_child(ring)
+		sp.visible = m["hp"] > 0.0
+		var tp: Vector2 = Vector2(m["pos"]) if float(m["fly"]) <= 0.0 else Vector2(m["dest"])
+		var p: Vector3 = ships[side].tile3(tp)
+		if float(m["fly"]) > 0.0:                   # beaming across: rise out of the floor
+			p.y = -2.0 * clampf(float(m["fly"]) / 2.0, 0.0, 1.0)
+		sp.position = p
+		ring.position = p + Vector3(0, 0.03, 0)
+		ring.visible = sp.visible and i == cc.sel
+		# which way they face, as seen from this camera, picks the sheet row
+		var fw: Vector2 = m.get("face", Vector2(1, 0))
+		var path: Array = m.get("path", [])
+		var walking := not path.is_empty()
+		if walking:
+			fw = (Vector2(path[0]) - tp).normalized()
+			if fw.length() > 0.1:
+				m["face"] = fw
+		var cam: Camera3D = cams[side]
+		var f3 := Vector3(fw.x, 0, fw.y)
+		var right := cam.global_transform.basis.x
+		var fwd := -cam.global_transform.basis.z
+		fwd.y = 0.0
+		var sx := f3.dot(right)
+		var sz := f3.dot(fwd.normalized())
+		var row := 0
+		if absf(sx) > absf(sz):
+			row = 1 if sx > 0.0 else 3
+		else:
+			row = 2 if sz > 0.0 else 0
+		var fr := int(fposmod(t * 10.0 + i, 8.0)) if walking else 0
+		sp.frame = row * 8 + fr
+
+# --- the fight's 2D logic pixels <-> screen ----------------------------------------
+func logic_to_screen(side: int, p: Vector2) -> Vector2:
+	var L: Dictionary = cc.lay[side]
+	var tp := (p - Vector2(L["o"])) / float(L["T"]) - Vector2(0.5, 0.5)
+	return world_to_screen(side, ships[side].tile3(tp))
+
+func world_to_screen(side: int, w: Vector3) -> Vector2:
+	var cam: Camera3D = cams[side]
+	var sp := cam.unproject_position(w) / float(SS)
+	return rects[side].position + sp
+
+func screen_side(p: Vector2) -> int:
+	for side in [1, 0]:
+		if rects[side].has_point(p):
+			return side
+	return -1
+
+func screen_to_logic(p: Vector2) -> Vector2:
+	var side := screen_side(p)
+	if side < 0:
+		return Vector2(-9999, -9999)
+	var cam: Camera3D = cams[side]
+	var lp: Vector2 = (p - rects[side].position) * float(SS)
+	var o := cam.project_ray_origin(lp)
+	var d := cam.project_ray_normal(lp)
+	if absf(d.y) < 0.0001:
+		return Vector2(-9999, -9999)
+	var k := -o.y / d.y
+	var hit := o + d * k
+	var L: Dictionary = cc.lay[side]
+	return Vector2(L["o"]) + Vector2(hit.x, hit.z) / Ship3D.TILE * float(L["T"])
+
+func refresh(delta: float) -> void:
+	t += delta
+	_place_cams(delta)
+	for side in 2:
+		var ship = ships[side]
+		for rn in cc.sides[side]["rooms"]:
+			var r: Dictionary = cc.sides[side]["rooms"][rn]
+			var lit: bool = not (rn in cc.SYS and cc._eff(side, rn) <= 0)
+			ship.show_room(rn, int(r["hp"]), cc.ROOM_HP, float(r["fire"]), bool(r["breach"]), bool(r["vent"]), float(r["o2"]), r["hole"], lit)
+		for dr in cc.lay[side]["doors"]:
+			ship.set_door(dr[0], dr[1], cc._door_open(side, dr[0], dr[1]), delta)
+	_update_crew(delta)

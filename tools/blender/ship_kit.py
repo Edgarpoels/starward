@@ -602,12 +602,159 @@ def hull(key, d):
     cyl(roof, "dark", 0.05, 1.5, T(W * TILE * 0.4, -(H * TILE * 0.5), WALL_H + 0.8), 8)
     return tub, roof
 
+
+def saucer_hull(d):
+    """Our ship, from the Gemini paintings: a white saucer with green and gold rings,
+    a dome on top, two cargo arms at the front with the bay between them, the cockpit
+    pod out on a boom at front-left, engine pods on pylons at the back, a blue glow
+    round the rear rim. The deck plan sits sunk into the saucer (the cutaway)."""
+    W, H = d["W"], d["H"]
+    cells = deck_cells(d)
+    cx, cy = W * TILE * 0.5, -H * TILE * 0.5
+    RX, RY = W * TILE * 0.5 + 4.0, H * TILE * 0.5 + 6.0
+    tub = Item("hull_S")
+    roof = Item("roof_S")
+    white = mat("hull_S", srgb("e4e6e3"), 0.25, 0.5)
+    green = mat("stripe_S", srgb("2a6a4c"), 0.15, 0.55)
+    goldm = M_("gold")
+    def inside(x, y, rx=RX, ry=RY):
+        return ((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2 <= 1.0
+    def on_deck(x, y, grow=0.12):
+        tx, ty = (x) / TILE, (-y) / TILE
+        for (ax, ay) in cells:
+            if ax - grow / TILE <= tx <= ax + 1 + grow / TILE and ay - grow / TILE <= ty <= ay + 1 + grow / TILE:
+                return True
+        return False
+    def band(x, y):
+        r = math.sqrt(((x - cx) / RX) ** 2 + ((y - cy) / RY) ** 2)
+        if 0.80 < r < 0.815 or 0.935 < r < 0.95:
+            return goldm
+        if 0.815 <= r <= 0.935:
+            return green
+        return white
+    # the saucer's top deck in smooth rings: for each direction from the centre, plates
+    # run from just past the last room out to the rim, cut at the green and gold bands
+    SEGP = 180
+    def r_in(a):
+        last = 0.0
+        for k in range(1, 400):
+            tt = k / 400.0
+            if on_deck(cx + RX * tt * math.cos(a), cy + RY * tt * math.sin(a), 0.2):
+                last = tt
+        return last + 0.004
+    rins = [r_in(2 * math.pi * (k + 0.5) / SEGP) for k in range(SEGP)]
+    stops = [0.80, 0.815, 0.935, 0.95, 1.0]
+    for k in range(SEGP):
+        a0, a1 = 2 * math.pi * k / SEGP, 2 * math.pi * (k + 1) / SEGP
+        lo = rins[k]
+        for st in stops:
+            if st <= lo:
+                continue
+            hi = st
+            pb = bmesh.new()
+            vs = [pb.verts.new((cx + RX * r * math.cos(a), cy + RY * r * math.sin(a), WALL_H)) for (r, a) in ((lo, a0), (hi, a0), (hi, a1), (lo, a1))]
+            pb.faces.new(vs)
+            mid = (lo + hi) * 0.5
+            tub.add(pb, goldm if (0.80 <= mid < 0.815 or 0.935 <= mid < 0.95) else (green if 0.815 <= mid < 0.935 else white), Matrix.Identity(4))
+            lo = hi
+    # notches between rooms that the rings do not reach: small white plates
+    G = 0.5
+    nx, ny = int((2 * RX) / G) + 2, int((2 * RY) / G) + 2
+    for i in range(nx):
+        for j in range(ny):
+            x = cx - RX + (i + 0.5) * G
+            y = cy - RY + (j + 0.5) * G
+            if not inside(x, y) or on_deck(x, y):
+                continue
+            ang = math.atan2((y - cy) / RY, (x - cx) / RX) % (2 * math.pi)
+            rr = math.sqrt(((x - cx) / RX) ** 2 + ((y - cy) / RY) ** 2)
+            if rr > rins[int(ang / (2 * math.pi) * SEGP) % SEGP] - 0.02:
+                continue
+            pb = bmesh.new()
+            vs = [pb.verts.new((x - G / 2, y - G / 2, WALL_H)), pb.verts.new((x + G / 2, y - G / 2, WALL_H)),
+                  pb.verts.new((x + G / 2, y + G / 2, WALL_H)), pb.verts.new((x - G / 2, y + G / 2, WALL_H))]
+            pb.faces.new(vs)
+            tub.add(pb, white, Matrix.Identity(4))
+    # the rim: a rounded edge down to the belly, a lit window strip, blue glow at the back
+    SEG = 96
+    prof = [(1.0, WALL_H), (1.012, WALL_H - 0.25), (1.02, WALL_H - 0.7), (1.02, -0.6), (1.0, -1.0), (0.93, -1.5), (0.7, -2.0), (0.0, -2.3)]
+    pb = bmesh.new()
+    rings = []
+    for (k, z) in prof:
+        rings.append([pb.verts.new((cx + RX * k * math.cos(2 * math.pi * a / SEG), cy + RY * k * math.sin(2 * math.pi * a / SEG), z)) for a in range(SEG)])
+    for r in range(len(rings) - 1):
+        for a in range(SEG):
+            pb.faces.new((rings[r][a], rings[r][(a + 1) % SEG], rings[r + 1][(a + 1) % SEG], rings[r + 1][a]))
+    bmesh.ops.recalc_face_normals(pb, faces=pb.faces)
+    tub.add(pb, white, Matrix.Identity(4), True)
+    for a in range(SEG):                        # windows all round, glow on the back arc
+        ang = 2 * math.pi * (a + 0.5) / SEG
+        x = cx + RX * 1.021 * math.cos(ang)
+        y = cy + RY * 1.021 * math.sin(ang)
+        rot = math.degrees(math.atan2(RX * math.sin(ang), RY * math.cos(ang)))
+        if math.cos(ang) < -0.55:
+            box(tub, "glow_blue", 0.06, 2 * math.pi * RX / SEG * 0.9, 0.7, T(x, y, 0.1, rz=rot), 0.0)
+        elif a % 2 == 0:
+            for z in (0.45, -0.25):
+                box(tub, "scr_amber", 0.05, 0.35, 0.2, T(x, y, z, rz=rot), 0.0)
+    # cargo arms reaching forward either side of the loading bay
+    bay = d["rooms"].get("BAY", [12, 3, 4, 4])
+    for yy in (bay[1] - 0.5, bay[1] + bay[3] + 0.5):
+        y = -yy * TILE
+        x0 = cx + RX * math.sqrt(max(0.0, 1.0 - ((y - cy) / RY) ** 2)) - 1.5
+        x1 = W * TILE + 9.0
+        box(tub, white, x1 - x0, 2.6, 2.6, T((x0 + x1) / 2, y, 0.0), 0.12)
+        box(tub, "dark", 1.0, 2.7, 2.7, T(x1 - 0.4, y, 0.0), 0.08)
+        for k in range(5):
+            box(tub, "hazard_y" if k % 2 == 0 else "hazard_k", 0.12, 0.5, 2.72, T(x1 - 0.95, y - 1.0 + k * 0.5, 0.0), 0.0)
+        box(tub, "dark", 3.0, 0.3, 0.3, T(x1 - 4.0, y, 1.35), 0.05)
+    # cockpit pod out on a boom, front left (the bridge looks out of it)
+    br = d["rooms"].get("BRIDGE", [12, 0, 3, 3])
+    py = cy + RY + 0.6
+    px0, px1 = cx + RX * 0.55, cx + RX + 3.0
+    box(tub, white, 6.0, 2.0, 1.4, T(px0, py - 1.8, 0.4, rz=-35), 0.2)                # boom
+    pb = bmesh.new()
+    bmesh.ops.create_cone(pb, cap_ends=True, cap_tris=False, segments=8, radius1=1.6, radius2=1.6, depth=px1 - px0)
+    bmesh.ops.rotate(pb, cent=(0, 0, 0), matrix=Matrix.Rotation(math.radians(90), 4, "Y"), verts=pb.verts)
+    tub.add(pb, white, T((px0 + px1) / 2, py, 0.6), False)
+    sph(tub, "glass", 1.55, T(px1, py, 0.6), sz=0.9)
+    for k in range(4):
+        box(tub, "dark", 0.1, 3.0, 0.08, T(px1 + 0.4 + k * 0.25, py, 0.0 + k * 0.4, ry=-30), 0.0)
+    cyl(tub, "dark", 0.03, 1.2, T(px1 - 3.0, py, 2.2), 6)
+    # engine pods on pylons at the back, both sides
+    for side in (1, -1):
+        ey = cy + side * (RY + 1.5)
+        box(tub, white, 3.0, 4.0, 0.5, T(3.0, cy + side * (RY - 1.0), 0.8, rx=side * 20), 0.1)
+        cyl(tub, white, 1.1, 11.0, T(-4.0, ey, 1.6, ry=90), 20)
+        cyl(tub, white, 1.1, 1.6, T(7.0, ey, 1.6, ry=90), 20, r2=0.6)
+        cyl(tub, "dark", 1.15, 1.0, T(-5.0, ey, 1.6, ry=90), 20, r2=0.9)
+        cyl(tub, "glow_blue", 0.85, 0.03, T(-5.02, ey, 1.6, ry=90), 20)
+        box(tub, "glow_blue", 6.0, 0.05, 0.3, T(1.0, ey + side * 1.08, 1.6), 0.0)
+        torus(tub, green, 1.12, 0.08, T(2.0, ey, 1.6, ry=90))
+    # side pods with radiator grilles, half-way along
+    for side in (1, -1):
+        y = cy + side * (RY - 0.5)
+        box(tub, white, 7.0, 3.0, 1.8, T(cx, y, 0.4), 0.15)
+        for k in range(4):
+            box(tub, "dark", 0.9, 1.6, 0.05, T(cx - 2.2 + k * 1.3, y, 1.32), 0.0)
+        cyl(tub, "dark", 0.5, 0.4, T(cx + 3.6, y, 0.4, ry=90), 16)
+    # roof (outside view only): a low cone over the rooms, the dome, solar grilles
+    pb = bmesh.new()
+    bmesh.ops.create_cone(pb, cap_ends=True, cap_tris=False, segments=64, radius1=1.0, radius2=0.45, depth=0.9)
+    bmesh.ops.scale(pb, vec=(RX, RY, 1.0), verts=pb.verts)
+    roof.add(pb, white, T(cx, cy, WALL_H + 0.45), True)
+    sph(roof, "white", 4.0, T(cx, cy, WALL_H + 0.9), sz=0.55)
+    torus(roof, "dark", 4.1, 0.25, T(cx, cy, WALL_H + 0.95))
+    for k in range(3):
+        box(roof, "dark", 3.0, 2.0, 0.1, T(cx - 9.0, cy - 2.4 + k * 2.4, WALL_H + 0.75), 0.02)
+    return tub, roof
+
 def build_ships():
     os.makedirs(OUT_SHIPS, exist_ok=True)
     decks = json.load(open(os.path.join(ROOT, "src", "data", "decks.json")))["decks"]
     for key, d in decks.items():
         clear()
-        tub, roof = hull(key, d)
+        tub, roof = saucer_hull(d) if key == "S" else hull(key, d)
         a, b = tub.obj(), roof.obj()
         export(a, os.path.join(OUT_SHIPS, "hull_%s.glb" % key))
         export(b, os.path.join(OUT_SHIPS, "roof_%s.glb" % key))
@@ -620,7 +767,7 @@ def preview():
     decks = json.load(open(os.path.join(ROOT, "src", "data", "decks.json")))["decks"]
     fit = json.load(open(os.path.join(ROOT, "src", "data", "room_fittings.json")))
     d = decks["S"]
-    tub, roof = hull("S", d)
+    tub, roof = saucer_hull(d)
     tub.obj()
     objs = {}
     def put(name, x, y, z=0.0, rz=0.0, sx=1.0):
@@ -691,7 +838,7 @@ def preview():
     cam = bpy.context.object
     scn.camera = cam
     cam.data.type = "ORTHO"
-    cam.data.ortho_scale = 44
+    cam.data.ortho_scale = 62
     out = os.path.join(ROOT, "art", "3d", "preview")
     os.makedirs(out, exist_ok=True)
     for nm, (el, az) in {"top": (89.9, -90), "three_quarter": (55, -90), "iso": (35.26, -45), "side": (5, -90), "below": (-60, -90)}.items():

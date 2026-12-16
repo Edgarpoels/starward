@@ -10,6 +10,7 @@ extends Control
 const ShipParts = preload("res://src/render/ShipParts.gd")
 const UI = preload("res://src/scenes/ui_kit.gd")
 const RoomProps = preload("res://src/render/RoomProps.gd")
+const CombatView3D = preload("res://src/render/CombatView3D.gd")
 
 const ROOMS := ["BRIDGE", "WEAPONS", "SHIELDS", "O2", "ENGINES", "REACTOR"]
 const SYS := ["SHIELDS", "WEAPONS", "ENGINES", "O2"]       # systems that take power
@@ -92,6 +93,8 @@ var focus := Vector2(320, 128)  # world point at the middle of the view
 var focus_to := Vector2(320, 128)
 # trial: a tilted (isometric-style) view. V or the VIEW key switches; stays for the session.
 static var iso := false
+var v3                          # the 3D view (null in the old 2D view, --2d)
+const MY_WIN := Rect2(0, 20, 402, 212)
 const ISO_X := Vector2(1.0, 0.0)               # where a world step right lands on screen
 const ISO_Y := Vector2(0.0, 0.78)              # 3/4 view: floor seen at a slant, walls stand up
 var tilt := 0.0                                # 0 flat .. 1 tilted, eased
@@ -152,6 +155,14 @@ func _ready() -> void:
 	_say("Click a crew member (or press 1–5), then a room. Mouse wheel or Z zooms in. Space pauses.")
 	if "--iso" in OS.get_cmdline_user_args():
 		iso = true
+	if not "--2d" in OS.get_cmdline_user_args():
+		v3 = CombatView3D.new()
+		add_child(v3)
+		move_child(v3, 0)
+		v3.setup(self, MY_WIN, PANEL)
+		for a in OS.get_cmdline_user_args():
+			if a.begins_with("--view="):
+				v3.set_view(int(a.substr(7)))
 	_build_keys()
 
 func _load_sprites() -> void:
@@ -369,7 +380,7 @@ func _build_keys() -> void:
 			_key("RECALL", false, _recall, 56, not fin),
 			_key("VENT " + (sel_room if sel_room != "" else "room"), sel_room != "" and sides[0]["rooms"][sel_room]["vent"], _vent, 96, not fin and sel_room != ""),
 			_key("PAUSED" if paused else "PAUSE", paused, _toggle_pause, 58, not fin),
-			_key("VIEW: 3/4" if iso else "VIEW: PLAN", iso, toggle_view, 70),
+			_key("VIEW: " + (v3.view_name() if v3 else ("3/4" if iso else "PLAN")), iso or v3 != null, toggle_view, 70),
 			UI.help(func(): TelemetryExplain.show_card("power", {"bars": MY_BARS, "mw_per_bar": MW_PER_BAR})),
 			UI.help(func(): TelemetryExplain.show_card("fire", {})),
 			UI.help(func(): TelemetryExplain.show_card("boarding", {})),
@@ -442,7 +453,13 @@ func _input(event: InputEvent) -> void:
 				_select(mine[n])
 
 func _gui_input(event: InputEvent) -> void:
+	if v3 and event is InputEventMouseMotion and (event.button_mask & MOUSE_BUTTON_MASK_RIGHT):
+		v3.orbit(event.relative)
+		return
 	if not (event is InputEventMouseButton and event.pressed):
+		return
+	if v3 and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
+		v3.zoom = clampf(v3.zoom * (1.15 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 1.0 / 1.15), 0.7, 3.0)
 		return
 	if done != "":
 		return
@@ -466,6 +483,14 @@ func _gui_input(event: InputEvent) -> void:
 				return
 	if not VIEW.has_point(p):
 		return
+	if v3:                                          # crew stand up in 3D: pick them on screen
+		for i in _my_crew():
+			var sd: int = crew[i]["ship"]
+			var foot: Vector2 = v3.logic_to_screen(sd, _crew_pos(i))
+			var head: Vector2 = v3.world_to_screen(sd, v3.ships[sd].tile3(Vector2(crew[i]["pos"])) + Vector3(0, 1.9, 0))
+			if Geometry2D.get_closest_point_to_segment(p, foot, head).distance_to(p) < 7.0:
+				_select(i)
+				return
 	p = _to_world(p)
 	# click on one of your crew to pick them up
 	for i in _my_crew():
@@ -638,6 +663,8 @@ func _process(delta: float) -> void:
 	if "--fightdemo" in OS.get_cmdline_user_args() or (enc and enc.autopilot):
 		_demo()
 	_camera(delta)
+	if v3:
+		v3.refresh(delta)
 	if paused or done != "" or offer:
 		_redraw()
 		return
@@ -666,6 +693,9 @@ func _redraw() -> void:
 const VIEW := Rect2(0, 20, 640, 212)        # the part of the screen the ships live in
 
 func _camera(delta: float) -> void:
+	if v3:
+		world.transform = Transform2D(0.0, -VIEW.position)      # overlays are drawn in screen pixels
+		return
 	if sel >= 0 and zoom_to > 1.01 and crew[sel]["hp"] > 0.0:
 		focus_to = _crew_pos(sel)                # follow them as they walk
 	var k := 1.0 - exp(-delta * 8.0)
@@ -685,6 +715,8 @@ func _camera(delta: float) -> void:
 	world.transform = Transform2D(bx, by, VIEW.get_center() - VIEW.position - lin * focus)
 
 func _to_world(p: Vector2) -> Vector2:
+	if v3:
+		return v3.screen_to_logic(p)
 	return world.transform.affine_inverse() * (p - VIEW.position)
 
 # world-space vector that points straight up the screen (for wall height and upright crew)
@@ -699,6 +731,11 @@ func _upright(p: Vector2) -> void:
 	cv.draw_set_transform_matrix(Transform2D(0.0, p) * lin * Transform2D(0.0, -p))
 
 func toggle_view() -> void:
+	if v3:
+		v3.next_view()
+		_say("View: %s. Drag with the right mouse button to swing round the ship." % v3.view_name())
+		_build_keys()
+		return
 	iso = not iso
 	_say("3/4 view: walls stand up, like looking in from above. Press V to go back." if iso else "Plan view, straight down.")
 	_build_keys()
@@ -1003,6 +1040,10 @@ func _draw() -> void:
 func _on_world_draw() -> void:
 	cv = world
 	var font := get_theme_default_font()
+	if v3:
+		_draw_overlay3d(font)
+		cv = self
+		return
 	# their ship sits in a target frame, like a gun-sight view
 	var rc: Color = RACE_COL.get(c["race"], UI.CREAM)
 	cv.draw_rect(PANEL, Color(0.02, 0.03, 0.05, 0.55))
@@ -1058,6 +1099,99 @@ func _on_world_draw() -> void:
 		var sz := 30.0 * (1.3 - float(bo["life"]))
 		cv.draw_texture_rect(enc.glow_tex, Rect2(bo["p"] - Vector2(sz, sz) * 0.5, Vector2(sz, sz)), false, Color(1, 1, 1, clampf(float(bo["life"]) * 1.6, 0.0, 1.0)))
 	cv = self
+
+func _scr(p: Vector2) -> Vector2:
+	# a logic point (either ship) on screen in the 3D view
+	var best := 0
+	var bd := INF
+	for side in 2:
+		var d := _deck_rect(side).get_center().distance_to(p)
+		if _deck_rect(side).grow(float(lay[side]["T"])).has_point(p):
+			d = 0.0
+		if d < bd:
+			bd = d
+			best = side
+	return v3.logic_to_screen(best, p)
+
+func _draw_overlay3d(font: Font) -> void:
+	# the target frame, room names, marks, crew bars, shots: all over the 3D pictures
+	var rc: Color = RACE_COL.get(c["race"], UI.CREAM)
+	cv.draw_rect(PANEL, Color(rc, 0.7), false, 1.5)
+	for k in 4:
+		var cx := PANEL.position.x + (0.0 if k % 2 == 0 else PANEL.size.x)
+		var cy := PANEL.position.y + (0.0 if k < 2 else PANEL.size.y)
+		var sx := 1.0 if k % 2 == 0 else -1.0
+		var sy := 1.0 if k < 2 else -1.0
+		cv.draw_line(Vector2(cx, cy), Vector2(cx + 12.0 * sx, cy), rc, 3.0)
+		cv.draw_line(Vector2(cx, cy), Vector2(cx, cy + 12.0 * sy), rc, 3.0)
+	cv.draw_string(font, MY_WIN.position + Vector2(4, MY_WIN.size.y - 4), "VIEW %s · right-drag to turn · wheel to zoom" % v3.view_name(), HORIZONTAL_ALIGNMENT_LEFT, -1, 6, Color(UI.PALE, 0.7))
+	for side in 2:
+		var L: Dictionary = lay[side]
+		for rn in sides[side]["rooms"]:
+			var r: Dictionary = sides[side]["rooms"][rn]
+			var ri: Rect2i = L["rooms"][rn]
+			var corners: Array = []
+			for k in 4:
+				var tp := Vector2(ri.position) + Vector2(ri.size) * Vector2(1.0 if k == 1 or k == 2 else 0.0, 1.0 if k >= 2 else 0.0) - Vector2(0.5, 0.5)
+				corners.append(v3.world_to_screen(side, v3.ships[side].tile3(tp)))
+			var poly := PackedVector2Array(corners)
+			var top := corners[0] as Vector2
+			for q in corners:
+				if (q as Vector2).y < top.y:
+					top = q
+			var hp := int(r["hp"])
+			if side == 1 and sides[0]["target"] == rn:
+				cv.draw_polyline(poly + PackedVector2Array([corners[0]]), Color(UI.DANGER, 0.7 + 0.3 * sin(t * 6.0)), 1.5, true)
+				var cpt: Vector2 = (corners[0] + corners[2]) * 0.5
+				cv.draw_arc(cpt, 8.0, 0, TAU, 20, UI.DANGER, 1.2, true)
+				for dv in [Vector2(1, 0), Vector2(-1, 0), Vector2(0, 1), Vector2(0, -1)]:
+					cv.draw_line(cpt + dv * 4.0, cpt + dv * 12.0, UI.DANGER, 1.0)
+			elif side == 0 and sel_room == rn:
+				cv.draw_polyline(poly + PackedVector2Array([corners[0]]), UI.GOLD, 1.5, true)
+			var nm: String = NAMES.get(rn, rn) if side == 0 else SHORT.get(rn, rn.substr(0, 3))
+			var lp := top + Vector2(-10, -3)
+			cv.draw_rect(Rect2(lp + Vector2(-1, -6), Vector2(font.get_string_size(nm, HORIZONTAL_ALIGNMENT_LEFT, -1, 6).x + 2 + ROOM_HP * 4.5, 8)), Color(0, 0, 0, 0.55))
+			cv.draw_string(font, lp, nm, HORIZONTAL_ALIGNMENT_LEFT, -1, 6, Color(UI.CREAM, 0.95))
+			var bx := lp.x + font.get_string_size(nm, HORIZONTAL_ALIGNMENT_LEFT, -1, 6).x + 2.0
+			for k in ROOM_HP:
+				cv.draw_rect(Rect2(bx + k * 4.5, lp.y - 4.5, 3.0, 3.0), UI.LOGO if k < hp else UI.DANGER)
+			if float(r["o2"]) < 75.0:
+				cv.draw_string(font, lp + Vector2(0, 8), "air %d%%" % int(r["o2"]), HORIZONTAL_ALIGNMENT_LEFT, -1, 6, UI.DANGER if float(r["o2"]) < 30.0 else UI.PALE)
+	for i in crew.size():
+		var m: Dictionary = crew[i]
+		if m["hp"] <= 0.0 or float(m["fly"]) > 0.0:
+			continue
+		var sd: int = m["ship"]
+		var head: Vector2 = v3.world_to_screen(sd, v3.ships[sd].tile3(Vector2(m["pos"])) + Vector3(0, 2.4, 0))
+		cv.draw_circle(head + Vector2(0, -1), 1.6, UI.LOGO if m["team"] == 0 else UI.DANGER)
+		if float(m["hp"]) < 99.0 or i == sel:
+			cv.draw_rect(Rect2(head + Vector2(-7, 2), Vector2(14, 2)), Color(0, 0, 0, 0.7))
+			cv.draw_rect(Rect2(head + Vector2(-7, 2), Vector2(14.0 * float(m["hp"]) / 100.0, 2)), UI.LOGO if m["hp"] > 40.0 else UI.DANGER)
+		if i == sel:
+			cv.draw_string(font, head + Vector2(-12, -4), m["name"], HORIZONTAL_ALIGNMENT_LEFT, -1, 7, UI.GOLD)
+		match String(m["act"]):
+			"fight", "sabotage":
+				if fmod(t * 5.0 + i * 0.7, 1.0) < 0.35:
+					for k in 4:
+						var an := k * PI / 2.0 + t * 3.0
+						cv.draw_line(head + Vector2(6, 8), head + Vector2(6, 8) + Vector2(cos(an), sin(an)) * 4.0, Color(1, 0.95, 0.6), 1.0)
+			"fix":
+				if fmod(t * 4.0 + i * 0.3, 1.0) < 0.5:
+					cv.draw_circle(head + Vector2(5, 10) + Vector2(sin(t * 20.0), cos(t * 17.0)) * 2.0, 0.9, Color(1, 0.85, 0.3))
+	for sh in shots:
+		var col := Color(0.5, 1.0, 0.6) if sh["mine"] else Color(1.0, 0.4, 0.3)
+		if sh["missile"]:
+			col = UI.CREAM
+		var f := 1.0 - float(sh["life"]) / 0.5
+		var a: Vector2 = _scr(sh["a"])
+		var b: Vector2 = _scr(sh["b"])
+		var head2: Vector2 = a.lerp(b, clampf(f * 1.6, 0.0, 1.0))
+		var tail: Vector2 = a.lerp(b, clampf(f * 1.6 - 0.25, 0.0, 1.0))
+		cv.draw_line(tail, head2, col, 3.0 if sh["missile"] else 2.0, true)
+		cv.draw_circle(head2, 2.5 if sh["missile"] else 1.8, Color.WHITE)
+	for bo in booms:
+		var sz := 30.0 * (1.3 - float(bo["life"]))
+		cv.draw_texture_rect(enc.glow_tex, Rect2(_scr(bo["p"]) - Vector2(sz, sz) * 0.5, Vector2(sz, sz)), false, Color(1, 1, 1, clampf(float(bo["life"]) * 1.6, 0.0, 1.0)))
 
 func _on_hud_draw() -> void:
 	cv = hud

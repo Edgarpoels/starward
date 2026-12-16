@@ -405,7 +405,8 @@ func _rover(cur) -> void:
 		return
 	for c in cur.life.critters:
 		if not c["done"]:
-			cur.auto_goal = c["p"] if cur.rp.distance_to(c["p"]) > 12.0 else cur.rp
+			# the scanner reaches 30 m: stand off at 25 m rather than get bitten
+			cur.auto_goal = c["p"] if cur.rp.distance_to(c["p"]) > 25.0 else cur.rp
 			return
 	if int(rv["mined"]) < 2:
 		var best = null
