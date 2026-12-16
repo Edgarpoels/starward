@@ -23,6 +23,13 @@ var vel := Vector2.ZERO        # km/s
 var heading := -PI / 2.0
 const TURN_RATE := 3.2         # radians a second
 var mode_btn: Button
+var back: Control                # backdrop, orbits and the Sun's halo (drawn behind the worlds)
+var sprites := {}                # body id -> Sprite2D with its shader
+const SUN_SHADER := preload("res://src/render/sun.gdshader")
+const PLANET_SHADER := preload("res://src/render/planet.gdshader")
+const ATMO := {"earth": Color(0.35, 0.6, 1.0, 0.55), "venus": Color(1.0, 0.85, 0.55, 0.5), "mars": Color(1.0, 0.6, 0.45, 0.25),
+	"titan": Color(1.0, 0.65, 0.3, 0.5), "jupiter": Color(0.9, 0.8, 0.65, 0.3), "saturn": Color(0.95, 0.85, 0.6, 0.3), "neptune": Color(0.45, 0.65, 1.0, 0.5)}
+const BANDS := {"jupiter": 1.0, "neptune": 0.7}
 var thrusting := false
 var backdrop: Texture2D
 var ship_tex: Texture2D
@@ -44,6 +51,7 @@ func _ready() -> void:
 	for id in g.order:
 		tex[id] = _tex("res://assets/map/%s.png" % id) if ResourceLoader.exists("res://assets/map/%s.png" % id) else PlanetArt.globe(g.body(id))
 	glow_tex = _radial(Color(1.0, 0.85, 0.45, 0.32))
+	_make_bodies()
 	flame_tex = _radial(Color(0.65, 0.85, 1.0, 0.95))
 	var from: String = GameState.ship.location
 	pos = g.map_pos(from) + Vector2(0, -(BODY_PX.get(from, 10) * 0.5 + 16.0))
@@ -182,6 +190,8 @@ func _process(delta: float) -> void:
 	hud.text = "Speed %.1f km/s   Push %.2f m/s²   Δv left %.1f km/s   %s" % [
 		vel.length(), PE.acceleration(s.CRUISE_THRUST_KN * 1000.0, s.total_mass_t() * 1000.0),
 		s.cruise_delta_v_ms() / 1000.0, _prompt()]
+	if back != null:
+		_place_bodies()
 	queue_redraw()
 
 func _prompt() -> String:
@@ -236,9 +246,73 @@ func _enter() -> void:
 		GameState.save_game(1)
 		GameState.goto("OrbitalScan")
 
+# the worlds are sprites with shaders, drawn behind this node's own drawing (labels, ship)
+func _make_bodies() -> void:
+	back = Control.new()
+	back.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	back.show_behind_parent = true
+	back.size = Vector2(640, 360)
+	back.draw.connect(_draw_back)
+	add_child(back)
+	move_child(back, 0)
+	var g = GameState.galaxy
+	var k := 1
+	for id in g.order:
+		var sp := Sprite2D.new()
+		sp.texture = tex[id]
+		sp.show_behind_parent = true
+		var m := ShaderMaterial.new()
+		if id == "sun":
+			m.shader = SUN_SHADER
+		else:
+			m.shader = PLANET_SHADER
+			m.set_shader_parameter("atmo", ATMO.get(id, Color(0, 0, 0, 0)))
+			m.set_shader_parameter("bands", BANDS.get(id, 0.0))
+			m.set_shader_parameter("spin", 1.0 if id != "neptune" else -0.7)
+			m.set_shader_parameter("lit", id != "saturn")      # its rings would break the sphere
+		sp.material = m
+		add_child(sp)
+		move_child(sp, k)
+		k += 1
+		sprites[id] = sp
+	_place_bodies()
+
+func _place_bodies() -> void:
+	var g = GameState.galaxy
+	var cam := pos - size * 0.5
+	var sun_p: Vector2 = g.map_pos("sun")
+	for id in sprites:
+		var sp: Sprite2D = sprites[id]
+		var wp: Vector2 = g.map_pos(id)
+		sp.position = wp - cam
+		var sz: float = BODY_PX[id]
+		sp.scale = Vector2.ONE * (sz / sp.texture.get_width())
+		if id != "sun":
+			var to_sun := (sun_p - wp)
+			(sp.material as ShaderMaterial).set_shader_parameter("sun_dir", to_sun.normalized() if to_sun.length() > 0.1 else Vector2.LEFT)
+	back.queue_redraw()
+
+func _draw_back() -> void:
+	var g = GameState.galaxy
+	var cam := pos - size * 0.5
+	var bw := 940.0
+	var bh := bw * 9.0 / 16.0
+	var off := Vector2(-(bw - size.x) * 0.5, -(bh - size.y) * 0.5) - cam * 0.05
+	back.draw_texture_rect(backdrop, Rect2(off, Vector2(bw, bh)), false)
+	for id in g.order:
+		var b: Dictionary = g.body(id)
+		if b["type"] != "star" and b["parent"] == "sun":
+			back.draw_arc(-cam, g.map_pos(id).length(), 0, TAU, 256, Color(UI.GOLD, 0.16), 1.0, true)
+	var sp: Vector2 = g.map_pos("sun") - cam
+	var halo := BODY_PX["sun"] * (2.6 + 0.06 * sin(t * 1.3))
+	back.draw_texture_rect(glow_tex, Rect2(sp - Vector2(halo, halo) * 0.5, Vector2(halo, halo)), false)
+
 func _draw() -> void:
 	var g = GameState.galaxy
 	var cam := pos - size * 0.5
+	if back != null:
+		_draw_labels(g, cam)
+		return
 	# deep-space backdrop with a slow parallax
 	var bw := 940.0
 	var bh := bw * 9.0 / 16.0
@@ -263,7 +337,23 @@ func _draw() -> void:
 		if id == near_id:
 			draw_arc(p, sz * 0.5 + 6.0 + sin(t * 4.0), 0, TAU, 64, Color(UI.GOLD, 0.8), 1.0, true)
 		draw_string(font, p + Vector2(-30, sz * 0.5 + 10), g.body(id)["name"], HORIZONTAL_ALIGNMENT_CENTER, 60, 8, col)
+	_draw_ship()
+
+func _draw_labels(g, cam: Vector2) -> void:
+	var font := get_theme_default_font()
+	for id in g.order:
+		var p: Vector2 = g.map_pos(id) - cam
+		var sz: float = BODY_PX[id]
+		var col := UI.GOLD if id == near_id else Color(UI.CREAM, 0.75)
+		if id == near_id:
+			draw_arc(p, sz * 0.5 + 6.0 + sin(t * 4.0), 0, TAU, 64, Color(UI.GOLD, 0.8), 1.0, true)
+		draw_string(font, p + Vector2(-30, sz * 0.5 + 10), g.body(id)["name"], HORIZONTAL_ALIGNMENT_CENTER, 60, 8, col)
+	_draw_ship()
+
+func _draw_ship() -> void:
 	# ship: engine flame behind it, sprite nose along the heading
+	var cam := pos - size * 0.5
+	var font := get_theme_default_font()
 	var c := size * 0.5
 	var sc := SHIP_PX / ship_tex.get_height()
 	draw_set_transform(c, heading + PI / 2.0, Vector2.ONE)

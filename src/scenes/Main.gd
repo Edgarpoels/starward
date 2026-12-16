@@ -147,6 +147,9 @@ func _ready() -> void:
 		_toast("")
 	if "--mapdemo" in OS.get_cmdline_user_args():   # recorded flight demo
 		GameState.ship.location = "earth"
+		for a in OS.get_cmdline_user_args():
+			if a.begins_with("--at="):
+				GameState.ship.location = a.substr(5)
 		_goto("SpaceFlight")
 	if "--fightdemo" in OS.get_cmdline_user_args():   # recorded encounter demo
 		var s = GameState.ship
