@@ -162,6 +162,13 @@ func _at_star() -> void:
 		fb.add_theme_font_size_override("font_size", 7)
 		fb.disabled = want < 1.0
 		side.add_child(fb)
+	if here != "sol" and owner != "pyre" and s.hull < 99.5:
+		# an alien yard can weld plate too, at a mark-up (their plate, their rules); friends pay less
+		var rc := alien_repair_cost(owner)
+		var rb := UI.button("Repair the hull at the %s yard: %s" % [CK.race(owner)["short"], TelemetryExplain.mu(rc)], func(): _alien_repair(owner), 172)
+		rb.add_theme_font_size_override("font_size", 7)
+		rb.disabled = rc > s.credits
+		side.add_child(rb)
 	if here != "sol" and owner != "pyre" and not s.cargo.is_empty():
 		var total := 0.0
 		for lot in s.cargo:
@@ -223,6 +230,21 @@ func fuel_price(owner: String) -> float:
 	var st = GameState.story
 	var stand: float = float(st.standing.get(owner, 0.0))
 	return roundf(60.0 * (1.4 - clampf(stand, -50.0, 100.0) / 200.0))
+
+func alien_repair_cost(owner: String) -> float:
+	var stand: float = clampf(float(GameState.story.standing.get(owner, 0.0)), -50.0, 100.0)
+	return roundf(GameState.ship.repair_cost() * 1.5 * (1.0 - stand / 400.0))
+
+func _alien_repair(owner: String) -> void:
+	var s = GameState.ship
+	var rc := alien_repair_cost(owner)
+	if rc > s.credits:
+		return
+	s.credits -= rc
+	s.hull = 100.0
+	GameState.say("The %s yard welds new plate: hull 100%%. Cost %s." % [CK.race(owner)["short"], TelemetryExplain.mu(rc)])
+	GameState.notify()
+	_build()
 
 func _buy_fuel(t_: float, price: float) -> void:
 	var s = GameState.ship

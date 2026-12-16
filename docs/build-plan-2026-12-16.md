@@ -36,3 +36,9 @@ a recording looked at, a local commit. Publish to the web after steps 1, 3 and 6
 - Twelve arrival events (was six).
 - Flying lesson: the Target Drone practice walks a new player through turn, thrust, brake, fire, shields, power, one step at a time.
 - Vanguard seen flying in the system view and in orbit (`--vanguard`).
+- Practice score card; eight practice opponents (one per race trick).
+- Hull repairs at friendly alien yards (1.5 times the Earth price, less for friends). Surface hazards stop at 10% hull.
+
+## Open issue found 16 Dec (older than tonight)
+
+The career test pilot (`-- --autoplay`) no longer reaches an ending: it arrives at the Kindling near day 100 with 7 or 8 clues and only the starter laser, attacks the Pyre flagship, loses twice and runs out of money. The same happens on the code of 16 Dec 15:48. PROGRESS says it once reached the breakthrough ending on day 273. Next step: find which clue or purchase the pilot now misses (it buys no weapons at Sol), then check that a real player is steered to buy weapons before the Core.

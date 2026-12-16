@@ -243,6 +243,9 @@ func _map(cur) -> void:
 		_status("STOP: at the Kindling with no way to stop it")
 		get_tree().quit()
 		return
+	if s.hull < 60.0 and here != "sol" and ch.star(here).get("owner", "terran") != "pyre" and cur.alien_repair_cost(ch.star(here).get("owner", "terran")) <= s.credits - 800.0:
+		cur._alien_repair(ch.star(here).get("owner", "terran"))
+		return
 	if s.fuel_t < s.fuel_cap_t() * 0.5 and here != "sol" and ch.star(here).get("owner", "") != "pyre":
 		var price: float = cur.fuel_price(ch.star(here)["owner"])
 		var want: float = minf(s.fuel_cap_t() - s.fuel_t, floorf(s.credits / price))
