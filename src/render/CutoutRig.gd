@@ -14,6 +14,8 @@ var bot := {}        # part -> child joint at the bottom end (texture px)
 var scale := 1.0     # texture px -> screen px for the wanted height
 var cycle := 80.0    # screen px walked per full cycle (two steps)
 var ok := false
+var girth := 1.0          # this figure's width against the base figure
+var tail_at := Vector2.ZERO   # where a tail joins, from the hip (part px)
 var neck := Vector2.ZERO   # torso px where the head sits
 
 static func load_for(key: String, height: float) -> CutoutRig:
@@ -34,6 +36,11 @@ func _load(dir: String, height: float) -> void:
 		top[p] = Vector2(j[p]["top"][0], j[p]["top"][1])
 		bot[p] = Vector2(j[p]["bot"][0], j[p]["bot"][1])
 	neck = Vector2(j["torso"]["neck"][0], j["torso"]["neck"][1])
+	girth = float(j.get("girth", 1.0))
+	if j.has("tail") and ResourceLoader.exists(dir + "/tail.png"):
+		tex["tail"] = load(dir + "/tail.png")
+		top["tail"] = Vector2(j["tail"]["top"][0], j["tail"]["top"][1])
+		tail_at = Vector2(j["tail"]["at"][0], j["tail"]["at"][1])
 	# standing height in texture px: sole to hip, hip to neck, neck to the top of the head
 	var leg := _len("thigh") + _len("shin") + _len("boot")
 	var stand: float = leg + (top["torso"].y - neck.y) + top["head"].y
@@ -91,29 +98,30 @@ static func boot_world_deg(p: float) -> float:
 	return 8.0 * sin(PI * fposmod(q - 0.8, 1.0) / 0.45)   # toe up through the swing to heel strike
 
 ## hip-relative points of one leg in texture px: [hip, knee, ankle, sole]
-func _leg(p: float) -> Array:
-	var a1 := deg_to_rad(thigh_deg(p))
-	var a2 := a1 - deg_to_rad(knee_deg(p))
+func _leg(p: float, amp: float = 1.0) -> Array:
+	var a1 := deg_to_rad(thigh_deg(p)) * amp
+	var a2 := a1 - deg_to_rad(knee_deg(p)) * amp
 	var hip := Vector2.ZERO
 	var knee := hip + Vector2(0, _len("thigh")).rotated(a1)
 	var ankle := knee + Vector2(0, _len("shin")).rotated(a2)
-	var aw := lerpf(a2, deg_to_rad(boot_world_deg(p)), 0.6)
+	var aw := lerpf(a2, deg_to_rad(boot_world_deg(p)) * amp, 0.6)
 	var sole: Vector2 = ankle + (bot["boot"] - top["boot"]).rotated(aw)
 	return [hip, knee, ankle, sole, a1, a2, aw]
 
 ## draw the figure; `at` is the floor point under the hips, face -1 left / +1 right,
 ## phase 0..1 (pass -1 to stand)
-func draw(ci: CanvasItem, at: Vector2, face: float, phase: float) -> void:
+## amp 0..1 eases the walk in and out (0 = standing pose), so starts and stops do not snap
+func draw(ci: CanvasItem, at: Vector2, face: float, phase: float, amp: float = 1.0) -> void:
 	var walking := phase >= 0.0
 	var pn := phase if walking else 0.5      # standing: both legs straight
-	var near := _leg(pn) if walking else _stand_leg()
-	var far := _leg(pn + 0.5) if walking else _stand_leg()
+	var near := _leg(pn, amp) if walking else _stand_leg()
+	var far := _leg(pn + 0.5, amp) if walking else _stand_leg()
 	# lower the hips so the lower foot touches the floor (this is the bob)
 	var low := maxf(_lowest(near), _lowest(far))
 	var base := Transform2D(0.0, Vector2(-face, 1.0) * scale, 0.0, at)   # facing left = no mirror
 	var hip := Vector2(0, -low)
-	var lean := deg_to_rad(4.0 if walking else 0.0)
-	var sw := sin(TAU * pn) if walking else 0.0
+	var lean := deg_to_rad(4.0 * amp if walking else 0.0)
+	var sw := sin(TAU * pn) * amp if walking else 0.0
 	# arms hang a touch forward and swing against the legs; elbows bend FORWARD, more as the
 	# arm comes forward (as in the antiques-trader puppet)
 	var rest := ARM_REST if walking else 3.0      # standing: arms lie along the torso
@@ -125,6 +133,8 @@ func draw(ci: CanvasItem, at: Vector2, face: float, phase: float) -> void:
 	var neck_at: Vector2 = hip + (neck - top["torso"]).rotated(torso_rot)
 	var dark := Color(0.62, 0.62, 0.66)
 	# far arm, far leg, torso, head, near leg, near arm
+	if tex.has("tail"):
+		_part(ci, base, "tail", hip + tail_at.rotated(torso_rot), deg_to_rad(3.0 * sin(TAU * pn * 2.0 + 0.6)) if walking else 0.0, Color.WHITE)
 	_limb(ci, base, shoulder, arm_far, elb.call(arm_far, sw), dark, true)
 	_draw_leg(ci, base, hip, far, dark)
 	_part(ci, base, "head", neck_at, torso_rot * 0.3 + (deg_to_rad(1.5) * sw if walking else 0.0), Color.WHITE)
@@ -166,6 +176,6 @@ const GIRTH := {"torso": 1.3, "uarm": 1.25, "farm": 1.2, "thigh": 1.25, "shin": 
 
 func _part(ci: CanvasItem, base: Transform2D, p: String, at: Vector2, rot: float, col: Color) -> void:
 	# widen across the limb only (scale before the turn), so joints stay where they are
-	ci.draw_set_transform_matrix(base * Transform2D(rot, Vector2(GIRTH.get(p, 1.0), 1.0), 0.0, at))
+	ci.draw_set_transform_matrix(base * Transform2D(rot, Vector2(GIRTH.get(p, 1.0) * (girth if p != "head" and p != "tail" else 1.0), 1.0), 0.0, at))
 	var t: Texture2D = tex[p]
 	ci.draw_texture(t, -top[p], col)

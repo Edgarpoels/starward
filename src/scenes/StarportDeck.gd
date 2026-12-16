@@ -60,9 +60,18 @@ func _ready() -> void:
 
 func _process(delta: float) -> void:
 	t += delta
-	if last_px >= 0.0:
-		walk_dist += absf(px - last_px)
+	var moved := absf(px - last_px) if last_px >= 0.0 else 0.0
+	walk_dist += moved
 	last_px = px
+	walk_amp = move_toward(walk_amp, 1.0 if moved > 0.01 else 0.0, delta * (5.0 if moved > 0.01 else 7.0))
+	var crig: CutoutRig = captain_body.get("rig", null)
+	if crig != null and moved > 0.01:
+		# a soft footfall as each heel lands (phase 0.25 and 0.75)
+		var si := int(floor(walk_dist / crig.cycle * 2.0 + 0.5))
+		if si != step_i:
+			if step_i >= 0:
+				Sound.play("land", -16.0)
+			step_i = si
 	if open_door == "":
 		var dir := 0.0
 		if Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT):
@@ -120,6 +129,8 @@ var rig_cache := {}               # key -> CutoutRig (bone-rigged walk) or null
 const WALK_SPEED := 115.0         # px a second on the deck (a brisk walk for a 92 px figure)
 var walk_dist := 0.0              # px walked: drives the rig's step so the feet never slide
 var last_px := -1.0
+var walk_amp := 0.0               # 0 standing .. 1 full stride: eases the walk in and out
+var step_i := -1                  # which footfall was last heard
 
 ## Gemini-painted turnaround frames: assets/deckcrew/<key>/dir0..7.png
 ## (0 front, 1 front-left, 2 left, 3 back-left, 4 back, 5 back-right, 6 right, 7 front-right)
@@ -179,12 +190,16 @@ func _draw_body(b: Dictionary, x: float, dir: int, walk: float) -> void:
 	var tex: Texture2D = fr[dir]
 	var wk: Array = b.get("walk", [])
 	var rig: CutoutRig = b.get("rig", null)
+	if rig != null and b == captain_body and walk < 0.0 and walk_amp > 0.02:
+		# easing to a stop: keep the side view until the stride has settled
+		dir = 6 if face > 0 else 2
+		walk = 0.0
 	if walk >= 0.0 and rig != null and (dir == 2 or dir == 6):
 		# bone-rigged walk: smooth every frame, the step follows the distance walked
 		draw_set_transform(Vector2(x, FLOOR_Y + 1), 0.0, Vector2(1.0, 0.28))
 		draw_circle(Vector2.ZERO, BODY_H * 0.2, Color(0, 0, 0, 0.22))
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-		rig.draw(self, Vector2(x, FLOOR_Y), -1.0 if dir == 2 else 1.0, fposmod(walk_dist / rig.cycle, 1.0))
+		rig.draw(self, Vector2(x, FLOOR_Y), -1.0 if dir == 2 else 1.0, fposmod(walk_dist / rig.cycle, 1.0), walk_amp if b == captain_body else 1.0)
 		return
 	if walk >= 0.0 and wk.size() > 0 and (dir == 2 or dir == 6):
 		# painted walk cycle (drawn walking left; mirrored for right)
