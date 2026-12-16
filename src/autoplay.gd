@@ -161,13 +161,13 @@ func _deck(cur) -> void:
 		for k in 3:
 			for role in ["Communications", "Navigation", "Science"]:
 				var i: int = s.officer(role)
-				if s.credits > 4000.0 + s.train_cost(i):
+				if s.credits > 22000.0 + s.train_cost(i):      # keep a fuel reserve
 					s.train(i)
 		if s.hull < 100.0:
 			s.repair()
 		# boarding gear, like a careful captain: guns and armour once the money allows
 		for i in s.crew.size():
-			for g in [["sidearm", 6000.0], ["armour_1", 8000.0], ["suit_1", 10000.0]]:
+			for g in [["sidearm", 22000.0], ["armour_1", 24000.0], ["suit_1", 26000.0]]:      # keep a fuel reserve for the trip back to the Core
 				if s.credits > float(g[1]) and s.buy_gear(i, g[0]):
 					_status("outfitted %s: %s" % [String(s.crew[i]["name"]).split(" ")[0], g[0]])
 		if int(s.kit.get("medkit", 0)) < 3 and s.credits > 5000.0:

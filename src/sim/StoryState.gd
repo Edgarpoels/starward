@@ -68,6 +68,14 @@ func add_clue(id: String) -> bool:
 	if id in clues:
 		return false
 	clues.append(id)
+	# the Council pays for every clue, and more for each one: late discoveries fund the end game
+	# (looked up by path: this script is also loaded alone by the tests, with no autoloads)
+	var loop = Engine.get_main_loop()
+	var gs = loop.root.get_node_or_null("GameState") if loop is SceneTree else null
+	if gs != null and gs.ship != null:
+		var bounty := 2000.0 * clues.size()
+		gs.ship.credits += bounty
+		gs.say("The Science Council pays a %d MU bounty for clue %d of 9." % [int(bounty), clues.size()])
 	var lead: String = qdata.get("clue_mail", {}).get(id, "")
 	if lead != "":
 		send_mail("clue_" + id, "Earth Science Council", "Clue: " + String(clue(id).get("title", id)), lead)

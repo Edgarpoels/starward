@@ -448,8 +448,10 @@ func _scan_star() -> void:
 		return
 	st.flares_scanned.append(here)
 	var n: int = st.flares_scanned.size()
-	s.credits += 1500.0
-	GameState.say("Science: flare recorded (%d so far). Earth's Science Council wires a 1,500 MU grant." % n)
+	# each new flare is worth more than the last: more points on the curve pin the wave down better
+	var grant := 1500.0 * n
+	s.credits += grant
+	GameState.say("Science: flare recorded (%d so far). Earth's Science Council wires a %s grant." % [n, TelemetryExplain.mu(grant)])
 	var regs := {}
 	for id in st.flares_scanned:
 		regs[chart.star(id)["region"]] = true
