@@ -2,5 +2,17 @@
   {"id":"moon_ice","title":"Lunar ice for the Spaceport","type":"deliver","item":"water_ice","tonnes":8,"reward":1400,"text":"Bring 8 t of water ice from the Moon's poles."},
   {"id":"mars_survey","title":"Mars colony site survey","type":"survey","body":"mars","reward":1800,"text":"Scan Mars from orbit and log a colony survey."},
   {"id":"ceres_metal","title":"Ceres nickel-iron samples","type":"deliver","item":"nickel_iron","tonnes":5,"reward":2200,"text":"Bring 5 t of nickel-iron from Ceres."},
-  {"id":"europa_survey","title":"Europa ocean survey","type":"survey","body":"europa","reward":2600,"text":"Scan Europa from orbit and log a survey of its ice shell."}
+  {"id":"europa_survey","title":"Europa ocean survey","type":"survey","body":"europa","reward":2600,"text":"Scan Europa from orbit and log a survey of its ice shell."},
+  {"id":"moon_ilmenite","title":"Ilmenite for lunar oxygen","type":"deliver","item":"ilmenite","tonnes":6,"reward":1600,"text":"Bring 6 t of ilmenite from the Moon. Heated, it gives up oxygen for breathing air."},
+  {"id":"mars_iron","title":"Iron oxide for the steel works","type":"deliver","item":"iron_oxide","tonnes":8,"reward":2000,"text":"Bring 8 t of iron oxide from Mars: the rust that makes the planet red."},
+  {"id":"venus_survey","title":"Venus cloud survey","type":"survey","body":"venus","reward":2400,"text":"Scan Venus from orbit and log a survey of its thick atmosphere."},
+  {"id":"mercury_rare","title":"Rare earths from Mercury","type":"deliver","item":"rare_earths","tonnes":4,"reward":3400,"text":"Bring 4 t of rare earths from Mercury, for magnets and electronics."},
+  {"id":"io_sulfur","title":"Sulfur from Io's volcanoes","type":"deliver","item":"sulfur","tonnes":6,"reward":3200,"text":"Bring 6 t of sulfur from Io, the most volcanic world we know."},
+  {"id":"ganymede_survey","title":"Ganymede magnetic survey","type":"survey","body":"ganymede","reward":2800,"text":"Scan Ganymede from orbit: the only moon with its own magnetic field."},
+  {"id":"ganymede_salts","title":"Sulfate salts for the labs","type":"deliver","item":"sulfate_salts","tonnes":5,"reward":3000,"text":"Bring 5 t of sulfate salts from Ganymede or Enceladus."},
+  {"id":"callisto_platinum","title":"Platinum for fuel cells","type":"deliver","item":"platinum","tonnes":2,"reward":4200,"text":"Bring 2 t of platinum from Ceres or Callisto, for fuel-cell catalysts."},
+  {"id":"titan_fuel","title":"Titan hydrocarbons","type":"deliver","item":"hydrocarbons","tonnes":10,"reward":4800,"text":"Bring 10 t of hydrocarbons from Titan's methane seas."},
+  {"id":"titan_survey","title":"Titan lakes survey","type":"survey","body":"titan","reward":3600,"text":"Scan Titan from orbit and log a survey of its lakes and haze."},
+  {"id":"enceladus_ammonia","title":"Ammonia ice for fertiliser","type":"deliver","item":"ammonia_ice","tonnes":6,"reward":4400,"text":"Bring 6 t of ammonia ice from Enceladus, Titan or Triton."},
+  {"id":"triton_nitrogen","title":"Nitrogen ice from Triton","type":"deliver","item":"nitrogen_ice","tonnes":5,"reward":6000,"text":"Bring 5 t of nitrogen ice from Triton, at the cold edge of the Solar System."}
 ]
