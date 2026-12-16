@@ -64,19 +64,22 @@ func _new() -> void:
 var practice_ally := false       # fly with an allied escort ship
 var practice_hull := ""           # "" = the ship that suits the fight, or "scout" / "vanguard"
 const PRACTICE := [
-	["drone", "Target drone", "Does not shoot back much. Learn to steer and fire.", 2],
-	["raiders", "Claim-jumper", "Shields and two missiles. A fair first fight.", 2],
-	["vaurak_middle", "Toll cruiser", "Tough hull and strong shields.", 4],
-	["pyre_middle", "Flare cutter", "Fast and fierce. It will not talk.", 3],
-	["terran_late", "Union cruiser", "You fly the Vanguard cruiser. A long, hard fight.", 4],
+	["drone", "Target drone", "A flying lesson, step by step.", 2],
+	["raiders", "Claim-jumper", "Shields and two missiles.", 2],
+	["aethel_middle", "Prism frigate", "Jumps sideways when hit.", 4],
+	["pyre_middle", "Flare cutter", "Fast. Burns you at close range.", 3],
+	["vaurak_middle", "Toll cruiser", "Tough hull, afterburner dashes.", 4],
+	["krellid_middle", "Hex frigate", "Fires three stingers in a fan.", 4],
+	["sylvari_middle", "Branch frigate", "Its living hull heals itself.", 3],
+	["terran_late", "Union cruiser", "You fly the Vanguard. Long, hard.", 4],
 ]
 
 func _practice() -> void:
 	if picker:
 		picker.queue_free()
 	picker = VBoxContainer.new()
-	picker.add_theme_constant_override("separation", 4)
-	picker.position = Vector2(320, 84)
+	picker.add_theme_constant_override("separation", 2)
+	picker.position = Vector2(320, 50)
 	picker.add_child(UI.label("Battle practice: choose an opponent", UI.GOLD, 11))
 	for p in PRACTICE:
 		var row := HBoxContainer.new()
@@ -87,20 +90,22 @@ func _practice() -> void:
 		lb.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		row.add_child(lb)
 		picker.add_child(row)
-	var hb := UI.button("", func(): pass, 200)
-	var hl := func(): hb.text = "YOUR SHIP: " + {"": "BEST FOR THE FIGHT", "scout": "SURVEY SCOUT", "vanguard": "VANGUARD CRUISER"}[practice_hull]
+	var hb := UI.button("", func(): pass, 150)
+	var hl := func(): hb.text = "SHIP: " + {"": "BEST FIT", "scout": "SCOUT", "vanguard": "VANGUARD"}[practice_hull]
 	hb.pressed.connect(func():
 		practice_hull = {"": "scout", "scout": "vanguard", "vanguard": ""}[practice_hull]
 		hl.call())
 	hl.call()
-	picker.add_child(hb)
-	var ab := UI.button("", func(): pass, 200)
-	var al := func(): ab.text = "ALLY ESCORT: " + ("ON (OORT NOMADS)" if practice_ally else "OFF")
+	var opts := HBoxContainer.new()
+	opts.add_child(hb)
+	var ab := UI.button("", func(): pass, 150)
+	var al := func(): ab.text = "ALLY ESCORT: " + ("ON" if practice_ally else "OFF")
 	ab.pressed.connect(func():
 		practice_ally = not practice_ally
 		al.call())
 	al.call()
-	picker.add_child(ab)
+	opts.add_child(ab)
+	picker.add_child(opts)
 	picker.add_child(UI.label("Nothing is saved. Your career is not touched.", UI.PALE, 8))
 	add_child(picker)
 
@@ -156,7 +161,7 @@ func _draw() -> void:
 	# a dark band for the words
 	draw_rect(Rect2(0, 0, 300, size.y), Color(0, 0, 0, 0.55))
 	if picker and is_instance_valid(picker):      # the choices sit on a dark panel, clear of the ship
-		draw_rect(Rect2(310, 78, 322, 256), Color(0, 0, 0, 0.72))
+		draw_rect(Rect2(310, 44, 322, 290), Color(0, 0, 0, 0.72))
 	draw_string(font, Vector2(24, 64), "PROJECT", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, UI.PALE)
 	draw_string(font, Vector2(22, 100), "STARWARD", HORIZONTAL_ALIGNMENT_LEFT, -1, 34, UI.GOLD)
 	draw_multiline_string(font, Vector2(24, 124), "The stars are flaring, one after another, in a wave that is coming this way. Find out why — and stop it.",
