@@ -67,8 +67,15 @@ static func button(text: String, cb: Callable, min_w: float = 0.0) -> Button:
 	b.focus_mode = Control.FOCUS_NONE
 	if min_w > 0.0:
 		b.custom_minimum_size = Vector2(min_w, 0)
+	b.pressed.connect(func(): _click())
 	b.pressed.connect(cb)
 	return b
+
+static func _click() -> void:
+	var ml := Engine.get_main_loop()
+	var snd: Node = (ml as SceneTree).root.get_node_or_null("Sound") if ml is SceneTree else null
+	if snd:
+		snd.play("click", -6.0)
 
 static func help(cb: Callable) -> Button:
 	var b := button("[?]", cb)

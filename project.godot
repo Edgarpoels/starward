@@ -13,6 +13,7 @@ config/features=PackedStringArray("4.3", "GL Compatibility")
 GameState="*res://autoload/GameState.gd"
 TelemetryExplain="*res://autoload/TelemetryExplain.gd"
 TouchPad="*res://autoload/TouchPad.gd"
+Sound="*res://autoload/Sound.gd"
 
 [display]
 

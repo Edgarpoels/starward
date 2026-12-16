@@ -16,7 +16,24 @@ func _ready() -> void:
 	var cont := UI.button("CONTINUE", _continue, 150)
 	cont.disabled = not GameState.has_save(1)
 	col.add_child(cont)
+	var snd := HBoxContainer.new()
+	var mb := UI.button("", func(): pass, 72)
+	var sb := UI.button("", func(): pass, 72)
+	var label := func():
+		mb.text = "MUSIC " + ("ON" if Sound.music_on else "OFF")
+		sb.text = "SOUND " + ("ON" if Sound.sfx_on else "OFF")
+	mb.pressed.connect(func():
+		Sound.set_music(not Sound.music_on)
+		label.call())
+	sb.pressed.connect(func():
+		Sound.sfx_on = not Sound.sfx_on
+		label.call())
+	label.call()
+	snd.add_child(mb)
+	snd.add_child(sb)
+	col.add_child(snd)
 	add_child(col)
+	Sound.music("title")
 
 var picker: VBoxContainer
 

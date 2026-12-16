@@ -134,6 +134,7 @@ func _scan_mode() -> void:
 	mode = "scan"
 	page = "scan"
 	_clear_ui()
+	Sound.play("scan", -4.0)
 	if GameState.ship.survey_mark(b["id"], "scan"):
 		var st = GameState.story
 		st.note("scan_" + String(b.get("world", b["id"])))

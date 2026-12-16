@@ -183,6 +183,7 @@ func _jump(to: String) -> void:
 	var s = GameState.ship
 	var c: Dictionary = chart.jump_cost(_here(), to, s.skill("Navigation"))
 	s.fuel_t -= c["fuel"]
+	Sound.play("jump")
 	_arrive(to, float(c["days"]), "FTL jump: %.1f ly in %.1f days." % [c["ly"], c["days"]])
 	s.xp_for("Navigation", 10.0 + c["ly"])
 

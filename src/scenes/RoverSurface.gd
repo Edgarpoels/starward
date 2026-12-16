@@ -1066,6 +1066,7 @@ func _finish_mine() -> void:
 		load_t += got
 		d["tonnes"] = float(d["tonnes"]) - got
 		if float(d["tonnes"]) <= 0.05 or d.get("pump", false):
+			Sound.play("mine")
 			deposits.remove_at(mining)
 		s.xp_for("Engineering", 10.0)
 	mining = -1

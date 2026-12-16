@@ -270,6 +270,7 @@ func _hint(id: String, text: String) -> void:
 func _blow(side: int, rn: String, why: String) -> void:
 	var r: Dictionary = sides[side]["rooms"][rn]
 	r["breach"] = true
+	Sound.play("breach")
 	var tl: Array = lay[side]["tiles"][rn]
 	r["hole"] = tl[rng.randi() % tl.size()]
 	booms.append({"p": _px(side, Vector2(r["hole"])), "life": 0.6})
@@ -516,6 +517,7 @@ func _flash() -> void:
 		if o["hp"] > 0.0 and o["ship"] == m["ship"] and o["room"] == m["room"] and float(o["move"]) <= 0.0 and not o["st"]["helmet"]:
 			o["stun"] = 3.0
 			n += 1
+	Sound.play("explosion", -4.0)
 	_say("FLASH! %d stunned in %s for 3 s (helmets protect)." % [n, m["room"]])
 
 ## weld the doors of the picked crew member's room (door seal kit), or close the blast doors from the bridge
@@ -1079,6 +1081,8 @@ func _fight(m: Dictionary, f: Dictionary, foes: Array, r: Dictionary, delta: flo
 	if use_gun and float(st["hull"]) > 0.0 and _outer(int(m["ship"]), m["room"]) and not r["breach"] and rng.randf() < float(st["hull"]) * delta:
 		_blow(int(m["ship"]), m["room"], "A stray %s round holed the hull!" % Gear.item(st["gun"]).get("name", "gun"))
 	# zero g: every blow pushes both apart, equal and opposite momentum
+	if rng.randf() < 1.2 * delta and dmg > 0.0:
+		Sound.play("gun" if use_gun else "punch", -8.0)
 	if _zero_g(int(m["ship"])) and float(m["hit_t"]) <= 0.0 and dmg > 0.0:
 		m["hit_t"] = 1.0
 		var p: float = (30.0 + 40.0 * float(st["recoil"])) if use_gun else 30.0     # kg·m/s in one blow
@@ -1108,6 +1112,7 @@ func _shoot(side: int, rn: String, mj: float, missile: bool) -> void:
 	var from_r: Rect2 = sides[side]["rooms"]["WEAPONS"]["rect"]
 	var hit := rr.get_center() + Vector2(rng.randf_range(-0.3, 0.3) * rr.size.x, rng.randf_range(-0.3, 0.3) * rr.size.y)
 	var who := "Your" if side == 0 else "Their"
+	Sound.play("missile" if missile else "laser", -3.0)
 	if rng.randf() < _dodge(o):
 		shots.append({"a": from_r.get_center(), "b": hit + Vector2(0, -40 if hit.y > 128 else 40), "life": 0.5, "mine": side == 0, "missile": missile})
 		_say("%s %s missed — %s." % [who, "missile" if missile else "shot", "they dodged" if side == 0 else "you dodged"])
@@ -1119,9 +1124,11 @@ func _shoot(side: int, rn: String, mj: float, missile: bool) -> void:
 		od["shield"] = float(od["shield"]) - soak
 	var rest := mj - soak
 	if rest <= 0.0:
+		Sound.play("shield", -4.0)
 		_say("%s shot: shields soaked all %.1f MJ." % [who, mj])
 		return
 	booms.append({"p": hit, "life": 0.6})
+	Sound.play("explosion" if missile else "hit")
 	if o == 0:
 		GameState.ship.damage_mj(rest)
 	else:
