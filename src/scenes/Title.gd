@@ -119,16 +119,19 @@ func _fight(cid: String) -> void:
 	for p in PRACTICE:
 		if p[0] == cid:
 			lv = int(p[3])
+	for a in OS.get_cmdline_user_args():      # --kit=3 tries any ship against any kit (balance checks)
+		if a.begins_with("--kit="):
+			lv = int(a.substr(6))
 	s.credits = 900000.0
 	for m in ["laser_%d", "missile_%d", "deflector_%d", "armour_%d"]:
 		s.install(m % lv)
 	# the harder fights also show off the fight upgrades, and the last one the endgame cruiser
-	if lv >= 3:
+	if lv >= 3 and not "--plain" in OS.get_cmdline_user_args():
 		for m in ["thruster_2", "lens_1", "capacitor_1"]:
 			s.install(m)
 	if cid == "terran_late":
 		s.install("deflector_5")      # the cruiser hits hard: the best shields make it a fair fight
-	if practice_hull == "vanguard" or (practice_hull == "" and cid == "terran_late"):
+	if practice_hull == "vanguard" or (practice_hull == "" and cid == "terran_late") or "--vanguard" in OS.get_cmdline_user_args():
 		s.buy_hull("vanguard")
 	s.credits = 3000.0
 	GameState.ctx = {"contact": cid, "practice": true}
