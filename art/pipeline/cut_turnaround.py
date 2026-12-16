@@ -5,7 +5,12 @@ back, back-right, right, front-right."""
 import sys, os
 from PIL import Image
 
-def green(p): return p[1] > 150 and p[1] > p[0] * 1.4 and p[1] > p[2] * 1.4
+MAGENTA = os.environ.get("KEY") == "magenta"   # KEY=magenta for green-uniformed figures on #FF00FF
+
+def green(p):
+    if MAGENTA:
+        return p[0] > 150 and p[2] > 150 and p[0] > p[1] * 1.6 and p[2] > p[1] * 1.6
+    return p[1] > 150 and p[1] > p[0] * 1.4 and p[1] > p[2] * 1.4
 
 def key_out(fr):
     """green -> transparent; remove green spill only on the rim (2 px from the background),
@@ -18,6 +23,11 @@ def key_out(fr):
                 p[x, y] = (0, 0, 0, 0); continue
             rim = any(bg[yy][xx] for yy in range(max(0, y - 2), min(h, y + 3)) for xx in range(max(0, x - 2), min(w, x + 3)))
             r, g, b, _ = p[x, y]
+            if MAGENTA:
+                if rim and min(r, b) > g + 30:
+                    m = g + 30
+                    p[x, y] = (min(r, max(m, b if r > b else r)), g, min(b, max(m, r if b > r else b)), 255)
+                continue
             if rim and g > max(r, b):
                 p[x, y] = (r, max(r, b), b, 200 if g > max(r, b) + 60 else 255)
 
