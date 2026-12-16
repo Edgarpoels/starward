@@ -126,6 +126,8 @@ func _ready() -> void:
 						print("findsite ", want, " at ", sp)
 						break
 		_goto("RoverSurface")
+	if "--vanguard" in OS.get_cmdline_user_args():   # any demo, flown in the cruiser
+		GameState.ship.hull_id = "vanguard"
 	if "--surfdemo" in OS.get_cmdline_user_args():   # recorded orbit + landing + rover demo
 		GameState.ship.location = "mars" if "--mars" in OS.get_cmdline_user_args() else "moon"
 		for arg in OS.get_cmdline_user_args():
