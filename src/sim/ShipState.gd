@@ -135,11 +135,12 @@ func _mod_sum(key: String) -> float:
 ## The ships a captain can own. Fittings move across when you change ship.
 const HULLS := {
 	"scout": {"name": "Survey scout", "price": 0.0, "hull_mj": 200.0, "dry_t": 0.0, "fuel_t": 0.0, "cargo_t": 0.0,
-		"acc": 0.0, "turn": 0.0, "top": 0.0, "laser_x": 1.0, "missiles": 4, "size": 1.0},
+		"acc": 0.0, "turn": 0.0, "top": 0.0, "laser_x": 1.0, "missiles": 4, "size": 1.0, "sprite": "res://assets/map/ship.png"},
 	"vanguard": {"name": "Vanguard cruiser", "price": 60000.0, "hull_mj": 480.0, "dry_t": 18.0, "fuel_t": 30.0, "cargo_t": 20.0,
-		"acc": 45.0, "turn": 60.0, "top": 45.0, "laser_x": 1.5, "missiles": 8, "size": 1.3},
+		"acc": 45.0, "turn": 60.0, "top": 45.0, "laser_x": 1.5, "missiles": 8, "size": 1.3, "sprite": "res://assets/map/vanguard.png"},
 }
 func hull_spec() -> Dictionary: return HULLS.get(hull_id, HULLS["scout"])
+func sprite_path() -> String: return String(hull_spec()["sprite"])
 func hull_mj() -> float: return float(hull_spec()["hull_mj"])
 func missile_load() -> int: return int(hull_spec()["missiles"])
 # in a fight: extra push, turn rate and top speed from the hull and the combat thrusters

@@ -99,7 +99,7 @@ var thrust_k := 0.0             # 0..1 how hard the engine is pushing (drawn as 
 func _ready() -> void:
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	backdrop = load("res://assets/map/backdrop.jpg")
-	ship_tex = load("res://assets/map/ship.png")
+	ship_tex = load(GameState.ship.sprite_path())
 	var gt := GradientTexture2D.new()
 	gt.fill = GradientTexture2D.FILL_RADIAL
 	gt.fill_from = Vector2(0.5, 0.5); gt.fill_to = Vector2(1.0, 0.5)

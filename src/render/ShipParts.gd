@@ -19,6 +19,8 @@ static func classes(modules: Array, table: Dictionary) -> Dictionary:
 	return out
 
 static func draw(ci: CanvasItem, modules: Array, table: Dictionary, w: float, h: float, t: float = 0.0) -> void:
+	if GameState.ship != null and GameState.ship.hull_id != "scout":
+		return        # the fitted parts are placed for the scout; the cruiser carries hers painted on
 	var c := classes(modules, table)
 	var u := h / 100.0                                   # one unit = 1% of ship length
 	# armour: plating round the rim, thicker per class

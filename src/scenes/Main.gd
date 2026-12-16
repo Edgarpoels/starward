@@ -154,7 +154,11 @@ func _ready() -> void:
 	if "--practicedemo" in OS.get_cmdline_user_args():   # the title's Battle Practice list, then a fight
 		_goto("Title")
 		current._practice()
-		get_tree().create_timer(1.5).timeout.connect(func(): current._fight("raiders"))
+		var pid := "raiders"
+		for a in OS.get_cmdline_user_args():
+			if a.begins_with("--contact="):
+				pid = a.substr(10)
+		get_tree().create_timer(1.5).timeout.connect(func(): current._fight(pid))
 	for a in OS.get_cmdline_user_args():                  # time a practice fight flown by the test pilot
 		if a.begins_with("--practicetime="):
 			_goto("Title")

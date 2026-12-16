@@ -52,7 +52,7 @@ func _ready() -> void:
 	backdrop = load("res://assets/map/backdrop.jpg")
 	horizon = PlanetArt.horizon(b)
 	lander = load("res://assets/surface/lander_side.png")
-	ship_tex = load("res://assets/map/ship.png")
+	ship_tex = load(GameState.ship.sprite_path())
 	lander_top = load("res://assets/surface/lander_top.png")
 	ground_tex = PlanetArt.ground(b)
 	var gt := GradientTexture2D.new()

@@ -44,7 +44,7 @@ func _ready() -> void:
 	var g = GameState.galaxy
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	backdrop = _tex("res://assets/map/backdrop.jpg")
-	ship_tex = _tex("res://assets/map/ship.png")
+	ship_tex = _tex(GameState.ship.sprite_path())
 	for id in g.order:
 		tex[id] = _tex("res://assets/map/%s.png" % id) if ResourceLoader.exists("res://assets/map/%s.png" % id) else PlanetArt.globe(g.body(id))
 	glow_tex = _radial(Color(1.0, 0.85, 0.45, 0.32))

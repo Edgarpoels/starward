@@ -528,7 +528,7 @@ func _yard() -> void:
 	_text("Every part has a class. Better classes cost more and most weigh more: a heavier ship needs more fuel and a stronger engine. Your old part is traded in for half its price.", UI.PALE)
 	var pv := Control.new()                     # the ship as it looks now, parts and all
 	pv.custom_minimum_size = Vector2(0, 150)
-	var tex: Texture2D = load("res://assets/map/ship.png")
+	var tex: Texture2D = load(s.sprite_path())
 	pv.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	pv.draw.connect(func():
 		var h := 140.0
