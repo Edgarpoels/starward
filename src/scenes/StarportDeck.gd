@@ -60,6 +60,9 @@ func _ready() -> void:
 
 func _process(delta: float) -> void:
 	t += delta
+	if last_px >= 0.0:
+		walk_dist += absf(px - last_px)
+	last_px = px
 	if open_door == "":
 		var dir := 0.0
 		if Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT):
@@ -69,7 +72,7 @@ func _process(delta: float) -> void:
 		if dir != 0.0:
 			face = dir
 			walk_t += delta
-		px = clampf(px + dir * 160.0 * delta, 20.0, DECK_W - 20.0)
+		px = clampf(px + dir * WALK_SPEED * delta, 20.0, DECK_W - 20.0)
 	else:
 		if Input.is_key_pressed(KEY_ESCAPE):
 			_close()
@@ -113,6 +116,10 @@ var deck_crew: Array = []
 var captain_body: Dictionary = {}
 var frame_cache := {}
 var walk_cache := {}
+var rig_cache := {}               # key -> CutoutRig (bone-rigged walk) or null
+const WALK_SPEED := 115.0         # px a second on the deck (a brisk walk for a 92 px figure)
+var walk_dist := 0.0              # px walked: drives the rig's step so the feet never slide
+var last_px := -1.0
 
 ## Gemini-painted turnaround frames: assets/deckcrew/<key>/dir0..7.png
 ## (0 front, 1 front-left, 2 left, 3 back-left, 4 back, 5 back-right, 6 right, 7 front-right)
@@ -146,7 +153,9 @@ func _body(race: String, sex: String, portrait: int, role: String) -> Dictionary
 		sex = CK2.face_sex(portrait) if portrait >= 100 else "x"
 	var key := figure_key(race, sex, role)
 	var fr := _frames(key)
-	return {"fr": fr, "walk": walk_cache.get(key, [])}
+	if not rig_cache.has(key):
+		rig_cache[key] = CutoutRig.load_for(key, BODY_H)
+	return {"fr": fr, "walk": walk_cache.get(key, []), "rig": rig_cache[key]}
 
 func _build_deck_crew() -> void:
 	var s = GameState.ship
@@ -169,6 +178,14 @@ func _draw_body(b: Dictionary, x: float, dir: int, walk: float) -> void:
 	var fr: Array = b["fr"]
 	var tex: Texture2D = fr[dir]
 	var wk: Array = b.get("walk", [])
+	var rig: CutoutRig = b.get("rig", null)
+	if walk >= 0.0 and rig != null and (dir == 2 or dir == 6):
+		# bone-rigged walk: smooth every frame, the step follows the distance walked
+		draw_set_transform(Vector2(x, FLOOR_Y + 1), 0.0, Vector2(1.0, 0.28))
+		draw_circle(Vector2.ZERO, BODY_H * 0.2, Color(0, 0, 0, 0.22))
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		rig.draw(self, Vector2(x, FLOOR_Y), -1.0 if dir == 2 else 1.0, fposmod(walk_dist / rig.cycle, 1.0))
+		return
 	if walk >= 0.0 and wk.size() > 0 and (dir == 2 or dir == 6):
 		# painted walk cycle (drawn walking left; mirrored for right)
 		var wt: Texture2D = wk[int(walk * wk.size()) % wk.size()]
@@ -676,14 +693,14 @@ func _demo(delta: float) -> void:
 		var target := float(DOORS[3]["x"])
 		if px < target - 1.0:
 			face = 1.0; demo_walking = true; walk_t += delta
-			px = minf(px + 160.0 * delta, target)
+			px = minf(px + WALK_SPEED * delta, target)
 		elif t > 6.0:
 			_open("trade")
 	elif t > 10.5 and open_door != "":
 		_close()
 	elif t > 10.5:
 		face = -1.0; demo_walking = true; walk_t += delta
-		px = maxf(px - 160.0 * delta, 30.0)
+		px = maxf(px - WALK_SPEED * delta, 30.0)
 	if t > 14.0:
 		get_tree().quit()
 

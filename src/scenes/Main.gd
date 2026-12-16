@@ -136,7 +136,7 @@ func _ready() -> void:
 		var ps = GameState.ship
 		if ps.cap.is_empty():   # a sample crew so the recording shows bodies on the deck
 			var humans := "--humans" in OS.get_cmdline_user_args()
-			ps.cap = {"race": "terran" if humans else "sylvari", "portrait": 0, "sex": "f"}
+			ps.cap = {"race": "terran" if humans else "sylvari", "portrait": 0, "sex": "m" if humans else "f"}
 			var races := ["terran", "terran", "terran", "terran", "terran"] if humans else ["vaurak", "aethel", "oort", "sylvari", "krellid"]
 			var sexes := ["f", "m", "x", "m", "x"]
 			for i in ps.crew.size():

@@ -1,0 +1,166 @@
+class_name CutoutRig
+extends RefCounted
+## A painted figure cut into parts (head, torso, upper arm, forearm, thigh, shin, boot) and
+## moved on bones, so the walk is smooth at any frame rate (no fixed frames).
+## Parts live in assets/deckcrew/<key>/rig/<part>.png, drawn side-on facing LEFT.
+## Pivots come from the pictures: a limb turns about the middle of its rounded top end.
+## The walk is driven by distance walked: phase = distance / stride_cycle, so the standing
+## foot stays put on the floor and never slides.
+
+const PARTS := ["head", "torso", "uarm", "farm", "thigh", "shin", "boot"]
+var tex := {}        # part -> Texture2D
+var top := {}        # part -> pivot at the top joint (texture px)
+var bot := {}        # part -> child joint at the bottom end (texture px)
+var scale := 1.0     # texture px -> screen px for the wanted height
+var cycle := 80.0    # screen px walked per full cycle (two steps)
+var ok := false
+var neck := Vector2.ZERO   # torso px where the head sits
+
+static func load_for(key: String, height: float) -> CutoutRig:
+	var r := CutoutRig.new()
+	r._load("res://assets/deckcrew/%s/rig" % key, height)
+	return r if r.ok else null
+
+func _load(dir: String, height: float) -> void:
+	var jp := dir + "/rig.json"
+	if not FileAccess.file_exists(jp):
+		return
+	var j: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(jp))
+	for p in PARTS:
+		var path := "%s/%s.png" % [dir, p]
+		if not ResourceLoader.exists(path) or not j.has(p):
+			return
+		tex[p] = load(path)
+		top[p] = Vector2(j[p]["top"][0], j[p]["top"][1])
+		bot[p] = Vector2(j[p]["bot"][0], j[p]["bot"][1])
+	neck = Vector2(j["torso"]["neck"][0], j["torso"]["neck"][1])
+	# standing height in texture px: sole to hip, hip to neck, neck to the top of the head
+	var leg := _len("thigh") + _len("shin") + _len("boot")
+	var stand: float = leg + (top["torso"].y - neck.y) + top["head"].y
+	scale = height / stand
+	# a full cycle covers twice the stance sweep of one foot
+	var lo := INF
+	var hi := -INF
+	for i in 41:
+		var p := 0.25 + 0.5 * i / 40.0
+		var f: Vector2 = _leg(p)[2]
+		lo = minf(lo, f.x)
+		hi = maxf(hi, f.x)
+	cycle = 2.0 * (hi - lo) * scale
+	ok = true
+
+func _len(p: String) -> float:
+	return (bot[p] - top[p]).length()
+
+static func _row_centre(img: Image, y0: int, y1: int) -> float:
+	var sx := 0.0
+	var n := 0
+	for y in range(y0, maxi(y1, y0 + 1)):
+		for x in img.get_width():
+			if img.get_pixel(x, mini(y, img.get_height() - 1)).a > 0.5:
+				sx += x
+				n += 1
+	return sx / n if n > 0 else img.get_width() * 0.5
+
+static func _row_width(img: Image, y: int) -> float:
+	var a := -1
+	var b := -1
+	for x in img.get_width():
+		if img.get_pixel(x, y).a > 0.5:
+			if a < 0:
+				a = x
+			b = x
+	return float(b - a) if a >= 0 else img.get_width() * 0.5
+
+# --- the walk, in degrees; p is the phase of this leg (0..1) -----------------------------
+# thigh forward-most at p=0.25 (heel strike), back-most at 0.75 (toe off); swing 0.75 -> 1.25
+static func thigh_deg(p: float) -> float:
+	return 25.0 * sin(TAU * p)
+
+static func knee_deg(p: float) -> float:
+	var swing := maxf(0.0, cos(TAU * (p - 0.98)))     # big bend while the leg swings through
+	var load := maxf(0.0, cos(TAU * (p - 0.36) * 2.0)) if absf(p - 0.36) < 0.25 else 0.0   # small give after heel strike
+	return 4.0 + 58.0 * pow(swing, 2.2) + 10.0 * load
+
+static func boot_world_deg(p: float) -> float:
+	var q := fposmod(p, 1.0)
+	if q >= 0.25 and q < 0.62:
+		return 0.0                                      # flat on the floor
+	if q >= 0.62 and q < 0.8:
+		return -26.0 * sin(PI * (q - 0.62) / 0.18)      # heel lifts, toe pushes off
+	return 8.0 * sin(PI * fposmod(q - 0.8, 1.0) / 0.45)   # toe up through the swing to heel strike
+
+## hip-relative points of one leg in texture px: [hip, knee, ankle, sole]
+func _leg(p: float) -> Array:
+	var a1 := deg_to_rad(thigh_deg(p))
+	var a2 := a1 - deg_to_rad(knee_deg(p))
+	var hip := Vector2.ZERO
+	var knee := hip + Vector2(0, _len("thigh")).rotated(a1)
+	var ankle := knee + Vector2(0, _len("shin")).rotated(a2)
+	var aw := lerpf(a2, deg_to_rad(boot_world_deg(p)), 0.6)
+	var sole: Vector2 = ankle + (bot["boot"] - top["boot"]).rotated(aw)
+	return [hip, knee, ankle, sole, a1, a2, aw]
+
+## draw the figure; `at` is the floor point under the hips, face -1 left / +1 right,
+## phase 0..1 (pass -1 to stand)
+func draw(ci: CanvasItem, at: Vector2, face: float, phase: float) -> void:
+	var walking := phase >= 0.0
+	var pn := phase if walking else 0.5      # standing: both legs straight
+	var near := _leg(pn) if walking else _stand_leg()
+	var far := _leg(pn + 0.5) if walking else _stand_leg()
+	# lower the hips so the lower foot touches the floor (this is the bob)
+	var low := maxf(_lowest(near), _lowest(far))
+	var base := Transform2D(0.0, Vector2(-face, 1.0) * scale, 0.0, at)   # facing left = no mirror
+	var hip := Vector2(0, -low)
+	var lean := deg_to_rad(4.0 if walking else 0.0)
+	var sw := sin(TAU * pn) if walking else 0.0
+	var arm_far := deg_to_rad(18.0 * sw)
+	var arm_near := deg_to_rad(-18.0 * sw)
+	var elb := func(a: float) -> float: return a + deg_to_rad(-(12.0 + 14.0 * maxf(0.0, -sin(a * 3.0))))
+	var torso_rot := -lean
+	var shoulder: Vector2 = hip + (bot["torso"] - top["torso"]).rotated(torso_rot)
+	var neck_at: Vector2 = hip + (neck - top["torso"]).rotated(torso_rot)
+	var dark := Color(0.62, 0.62, 0.66)
+	# far arm, far leg, torso, head, near leg, near arm
+	_limb(ci, base, shoulder, arm_far, elb.call(arm_far), dark, true)
+	_draw_leg(ci, base, hip, far, dark)
+	_part(ci, base, "head", neck_at, torso_rot * 0.3 + (deg_to_rad(1.5) * sw if walking else 0.0), Color.WHITE)
+	_part(ci, base, "torso", hip, torso_rot, Color.WHITE)
+	_draw_leg(ci, base, hip, near, Color.WHITE)
+	_limb(ci, base, shoulder, arm_near, elb.call(arm_near), Color.WHITE, true)
+	ci.draw_set_transform_matrix(Transform2D.IDENTITY)
+
+func _stand_leg() -> Array:
+	var hip := Vector2.ZERO
+	var knee := Vector2(0, _len("thigh"))
+	var ankle := knee + Vector2(0, _len("shin"))
+	var sole: Vector2 = ankle + (bot["boot"] - top["boot"])
+	return [hip, knee, ankle, sole, 0.0, 0.0, 0.0]
+
+func _lowest(leg: Array) -> float:
+	# the sole point and the toe/heel corners of the boot
+	var aw: float = leg[6]
+	var a: Vector2 = leg[2]
+	var bs: Vector2 = tex["boot"].get_size()
+	var y := 0.0
+	for c in [Vector2(0, bs.y), Vector2(bs.x, bs.y)]:
+		y = maxf(y, (a + (c - top["boot"]).rotated(aw)).y)
+	return y
+
+func _draw_leg(ci: CanvasItem, base: Transform2D, hip: Vector2, leg: Array, col: Color) -> void:
+	_part(ci, base, "thigh", hip + leg[0], leg[4], col)
+	_part(ci, base, "shin", hip + leg[1], leg[5], col)
+	_part(ci, base, "boot", hip + leg[2], leg[6], col)
+
+func _limb(ci: CanvasItem, base: Transform2D, at: Vector2, a1: float, a2: float, col: Color, _arm: bool) -> void:
+	_part(ci, base, "uarm", at, a1, col)
+	var elbow: Vector2 = at + (bot["uarm"] - top["uarm"]).rotated(a1)
+	_part(ci, base, "farm", elbow, a2, col)
+
+const GIRTH := {"torso": 1.3, "uarm": 1.25, "farm": 1.2, "thigh": 1.25, "shin": 1.2, "boot": 1.1, "head": 1.05}
+
+func _part(ci: CanvasItem, base: Transform2D, p: String, at: Vector2, rot: float, col: Color) -> void:
+	# widen across the limb only (scale before the turn), so joints stay where they are
+	ci.draw_set_transform_matrix(base * Transform2D(rot, Vector2(GIRTH.get(p, 1.0), 1.0), 0.0, at))
+	var t: Texture2D = tex[p]
+	ci.draw_texture(t, -top[p], col)

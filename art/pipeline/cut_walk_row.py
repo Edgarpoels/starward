@@ -84,23 +84,27 @@ def drop_specks(fr, keep=400):
                     p[x, y] = (0, 0, 0, 0)
     return fr
 
-src, out = sys.argv[1], sys.argv[2]
-n = int(sys.argv[3]) if len(sys.argv) > 3 else 8
-im = Image.open(src).convert("RGB")
-w, h = im.size
-im.paste((255, 255, 255), (w - 30, h - 40, w, h))      # the mouse pointer parked in the corner
-px = im.load()
-def ink(x):
-    return sum(1 for y in range(0, h, 2) if min(px[x, y]) < 225)
-cuts = [0]
-for k in range(1, n):
-    c = int(k * w / n)
-    r = int(w / n * 0.25)
-    cuts.append(min(range(c - r, c + r), key=lambda x: (ink(x), abs(x - c))))
-cuts.append(w)
-os.makedirs(out, exist_ok=True)
-for k in range(n):
-    fr = drop_specks(key_out(im.crop((cuts[k], 0, cuts[k + 1], h)).convert("RGBA")))
-    bb = fr.getbbox()
-    fr.crop(bb).save(os.path.join(out, "walk%d.png" % k))
-    print(k, cuts[k], cuts[k + 1], bb)
+def main():
+    src, out = sys.argv[1], sys.argv[2]
+    n = int(sys.argv[3]) if len(sys.argv) > 3 else 8
+    im = Image.open(src).convert("RGB")
+    w, h = im.size
+    im.paste((255, 255, 255), (w - 30, h - 40, w, h))      # the mouse pointer parked in the corner
+    px = im.load()
+    def ink(x):
+        return sum(1 for y in range(0, h, 2) if min(px[x, y]) < 225)
+    cuts = [0]
+    for k in range(1, n):
+        c = int(k * w / n)
+        r = int(w / n * 0.25)
+        cuts.append(min(range(c - r, c + r), key=lambda x: (ink(x), abs(x - c))))
+    cuts.append(w)
+    os.makedirs(out, exist_ok=True)
+    for k in range(n):
+        fr = drop_specks(key_out(im.crop((cuts[k], 0, cuts[k + 1], h)).convert("RGBA")))
+        bb = fr.getbbox()
+        fr.crop(bb).save(os.path.join(out, "walk%d.png" % k))
+        print(k, cuts[k], cuts[k + 1], bb)
+
+if __name__ == "__main__":
+    main()
