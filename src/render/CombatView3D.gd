@@ -70,6 +70,8 @@ func setup(combat, my_rect: Rect2, their_rect: Rect2) -> void:
 		vp.add_child(sun)
 		var ship: Node3D = Ship3D.new()
 		vp.add_child(ship)
+		if side == 1:
+			ship.race = String(cc.c.get("race", ""))          # a hull built from that race's painting, if there is one
 		ship.build(cc.lay[side], _deck_key(side), side)
 		ships.append(ship)
 		var cam := Camera3D.new()

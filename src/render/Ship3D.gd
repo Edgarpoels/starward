@@ -17,6 +17,7 @@ static var _fit := {}
 
 var L: Dictionary
 var key := "S"
+var race := ""             # enemy race: use art/3d/ships/hull_<race>.obj (built from the owner's paintings) when there is one
 var flip := false
 var doors := {}            # "ax,ay|bx,by" -> [panel_a, panel_b, axis]
 var room_lights := {}      # room -> OmniLight3D
@@ -64,7 +65,23 @@ func build(layout: Dictionary, deck_key: String, side: int) -> void:
 	if flip:
 		hold.scale = Vector3(-1, 1, 1)
 		hold.position.x = W
+	var own_hull := "res://art/3d/ships/hull_%s.obj" % race
+	if race != "" and ResourceLoader.exists(own_hull):
+		var mi := MeshInstance3D.new()
+		mi.mesh = load(own_hull)
+		var mat := StandardMaterial3D.new()
+		mat.albedo_texture = load("res://art/3d/ships/hull_%s.png" % race)
+		mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+		mat.roughness = 0.75
+		mat.metallic = 0.2
+		mat.emission_enabled = true              # a little of the painting's own light, so the paint reads
+		mat.emission_texture = mat.albedo_texture
+		mat.emission_energy_multiplier = 0.35
+		mi.material_override = mat
+		hold.add_child(mi)
 	for part in ["hull", "roof"]:
+		if part == "hull" and race != "" and ResourceLoader.exists(own_hull):
+			continue
 		var ps := scene(SHIP_DIR % [part, key])
 		if ps:
 			var n: Node3D = ps.instantiate()
