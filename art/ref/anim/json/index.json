@@ -1,0 +1,221 @@
+{
+ "idle": {
+  "file": "idle.json",
+  "source": "UAL1_Standard.gltf:Idle_Loop",
+  "frames": 75,
+  "length_s": 2.5,
+  "loop": true,
+  "hold": false
+ },
+ "walk": {
+  "file": "walk.json",
+  "source": "UAL1_Standard.gltf:Walk_Loop",
+  "frames": 40,
+  "length_s": 1.3333,
+  "loop": true,
+  "hold": false,
+  "speed_h_per_s": 0.5293
+ },
+ "run": {
+  "file": "run.json",
+  "source": "UAL1_Standard.gltf:Jog_Fwd_Loop",
+  "frames": 28,
+  "length_s": 0.9167,
+  "loop": true,
+  "hold": false,
+  "speed_h_per_s": 0.8367
+ },
+ "sprint": {
+  "file": "sprint.json",
+  "source": "UAL1_Standard.gltf:Sprint_Loop",
+  "frames": 20,
+  "length_s": 0.6667,
+  "loop": true,
+  "hold": false,
+  "speed_h_per_s": 1.1162
+ },
+ "aim": {
+  "file": "aim.json",
+  "source": "UAL1_Standard.gltf:Pistol_Aim_Neutral",
+  "frames": 5,
+  "length_s": 0.1667,
+  "loop": true,
+  "hold": false
+ },
+ "aim_idle": {
+  "file": "aim_idle.json",
+  "source": "UAL1_Standard.gltf:Pistol_Idle_Loop",
+  "frames": 50,
+  "length_s": 1.6667,
+  "loop": true,
+  "hold": false
+ },
+ "shoot": {
+  "file": "shoot.json",
+  "source": "UAL1_Standard.gltf:Pistol_Shoot",
+  "frames": 20,
+  "length_s": 0.625,
+  "loop": false,
+  "hold": false
+ },
+ "reload": {
+  "file": "reload.json",
+  "source": "UAL1_Standard.gltf:Pistol_Reload",
+  "frames": 51,
+  "length_s": 1.6667,
+  "loop": false,
+  "hold": false
+ },
+ "melee": {
+  "file": "melee.json",
+  "source": "UAL1_Standard.gltf:Sword_Attack",
+  "frames": 46,
+  "length_s": 1.5,
+  "loop": false,
+  "hold": false
+ },
+ "melee_combo": {
+  "file": "melee_combo.json",
+  "source": "UAL2_Standard.glb:Sword_Regular_Combo",
+  "frames": 91,
+  "length_s": 3.0,
+  "loop": false,
+  "hold": false
+ },
+ "melee_heavy": {
+  "file": "melee_heavy.json",
+  "source": "UAL2_Standard.glb:Sword_Heavy_Combo",
+  "frames": 131,
+  "length_s": 4.3333,
+  "loop": false,
+  "hold": false
+ },
+ "punch": {
+  "file": "punch.json",
+  "source": "UAL1_Standard.gltf:Punch_Jab",
+  "frames": 26,
+  "length_s": 0.8333,
+  "loop": false,
+  "hold": false
+ },
+ "punch_cross": {
+  "file": "punch_cross.json",
+  "source": "UAL1_Standard.gltf:Punch_Cross",
+  "frames": 31,
+  "length_s": 1.0,
+  "loop": false,
+  "hold": false
+ },
+ "hook": {
+  "file": "hook.json",
+  "source": "UAL2_Standard.glb:Melee_Hook",
+  "frames": 15,
+  "length_s": 0.4667,
+  "loop": false,
+  "hold": false
+ },
+ "block": {
+  "file": "block.json",
+  "source": "UAL2_Standard.glb:Sword_Block",
+  "frames": 38,
+  "length_s": 1.2333,
+  "loop": false,
+  "hold": false
+ },
+ "shield_idle": {
+  "file": "shield_idle.json",
+  "source": "UAL2_Standard.glb:Idle_Shield_Loop",
+  "frames": 75,
+  "length_s": 2.5,
+  "loop": true,
+  "hold": false
+ },
+ "flinch": {
+  "file": "flinch.json",
+  "source": "UAL1_Standard.gltf:Hit_Chest",
+  "frames": 11,
+  "length_s": 0.3333,
+  "loop": false,
+  "hold": false
+ },
+ "flinch_head": {
+  "file": "flinch_head.json",
+  "source": "UAL1_Standard.gltf:Hit_Head",
+  "frames": 13,
+  "length_s": 0.4167,
+  "loop": false,
+  "hold": false
+ },
+ "knockdown": {
+  "file": "knockdown.json",
+  "source": "UAL2_Standard.glb:Hit_Knockback",
+  "frames": 26,
+  "length_s": 0.8333,
+  "loop": false,
+  "hold": false
+ },
+ "out_cold": {
+  "file": "out_cold.json",
+  "source": "UAL2_Standard.glb:LayToIdle",
+  "frames": 1,
+  "length_s": 0.0,
+  "loop": false,
+  "hold": true
+ },
+ "get_up": {
+  "file": "get_up.json",
+  "source": "UAL2_Standard.glb:LayToIdle",
+  "frames": 47,
+  "length_s": 1.5333,
+  "loop": false,
+  "hold": false
+ },
+ "die": {
+  "file": "die.json",
+  "source": "UAL1_Standard.gltf:Death01",
+  "frames": 72,
+  "length_s": 2.375,
+  "loop": false,
+  "hold": false
+ },
+ "dead": {
+  "file": "dead.json",
+  "source": "UAL1_Standard.gltf:Death01",
+  "frames": 1,
+  "length_s": 0.0,
+  "loop": false,
+  "hold": true
+ },
+ "throw": {
+  "file": "throw.json",
+  "source": "UAL2_Standard.glb:OverhandThrow",
+  "frames": 41,
+  "length_s": 1.3333,
+  "loop": false,
+  "hold": false
+ },
+ "crouch": {
+  "file": "crouch.json",
+  "source": "UAL1_Standard.gltf:Crouch_Idle_Loop",
+  "frames": 88,
+  "length_s": 2.9167,
+  "loop": true,
+  "hold": false
+ },
+ "roll": {
+  "file": "roll.json",
+  "source": "UAL1_Standard.gltf:Roll",
+  "frames": 45,
+  "length_s": 1.4583,
+  "loop": false,
+  "hold": false
+ },
+ "interact": {
+  "file": "interact.json",
+  "source": "UAL1_Standard.gltf:Interact",
+  "frames": 61,
+  "length_s": 2.0,
+  "loop": false,
+  "hold": false
+ }
+}
