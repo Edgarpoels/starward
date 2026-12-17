@@ -104,3 +104,21 @@ own uploads on OpenGameArt (user "Kenney"). The `License.txt` from each archive 
 - Author: Michel Baradari (submitted to OpenGameArt by qubodup)
 - **Required credit line:** "Pain and death sounds by Michel Baradari
   (https://opengameart.org/content/11-male-human-paindeath-sounds), licensed CC BY 3.0"
+
+## Looked at, not kept
+
+- **CMU Graphics Lab Motion Capture Database** (http://mocap.cs.cmu.edu). The home page says the
+  data is "free for use in research projects. You may include this data in commercially-sold
+  products, but you may not resell this data directly, even in converted form". The FAQ says it
+  "may be copied, modified, or redistributed without permission". The two pages disagree, so it is
+  **reference only**: nothing is committed. If it is ever used, the requested acknowledgement is:
+  "The data used in this project was obtained from mocap.cs.cmu.edu. The database was created with
+  funding from NSF EIA-0196217."
+- **ACCAD motion capture** (CC BY 3.0): the official host accad.osu.edu is blocked from this
+  session, and no official mirror was found on GitHub. Not fetched.
+- **Touché sword-fighting dataset, University of Bath** (CC BY 4.0): hosted on bath.ac.uk
+  (researchdata.bath.ac.uk), which is blocked here. No mirror was found. Not fetched.
+- **Quaternius downloads on itch.io** (quaternius.itch.io): blocked; CC0 GitHub mirrors used instead
+  (see above).
+- **kenney.nl**: the site refused automated requests. Kenney's own OpenGameArt uploads were used.
+- **Bandai Namco motion set**: non-commercial; skipped as instructed. **Mixamo**: not used.
