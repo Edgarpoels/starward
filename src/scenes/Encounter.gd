@@ -279,7 +279,7 @@ func _keys() -> void:
 		_key("FIRE (Space)", false, _fire_laser, 78, not done and s.laser_mw() > 0.0),
 		_key("MISSILE (Q) ×%d" % s.missiles, false, _fire_missile, 96, not done and s.missiles > 0),
 		_key("WARP OUT (G)", warp_t > 0.0, _flee_tip, 84, not done),
-		_key("CONTINUE", done, _leave, 104, done) if done else _key("POWER (R) " + String(POWER[power]["name"]), power != "balanced", _cycle_power, 104, true),
+		_key("CONTINUE", done, _leave, 104, done and outcome != "prize") if done else _key("POWER (R) " + String(POWER[power]["name"]), power != "balanced", _cycle_power, 104, true),
 	])
 	keys_box.position = Vector2(4, 293)
 	add_child(keys_box)
@@ -1244,9 +1244,11 @@ func _taken_prisoner() -> void:
 
 ## Black Flag idea: a captured ship gives you a choice of prize.
 func _prize_menu() -> void:
-	if autopilot or "--fightdemo" in OS.get_cmdline_user_args():
+	if autopilot or ("--fightdemo" in OS.get_cmdline_user_args() and not "--showprize" in OS.get_cmdline_user_args()):
 		_prize("salvage")
 		return
+	paused = true                       # nothing moves while the prize is chosen
+	outcome = "prize"
 	reward_box = PanelContainer.new()
 	reward_box.position = Vector2(60, 60)
 	var v := VBoxContainer.new()
@@ -1259,6 +1261,8 @@ func _prize_menu() -> void:
 	v.add_child(UI.row([_key("TAKE HER STORES: fuel, 4 missiles, %s" % TelemetryExplain.mu(money * 2.0), false, func(): _prize("stores"), 210, true),
 		_key("FREE HER CREW: goodwill, %s" % TelemetryExplain.mu(money * 1.6), false, func(): _prize("free"), 160, true)]))
 	add_child(reward_box)
+	_keys()
+	keys_box.visible = true
 
 ## Buck Rogers idea: better weapons are found as well as bought. A captured ship's armoury
 ## gives one of her crew's weapons to the officer it improves most.
@@ -1292,6 +1296,8 @@ func _prize(kind: String) -> void:
 	if reward_box:
 		reward_box.queue_free()
 		reward_box = null
+	paused = false
+	outcome = ""
 	var s = GameState.ship
 	_armoury_loot()
 	match kind:
