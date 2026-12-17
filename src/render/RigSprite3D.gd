@@ -32,6 +32,8 @@ var was_down := false
 var race := "human"
 var team := 0
 var flash := 0.0                # hit flash: white for two frames, then a warm tint
+var fx: Array = []              # muzzle flashes and sparks in this fighter's picture: {kind, life}
+var pts: Dictionary = {}        # where the hand, muzzle and feet were last drawn
 var turn: Array = []            # painted turnaround stills (dir0 front .. dir4 back), if any
 var view := ""                  # "" side view (the rig), "front" or "back" while walking up or down the screen
 
@@ -153,7 +155,14 @@ func step(m: Dictionary, delta: float, pos: Vector3, cam: Camera3D) -> void:
 			anim.play("stagger" if big else "flinch", "guard")
 	last_hp = hp
 	var px_per_m := FIG_H / BODY_M
-	anim.step(delta, moved_m * px_per_m, rig.cycle, rig.run_cycle())
+	for ev in anim.step(delta, moved_m * px_per_m, rig.cycle, rig.run_cycle()):
+		if ev == "fire":
+			fx.append({"kind": "flash", "life": 0.07})
+		elif ev == "hit":
+			fx.append({"kind": "spark", "life": 0.22, "p": _strike_point()})
+	for e in fx:
+		e["life"] = float(e["life"]) - delta
+	fx = fx.filter(func(e): return float(e["life"]) > 0.0)
 	canvas.queue_redraw()
 	if OS.has_environment("RIG_DUMP") and Engine.get_frames_drawn() == 90:
 		vp.get_texture().get_image().save_png("%s/rig_%s.png" % [OS.get_environment("RIG_DUMP"), String(m["name"]).replace(" ", "_")])
@@ -206,6 +215,16 @@ func _string_for(w: String) -> String:
 		"oort": return ["oort", "boxer"][randi() % 2]
 	return ["boxer", "kicker", "spinner"][randi() % 3]
 
+## where a blow lands: the blade tip, the kicking foot or the striking fist
+func _strike_point() -> Vector2:
+	if pts.is_empty():
+		return Vector2(VP_W * 0.5, VP_H * 0.5)
+	if weapon in ["blade", "baton"]:
+		return pts["muzzle"]
+	if anim.clip in ["roundhouse", "teep", "spin_kick", "sweep", "knee"]:
+		return pts["foot_f"]
+	return pts["hand_f"] if anim.clip in ["cross", "uppercut"] else pts["hand"]
+
 func _paint() -> void:
 	if rig == null:
 		return
@@ -231,4 +250,16 @@ func _paint() -> void:
 	var steel := Color(0.72, 0.76, 0.8).lerp(Color(0.92, 0.95, 1.0), clampf((tier - 1) / 3.0, 0.0, 1.0))
 	if tier >= 5:
 		steel = steel.lerp(glow, 0.45)
-	rig.draw_pose(canvas, at, face, anim.pose, tn, weapon, steel, glow)
+	pts = rig.draw_pose(canvas, at, face, anim.pose, tn, weapon, steel, glow)
+	for e in fx:
+		var k: float = float(e["life"])
+		if e["kind"] == "flash" and pts.has("muzzle"):
+			var mz: Vector2 = pts["muzzle"]
+			canvas.draw_circle(mz, 10.0 * k / 0.07 + 3.0, Color(glow.lerp(Color(1.0, 0.9, 0.5), 0.5), 0.85))
+			canvas.draw_circle(mz, 4.0, Color.WHITE)
+		elif e["kind"] == "spark":
+			var sp: Vector2 = e["p"]
+			for j in 8:
+				var a := j * 0.8 + 0.3
+				var r := (1.0 - k / 0.22) * 22.0 + 4.0
+				canvas.draw_line(sp + Vector2(cos(a), sin(a)) * r * 0.5, sp + Vector2(cos(a), sin(a)) * r, Color(1.0, 0.85, 0.4, k / 0.22), 2.0)
