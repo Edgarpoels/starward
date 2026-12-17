@@ -186,7 +186,7 @@ func _part(ci: CanvasItem, base: Transform2D, p: String, at: Vector2, rot: float
 ## Limbs: positive = swung forward. Knees: positive = bent. Feet: angle to the floor.
 ## rot turns the whole body about the hips (+90 = lying on the back, -90 = face down);
 ## the lowest point of the body is then put on the floor, so falls land where they should.
-## x, y move the body (fractions of its standing height; y < 0 = off the floor).
+## x, y move the body (fractions of its standing height; x > 0 forward, y < 0 = off the floor).
 ## weapon: "", "pistol", "rifle", "heavy", "blade", "baton", "grenade" in the near hand.
 ## Returns screen points: hand (near), hand_f, muzzle, head, hip, chest.
 func draw_pose(ci: CanvasItem, at: Vector2, face: float, P: Dictionary, tint: Color = Color.WHITE, weapon: String = "", wcol: Color = Color(0.72, 0.76, 0.8), glow: Color = Color(0.4, 0.9, 1.0)) -> Dictionary:
@@ -218,15 +218,32 @@ func draw_pose(ci: CanvasItem, at: Vector2, face: float, P: Dictionary, tint: Co
 	var low := -INF
 	for q in pts:
 		low = maxf(low, (R * q).y)
-	var off := Vector2(float(P.get("x", 0.0)) * stand, -low + float(P.get("y", 0.0)) * stand)
+	var hip_y := -low
+	var run_w := float(P.get("run_w", 0.0))
+	if run_w > 0.001 and absf(rot) < 0.2:
+		# running: feet on the floor in stance, a real flight phase in between (hips highest)
+		hip_y = lerpf(-low, -_run_hip(float(P.get("run_ph", 0.0)), float(P.get("bob", 1.0))), run_w)
+	# x > 0 moves the body forward (rig space faces −x), x < 0 back: lunges and knock-backs
+	var off := Vector2(-float(P.get("x", 0.0)) * stand, hip_y + float(P.get("y", 0.0)) * stand)
+	if float(P.get("flip", 0.0)) > 0.5:
+		face = -face                          # a spin: for a moment the back faces the target
 	var base := Transform2D(0.0, Vector2(-face, 1.0) * scale, 0.0, at) * Transform2D(rot, off)
 	var dark := Color(tint.r * 0.62, tint.g * 0.62, tint.b * 0.66, tint.a)
 	if tex.has("tail"):
 		_part(ci, base, "tail", hip + tail_at.rotated(torso_rot), deg_to_rad(float(P.get("tail", 0.0))), tint)
-	_limb(ci, base, shoulder, af1, af2, dark, true)
-	_draw_leg(ci, base, hip, lf, dark)
+	# a far limb that swings across the body is drawn in front of it (kicks, crosses)
+	var arm_front := float(P.get("arm_f_front", 0.0)) > 0.5
+	var leg_front := float(P.get("leg_f_front", 0.0)) > 0.5
+	if not arm_front:
+		_limb(ci, base, shoulder, af1, af2, dark, true)
+	if not leg_front:
+		_draw_leg(ci, base, hip, lf, dark)
 	_part(ci, base, "head", neck_at, head_a, tint)
 	_part(ci, base, "torso", hip, torso_rot, tint)
+	if leg_front:
+		_draw_leg(ci, base, hip, lf, tint.darkened(0.12))
+	if arm_front:
+		_limb(ci, base, shoulder, af1, af2, tint.darkened(0.12), true)
 	_draw_leg(ci, base, hip, ln, tint)
 	var wa := an2 + deg_to_rad(float(P.get("wr", 0.0)))
 	var muzzle := hand_n
@@ -235,7 +252,39 @@ func draw_pose(ci: CanvasItem, at: Vector2, face: float, P: Dictionary, tint: Co
 	_limb(ci, base, shoulder, an1, an2, tint, true)
 	ci.draw_set_transform_matrix(Transform2D.IDENTITY)
 	return {"hand": base * hand_n, "hand_f": base * hand_f, "muzzle": base * muzzle, "head": base * head_top,
-		"hip": base * hip, "chest": base * shoulder.lerp(hip, 0.35), "dir": (base.basis_xform(Vector2(0, 1).rotated(wa))).normalized()}
+		"hip": base * hip, "chest": base * shoulder.lerp(hip, 0.35), "dir": (base.basis_xform(Vector2(0, 1).rotated(wa))).normalized(),
+		"foot_n": base * ln[3], "foot_f": base * lf[3], "face": face}
+
+## hip height above the floor (texture px) while running at phase ph: in stance the
+## planted foot decides it; in flight it follows an arc from push-off to the next landing
+func _run_hip(ph: float, bob: float) -> float:
+	var pn := fposmod(ph, 1.0)
+	var pf := fposmod(ph + 0.5, 1.0)
+	var st: float = FightAnim.RUN_STANCE
+	if pn < st:
+		return _leg_depth(FightAnim.run_leg(pn))
+	if pf < st:
+		return _leg_depth(FightAnim.run_leg(pf))
+	var f := (pn - st) / (0.5 - st) if pn < 0.5 else (pf - st) / (0.5 - st)
+	var h0 := _leg_depth(FightAnim.run_leg(st))
+	var h1 := _leg_depth(FightAnim.run_leg(0.0))
+	return lerpf(h0, h1, f) + 0.035 * stand * bob * 4.0 * f * (1.0 - f)
+
+func _leg_depth(lp: Array) -> float:
+	var leg := _pose_leg({"hip_n": lp[0], "kn_n": lp[1], "ank_n": lp[2]}, "n")
+	var y: float = leg[3].y
+	for q in _boot_corners(leg):
+		y = maxf(y, q.y)
+	return y
+
+## screen px moved in one full running cycle, so the planted foot never slides:
+## during stance the foot sweeps back exactly as far as the body moves forward
+func run_cycle() -> float:
+	var st: float = FightAnim.RUN_STANCE
+	var a := _pose_leg({"hip_n": FightAnim.run_leg(0.0)[0], "kn_n": FightAnim.run_leg(0.0)[1], "ank_n": FightAnim.run_leg(0.0)[2]}, "n")
+	var b := _pose_leg({"hip_n": FightAnim.run_leg(st)[0], "kn_n": FightAnim.run_leg(st)[1], "ank_n": FightAnim.run_leg(st)[2]}, "n")
+	var sweep: float = absf(a[3].x - b[3].x)
+	return sweep / st * scale
 
 func _pose_leg(P: Dictionary, s: String) -> Array:
 	var a1 := deg_to_rad(float(P.get("hip_" + s, 0.0)))

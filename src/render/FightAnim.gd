@@ -15,7 +15,37 @@ extends RefCounted
 
 const NEUTRAL := {"x": 0.0, "y": 0.0, "rot": 0.0, "lean": 0.0, "head": 0.0,
 	"sh_n": 3.0, "el_n": 4.0, "sh_f": 3.0, "el_f": 4.0, "wr": 0.0,
-	"hip_n": 2.0, "kn_n": 4.0, "ank_n": 0.0, "hip_f": -2.0, "kn_f": 4.0, "ank_f": 0.0, "tail": 0.0}
+	"hip_n": 2.0, "kn_n": 4.0, "ank_n": 0.0, "hip_f": -2.0, "kn_f": 4.0, "ank_f": 0.0, "tail": 0.0,
+	"flip": 0.0, "arm_f_front": 0.0, "leg_f_front": 0.0}
+
+## Run cycle from the research (docs/combat-animation-research.md, section 1): stance is
+## about a third of the cycle, so there are two flight phases; the swing knee folds to
+## about 115° (heel to the buttock); the hips are lowest in the "down" pose just after
+## landing and highest in flight. One leg: [phase, thigh, knee, foot angle to the floor].
+const RUN_STANCE := 0.32
+const RUN_KEYS := [[0.0, 27.0, 22.0, 8.0], [0.12, 5.0, 42.0, 0.0], [0.32, -22.0, 15.0, -40.0], [0.42, -16.0, 70.0, -55.0],
+	[0.55, 8.0, 115.0, -75.0], [0.7, 45.0, 95.0, -25.0], [0.85, 40.0, 45.0, 5.0], [1.0, 27.0, 22.0, 8.0]]
+
+## [thigh, knee, foot] of one running leg at phase ph (Catmull-Rom through the keys)
+static func run_leg(ph: float) -> Array:
+	var p := fposmod(ph, 1.0)
+	var n := RUN_KEYS.size()
+	var i := 1
+	while i < n - 1 and p > float(RUN_KEYS[i][0]):
+		i += 1
+	var k0: Array = RUN_KEYS[(i - 2 + n - 1) % (n - 1)] if i >= 2 else RUN_KEYS[n - 2]
+	var k1: Array = RUN_KEYS[i - 1]
+	var k2: Array = RUN_KEYS[i]
+	var k3: Array = RUN_KEYS[(i + 1) % (n - 1)] if i + 1 < n else RUN_KEYS[1]
+	var f := (p - float(k1[0])) / maxf(0.0001, float(k2[0]) - float(k1[0]))
+	var out := []
+	for j in [1, 2, 3]:
+		var a: float = k0[j]
+		var b: float = k1[j]
+		var c: float = k2[j]
+		var d: float = k3[j]
+		out.append(0.5 * ((2.0 * b) + (-a + c) * f + (2.0 * a - 5.0 * b + 4.0 * c - d) * f * f + (-a + 3.0 * b - 3.0 * c + d) * f * f * f))
+	return out
 
 ## How each race moves. tempo: speed of every action. antic: length of wind-ups.
 ## walk / run: steps per second against a human. stride: step length. crouch: how low the
@@ -41,7 +71,7 @@ const RACE := {
 const GUARD := {"lean": 8.0, "head": -3.0, "sh_n": 38.0, "el_n": 72.0, "sh_f": 30.0, "el_f": 82.0, "hip_n": 22.0, "kn_n": 36.0, "ank_n": 0.0, "hip_f": -14.0, "kn_f": 26.0, "ank_f": 0.0, "wr": 90.0}
 const AIM_P := {"lean": 4.0, "head": -2.0, "sh_n": 88.0, "el_n": 2.0, "sh_f": 72.0, "el_f": 22.0, "hip_n": 16.0, "kn_n": 18.0, "hip_f": -12.0, "kn_f": 14.0, "wr": 0.0}
 const AIM_R := {"lean": 6.0, "head": 2.0, "sh_n": 30.0, "el_n": 58.0, "sh_f": 78.0, "el_f": 14.0, "hip_n": 18.0, "kn_n": 22.0, "hip_f": -14.0, "kn_f": 16.0, "wr": 2.0}
-const FISTS := {"lean": 10.0, "head": -6.0, "sh_n": 28.0, "el_n": 112.0, "sh_f": 34.0, "el_f": 112.0, "hip_n": 20.0, "kn_n": 30.0, "hip_f": -16.0, "kn_f": 24.0}
+const FISTS := {"lean": 6.0, "head": -5.0, "sh_n": 42.0, "el_n": 84.0, "sh_f": 22.0, "el_f": 118.0, "hip_n": 15.0, "kn_n": 22.0, "hip_f": -15.0, "kn_f": 22.0, "ank_f": -12.0}
 
 ## Clips: keys are [time s, pose, phase]. Phase "a" = anticipation (stretched by the race's
 ## antic), "s" = strike (kept fast), "r" = recovery. Poses list only what differs from
@@ -93,13 +123,13 @@ static func _clips() -> Dictionary:
 			[0.46, {"rot": 88.0, "lean": 0.0, "head": -10.0, "hip_n": 30.0, "kn_n": 40.0, "hip_f": 10.0, "kn_f": 20.0, "sh_n": 150.0, "el_n": 20.0, "sh_f": 120.0, "x": -0.16}, "s"],
 			[0.56, {"rot": 93.0, "head": -20.0, "hip_n": 34.0, "kn_n": 44.0, "hip_f": 14.0, "kn_f": 24.0, "sh_n": 160.0, "sh_f": 128.0, "x": -0.17}, "r"],
 			[0.8, {"rot": 90.0, "head": -12.0, "hip_n": 24.0, "kn_n": 30.0, "hip_f": 8.0, "kn_f": 14.0, "sh_n": 150.0, "el_n": 10.0, "sh_f": 120.0, "x": -0.17}, "r"]], "ev": [[0.47, "thud"]]},
-		"out": {"loop": true, "keys": [[0.0, {"rot": 90.0, "head": -12.0, "hip_n": 24.0, "kn_n": 30.0, "hip_f": 8.0, "kn_f": 14.0, "sh_n": 150.0, "el_n": 10.0, "sh_f": 120.0, "x": -0.17}, "r"],
-			[1.5, {"rot": 90.0, "lean": 2.0, "head": -13.0, "hip_n": 24.0, "kn_n": 30.0, "hip_f": 8.0, "kn_f": 14.0, "sh_n": 152.0, "el_n": 12.0, "sh_f": 121.0, "x": -0.17}, "r"],
-			[3.0, {"rot": 90.0, "head": -12.0, "hip_n": 24.0, "kn_n": 30.0, "hip_f": 8.0, "kn_f": 14.0, "sh_n": 150.0, "el_n": 10.0, "sh_f": 120.0, "x": -0.17}, "r"]]},
-		"getup": {"keys": [[0.0, {"rot": 90.0, "head": -12.0, "hip_n": 24.0, "kn_n": 30.0, "hip_f": 8.0, "kn_f": 14.0, "sh_n": 150.0, "el_n": 10.0, "sh_f": 120.0, "x": -0.17}, "r"],
-			[0.35, {"rot": 70.0, "head": 20.0, "lean": 40.0, "hip_n": 80.0, "kn_n": 110.0, "hip_f": 60.0, "kn_f": 100.0, "sh_n": -40.0, "el_n": 10.0, "sh_f": -30.0, "x": -0.15}, "a"],
-			[0.7, {"rot": 15.0, "lean": 30.0, "head": 10.0, "hip_n": 70.0, "kn_n": 120.0, "hip_f": -20.0, "kn_f": 90.0, "sh_n": 40.0, "el_n": 30.0, "sh_f": 10.0, "x": -0.13}, "a"],
-			[1.0, _mix(GUARD, {"x": -0.12}), "r"], [1.2, _mix(GUARD, {"x": -0.12}), "r"]]},
+		"out": {"loop": true, "keys": [[0.0, {"rot": 90.0, "head": -12.0, "hip_n": 24.0, "kn_n": 30.0, "hip_f": 8.0, "kn_f": 14.0, "sh_n": 150.0, "el_n": 10.0, "sh_f": 120.0}, "r"],
+			[1.5, {"rot": 90.0, "lean": 2.0, "head": -13.0, "hip_n": 24.0, "kn_n": 30.0, "hip_f": 8.0, "kn_f": 14.0, "sh_n": 152.0, "el_n": 12.0, "sh_f": 121.0}, "r"],
+			[3.0, {"rot": 90.0, "head": -12.0, "hip_n": 24.0, "kn_n": 30.0, "hip_f": 8.0, "kn_f": 14.0, "sh_n": 150.0, "el_n": 10.0, "sh_f": 120.0}, "r"]]},
+		"getup": {"keys": [[0.0, {"rot": 90.0, "head": -12.0, "hip_n": 24.0, "kn_n": 30.0, "hip_f": 8.0, "kn_f": 14.0, "sh_n": 150.0, "el_n": 10.0, "sh_f": 120.0}, "r"],
+			[0.35, {"rot": 70.0, "head": 20.0, "lean": 40.0, "hip_n": 80.0, "kn_n": 110.0, "hip_f": 60.0, "kn_f": 100.0, "sh_n": -40.0, "el_n": 10.0, "sh_f": -30.0}, "a"],
+			[0.7, {"rot": 15.0, "lean": 30.0, "head": 10.0, "hip_n": 70.0, "kn_n": 120.0, "hip_f": -20.0, "kn_f": 90.0, "sh_n": 40.0, "el_n": 30.0, "sh_f": 10.0}, "a"],
+			[1.0, GUARD, "r"], [1.2, GUARD, "r"]]},
 		"die": {"keys": [[0.0, {}, "s"], [0.1, {"lean": -18.0, "head": -30.0, "sh_n": -30.0, "sh_f": 40.0}, "s"],
 			[0.35, {"lean": 30.0, "head": 20.0, "hip_n": 40.0, "kn_n": 80.0, "hip_f": 30.0, "kn_f": 75.0, "sh_n": 10.0, "sh_f": 0.0, "x": 0.02}, "s"],
 			[0.62, {"rot": -70.0, "lean": 10.0, "head": 10.0, "hip_n": 10.0, "kn_n": 30.0, "hip_f": 0.0, "kn_f": 20.0, "sh_n": 60.0, "sh_f": 40.0, "x": 0.06}, "s"],
@@ -109,7 +139,91 @@ static func _clips() -> Dictionary:
 			[0.36, _mix(g, {"sh_n": 135.0, "el_n": 10.0, "lean": 22.0, "sh_f": -20.0, "el_f": 20.0, "hip_n": 30.0, "kn_n": 40.0, "hip_f": -20.0, "kn_f": 10.0, "x": 0.03}), "s"],
 			[0.5, _mix(g, {"sh_n": 40.0, "el_n": 10.0, "lean": 24.0, "x": 0.03}), "s"], [0.85, g, "r"]], "ev": [[0.34, "throw"]]},
 	}
+	var more := _moves()
+	for k in more:
+		CLIPS[k] = more[k]
 	return CLIPS
+
+## Hand-to-hand and sword moves, keyed from docs/combat-animation-research.md (sections 2
+## and 3): anticipation you can read, a fast active part, follow-through, and the off hand
+## back to guard. "pow": 1 light, 2 medium, 3 heavy (sets hit-stop, shake and knock-back).
+## Near limbs = lead (towards the camera), far limbs = rear.
+static func _moves() -> Dictionary:
+	var F := FISTS
+	var B := GUARD
+	return {
+		"fists": {"loop": true, "keys": [[0.0, F, "r"], [0.55, _mix(F, {"kn_n": 28.0, "kn_f": 28.0, "lean": 7.0, "sh_n": 47.0}), "r"], [1.1, F, "r"]]},
+		"jab": {"pow": 1, "keys": [[0.0, F, "r"], [0.05, _mix(F, {"lean": 3.0, "sh_n": 40.0}), "a"], [0.1, _mix(F, {"sh_n": 88.0, "el_n": 5.0, "lean": 10.0, "x": 0.01}), "s"], [0.26, F, "r"]], "ev": [[0.1, "hit"]]},
+		"cross": {"pow": 2, "keys": [[0.0, F, "r"], [0.08, _mix(F, {"kn_f": 30.0, "lean": -3.0}), "a"],
+			[0.15, _mix(F, {"ank_f": -28.0, "hip_f": -2.0, "kn_f": 10.0, "lean": 16.0, "sh_f": 90.0, "el_f": 0.0, "arm_f_front": 1.0, "sh_n": 40.0, "el_n": 125.0, "x": 0.025}), "s"],
+			[0.22, _mix(F, {"ank_f": -24.0, "lean": 14.0, "sh_f": 86.0, "el_f": 4.0, "arm_f_front": 1.0, "x": 0.025}), "s"], [0.42, F, "r"]], "ev": [[0.15, "hit"]]},
+		"hook": {"pow": 2, "keys": [[0.0, F, "r"], [0.09, _mix(F, {"lean": -5.0, "sh_n": 62.0, "el_n": 92.0, "kn_n": 28.0}), "a"],
+			[0.16, _mix(F, {"sh_n": 86.0, "el_n": 90.0, "lean": 12.0, "ank_n": -10.0, "x": 0.015}), "s"], [0.23, _mix(F, {"sh_n": 98.0, "el_n": 96.0, "lean": 14.0, "x": 0.015}), "s"], [0.44, F, "r"]], "ev": [[0.16, "hit"]]},
+		"uppercut": {"pow": 3, "keys": [[0.0, F, "r"], [0.14, _mix(F, {"kn_n": 38.0, "kn_f": 38.0, "hip_n": 26.0, "lean": 16.0, "sh_f": -10.0, "el_f": 92.0}), "a"],
+			[0.22, _mix(F, {"kn_n": 8.0, "kn_f": 8.0, "ank_n": -14.0, "ank_f": -26.0, "sh_f": 58.0, "el_f": 70.0, "arm_f_front": 1.0, "lean": -6.0, "x": 0.02, "y": -0.012}), "s"],
+			[0.27, _mix(F, {"sh_f": 66.0, "el_f": 66.0, "arm_f_front": 1.0, "lean": -8.0, "x": 0.02, "y": -0.012}), "s"], [0.58, F, "r"]], "ev": [[0.22, "hit"]]},
+		"elbow": {"pow": 2, "keys": [[0.0, F, "r"], [0.07, _mix(F, {"lean": -5.0}), "a"], [0.13, _mix(F, {"sh_n": 90.0, "el_n": 150.0, "lean": 16.0, "x": 0.02}), "s"], [0.34, F, "r"]], "ev": [[0.13, "hit"]]},
+		"knee": {"pow": 2, "keys": [[0.0, F, "r"], [0.1, _mix(F, {"sh_n": 72.0, "el_n": 60.0, "sh_f": 72.0, "el_f": 60.0, "lean": 6.0}), "a"],
+			[0.2, _mix(F, {"hip_f": 92.0, "kn_f": 122.0, "leg_f_front": 1.0, "ank_n": -12.0, "lean": -10.0, "sh_n": 45.0, "el_n": 40.0, "sh_f": 45.0, "el_f": 40.0, "x": 0.02}), "s"],
+			[0.3, _mix(F, {"hip_f": 70.0, "kn_f": 110.0, "leg_f_front": 1.0, "lean": -4.0}), "r"], [0.5, F, "r"]], "ev": [[0.2, "hit"]]},
+		"teep": {"pow": 2, "keys": [[0.0, F, "r"], [0.15, _mix(F, {"hip_f": 85.0, "kn_f": 100.0, "leg_f_front": 1.0, "lean": -8.0}), "a"],
+			[0.22, _mix(F, {"hip_f": 88.0, "kn_f": 14.0, "ank_f": 22.0, "leg_f_front": 1.0, "lean": -18.0, "x": 0.01}), "s"],
+			[0.32, _mix(F, {"hip_f": 80.0, "kn_f": 100.0, "leg_f_front": 1.0, "lean": -8.0}), "r"], [0.52, F, "r"]], "ev": [[0.22, "hit"]]},
+		# the roundhouse: shift, chamber, turn over, extend (head goes the other way), recoil, land
+		"roundhouse": {"pow": 3, "keys": [[0.0, F, "r"],
+			[0.07, _mix(F, {"hip_f": -25.0, "kn_f": 30.0, "ank_f": -22.0, "kn_n": 26.0, "lean": 10.0, "sh_f": 5.0}), "a"],
+			[0.14, _mix(F, {"hip_f": 75.0, "kn_f": 125.0, "leg_f_front": 1.0, "lean": -15.0, "sh_f": -40.0, "el_f": 40.0, "sh_n": 52.0, "el_n": 110.0, "ank_n": -14.0}), "a"],
+			[0.19, _mix(F, {"hip_f": 95.0, "kn_f": 100.0, "leg_f_front": 1.0, "lean": -30.0, "sh_f": -60.0, "el_f": 20.0, "ank_n": -18.0}), "s"],
+			[0.25, _mix(F, {"hip_f": 102.0, "kn_f": 8.0, "ank_f": -40.0, "leg_f_front": 1.0, "lean": -42.0, "sh_f": -72.0, "el_f": 5.0, "kn_n": 15.0, "ank_n": -18.0, "head": 12.0}), "s"],
+			[0.31, _mix(F, {"hip_f": 98.0, "kn_f": 14.0, "ank_f": -36.0, "leg_f_front": 1.0, "lean": -40.0, "sh_f": -70.0, "kn_n": 15.0, "head": 10.0}), "s"],
+			[0.4, _mix(F, {"hip_f": 80.0, "kn_f": 118.0, "leg_f_front": 1.0, "lean": -20.0, "sh_f": -30.0}), "r"],
+			[0.62, F, "r"]], "ev": [[0.25, "hit"]]},
+		# spinning back kick: step across, turn (facing flips on a fast frame), heel thrust back
+		"spin_kick": {"pow": 3, "keys": [[0.0, F, "r"],
+			[0.1, _mix(F, {"hip_n": -10.0, "hip_f": 12.0, "lean": -6.0, "head": 8.0}), "a"],
+			[0.17, _mix(F, {"hip_f": 60.0, "kn_f": 120.0, "lean": 8.0, "flip": 1.0, "head": -25.0, "sh_n": 20.0, "sh_f": 30.0}), "s"],
+			[0.25, _mix(F, {"hip_f": -85.0, "kn_f": 6.0, "ank_f": 12.0, "lean": 50.0, "flip": 1.0, "head": -30.0, "sh_n": 10.0, "sh_f": 40.0, "x": 0.03}), "s"],
+			[0.33, _mix(F, {"hip_f": -80.0, "kn_f": 10.0, "lean": 46.0, "flip": 1.0, "head": -28.0, "x": 0.03}), "s"],
+			[0.45, _mix(F, {"hip_f": 40.0, "kn_f": 110.0, "lean": 10.0, "flip": 1.0, "x": 0.03}), "r"],
+			[0.55, _mix(F, {"flip": 0.0, "x": 0.03}), "r"], [0.72, _mix(F, {"x": 0.03}), "r"]], "ev": [[0.25, "hit"]]},
+		"sweep": {"pow": 2, "keys": [[0.0, F, "r"], [0.14, _mix(F, {"hip_n": 70.0, "kn_n": 125.0, "lean": 30.0, "hip_f": -60.0, "kn_f": 8.0, "sh_n": 60.0, "sh_f": 50.0}), "a"],
+			[0.24, _mix(F, {"hip_n": 72.0, "kn_n": 128.0, "lean": 32.0, "hip_f": 80.0, "kn_f": 6.0, "ank_f": 15.0, "leg_f_front": 1.0, "sh_n": 70.0, "sh_f": 40.0}), "s"],
+			[0.36, _mix(F, {"hip_n": 60.0, "kn_n": 110.0, "lean": 26.0, "hip_f": 40.0, "kn_f": 60.0, "leg_f_front": 1.0}), "r"], [0.7, F, "r"]], "ev": [[0.22, "hit"]]},
+		# --- sword strokes (near hand) ---
+		"slash_down": {"pow": 1, "keys": [[0.0, B, "r"], [0.13, _mix(B, {"sh_n": 150.0, "el_n": 90.0, "wr": 70.0, "lean": -5.0, "head": -6.0}), "a"],
+			[0.19, _mix(B, {"sh_n": 85.0, "el_n": 30.0, "wr": 45.0, "lean": 12.0, "x": 0.02}), "s"], [0.25, _mix(B, {"sh_n": 18.0, "el_n": 10.0, "wr": 30.0, "lean": 20.0, "kn_n": 46.0, "x": 0.03}), "s"],
+			[0.5, B, "r"]], "ev": [[0.19, "hit"]]},
+		"slash_back": {"pow": 2, "keys": [[0.0, _mix(B, {"sh_n": 30.0, "el_n": 20.0, "wr": 40.0, "lean": 16.0}), "r"],
+			[0.1, _mix(B, {"sh_n": 40.0, "el_n": 115.0, "wr": 160.0, "lean": 14.0, "arm_f_front": 0.0}), "a"],
+			[0.17, _mix(B, {"sh_n": 92.0, "el_n": 12.0, "wr": 95.0, "lean": 2.0, "x": 0.02}), "s"], [0.23, _mix(B, {"sh_n": 112.0, "el_n": 0.0, "wr": 70.0, "lean": -6.0, "x": 0.025}), "s"],
+			[0.5, B, "r"]], "ev": [[0.17, "hit"]]},
+		"slash_rise": {"pow": 2, "keys": [[0.0, B, "r"], [0.13, _mix(B, {"sh_n": 8.0, "el_n": 15.0, "wr": 150.0, "lean": 16.0, "kn_n": 46.0, "kn_f": 40.0}), "a"],
+			[0.2, _mix(B, {"sh_n": 98.0, "el_n": 10.0, "wr": 95.0, "lean": 0.0, "x": 0.015}), "s"], [0.27, _mix(B, {"sh_n": 150.0, "el_n": 20.0, "wr": 80.0, "lean": -10.0, "ank_n": -14.0, "ank_f": -20.0, "y": -0.01, "x": 0.02}), "s"],
+			[0.55, B, "r"]], "ev": [[0.2, "hit"]]},
+		"chop": {"pow": 3, "keys": [[0.0, B, "r"], [0.2, _mix(B, {"sh_n": 172.0, "el_n": 118.0, "wr": 100.0, "lean": -10.0, "head": -8.0}), "a"], [0.32, _mix(B, {"sh_n": 176.0, "el_n": 122.0, "wr": 102.0, "lean": -12.0, "head": -8.0}), "a"],
+			[0.38, _mix(B, {"sh_n": 95.0, "el_n": 25.0, "wr": 80.0, "lean": 15.0, "x": 0.04}), "s"],
+			[0.44, _mix(B, {"sh_n": 45.0, "el_n": 0.0, "wr": 60.0, "lean": 30.0, "hip_n": 46.0, "kn_n": 62.0, "hip_f": -26.0, "kn_f": 6.0, "x": 0.07}), "s"],
+			[0.6, _mix(B, {"sh_n": 44.0, "el_n": 0.0, "wr": 60.0, "lean": 30.0, "hip_n": 46.0, "kn_n": 62.0, "hip_f": -26.0, "kn_f": 6.0, "x": 0.07}), "r"], [0.9, _mix(B, {"x": 0.07}), "r"]], "ev": [[0.39, "hit"]]},
+		"thrust": {"pow": 2, "keys": [[0.0, B, "r"], [0.15, _mix(B, {"sh_n": -20.0, "el_n": 110.0, "wr": 0.0, "lean": -3.0}), "a"],
+			[0.21, _mix(B, {"sh_n": 90.0, "el_n": 0.0, "wr": 0.0, "lean": 20.0, "hip_n": 45.0, "kn_n": 70.0, "hip_f": -26.0, "kn_f": 0.0, "x": 0.1}), "s"],
+			[0.33, _mix(B, {"sh_n": 88.0, "el_n": 2.0, "wr": 0.0, "lean": 18.0, "hip_n": 45.0, "kn_n": 70.0, "hip_f": -26.0, "kn_f": 2.0, "x": 0.1}), "r"], [0.6, _mix(B, {"x": 0.1}), "r"]], "ev": [[0.21, "hit"]]},
+		"spin_slash": {"pow": 3, "keys": [[0.0, B, "r"], [0.12, _mix(B, {"lean": -20.0, "sh_n": 20.0, "el_n": 40.0, "wr": 140.0}), "a"],
+			[0.18, _mix(B, {"lean": 0.0, "sh_n": 80.0, "el_n": 10.0, "wr": 100.0, "flip": 1.0, "x": 0.02}), "s"],
+			[0.25, _mix(B, {"lean": 10.0, "sh_n": 95.0, "el_n": 5.0, "wr": 90.0, "flip": 0.0, "x": 0.04}), "s"], [0.31, _mix(B, {"lean": 12.0, "sh_n": 115.0, "el_n": 5.0, "wr": 80.0, "x": 0.045}), "s"],
+			[0.6, _mix(B, {"x": 0.045}), "r"]], "ev": [[0.25, "hit"]]},
+	}
+
+## Combo strings from the research's combo grammar: alternate limbs and sides, escalate to
+## a heavy finisher. Each race leans to its own strings.
+const COMBOS := {
+	"boxer": ["jab", "cross", "hook", "uppercut"],
+	"kicker": ["jab", "cross", "roundhouse"],
+	"spinner": ["teep", "roundhouse", "spin_kick"],
+	"clinch": ["knee", "elbow", "uppercut"],
+	"sword": ["slash_down", "slash_back", "chop"],
+	"sword_rise": ["slash_rise", "slash_back", "thrust"],
+	"sword_spin": ["slash_down", "spin_slash", "chop"],
+}
 
 static func _mix(a: Dictionary, b: Dictionary) -> Dictionary:
 	var r := a.duplicate()
@@ -126,6 +240,8 @@ var times: Array = []           # key times for this clip, stretched for this ra
 var evs: Array = []             # [time, name] stretched
 var fired := {}                 # event index -> true once sent this play
 var queue: Array = []           # [clip, ...] to play after a one-shot ends
+var chain: Array = []           # combo: the next moves, each starting in the cancel window
+const UNARMED := ["jab", "cross", "hook", "uppercut", "elbow", "knee", "teep", "roundhouse", "spin_kick", "sweep", "punch", "kick"]
 var pose := {}                  # shown pose (after the spring)
 var vel := {}                   # spring velocities
 var move := 0.0                 # 0 standing, 1 walking, 2 running (eased)
@@ -176,6 +292,14 @@ func play(name: String, then: String = "") -> void:
 	for e in c.get("ev", []):
 		evs.append([_warp(float(e[0]), keys), e[1]])
 
+## Play a combo: each move starts as soon as the last one has landed its blow
+## (a short cancel window after the active part), so the string flows.
+func play_chain(names: Array) -> void:
+	if names.is_empty():
+		return
+	play(names[0])
+	chain = names.slice(1)
+
 func _warp(et: float, keys: Array) -> float:
 	for i in range(1, keys.size()):
 		var k0: float = keys[i - 1][0]
@@ -198,7 +322,7 @@ func freeze(s: float) -> void:
 
 ## Advance by dt. moved = distance moved this frame in screen px (for steps);
 ## rig_cycle = the rig's step cycle in px. Returns the events that happened.
-func step(dt: float, moved: float = 0.0, rig_cycle: float = 80.0) -> Array:
+func step(dt: float, moved: float = 0.0, rig_cycle: float = 80.0, run_cycle: float = 160.0) -> Array:
 	var out: Array = []
 	clock += dt
 	if hold > 0.0:
@@ -210,6 +334,14 @@ func step(dt: float, moved: float = 0.0, rig_cycle: float = 80.0) -> Array:
 		if not fired.has(i) and t >= float(evs[i][0]):
 			fired[i] = true
 			out.append(evs[i][1])
+	if not chain.is_empty() and hold <= 0.0:
+		var le: float = float(evs[evs.size() - 1][0]) if not evs.is_empty() else length() * 0.6
+		if t >= le + 0.08 / float(prof["tempo"]):
+			var nxt: String = chain.pop_front()
+			var rest := chain.duplicate()
+			play(nxt)
+			chain = rest
+			c = _clips()[clip]
 	if not bool(c.get("loop", false)) and t >= length():
 		if not queue.is_empty():
 			play(queue.pop_front())
@@ -218,16 +350,27 @@ func step(dt: float, moved: float = 0.0, rig_cycle: float = 80.0) -> Array:
 		elif clip in ["die"]:
 			t = length()
 		else:
-			play("guard" if clip in ["swing", "punch", "kick", "throw", "getup"] else ("aim" if clip in ["shoot", "reload"] else ("aim_rifle" if clip == "burst" else "idle")))
+			var nxt2 := "idle"
+			if clip in UNARMED:
+				nxt2 = "fists"
+			elif clip.begins_with("slash") or clip in ["chop", "thrust", "spin_slash", "swing", "throw", "getup"]:
+				nxt2 = "guard"
+			elif clip in ["shoot", "reload"]:
+				nxt2 = "aim"
+			elif clip == "burst":
+				nxt2 = "aim_rifle"
+			play(nxt2)
 	# walking and running: the step follows distance, so feet stay planted
 	move = move_to if absf(move - move_to) < 0.02 else lerpf(move, move_to, 1.0 - exp(-dt * 8.0))
 	if absf(moved) > 0.0:
-		var cyc := rig_cycle * float(prof["stride"]) * (1.0 if move < 1.5 else 1.75)
+		var cyc := rig_cycle * float(prof["stride"]) if move < 1.5 else run_cycle
 		phase = fposmod(phase + absf(moved) / maxf(cyc, 1.0), 1.0)
 	var target := _sample()
 	if move > 0.02:
 		target = _locomotion(target)
 	target = _flavour(target)
+	if not target.has("run_w"):
+		target["run_w"] = 0.0
 	# the spring: follow-through, overshoot and settling, different for each race
 	var w: float = prof["w"]
 	var z: float = prof["z"]
@@ -235,7 +378,7 @@ func step(dt: float, moved: float = 0.0, rig_cycle: float = 80.0) -> Array:
 	var h := dt / sub
 	for _i in sub:
 		for k in target:
-			if k == "x" or k == "rot" or k == "y" or (move > 0.3 and (k.begins_with("hip") or k.begins_with("kn") or k.begins_with("ank"))):
+			if k in ["x", "rot", "y", "run_w", "run_ph", "bob", "flip", "arm_f_front", "leg_f_front"] or (move > 0.3 and (k.begins_with("hip") or k.begins_with("kn") or k.begins_with("ank"))):
 				pose[k] = target[k]           # positions and stepping legs: exact, so nothing slides
 				vel[k] = 0.0
 				continue
@@ -284,7 +427,8 @@ func _full(p: Dictionary) -> Dictionary:
 	for k in p:
 		var v: float = p[k]
 		if k.begins_with("kn") or k.begins_with("hip"):
-			v = float(NEUTRAL[k]) + (v - float(NEUTRAL[k])) * cr
+			var dv := v - float(NEUTRAL[k])
+			v = float(NEUTRAL[k]) + dv * (cr if absf(dv) < 45.0 else 1.0)    # stance depth only; kicks keep their reach
 		elif k == "lean":
 			v *= le
 		r[k] = v
@@ -301,26 +445,28 @@ func _locomotion(p: Dictionary) -> Dictionary:
 		var wthigh := CutoutRig.thigh_deg(ph) * minf(st, 1.15)
 		var wknee := CutoutRig.knee_deg(ph)
 		var wank := CutoutRig.boot_world_deg(ph)
-		var swing := maxf(0.0, cos(TAU * (ph - 0.98)))
-		var rthigh := 12.0 + 40.0 * sin(TAU * ph) * minf(st, 1.15)
-		var rknee := 18.0 + 100.0 * pow(swing, 1.6)
-		var rank := wank * 1.4
+		var rl := run_leg(ph)
+		var rthigh: float = rl[0]
+		var rknee: float = float(rl[1]) * lerpf(0.85, 1.1, clampf(float(prof["arms"]), 0.0, 1.0))
+		var rank: float = rl[2]
 		var sid: String = s[0]
 		q["hip_" + sid] = lerpf(float(p["hip_" + sid]), lerpf(wthigh, rthigh, run), walk)
 		q["kn_" + sid] = lerpf(float(p["kn_" + sid]), lerpf(wknee, rknee, run), walk)
 		q["ank_" + sid] = lerpf(float(p["ank_" + sid]), lerpf(wank, rank, run), walk)
 	var sw := sin(TAU * phase)
-	var upper_free: bool = clip in ["idle", "guard"]
+	var rs := sin(TAU * (phase - 0.1))                 # running arms: near arm forward at the near push-off
+	var upper_free: bool = clip in ["idle", "guard", "fists"]
 	if upper_free:
-		q["sh_n"] = lerpf(float(p["sh_n"]), lerpf(2.0 - 19.0 * sw * ar, 10.0 - 42.0 * sw * ar, run), walk)
-		q["sh_f"] = lerpf(float(p["sh_f"]), lerpf(2.0 + 19.0 * sw * ar, 10.0 + 42.0 * sw * ar, run), walk)
-		q["el_n"] = lerpf(float(p["el_n"]), lerpf(8.0, 85.0, run), walk)
-		q["el_f"] = lerpf(float(p["el_f"]), lerpf(8.0, 85.0, run), walk)
-	q["lean"] = float(p["lean"]) + walk * lerpf(4.0, 15.0, run) * float(prof["lean"])
-	# bounce: runners leave the floor between steps
+		q["sh_n"] = lerpf(float(p["sh_n"]), lerpf(2.0 - 19.0 * sw * ar, 4.0 + 38.0 * rs * ar, run), walk)
+		q["sh_f"] = lerpf(float(p["sh_f"]), lerpf(2.0 + 19.0 * sw * ar, 4.0 - 38.0 * rs * ar, run), walk)
+		q["el_n"] = lerpf(float(p["el_n"]), lerpf(8.0, 88.0 + 5.0 * rs, run), walk)
+		q["el_f"] = lerpf(float(p["el_f"]), lerpf(8.0, 88.0 - 5.0 * rs, run), walk)
+	q["lean"] = float(p["lean"]) + walk * lerpf(4.0, 9.0 + 2.0 * sin(TAU * phase * 2.0), run) * float(prof["lean"])
 	var b: float = prof["bounce"]
-	q["y"] = float(p["y"]) - run * 0.03 * b * maxf(0.0, sin(TAU * phase * 2.0 + 0.6))
-	q["head"] = float(p["head"]) + walk * 1.5 * sin(TAU * phase * 2.0) * b
+	q["run_w"] = run * walk
+	q["run_ph"] = phase
+	q["bob"] = b
+	q["head"] = float(p["head"]) + walk * 1.5 * sin(TAU * phase * 2.0 + 0.5) * b
 	return q
 
 func _flavour(p: Dictionary) -> Dictionary:

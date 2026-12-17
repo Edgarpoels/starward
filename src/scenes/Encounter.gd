@@ -21,6 +21,23 @@ const MISSILE_ACC := 70.0       # m/s² steering push
 const PACE := 1.0
 const GRAPPLE_M := 70.0         # close enough to grapple and board
 const GRAPPLE_V := 20.0         # ... and moving together slower than this
+# Boarding, the Black Flag / X4 way: wear a ship down until it is DEAD IN SPACE (or nearly),
+# then launch boarding pods; your boarding strength is weighed against their resistance.
+# Ships that like to board try to grapple you: a warning, then you can burn away.
+const DEAD_S := 45.0            # their engineer restarts the reactor after this long
+const READY_HULL := 0.35        # below this share of hull, with shields down, they can be boarded
+const POD_RANGE := 800.0        # boarding pods reach this far
+const POD_SPEED := 90.0         # m/s: pods take t = d ÷ v to cross
+const GRAB_M := 350.0           # boarders start a grapple run inside this
+const ESCAPE_V := 12.0          # opening speed (m/s) that breaks a grapple run
+var dead := false               # their ship: reactor scrammed, drifting
+var died_once := false          # a ship only goes dead once; the next time it breaks up
+var pods: Array = []            # boarding pods in flight: {t, total}
+var plan_box: Control           # the boarding plan panel
+var grab_t := -1.0              # enemy grapple countdown in seconds (−1 = none)
+var grab_cd := 0.0
+var ready_was := false
+var reward_box: Control
 # Star Control-style arena (docs/star-control-research.md): it wraps round at the edges,
 # a world sits in the middle pulling you in, rocks drift through, the camera zooms to fit.
 const ARENA := 4800.0           # metres across; fly off one edge, come back on the other
@@ -35,6 +52,7 @@ const AIM_CONE := 0.32          # radians either side of the nose the laser can 
 const WARP_S := 3.0             # hold G this long to warp out
 const VIEW := Rect2(0, 0, 452, 282)
 const CloseCombat = preload("res://src/scenes/CloseCombat.gd")
+const Gear = preload("res://src/sim/Gear.gd")
 const TalkPanel = preload("res://src/scenes/TalkPanel.gd")
 
 ## What each race says when hailed: speaker, three talk lines, leave, angry.
@@ -255,7 +273,7 @@ func _keys() -> void:
 	var done := outcome != ""
 	keys_box = UI.row([
 		_key("SCAN", scanned, _scan, 50, not done),
-		_key("HAIL", false, _hail_menu, 46, not done and talk == null and (not hostile or c.get("race", "") == "pyre")),
+		_key("BOARD (B)", true, _board_plan, 62, true) if (not done and board_ready()) else _key("HAIL", false, _hail_menu, 46, not done and talk == null and (not hostile or c.get("race", "") == "pyre")),
 		_key("SHIELDS (F) " + ("UP" if me["up"] else "DOWN"), me["up"], _toggle_shields, 100, not done and s.shield_mj() > 0.0),
 		_key("FIRE (Space)", false, _fire_laser, 78, not done and s.laser_mw() > 0.0),
 		_key("MISSILE (Q) ×%d" % s.missiles, false, _fire_missile, 96, not done and s.missiles > 0),
@@ -444,6 +462,8 @@ func _laser_hit_mj(mw: float, r: float) -> float:
 	return PE.laser_hit_mj(mw, r, PULSE_S)
 
 func _fire_laser() -> void:
+	if my_dead_t > 0.0:
+		return
 	var s = GameState.ship
 	if me["cd"] > 0.0 or outcome != "":
 		return
@@ -499,7 +519,7 @@ func _hit_them(mj: float, text: String) -> void:
 	them["hull"] = float(them["hull"]) - (mj - soak)
 	_say("%s%s" % [text, (" (shields took %.1f)" % soak) if soak > 0.0 else ""])
 	if float(them["hull"]) <= 0.0 and outcome == "":
-		_win()
+		_hull_zero()
 	elif c["special"] == "blink" and spec_cd <= 0.0:
 		spec_cd = 8.0
 		var side: Vector2 = _rel(them["p"], me["p"]).normalized().orthogonal() * (1.0 if rng.randf() < 0.5 else -1.0)
@@ -519,7 +539,10 @@ func _hit_me(mj: float, text: String) -> void:
 	_say("%s%s" % [text, (" — shields took %.1f MJ" % soak) if soak > 0.0 else " — no shields!"])
 	GameState.notify()
 	if s.hull <= 0.0 and outcome == "":
-		_lose()
+		if last_stand and cc == null and my_dead_t > 0.0:
+			s.hull = 1.0                       # they mean to take her, not wreck her
+		elif not _my_hull_zero():
+			_lose()
 
 ## Ally escort: a race you have made firm friends with (standing 60+) sends a small ship
 ## that fights beside you. It follows you until shooting starts, then harries the enemy.
@@ -827,6 +850,8 @@ func _input(event: InputEvent) -> void:
 				get_viewport().set_input_as_handled()
 		KEY_Q:
 			_fire_missile()
+		KEY_B:
+			_board_plan()
 		KEY_R:
 			_cycle_power()
 		KEY_F:
@@ -888,7 +913,9 @@ func _process(delta: float) -> void:
 		_auto(delta)
 	thrust_k = 0.0
 	var fwd := Vector2.from_angle(float(me["head"]))
-	if outcome == "" and demo_dir != Vector2.ZERO:
+	if my_dead_t > 0.0 and outcome == "":
+		my_dead_t -= delta                     # reactor down: no engines, no guns
+	elif outcome == "" and demo_dir != Vector2.ZERO:
 		# the test pilots steer by a wanted direction: turn to it, push along the nose
 		var dir := demo_dir.normalized()
 		me["head"] = _turn_to(float(me["head"]), dir.angle(), deg_to_rad(_my_turn()) * delta)
@@ -961,22 +988,264 @@ func _process(delta: float) -> void:
 		outcome = "parted"
 		_say("Contact broken at %d m. %s" % [int(r), "You got away." if hostile else "You go your separate ways."])
 		_keys()
-	# close and moving together → orbit lock, FTL-style close combat
-	if outcome == "" and hostile and int(c["crew"]) >= 0:
-		if r < GRAPPLE_M and (them["v"] - me["v"]).length() < GRAPPLE_V:
-			close_t += delta
-		else:
-			close_t = minf(close_t, 0.0)
-			close_t = minf(0.0, close_t + delta)
-		if close_t > 1.0:
-			_start_close()
+	_boarding_step(delta, r)
 	info.text = _readout(r)
 	queue_redraw()
 
-func _start_close() -> void:
-	_say("Locked in orbit round each other! Neither ship can flee now.")
+# --- boarding, the Black Flag / X4 way -------------------------------------------------
+
+var last_stand := false         # our ship went dead in space and they are boarding us
+var my_dead_t := 0.0            # our reactor is down this long
+
+## A ship whose hull runs out goes DEAD IN SPACE instead of exploding (unless the blow
+## was far too big, it has no crew, or it was already dead: then it blows up).
+func _hull_zero() -> void:
+	if outcome != "":
+		return
+	if dead or died_once or float(them["hull"]) < -0.25 * float(c["hull_mj"]) or int(c["crew"]) <= 0:
+		var how := "scuttled" if dead else "destroyed"
+		dead = false
+		_win(1.0, how)
+		return
+	_go_dead()
+
+func _go_dead() -> void:
+	dead = true
+	died_once = true
+	them["hull"] = maxf(1.0, 0.01 * float(c["hull_mj"]))
+	them["shield"] = 0.0
+	them["up"] = false
+	stun_t = DEAD_S
+	them["cd"] = DEAD_S
+	them["mcd"] = DEAD_S
+	burn_t = 0.0
+	booms.append({"p": them["p"], "life": 0.9, "size": 40.0})
+	Sound.play("explosion", -6.0)
+	_say("%s is DEAD IN SPACE: reactor down, lights out, crew shaken. Board her (B) for double the loot, or fire again to scuttle her. Her engineer restarts the reactor in %d s." % [c["name"], int(DEAD_S)])
+	_keys()
+
+func board_ready() -> bool:
+	if outcome != "" or int(c["crew"]) <= 0 or not hostile:
+		return false
+	return dead or (float(them["hull"]) < READY_HULL * float(c["hull_mj"]) and (not them["up"] or float(them["shield"]) <= 1.0))
+
+## Boarding strength against resistance (X4 idea): each fighter counts its best blow
+## (gun, or hand weapon × strength) and how hard they are to put down (armour).
+func board_odds() -> Dictionary:
+	var s = GameState.ship
+	var mine: Array = []
+	for m in s.crew:
+		Gear.ensure(m)
+		var rc := String(m.get("race", "terran"))
+		mine.append(Gear.power(Gear.stats(m["gear"], rc)))
+	mine.sort()
+	mine.reverse()
+	var party := mini(4, mine.size())
+	var strength := 0.0
+	for i in party:
+		strength += float(mine[i])
+	var race := String(c["race"])
+	var g: Dictionary = Gear.foe_gear(race, int(GameState.story.d("foe_gear")) > 0)
+	var one := Gear.power(Gear.stats(g, "terran" if race in ["sol", "terran"] else race)) * float(GameState.story.d("boarder"))
+	var crew_n := mini(int(c["crew"]), 8)
+	var cold := crew_n / 3 if dead else 0                  # a dead ship: one in three is out cold
+	var morale := 0.6 + 0.4 * clampf(float(them["hull"]) / float(c["hull_mj"]), 0.0, 1.0)
+	var resist := one * (crew_n - cold) * morale
+	var ratio := strength / maxf(resist, 1.0)
+	var word := "STRONG" if ratio >= 1.5 else ("EVEN" if ratio >= 0.9 else "RISKY")
+	return {"strength": strength, "party": party, "resist": resist, "crew": crew_n, "cold": cold, "morale": morale, "ratio": ratio, "word": word, "one": one}
+
+func _board_plan() -> void:
+	if plan_box or cc or outcome != "" or not pods.is_empty():
+		return
+	var r: float = _rel(me["p"], them["p"]).length()
+	if not board_ready():
+		_say("Not ready to board: wear her down first (hull under %d%% and shields down), or leave her dead in space." % int(READY_HULL * 100.0))
+		return
+	if r > POD_RANGE:
+		_say("Too far for boarding pods: close to %d m (now %d m)." % [int(POD_RANGE), int(r)])
+		return
+	var o := board_odds()
+	var secs := r / POD_SPEED
+	paused = true
+	plan_box = PanelContainer.new()
+	plan_box.position = Vector2(60, 46)
+	plan_box.custom_minimum_size = Vector2(330, 0)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 3)
+	plan_box.add_child(v)
+	v.add_child(UI.label("BOARDING PLAN: %s" % c["name"], UI.GOLD, 12))
+	var col: Color = UI.LOGO if o["word"] == "STRONG" else (UI.GOLD if o["word"] == "EVEN" else UI.DANGER)
+	v.add_child(UI.label("Your boarding strength  %d   (best %d of your crew)" % [int(o["strength"]), int(o["party"])], UI.CREAM, 10))
+	v.add_child(UI.label("Their resistance  %d   = %d fit to fight × %.0f each × morale %.2f" % [int(o["resist"]), int(o["crew"]) - int(o["cold"]), float(o["one"]), float(o["morale"])], UI.CREAM, 10))
+	if int(o["cold"]) > 0:
+		v.add_child(UI.label("(%d of her %d crew are out cold; the rest are dazed for a few seconds)" % [int(o["cold"]), int(o["crew"])], UI.PALE, 9))
+	v.add_child(UI.label("Odds: %s  (strength ÷ resistance = %.1f)" % [o["word"], float(o["ratio"])], col, 11))
+	v.add_child(UI.label("Pods cross %d m at %d m/s:  t = d ÷ v = %.1f s" % [int(r), int(POD_SPEED), secs], UI.PALE, 10))
+	var lines := ["Win the fight inside and she is yours: double the loot, and you choose a prize.",
+		"Their crew are dazed: they wake over the first seconds." if dead else "Her crew are awake and waiting for you.",
+		("Her engineer restarts the reactor in %d s: take the REACTOR room." % int(maxf(0.0, stun_t))) if dead else "Shoot her systems first to make it easier."]
+	for ln in lines:
+		var l := UI.label(ln, UI.CREAM, 9)
+		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		l.custom_minimum_size = Vector2(320, 0)
+		v.add_child(l)
+	v.add_child(UI.row([_key("LAUNCH PODS", true, _launch_pods, 110, true), _key("NOT YET", false, _close_plan, 80, true)]))
+	add_child(plan_box)
+
+func _close_plan() -> void:
+	if plan_box:
+		plan_box.queue_free()
+		plan_box = null
+	paused = false
+
+func _launch_pods() -> void:
+	_close_plan()
+	var r: float = _rel(me["p"], them["p"]).length()
+	var total := clampf(r / POD_SPEED, 1.0, 10.0)
+	for i in mini(4, GameState.ship.crew.size()):
+		pods.append({"t": -0.25 * i, "total": total})
+	Sound.play("missile", -6.0)
+	_say("Boarding pods away! %.1f s to cross %d m." % [total, int(r)])
+
+func _boarding_step(delta: float, r: float) -> void:
+	if outcome != "" or cc:
+		return
+	if dead:
+		them["head"] = float(them["head"]) + 0.25 * delta    # a slow tumble: nothing holds her steady
+	# their reactor comes back if nobody boards in time
+	if dead and stun_t <= 0.0:
+		dead = false
+		them["hull"] = maxf(float(them["hull"]), 0.15 * float(c["hull_mj"]))
+		them["cd"] = 1.0
+		_say("Her reactor is back up! Emergency power: %d MJ of hull. She is fighting again." % int(them["hull"]))
+		_keys()
+	# pods in flight: when the first lands, the fight moves inside
+	if not pods.is_empty():
+		var landed := false
+		for pd in pods:
+			pd["t"] = float(pd["t"]) + delta
+			if float(pd["t"]) >= float(pd["total"]):
+				landed = true
+		if landed:
+			pods.clear()
+			_start_close(true)
+		return
+	var ready := board_ready()
+	if ready != ready_was:
+		ready_was = ready
+		if ready and not dead:
+			_say("Her shields are down and her hull is failing: she can be boarded now (B).")
+		_keys()
+	# ships that like to board make grapple runs at you; burn away to break them
+	grab_cd = maxf(0.0, grab_cd - delta)
+	if not (hostile and bool(c["boarders"]) and int(c["crew"]) > 0 and not dead and stun_t <= 0.0):
+		grab_t = -1.0
+		return
+	var away: Vector2 = _rel(them["p"], me["p"]).normalized()
+	var opening: float = (me["v"] - them["v"]).dot(away)
+	if grab_t < 0.0:
+		if grab_cd <= 0.0 and r < GRAB_M:
+			grab_t = grab_secs()
+			Sound.play("alarm", -6.0)
+			_say("BOARDING ATTEMPT! %s grapple in %d s. Burn away: open the gap faster than %d m/s, or get past %d m." % [String(c["race"]).capitalize(), int(grab_t), int(ESCAPE_V), int(GRAB_M + 80.0)])
+		return
+	grab_t -= delta
+	if opening > ESCAPE_V or r > GRAB_M + 80.0:
+		grab_t = -1.0
+		grab_cd = 14.0
+		_say("You broke away (opening at %d m/s): they missed the grapple." % int(opening))
+		GameState.ship.xp_for("Navigation", 4.0)
+	elif grab_t <= 0.0:
+		grab_t = -1.0
+		_say("GRAPPLED! Their hooks bite: they are coming aboard.")
+		_start_close()
+
+## seconds of warning before a grapple bites: Support gives more, Stretch less
+func grab_secs() -> float:
+	match GameState.story.difficulty:
+		"support": return 8.0
+		"stretch": return 4.0
+	return 6.0
+
+func _grab_line() -> String:
+	if grab_t < 0.0:
+		return ""
+	var away: Vector2 = _rel(them["p"], me["p"]).normalized()
+	var opening: float = (me["v"] - them["v"]).dot(away)
+	return "GRAPPLE IN %.1f s  opening %d / %d m/s" % [grab_t, int(opening), int(ESCAPE_V)]
+
+## Our hull ran out. Boarders take the ship instead of blowing it up: a last stand inside.
+func _my_hull_zero() -> bool:
+	if last_stand or not (bool(c["boarders"]) and int(c["crew"]) > 0) or outcome != "" or cc:
+		return false
+	last_stand = true
+	my_dead_t = DEAD_S
+	GameState.ship.hull = 1.0
+	me["up"] = false
+	me["shield"] = 0.0
+	booms.append({"p": me["p"], "life": 0.9, "size": 40.0})
+	# they want the ship, not a wreck: their guns go quiet and shots in flight are wasted
+	bolts = bolts.filter(func(b): return bool(b["mine"]))
+	missiles = missiles.filter(func(m): return bool(m["from_me"]))
+	_say("Our reactor scrams: we are DEAD IN SPACE! They are coming alongside to board. Make a last stand inside!")
+	grab_t = 3.0
+	grab_cd = 0.0
+	_keys()
+	return true
+
+## Lost the last stand: they take the cargo and a share of the money; you are let go.
+func _taken_prisoner() -> void:
+	var s = GameState.ship
+	var fine := roundf(s.credits * 0.25)
+	s.credits -= fine
+	s.cargo.clear()
+	_say("They strip your hold and take %s from the ship's account, then cast you adrift." % TelemetryExplain.mu(fine))
+
+## Black Flag idea: a captured ship gives you a choice of prize.
+func _prize_menu() -> void:
+	if autopilot or "--fightdemo" in OS.get_cmdline_user_args():
+		_prize("salvage")
+		return
+	reward_box = PanelContainer.new()
+	reward_box.position = Vector2(60, 60)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 4)
+	reward_box.add_child(v)
+	v.add_child(UI.label("%s IS YOURS. CHOOSE A PRIZE" % String(c["name"]).to_upper(), UI.GOLD, 12))
+	var money := float(c["salvage_mu"])
+	v.add_child(UI.row([_key("STRIP HER: %s" % TelemetryExplain.mu(money * 2.5), false, func(): _prize("salvage"), 150, true),
+		_key("PATCH YOUR HULL TO 100%%: %s" % TelemetryExplain.mu(money * 2.0), false, func(): _prize("repair"), 180, true)]))
+	v.add_child(UI.row([_key("TAKE HER STORES: fuel, 4 missiles, %s" % TelemetryExplain.mu(money * 2.0), false, func(): _prize("stores"), 210, true),
+		_key("FREE HER CREW: goodwill, %s" % TelemetryExplain.mu(money * 1.6), false, func(): _prize("free"), 160, true)]))
+	add_child(reward_box)
+
+func _prize(kind: String) -> void:
+	if reward_box:
+		reward_box.queue_free()
+		reward_box = null
+	var s = GameState.ship
+	match kind:
+		"salvage":
+			_win(2.5, "captured and stripped for parts")
+		"repair":
+			s.hull = 100.0
+			_win(2.0, "captured; her plating patched your hull to 100%")
+		"stores":
+			s.fuel_t = s.fuel_cap_t()
+			s.missiles += 4
+			_win(2.0, "captured; you took her fuel and 4 missiles")
+		"free":
+			GameState.story.stand(String(c["race"]), 15.0)
+			_win(1.6, "captured; you let her crew go (standing +15)")
+
+func _start_close(boarding: bool = false) -> void:
+	grab_t = -1.0
+	_close_plan()
+	_say("Boarding pods are in! The fight moves inside." if boarding else "Locked together! Neither ship can flee now.")
 	cc = CloseCombat.new()
 	cc.setup(self)
+	cc.boarding = boarding
 	add_child(cc)
 	keys_box.visible = false
 	if hail_box:
@@ -989,9 +1258,15 @@ func close_done(how: String) -> void:
 	them["shield"] = 0.0
 	match how:
 		"won": _win()
-		"captured": _win(2.0, "captured — her crew taken prisoner")
+		"captured":
+			cc.queue_free()
+			cc = null
+			_prize_menu()
 		"surrendered": _win(1.5, "surrendered and paid you off")
-		"lost": _lose()
+		"lost":
+			if last_stand:
+				_taken_prisoner()
+			_lose()
 		"broke":
 			cc.queue_free()
 			cc = null
@@ -1058,7 +1333,7 @@ func _their_ai(delta: float) -> void:
 	them["v"] = (them["v"] as Vector2).limit_length(top) + _gravity(them["p"]) * delta
 	them["p"] = _wrap(them["p"] + them["v"] * delta)
 	# race specials
-	if c["special"] == "regrow" and float(them["hull"]) > 0.0:
+	if c["special"] == "regrow" and float(them["hull"]) > 0.0 and not dead:
 		them["hull"] = minf(float(c["hull_mj"]), float(them["hull"]) + float(c["hull_mj"]) * 0.004 * delta)
 	if not hostile or outcome != "":
 		return
@@ -1072,7 +1347,7 @@ func _their_ai(delta: float) -> void:
 		_hit_me(6.0 + float(c["mass_t"]) / 100.0, "Plasma flare at %d m" % int(r))
 	them["cd"] = float(them["cd"]) - delta
 	var off := absf(wrapf(aim - float(them["head"]), -PI, PI))
-	if String(w["kind"]) != "none" and float(them["cd"]) <= 0.0 and r < float(w["range_m"]) and off < deg_to_rad(float(w["arc"])) * 0.5:
+	if String(w["kind"]) != "none" and float(them["cd"]) <= 0.0 and my_dead_t <= 0.0 and r < float(w["range_m"]) and off < deg_to_rad(float(w["arc"])) * 0.5:
 		them["cd"] = float(w["cd"])
 		if fired_first == "":
 			fired_first = "them"
@@ -1087,7 +1362,7 @@ func _their_ai(delta: float) -> void:
 				var d := Vector2.from_angle(float(them["head"]) + (i - (n - 1) / 2.0) * 0.12)
 				bolts.append({"p": them["p"] + d * them_h * 0.5 / PX_PER_M, "v": them["v"] + d * float(w["speed"]), "mj": float(w["mj"]), "mine": false, "life": float(w["range_m"]) / float(w["speed"]) * 1.6})
 	them["mcd"] = float(them["mcd"]) - delta
-	if int(them["missiles"]) > 0 and float(them["mcd"]) <= 0.0 and r > 200.0:
+	if int(them["missiles"]) > 0 and float(them["mcd"]) <= 0.0 and r > 200.0 and my_dead_t <= 0.0:
 		them["mcd"] = 7.0
 		them["missiles"] = int(them["missiles"]) - 1
 		missiles.append({"p": them["p"], "v": them["v"] + to.normalized() * 50.0, "dv": 450.0, "mine": false, "mj": float(c["missile_mj"])})
@@ -1182,6 +1457,15 @@ func _readout(r: float) -> String:
 	if s.laser_mw() <= 0.0 and s.missiles <= 0:
 		lines.append("Unarmed: hold G to warp out,")
 		lines.append("or HAIL and talk.")
+	if dead:
+		lines.append("THEY ARE DEAD IN SPACE: reactor back in %d s" % int(maxf(0.0, stun_t)))
+		lines.append("B: board (pods reach %d m)" % int(POD_RANGE))
+	elif board_ready():
+		lines.append("READY TO BOARD: B (pods reach %d m)" % int(POD_RANGE))
+	if grab_t >= 0.0:
+		lines.append(_grab_line())
+	if my_dead_t > 0.0:
+		lines.append("OUR REACTOR IS DOWN: %d s" % int(my_dead_t))
 	if paused:
 		lines.append("❚❚ PAUSED (P)")
 	return "\n".join(lines)
@@ -1260,7 +1544,13 @@ func _draw() -> void:
 	var their_px := maxf(9.0, them_h / PX_PER_M * zoom)
 	if outcome != "won":
 		var tp := _w2s(them["p"], cam)
-		_draw_ship(them_tex, tp, float(them["head"]), Color.WHITE, them["up"], their_px)
+		_draw_ship(them_tex, tp, float(them["head"]), Color(0.45, 0.42, 0.5) if dead else Color.WHITE, them["up"], their_px)
+		if dead:
+			# dead in space: dark, a few sparks, a ring that shows the reactor restart
+			var k := clampf(stun_t / DEAD_S, 0.0, 1.0)
+			draw_arc(tp, their_px * 0.8, -PI * 0.5, -PI * 0.5 + TAU * k, 40, Color(1.0, 0.75, 0.3, 0.7), 1.5, true)
+			if fmod(t, 0.7) < 0.12:
+				draw_circle(tp + Vector2(sin(t * 13.0), cos(t * 7.0)) * their_px * 0.3, 2.0, Color(1, 0.9, 0.5))
 		if hostile:
 			draw_arc(tp, their_px * 0.62, -0.4, 0.4, 6, UI.DANGER, 1.0)
 			draw_arc(tp, their_px * 0.62, PI - 0.4, PI + 0.4, 6, UI.DANGER, 1.0)
@@ -1281,6 +1571,19 @@ func _draw() -> void:
 		_draw_ship(ship_tex, mp, float(me["head"]), Color.WHITE, me["up"], my_px)
 		if warp_t > 0.0:
 			draw_arc(mp, my_px * (1.2 - warp_t / WARP_S * 0.6), 0, TAU, 40, Color(0.7, 0.9, 1.0, 0.8), 2.0, true)
+	# boarding pods crossing; a grapple run shows a countdown ring and their hooks
+	var tp2 := _w2s(them["p"], cam)
+	for pd in pods:
+		var kp := clampf(float(pd["t"]) / float(pd["total"]), 0.0, 1.0)
+		if kp > 0.0:
+			var pp: Vector2 = mp.lerp(tp2, kp) + (tp2 - mp).orthogonal().normalized() * sin(kp * PI) * 10.0 * (1.0 + float(pd["total"]) * 0.0)
+			draw_circle(pp, 2.5, Color(0.9, 0.95, 1.0))
+			draw_texture_rect(glow_tex, Rect2(pp - Vector2(5, 5), Vector2(10, 10)), false, Color(0.5, 0.8, 1.0, 0.7))
+	if grab_t >= 0.0:
+		var kg := clampf(grab_t / grab_secs(), 0.0, 1.0)
+		draw_arc(mp, 22.0, -PI * 0.5, -PI * 0.5 + TAU * kg, 40, UI.DANGER, 2.0, true)
+		draw_dashed_line(tp2, mp, Color(UI.DANGER, 0.6), 1.0, 4.0)
+		draw_string(font, mp + Vector2(-34, -26), "GRAPPLE %.1f s" % grab_t, HORIZONTAL_ALIGNMENT_LEFT, -1, 8, UI.DANGER)
 	for bo in booms:
 		var sz := float(bo["size"]) * zoom * 2.0 * (1.2 - float(bo["life"]) * 0.3)
 		draw_texture_rect(glow_tex, Rect2(_w2s(bo["p"], cam) - Vector2(sz, sz) * 0.5, Vector2(sz, sz)), false, Color(1, 1, 1, clampf(float(bo["life"]), 0.0, 1.0)))
@@ -1357,13 +1660,28 @@ func _demo() -> void:
 			if hostile and not me["up"]: _toggle_shields()
 			if hostile and not me["armed"]: _toggle_arm()
 			var board := "--board" in OS.get_cmdline_user_args() or stun_t > 0.0
-			if not board and GameState.ship.missiles > 0 and r > 150.0 and r < 420.0 and t - float(get_meta("mt", 0.0)) > 2.5:
+			# boarding the Black Flag / X4 way: once she is ready and the odds are fair, send pods
+			var busy := false
+			var want_board := board_ready() and float(board_odds()["ratio"]) >= 0.9
+			if want_board and pods.is_empty() and r >= POD_RANGE:
+				busy = false
+			if want_board and pods.is_empty() and r < POD_RANGE:
+				print("BOARD ODDS ", board_odds())
+				_launch_pods()
+				busy = true
+			elif grab_t >= 0.0 and not board:
+				demo_dir = _rel(them["p"], me["p"]).normalized()     # burn away from a grapple run
+				busy = true
+			if busy:
+				pass
+			if not busy and not want_board and not board and GameState.ship.missiles > 0 and r > 150.0 and r < 420.0 and t - float(get_meta("mt", 0.0)) > 2.5:
 				set_meta("mt", t)
 				_fire_missile()
-			var want_v: Vector2 = them["v"] + _rel(me["p"], them["p"]).normalized() * clampf((r - (45.0 if board else 80.0)) * 0.3, -10.0, 35.0)
-			var dvv: Vector2 = want_v - me["v"]
-			demo_dir = dvv if dvv.length() > 1.5 else Vector2.ZERO
-			if r < 300.0 and not board: _fire_laser()
+			if not busy:
+				var want_v: Vector2 = them["v"] + _rel(me["p"], them["p"]).normalized() * clampf((r - (45.0 if board else 80.0)) * 0.3, -10.0, 35.0)
+				var dvv: Vector2 = want_v - me["v"]
+				demo_dir = dvv if dvv.length() > 1.5 else Vector2.ZERO
+				if r < 300.0 and not board and not dead and not want_board: _fire_laser()
 			if outcome != "": demo_step = 6
 		6:
 			if t > 60.0 or outcome != "":

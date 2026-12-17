@@ -178,6 +178,8 @@ func _crew_tex(m: Dictionary) -> Texture2D:
 	if style != 2 and spr.has("hair%d" % style):
 		layers.append(["hair%d" % style, hair])
 	for ly in layers:
+		if not spr.has(ly[0]) or spr[ly[0]] == null:
+			continue                       # some bodies (Pyre armour, Oort suit) have no skin or hair layer
 		var li: Image = (spr[ly[0]] as Texture2D).get_image()
 		li.convert(Image.FORMAT_RGBA8)
 		var col: Color = ly[1]

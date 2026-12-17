@@ -78,6 +78,12 @@ static func dps(a: Dictionary, b: Dictionary, use_gun: bool, vacuum: bool) -> fl
 		base = 0.0                                     # no air to carry the arc
 	return base / (1.0 + float(b["armour"]))
 
+## one fighter's worth in a boarding fight: their best blow (gun, or hand weapon ×
+## strength) times how hard they are to put down (1 + armour). Used for the boarding plan.
+static func power(st: Dictionary) -> float:
+	var blow: float = maxf(float(st["gun_dmg"]), float(st["melee"]) * float(st["strength"]))
+	return blow * (1.0 + float(st["armour"])) * (1.0 + float(st["shield"]) * 0.5)
+
 ## the gear an enemy boarder of this race carries (Stretch: one step better)
 static func foe_gear(race: String, better: bool) -> Dictionary:
 	var f: Dictionary = data()["foes"].get(race, data()["foes"]["terran"])

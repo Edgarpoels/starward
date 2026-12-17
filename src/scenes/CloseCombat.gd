@@ -107,6 +107,9 @@ const ISO_X := Vector2(1.0, 0.0)               # where a world step right lands 
 const ISO_Y := Vector2(0.0, 0.78)              # 3/4 view: floor seen at a slant, walls stand up
 var tilt := 0.0                                # 0 flat .. 1 tilted, eased
 
+var boarding := false           # we came over in boarding pods (Black Flag / X4 style)
+var morale := 100.0             # their crew's will to fight; they give up when it breaks
+
 func setup(e) -> void:
 	enc = e
 	c = e.c
@@ -176,7 +179,20 @@ func _ready() -> void:
 	foe_charges = int(Gear.foe_extra(race, "charges"))
 	_ai_power()
 	sides[1]["target"] = "WEAPONS"
-	_say("Locked in orbit round each other, %d m apart — neither ship can flee. Click one of their rooms to aim." % int(enc.me["p"].distance_to(enc.them["p"])))
+	if enc.dead:
+		# a dead ship: everyone aboard is dazed, and one in three is out cold
+		for i in crew.size():
+			if crew[i]["team"] == 1:
+				crew[i]["stun"] = 8.0 + 3.0 * (i % 4)
+				if i % 3 == 0:
+					crew[i]["down"] = 30.0
+		sides[1]["shield"] = 0.0
+		_say("Her lights are out and her crew are dazed. Take the REACTOR before her engineer restarts it.")
+	if enc.last_stand:
+		sides[0]["shield"] = 0.0
+		sides[0]["power"] = {"SHIELDS": 0, "WEAPONS": 0, "ENGINES": 0, "O2": 1}
+		_say("LAST STAND: our reactor is down. Hold the ship: put them down or drive them out.")
+	_say("Locked together, %d m apart: neither ship can flee. Click one of their rooms to aim." % int(enc.me["p"].distance_to(enc.them["p"])))
 	_say("Click a crew member (or press 1–5), then a room. Mouse wheel or Z zooms in. Space pauses.")
 	if "--iso" in OS.get_cmdline_user_args():
 		iso = true
@@ -192,6 +208,18 @@ func _ready() -> void:
 				v3.zoom = float(a.substr(7))
 			elif a.begins_with("--focus="):
 				v3.focus_room = a.substr(8)
+	if boarding:
+		# the pods carry the best fighters across; on a dead ship they go for the reactor
+		var tgt := "REACTOR" if enc.dead else "WEAPONS"
+		var sent := 0
+		for i in _my_crew():
+			if sent >= 4:
+				break
+			if crew[i]["room"] == "BRIDGE":
+				continue
+			_move(i, 1, tgt)
+			sent += 1
+		_say("Boarding party (%d) cutting in to their %s!" % [sent, tgt])
 	_build_keys()
 
 func _load_sprites() -> void:
@@ -710,6 +738,8 @@ func _board() -> void:
 		charge_room = tgt
 		_say("They carry a breach charge for the %s wall." % tgt)
 	sel = -1
+	if sent.is_empty():
+		return
 	_say("Boarding party (%d) crossing to their %s!" % [sent.size(), tgt])
 	_build_keys()
 
@@ -834,6 +864,7 @@ func _process(delta: float) -> void:
 	for side in 2:
 		_side_step(side, delta)
 	_crew_step(delta)
+	_reactor_restart(delta)
 	ai_t -= delta
 	if ai_t <= 0.0:
 		ai_t = 1.0
@@ -842,6 +873,22 @@ func _process(delta: float) -> void:
 	if int(t * 4.0) != int((t - delta) * 4.0):
 		_build_keys()
 	_redraw()
+
+## A dead ship's engineer works to restart the reactor unless we hold her REACTOR room.
+func _reactor_restart(delta: float) -> void:
+	if enc == null or not enc.dead:
+		return
+	for i in _my_crew():
+		if crew[i]["ship"] == 1 and crew[i]["room"] == "REACTOR" and crew[i]["hp"] > 0.0 and float(crew[i]["move"]) <= 0.0:
+			_hint("reactor_held", "We hold her REACTOR room: her engineer cannot restart it.")
+			return
+	enc.stun_t = float(enc.stun_t) - delta
+	if float(enc.stun_t) <= 0.0:
+		enc.dead = false
+		enc.them["hull"] = maxf(float(enc.them["hull"]), 0.15 * float(c["hull_mj"]))
+		remove_meta("held") if has_meta("held") else null
+		_say("Her reactor is back up! Emergency power, %d MJ of hull: she fights on and our guns open fire again." % int(enc.them["hull"]))
+		_build_keys()
 
 func _redraw() -> void:
 	queue_redraw()
@@ -918,7 +965,11 @@ func _side_step(side: int, delta: float) -> void:
 	var smax := _shield_max(side)
 	sd["shield"] = minf(smax, float(sd["shield"]) + base_mw * _eff(side, "SHIELDS") / 2.0 * (1.25 if _manned(side, "SHIELDS") else 1.0) * delta)
 	# weapons charge, then fire at the target room
-	if _eff(side, "WEAPONS") > 0 and _shot_mj(side) > 0.0 and not stunned:
+	var hold: bool = enc != null and ((side == 0 and bool(enc.dead)) or (side == 1 and bool(enc.last_stand)))   # nobody shoots a ship they mean to take
+	if hold and side == 0 and float(sd["charge"]) == 0.0 and not has_meta("held"):
+		set_meta("held", true)
+		_say("Guns hold fire: her reactor is down and our party is aboard. Take her intact.")
+	if _eff(side, "WEAPONS") > 0 and _shot_mj(side) > 0.0 and not stunned and not hold:
 		sd["charge"] = minf(1.0, float(sd["charge"]) + _eff(side, "WEAPONS") * 0.25 / _shot_cd(side) * (1.2 if _manned(side, "WEAPONS") else 1.0) * delta)
 		if float(sd["charge"]) >= 1.0 and sd["target"] != "":
 			sd["charge"] = 0.0
@@ -1193,6 +1244,19 @@ func _check_end() -> void:
 	if done != "":
 		return
 	if float(enc.them["hull"]) <= 0.0:
+		if not enc.dead and not enc.died_once and float(enc.them["hull"]) > -0.25 * float(c["hull_mj"]) and _alive(1) > 0:
+			# her hull gives out while we are locked together: dead in space, not blown up
+			enc.dead = true
+			enc.died_once = true
+			enc.stun_t = enc.DEAD_S
+			enc.them["hull"] = maxf(1.0, 0.01 * float(c["hull_mj"]))
+			sides[1]["shield"] = 0.0
+			for i in crew.size():
+				if crew[i]["team"] == 1 and crew[i]["hp"] > 0.0:
+					crew[i]["stun"] = maxf(float(crew[i]["stun"]), 6.0)
+			_say("Her reactor scrams: she is DEAD IN SPACE. Board her and take the REACTOR (B sends a party).")
+			_build_keys()
+			return
 		_finish("won")
 	elif GameState.ship.hull <= 0.0 or _alive(0) == 0:
 		_finish("lost")
@@ -1204,10 +1268,21 @@ func _check_end() -> void:
 		if aboard:
 			_finish("captured")
 	elif not offered and int(c["crew"]) > 0:
-		var hull_low := float(enc.them["hull"]) < 0.25 * float(c["hull_mj"])
-		var crew_low := _alive(1) <= maxi(1, mini(int(c["crew"]), 8) / 3)
+		# morale (Black Flag idea): falls as their crew go down, as you hold their rooms and
+		# as their ship breaks up; when it breaks they surrender
+		var total := 0
+		for m in crew:
+			if m["team"] == 1:
+				total += 1
+		var held := {}
+		for i in _my_crew():
+			if crew[i]["ship"] == 1 and crew[i]["hp"] > 0.0 and float(crew[i]["move"]) <= 0.0:
+				held[crew[i]["room"]] = true
+		var hull_frac := clampf(float(enc.them["hull"]) / float(c["hull_mj"]), 0.0, 1.0)
 		var toothless := int(sides[1]["rooms"]["WEAPONS"]["hp"]) == 0 and int(sides[1]["rooms"]["SHIELDS"]["hp"]) == 0
-		if hull_low or crew_low or toothless:
+		morale = 100.0 * (0.6 * float(_alive(1)) / maxf(1.0, float(total)) + 0.25 * (1.0 - float(held.size()) / 6.0) + 0.15 * (0.0 if toothless else 1.0))
+		morale *= 0.75 + 0.25 * hull_frac
+		if morale < 35.0:
 			offered = true
 			offer = true
 			_say("%s: \"Enough! We surrender. Take what you want.\"" % enc._lines()[0] if bool(c["talks"]) else "Their ship powers down its guns: surrender.")
@@ -1260,12 +1335,32 @@ func _ai() -> void:
 		if (float(r["fire"]) > 0.0 or int(r["hp"]) < ROOM_HP or r["breach"]) and not free.is_empty() and not _manned(1, rn):
 			_move(free.pop_back(), 1, rn)
 	# boarding party (races that like to board)
-	if bool(c["boarders"]) and not boarded and t > 6.0 and free.size() >= 2:
+	if bool(c["boarders"]) and not boarded and t > 6.0 and free.size() >= 2 and not enc.dead:
 		boarded = true
 		var tgt := "WEAPONS" if rng.randf() < 0.6 else "SHIELDS"
 		for k in 2:
 			_move(free.pop_back(), 0, tgt)
 		_say("Boarders! Two of them are cutting into your %s room." % tgt)
+	# a last stand: they want the ship, so everyone comes across and hunts our people down
+	if enc.last_stand:
+		var prey := ""
+		for i in _my_crew():
+			if crew[i]["hp"] > 0.0 and crew[i]["ship"] == 0 and float(crew[i]["move"]) <= 0.0:
+				prey = crew[i]["room"]
+				break
+		if prey != "":
+			for j in free:
+				_move(j, 0, prey)
+			free.clear()
+			for i in crew.size():
+				var m: Dictionary = crew[i]
+				if m["team"] == 1 and m["hp"] > 0.0 and m["ship"] == 0 and float(m["move"]) <= 0.0 and m["room"] != prey:
+					var busy := false
+					for o in crew:
+						if o["team"] == 0 and o["hp"] > 0.0 and o["ship"] == 0 and o["room"] == m["room"]:
+							busy = true
+					if not busy:
+						_move(i, 0, prey)
 	# hurt fighters guard; below 30 % strength the boarders pull back
 	var total := 0
 	for m in crew:
@@ -1890,7 +1985,7 @@ func _draw_person(p: Vector2, fw: Vector2, m: Dictionary, r: float, walking: boo
 func _draw_hud(font: Font) -> void:
 	var s = GameState.ship
 	# your hull bar and shields, top left
-	cv.draw_string(font, Vector2(8, 14), "CLOSE COMBAT — locked in orbit", HORIZONTAL_ALIGNMENT_LEFT, -1, 10, UI.GOLD)
+	cv.draw_string(font, Vector2(8, 14), "BOARDING ACTION" if boarding else ("LAST STAND" if enc.last_stand else "CLOSE COMBAT — locked together"), HORIZONTAL_ALIGNMENT_LEFT, -1, 10, UI.GOLD)
 	if paused:
 		cv.draw_string(font, Vector2(170, 14), "❚❚ PAUSED — give orders", HORIZONTAL_ALIGNMENT_LEFT, -1, 10, UI.GOLD)
 	var hull_f := clampf(float(s.hull) / 100.0, 0.0, 1.0)
@@ -1909,6 +2004,12 @@ func _draw_hud(font: Font) -> void:
 	cv.draw_rect(Rect2(PANEL.position + Vector2(6, 15), Vector2(110 * th, 5)), UI.LOGO if th > 0.4 else UI.DANGER)
 	cv.draw_string(font, PANEL.position + Vector2(120, 20), "%d/%d MJ  sh %d" % [int(maxf(0.0, float(enc.them["hull"]))), int(c["hull_mj"]), int(sides[1]["shield"])],
 		HORIZONTAL_ALIGNMENT_LEFT, -1, 6, UI.CREAM)
+	# morale bar: when it falls under the mark they surrender
+	var mk := clampf(morale / 100.0, 0.0, 1.0)
+	cv.draw_rect(Rect2(PANEL.position + Vector2(6, 23), Vector2(110, 4)), Color(0, 0, 0, 0.6))
+	cv.draw_rect(Rect2(PANEL.position + Vector2(6, 23), Vector2(110 * mk, 4)), UI.GOLD if mk > 0.35 else UI.DANGER)
+	cv.draw_line(PANEL.position + Vector2(6 + 110 * 0.35, 22), PANEL.position + Vector2(6 + 110 * 0.35, 28), UI.CREAM, 1.0)
+	cv.draw_string(font, PANEL.position + Vector2(120, 28), "morale %d%%%s" % [int(morale), "  DEAD IN SPACE" if enc.dead else ""], HORIZONTAL_ALIGNMENT_LEFT, -1, 6, UI.CREAM)
 	cv.draw_string(font, PANEL.position + Vector2(6, PANEL.size.y - 4), "Crew %d   guns %d%% → your %s   dodge %d%%" % [_alive(1), int(float(sides[1]["charge"]) * 100.0), sides[1]["target"], int(_dodge(1) * 100.0)],
 		HORIZONTAL_ALIGNMENT_LEFT, PANEL.size.x - 12, 6, UI.CREAM)
 	# reactor: bars stacked under each system, − / + beside them
@@ -1972,13 +2073,13 @@ func _demo() -> void:
 				_board()
 		4:
 			# keep a boarding party over there until their crew is beaten
-			if enc and enc.autopilot and t - float(get_meta("board_t", 0.0)) > 8.0 and _alive(1) > 0:
+			if enc and (enc.autopilot or enc.dead) and t - float(get_meta("board_t", 0.0)) > 8.0 and _alive(1) > 0:
 				set_meta("board_t", t)
 				var over := 0
 				for i in _my_crew():
 					if crew[i]["ship"] == 1 or int(crew[i]["to_ship"]) == 1:
 						over += 1
-				if over < 2:
+				if over < (4 if enc.dead else 2):
 					_board()
 			# boarders in your ship? send your engineer to fight them; fire? vent it
 			for i in crew.size():

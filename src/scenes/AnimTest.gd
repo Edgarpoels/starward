@@ -52,67 +52,90 @@ func _build_moves() -> void:
 	var foe := _fig("vaurak_m", "vaurak", 470.0, -1.0, 175.0, Color(1.0, 0.9, 0.88), 1.3)
 	me["foe"] = foe
 	foe["foe"] = me
-	foe["anim"].play("guard")
+	foe["anim"].play("fists")
 	var T := 0.5
 	at(T, func(): _cap("Idle", "breathing; the body settles on a spring"))
-	T += 2.0
-	at(T, func(): _cap("Walk", "steps follow the distance walked: the feet never slide"); _walk(me, 250.0, 1.0))
-	T += 3.2
-	at(T, func(): _cap("Run", "longer stride, both feet leave the floor"); _walk(me, 80.0, 2.0))
-	T += 2.2
-	at(T, func(): _walk(me, 220.0, 2.0))
-	T += 2.0
-	at(T, func(): _cap("Draw and aim", "sidearm"); me["weapon"] = "pistol"; me["anim"].play("aim"))
-	T += 1.0
-	for i in 3:
-		at(T, func(): _cap("Shoot", "recoil kicks the arm up; hit-stop on impact"); me["anim"].play("shoot"))
-		T += 0.55
-	at(T, func(): _cap("Reload", "eyes on the gun, hands meet, click"); me["anim"].play("reload"))
-	T += 1.4
-	at(T, func(): _cap("Rifle", "two hands, stock to the shoulder"); me["weapon"] = "rifle"; me["anim"].play("aim_rifle"))
-	T += 0.9
-	at(T, func(): _cap("Burst fire", "three rounds; the target staggers"); me["anim"].play("burst"))
-	T += 1.4
-	at(T, func(): _cap("Close in", "blade drawn"); me["weapon"] = "blade"; me["anim"].play("guard"); _walk(me, 340.0, 1.0))
 	T += 1.6
-	at(T, func(): _cap("Blade combo", "wind-up, fast strike, follow-through; the partner blocks"); foe["anim"].play("block"); me["anim"].play("swing"))
-	T += 1.5
-	at(T, func(): _cap("Blade combo", "this time it lands: knocked down"); foe["anim"].play("guard"); me["anim"].play("swing"))
-	T += 1.6
-	at(T, func(): _cap("Out cold", "lying still, breathing"))
-	T += 1.6
-	at(T, func(): _cap("Get up", "roll, sit, crouch, guard"); foe["anim"].play("getup"))
-	T += 1.6
-	at(T, func(): _cap("Hand to hand", "jab, cross"); me["weapon"] = ""; me["anim"].play("punch"))
-	T += 1.1
-	at(T, func(): _cap("Kick", "push them back"); me["anim"].play("kick"))
-	T += 1.0
-	at(T, func(): _cap("Their turn", "the Vaurak swings: a heavy, slow wind-up"); foe["weapon"] = "baton"; foe["anim"].play("swing"))
-	T += 0.25
-	at(T, func(): me["anim"].play("block"))
-	T += 1.6
-	at(T, func(): _cap("Grenade", "wind-up, throw, blast"); _walk(me, 230.0, 1.0); me["anim"].play("guard"))
-	T += 1.3
-	at(T, func(): me["weapon"] = "grenade"; me["anim"].play("throw"))
-	T += 2.4
-	at(T, func(): _cap("Get up again", ""); foe["anim"].play("getup"))
-	T += 1.6
-	at(T, func(): _cap("Hit and knocked down", "the captain this time"); foe["weapon"] = "pistol"; foe["anim"].play("aim"))
-	T += 0.6
-	at(T, func(): foe["anim"].play("shoot"))
-	T += 0.5
-	at(T, func(): foe["anim"].play("shoot"))
-	T += 1.0
-	at(T, func(): _cap("Defeated", "an enemy can go down for good"); me["weapon"] = "pistol"; me["anim"].play("getup", "aim"))
-	T += 1.6
-	at(T, func(): me["anim"].play("shoot"))
-	T += 0.4
-	at(T, func(): me["anim"].play("shoot"); foe["dying"] = true)
+	at(T, func(): _cap("Walk", "the step follows the distance walked: feet never slide"); _walk(me, 250.0, 1.0))
 	T += 2.6
+	at(T, func(): _cap("Run", "flight phase, knee folds up behind, hips highest in the air"); me["face"] = -1.0; _walk(me, 40.0, 2.0))
+	T += 1.9
+	at(T, func(): _cap("Run, half speed", "contact, down, push-off, flight"); Engine.time_scale = 0.5; _walk(me, 300.0, 2.0))
+	T += 2.4
+	at(T, func(): Engine.time_scale = 1.0; _cap("Guard up", "lead hand forward, rear fist at the jaw"); me["anim"].play("fists"))
+	T += 1.0
+	at(T, func(): _cap("Boxing combo", "jab, cross, hook, uppercut: each starts as the last one lands"); me["anim"].play_chain(FightAnim.COMBOS["boxer"]))
+	T += 2.3
+	at(T, func(): _cap("Kick combo", "jab, cross, ROUNDHOUSE: chamber, turn over, extend, head goes back"); _rise(foe, "fists"); me["anim"].play("fists"))
+	T += 1.3
+	at(T, func(): _walk(me, float(foe["x"]) - 105.0, 1.0))
+	T += 1.0
+	at(T, func(): me["anim"].play_chain(FightAnim.COMBOS["kicker"]))
+	T += 2.8
+	at(T, func(): _cap("Get up", ""); _rise(foe, "fists"))
+	T += 1.6
+	at(T, func(): _cap("Spinning combo", "front kick, roundhouse, spinning back kick"); _walk(me, float(foe["x"]) - 105.0, 1.0))
+	T += 0.9
+	at(T, func(): me["anim"].play_chain(FightAnim.COMBOS["spinner"]))
+	T += 2.8
+	at(T, func(): _rise(foe, "fists"))
+	T += 1.4
+	at(T, func(): _cap("Clinch", "knee, elbow, uppercut"); me["anim"].play_chain(FightAnim.COMBOS["clinch"]))
+	T += 2.4
+	at(T, func(): _cap("Sweep", ""); foe["anim"].play("fists"); me["anim"].play("sweep"))
+	T += 2.0
+	at(T, func(): _rise(foe, "guard"); foe["weapon"] = "baton")
+	T += 1.4
+	at(T, func(): _cap("Sword combo", "diagonal down, backhand, overhead CHOP: alternate directions, heavy last"); me["weapon"] = "blade"; me["anim"].play("guard"))
+	T += 0.7
+	at(T, func(): foe["anim"].play("block"); me["anim"].play_chain(FightAnim.COMBOS["sword"]))
+	T += 0.75
+	at(T, func(): foe["anim"].play("guard"))
+	T += 1.9
+	at(T, func(): _cap("Rising combo", "rising cut, backhand, THRUST with a lunge"); _rise(foe, "guard"))
+	T += 1.3
+	at(T, func(): _walk(me, float(foe["x"]) - 110.0, 1.0))
+	T += 0.8
+	at(T, func(): me["anim"].play_chain(FightAnim.COMBOS["sword_rise"]))
+	T += 2.4
+	at(T, func(): _cap("Spin slash combo", ""); _rise(foe, "guard"))
+	T += 1.3
+	at(T, func(): _walk(me, float(foe["x"]) - 110.0, 1.0))
+	T += 1.6
+	at(T, func(): me["anim"].play_chain(FightAnim.COMBOS["sword_spin"]))
+	T += 2.8
+	at(T, func(): _cap("Their turn", "the Vaurak roundhouse: heavy, slow wind-up"); foe["weapon"] = ""; _rise(foe, "fists"))
+	T += 1.5
+	at(T, func(): me["weapon"] = ""; me["anim"].play("fists"); foe["anim"].play("roundhouse"))
+	T += 1.6
+	at(T, func(): _cap("Out cold, then up", ""))
+	T += 1.5
+	at(T, func(): _rise(me, "fists"))
+	T += 1.4
+	at(T, func(): _cap("Sidearm", "recoil, hit-stop on impact"); me["weapon"] = "pistol"; me["anim"].play("aim"))
+	T += 0.7
+	for i in 2:
+		at(T, func(): me["anim"].play("shoot"))
+		T += 0.5
+	at(T, func(): _cap("Rifle burst", ""); me["weapon"] = "rifle"; me["anim"].play("aim_rifle"))
+	T += 0.7
+	at(T, func(): me["anim"].play("burst"); foe["dying"] = true)
+	T += 2.4
 	at(T, func(): _cap("", ""))
-	T += 0.5
+	T += 0.4
 	if quit_after:
 		at(T, func(): get_tree().quit())
+
+## stand up if down (and step back to the middle), else just take up the stance
+func _rise(f: Dictionary, then: String) -> void:
+	var A: FightAnim = f["anim"]
+	if A.clip in ["out", "knockdown", "die", "getup"]:
+		A.play("getup", then)
+	else:
+		A.play(then)
+	if float(f["x"]) > 500.0:
+		f["goal"] = 470.0
+		f["gait"] = 1.0
 
 func _walk(f: Dictionary, x: float, gait: float) -> void:
 	f["goal"] = x
@@ -181,7 +204,10 @@ func _process(delta: float) -> void:
 			var gait: float = f.get("gait", 1.0)
 			var prof: Dictionary = A.prof
 			# speed = cadence x stride: a human walks about 1.3 body heights a second
-			var sp: float = (rig.cycle * float(prof["stride"]) * (1.0 if gait < 1.5 else 1.75)) * (float(prof["walk"]) * 1.0 if gait < 1.5 else float(prof["run"]) * 1.55)
+			if not f.has("rc"):
+				f["rc"] = rig.run_cycle()
+			# walk: one step cycle a second (times the race's cadence); run: 1.4 cycles a second
+			var sp: float = rig.cycle * float(prof["stride"]) * float(prof["walk"]) if gait < 1.5 else float(f["rc"]) * 1.4 * float(prof["run"])
 			var stepx := signf(dx) * minf(absf(dx), sp * delta * (0.0 if A.hold > 0.0 else 1.0))
 			f["x"] = float(f["x"]) + stepx
 			moved = absf(stepx)
@@ -191,7 +217,17 @@ func _process(delta: float) -> void:
 			A.move_to = 0.0
 			if f.has("foe") and f["foe"] != null:
 				f["face"] = signf(float(f["foe"]["x"]) - float(f["x"]))
-		var evs: Array = A.step(delta, moved, rig.cycle)
+		var evs: Array = A.step(delta, moved, rig.cycle, float(f.get("rc", rig.run_cycle())))
+		# when a move that shifted the body ends (lunge, knock-back, getting up), keep the body
+		# where it ended up instead of snapping back
+		if A.clip != String(f.get("last_clip", "")):
+			var px: float = float(f.get("last_x", 0.0))
+			if absf(px) > 0.001:
+				f["x"] = float(f["x"]) + px * rig.stand * rig.scale * float(f["face"])
+				f["goal"] = float(f["goal"]) + px * rig.stand * rig.scale * float(f["face"])
+				A.pose["x"] = 0.0
+			f["last_clip"] = A.clip
+		f["last_x"] = float(A.pose.get("x", 0.0))
 		for ev in evs:
 			_event(f, ev)
 		if f.get("dying", false) and A.clip != "die" and not A.busy():
@@ -217,16 +253,25 @@ func _event(f: Dictionary, ev: String) -> void:
 				_hit(foe, 0.045, 0.25, "flinch" if f["weapon"] == "pistol" else "stagger")
 		"hit":
 			if foe != null:
+				# hit strength sets everything (research section 4): hit-stop 3 / 5 / 9 frames,
+				# shake, knock-back and the reaction; a blocked blow gets sparks and a short stop
+				var pw: int = int(FightAnim._clips()[f["anim"].clip].get("pow", 2))
 				var blocked: bool = foe["anim"].clip == "block"
 				var tgt2: Vector2 = foe["pts"].get("chest", Vector2(foe["x"], FLOOR - 90))
-				fx.append({"kind": "sparks", "p": tgt2, "life": 0.35, "max": 0.35, "dir": -signf(float(foe["face"])), "big": not blocked})
-				Sound.play("punch", -4.0)
+				fx.append({"kind": "sparks", "p": tgt2, "life": 0.25 + 0.08 * pw, "max": 0.25 + 0.08 * pw, "dir": -signf(float(foe["face"])), "big": pw >= 2 and not blocked})
+				Sound.play("punch" if f["weapon"] == "" else "hit", -8.0 + 2.0 * pw)
+				var stop: float = [0.05, 0.085, 0.15][pw - 1]
 				if blocked:
-					_hit(foe, 0.06, 0.2, "")
+					_hit(foe, stop * 0.8, 0.1 * pw, "")
+					foe["x"] = float(foe["x"]) - signf(float(foe["face"])) * -3.0
 				else:
-					var heavy: bool = f["anim"].clip == "swing" and f["anim"].t > f["anim"].length() * 0.5
-					_hit(foe, 0.09 if heavy else 0.06, 0.5 if heavy else 0.3, "knockdown" if heavy else ("stagger" if f["anim"].clip == "kick" else "flinch"))
-				f["anim"].freeze(0.07)
+					var last: bool = f["anim"].chain.is_empty()
+					var react := "flinch" if pw == 1 else ("stagger" if pw == 2 and not last else ("knockdown" if pw == 3 or last else "stagger"))
+					if pw == 2 and last:
+						react = "stagger"
+					_hit(foe, stop, [0.12, 0.3, 0.75][pw - 1], react)
+					foe["x"] = float(foe["x"]) + signf(float(foe["x"]) - float(f["x"])) * [3.0, 7.0, 14.0][pw - 1]
+				f["anim"].freeze(stop)
 		"throw":
 			f["weapon"] = ""
 			if foe != null:
@@ -239,7 +284,7 @@ func _event(f: Dictionary, ev: String) -> void:
 func _hit(foe: Dictionary, stop: float, kick: float, react: String) -> void:
 	foe["anim"].freeze(stop)
 	shake = maxf(shake, kick)
-	foe["flash"] = 0.08
+	foe["flash"] = 0.1
 	if react != "" and foe["anim"].clip not in ["out", "knockdown", "die"]:
 		var back: String = "guard" if foe["weapon"] in ["blade", "baton", ""] else "aim"
 		foe["anim"].play(react, "" if react == "knockdown" else back)
@@ -305,14 +350,59 @@ func _draw_fig(f: Dictionary) -> void:
 	var tint: Color = f["tint"]
 	if float(f.get("flash", 0.0)) > 0.0:
 		f["flash"] = float(f["flash"]) - get_process_delta_time()
-		tint = Color(2.2, 2.0, 1.8)
+		tint = Color(2.4, 2.4, 2.4) if float(f["flash"]) > 0.067 else Color(1.5, 1.15, 1.0)
 	var glow := Color(0.4, 0.9, 1.0) if A.race != "vaurak" else Color(1.0, 0.5, 0.2)
 	f["pts"] = rig.draw_pose(self, Vector2(x, fy), f["face"], A.pose, tint, f["weapon"], Color(0.72, 0.76, 0.8), glow)
+	_trail(f, A)
 	draw_set_transform(sh, 0.0, Vector2.ONE)
 	if races_mode:
 		var note: String = FightAnim.RACE[A.race]["note"]
 		draw_string(font, Vector2(float(f["cell"]) * 213.0 + 8.0, fy - 112.0), String(f["label"]).to_upper(), HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(1.0, 0.85, 0.4))
 		draw_string(font, Vector2(float(f["cell"]) * 213.0 + 8.0, fy - 101.0), note.split(".")[1].strip_edges() if note.split(".").size() > 1 else "", HORIZONTAL_ALIGNMENT_LEFT, 205, 8, Color(0.85, 0.9, 0.95, 0.8))
+
+## Swing trails (smears): the striking point's last few positions drawn as a fading fan,
+## only while it moves fast. Blades draw a full fan from the hand; kicks and punches a streak.
+func _trail(f: Dictionary, A: FightAnim) -> void:
+	var p: Dictionary = f["pts"]
+	var kind := ""
+	var tip: Vector2
+	var root: Vector2
+	var clipd: Dictionary = FightAnim._clips()[A.clip]
+	if not clipd.has("pow"):
+		f["trail"] = []
+		return
+	if f["weapon"] in ["blade", "baton"]:
+		kind = "blade"
+		tip = p["muzzle"]
+		root = p["hand"]
+	elif A.clip in ["roundhouse", "teep", "spin_kick", "sweep", "knee"]:
+		kind = "foot"
+		tip = p["foot_f"]
+		root = tip
+	else:
+		kind = "fist"
+		tip = p["hand_f"] if A.clip in ["cross", "uppercut"] else p["hand"]
+		root = tip
+	var tr: Array = f.get("trail", [])
+	tr.push_front([root, tip])
+	while tr.size() > 7:
+		tr.pop_back()
+	f["trail"] = tr
+	if tr.size() < 2 or A.hold > 0.0 and kind != "blade":
+		return
+	var speed: float = (tr[0][1] - tr[1][1]).length()
+	if speed < 4.0:
+		return
+	var col := Color(0.75, 0.95, 1.0) if kind == "blade" else Color(1.0, 0.95, 0.8)
+	for i in tr.size() - 1:
+		var a: Array = tr[i]
+		var b: Array = tr[i + 1]
+		var al := 0.55 * (1.0 - float(i) / tr.size())
+		if kind == "blade":
+			draw_colored_polygon(PackedVector2Array([a[0], a[1], b[1], b[0]]), Color(col, al * 0.6))
+			draw_line(a[1], b[1], Color(1, 1, 1, al), 2.0)
+		else:
+			draw_line(a[1], b[1], Color(col, al), 6.0 * (1.0 - float(i) / tr.size()) + 1.0)
 
 func _fx(e: Dictionary) -> void:
 	var k: float = float(e["life"]) / float(e["max"])
