@@ -67,8 +67,10 @@ func setup(m: Dictionary, key: String) -> void:
 	face = 1.0 if team == 0 else -1.0
 	# own colours: our crew warm and clean, theirs a little cold and red
 	tint = Color(1, 1, 1).lerp(Color(m["col"]), 0.12) if team == 0 else Color(1.0, 0.86, 0.84)
+	# phones and the web draw each fighter's picture at 70 %: many small viewports add up
+	var k := 0.7 if (OS.has_feature("web") or OS.has_feature("mobile")) else 1.0
 	vp = SubViewport.new()
-	vp.size = Vector2i(VP_W, VP_H)
+	vp.size = Vector2i(int(VP_W * k), int(VP_H * k))
 	vp.transparent_bg = true
 	vp.disable_3d = true
 	vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
@@ -76,12 +78,13 @@ func setup(m: Dictionary, key: String) -> void:
 	canvas = Node2D.new()
 	canvas.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	canvas.draw.connect(_paint)
+	canvas.scale = Vector2(k, k)
 	vp.add_child(canvas)
 	spr = Sprite3D.new()
 	spr.texture = vp.get_texture()
 	spr.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
-	spr.pixel_size = BODY_M / FIG_H
-	spr.offset = Vector2(0, VP_H * 0.5 - FEET_Y)
+	spr.pixel_size = BODY_M / (FIG_H * k)
+	spr.offset = Vector2(0, (VP_H * 0.5 - FEET_Y) * k)
 	spr.shaded = false
 	spr.alpha_cut = SpriteBase3D.ALPHA_CUT_DISABLED
 	spr.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
