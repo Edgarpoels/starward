@@ -45,4 +45,62 @@ game needs, and the tool can rebuild it from a fresh download.
 
 ## Effects: `art/ref/fx/`
 
-(see below as packs are added)
+Kenney's own site (kenney.nl) refuses automated downloads, so both Kenney packs come from Kenney's
+own uploads on OpenGameArt (user "Kenney"). The `License.txt` from each archive is kept beside it.
+
+### Particle Pack (80+ sprites), Kenney: CC0 1.0
+
+- Folder: `fx/kenney_particles/` (muzzle flashes, sparks, smoke, flames, fire, scorch marks,
+  slashes, traces, stars, lights, circles, dirt, plus `Rotated/` variants; the pack's `License.txt` and `Preview.png`)
+- Source page: https://opengameart.org/content/particle-pack-80-sprites (licence: CC0)
+- File: https://opengameart.org/sites/default/files/kenney_particlePack.zip
+- Author: Kenney (www.kenney.nl); filter templates credited in the pack to Indigo Ray, Craig
+  Nisbet, Zoltan Erdokovy, Heliagon, ThreeDee, Killst4r and Tim2501
+- Credit line: "Particle Pack by Kenney (kenney.nl), CC0"
+
+### Smoke Particle Assets, Kenney: CC0 1.0
+
+- Folder: `fx/kenney_smoke/` (`black_smoke/`, `white_puff/`, `explosion/`, `flash/`; the pack's
+  "Fart" set was left out)
+- Source page: https://opengameart.org/content/smoke-particle-assets (licence: CC0)
+- File: https://opengameart.org/sites/default/files/smokeParticleAssets.zip
+- Author: Kenney (www.kenney.nl)
+- Credit line: "Smoke Particles by Kenney (kenney.nl), CC0"
+
+### 10 Impact/Shield Blocks, StarNinjas: CC0 1.0
+
+- Folder: `fx/sfx/impacts_starninjas/` (10 .ogg; hits on cardboard, good for blocks and punches)
+- Source page: https://opengameart.org/content/10-impactshield-blocks (licence: CC0)
+- Author: StarNinjas
+- Credit line: "Impact sounds by StarNinjas, CC0"
+
+### 37 hits/punches, Independent.nu: CC0 1.0
+
+- Folder: `fx/sfx/hits_independent_nu/` (37 hits, **converted from FLAC to Ogg Vorbis** for Godot)
+- Source page: https://opengameart.org/content/37-hitspunches (licence: CC0)
+- Author: Independent.nu (submitted by qubodup)
+- Credit line: "Hits and punches by Independent.nu, CC0"
+
+### 50 CC0 Sci-Fi SFX, rubberduck: CC0 1.0
+
+- Folder: `fx/sfx/scifi_rubberduck/` (shots, retro lasers, explosions, rocket, teleports, beeps,
+  terminal sounds, machine and ambient loops)
+- Source page: https://opengameart.org/content/50-cc0-sci-fi-sfx (licence: CC0)
+- Author: rubberduck
+- Credit line: "Sci-fi sound effects by rubberduck, CC0"
+
+### 75 CC0 breaking / falling / hit sfx, rubberduck: CC0 1.0
+
+- Folder: `fx/sfx/breaking_falling_rubberduck/` (body falls for knockdowns, hits, metal and glass)
+- Source page: https://opengameart.org/content/75-cc0-breaking-falling-hit-sfx (licence: CC0)
+- Author: rubberduck
+- Credit line: "Breaking, falling and hit sounds by rubberduck, CC0"
+
+### 11 male human pain/death sounds, Michel Baradari: **CC BY 3.0**
+
+- Folder: `fx/sfx/pain_michel_baradari/` (11 .wav: pain grunts and death cries)
+- Source page: https://opengameart.org/content/11-male-human-paindeath-sounds
+  (licence: CC-BY 3.0, https://creativecommons.org/licenses/by/3.0/)
+- Author: Michel Baradari (submitted to OpenGameArt by qubodup)
+- **Required credit line:** "Pain and death sounds by Michel Baradari
+  (https://opengameart.org/content/11-male-human-paindeath-sounds), licensed CC BY 3.0"
