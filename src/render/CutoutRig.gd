@@ -228,6 +228,9 @@ func draw_pose(ci: CanvasItem, at: Vector2, face: float, P: Dictionary, tint: Co
 	if float(P.get("flip", 0.0)) > 0.5:
 		face = -face                          # a spin: for a moment the back faces the target
 	var base := Transform2D(0.0, Vector2(-face, 1.0) * scale, 0.0, at) * Transform2D(rot, off)
+	var fade := clampf(float(P.get("fade", 0.0)), 0.0, 1.0)     # an Aethel blink: the body turns to light
+	if fade > 0.0:
+		tint = Color(tint.r + fade * 0.6, tint.g + fade * 0.5, tint.b + fade * 0.9, tint.a * (1.0 - fade * 0.85))
 	var dark := Color(tint.r * 0.62, tint.g * 0.62, tint.b * 0.66, tint.a)
 	if tex.has("tail"):
 		_part(ci, base, "tail", hip + tail_at.rotated(torso_rot), deg_to_rad(float(P.get("tail", 0.0))), tint)

@@ -199,10 +199,11 @@ func _string_for(w: String) -> String:
 	if w in ["blade", "baton"]:
 		return ["sword", "sword_rise", "sword_spin"][randi() % 3]
 	match race:
-		"krellid": return ["clinch", "boxer"][randi() % 2]
-		"vaurak": return ["kicker", "clinch"][randi() % 2]
-		"sylvari": return ["spinner", "kicker"][randi() % 2]
-		"aethel": return ["boxer", "spinner"][randi() % 2]
+		"krellid": return ["krellid", "clinch", "krellid"][randi() % 3]
+		"vaurak": return ["vaurak", "kicker", "clinch"][randi() % 3]
+		"sylvari": return ["sylvari", "spinner"][randi() % 2]
+		"aethel": return ["aethel", "boxer"][randi() % 2]
+		"oort": return ["oort", "boxer"][randi() % 2]
 	return ["boxer", "kicker", "spinner"][randi() % 3]
 
 func _paint() -> void:

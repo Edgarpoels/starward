@@ -16,7 +16,7 @@ extends RefCounted
 const NEUTRAL := {"x": 0.0, "y": 0.0, "rot": 0.0, "lean": 0.0, "head": 0.0,
 	"sh_n": 3.0, "el_n": 4.0, "sh_f": 3.0, "el_f": 4.0, "wr": 0.0,
 	"hip_n": 2.0, "kn_n": 4.0, "ank_n": 0.0, "hip_f": -2.0, "kn_f": 4.0, "ank_f": 0.0, "tail": 0.0,
-	"flip": 0.0, "arm_f_front": 0.0, "leg_f_front": 0.0}
+	"flip": 0.0, "arm_f_front": 0.0, "leg_f_front": 0.0, "fade": 0.0}
 
 ## Run cycle from the research (docs/combat-animation-research.md, section 1): stance is
 ## about a third of the cycle, so there are two flight phases; the swing knee folds to
@@ -194,6 +194,33 @@ static func _moves() -> Dictionary:
 		"sweep": {"pow": 2, "keys": [[0.0, F, "r"], [0.14, _mix(F, {"hip_n": 70.0, "kn_n": 125.0, "lean": 30.0, "hip_f": -60.0, "kn_f": 8.0, "sh_n": 60.0, "sh_f": 50.0}), "a"],
 			[0.24, _mix(F, {"hip_n": 72.0, "kn_n": 128.0, "lean": 32.0, "hip_f": 80.0, "kn_f": 6.0, "ank_f": 15.0, "leg_f_front": 1.0, "sh_n": 70.0, "sh_f": 40.0}), "s"],
 			[0.36, _mix(F, {"hip_n": 60.0, "kn_n": 110.0, "lean": 26.0, "hip_f": 40.0, "kn_f": 60.0, "leg_f_front": 1.0}), "r"], [0.7, F, "r"]], "ev": [[0.22, "hit"]]},
+		# --- race signature moves (so races do not just differ in speed) ---
+		# Vaurak: spin and whip the tail across (the body turns away for a moment)
+		"tail_whip": {"pow": 3, "keys": [[0.0, F, "r"], [0.16, _mix(F, {"lean": 12.0, "tail": -40.0, "kn_n": 34.0, "kn_f": 34.0}), "a"],
+			[0.24, _mix(F, {"lean": 28.0, "flip": 1.0, "tail": 60.0, "sh_n": 60.0, "sh_f": 70.0, "hip_f": 20.0}), "s"],
+			[0.32, _mix(F, {"lean": 30.0, "flip": 1.0, "tail": 85.0, "sh_n": 70.0, "sh_f": 75.0}), "s"],
+			[0.46, _mix(F, {"lean": 10.0, "flip": 0.0, "tail": 10.0}), "r"], [0.7, F, "r"]], "ev": [[0.3, "hit"]]},
+		# Krellid: four fast strikes, alternating hands, no wind-up to speak of
+		"flurry": {"pow": 1, "keys": [[0.0, F, "r"],
+			[0.05, _mix(F, {"sh_n": 85.0, "el_n": 10.0, "lean": 12.0}), "s"], [0.1, F, "r"],
+			[0.15, _mix(F, {"sh_f": 85.0, "el_f": 10.0, "arm_f_front": 1.0, "lean": 14.0}), "s"], [0.2, F, "r"],
+			[0.25, _mix(F, {"sh_n": 70.0, "el_n": 40.0, "lean": 12.0}), "s"], [0.3, F, "r"],
+			[0.35, _mix(F, {"sh_f": 95.0, "el_f": 0.0, "arm_f_front": 1.0, "lean": 18.0, "x": 0.02}), "s"], [0.55, F, "r"]],
+			"ev": [[0.05, "hit"], [0.15, "hit"], [0.25, "hit"], [0.35, "hit"]]},
+		# Aethel: fade, blink forward, strike, fade back (the body turns to light for a moment)
+		"blink_strike": {"pow": 2, "keys": [[0.0, F, "r"], [0.12, _mix(F, {"fade": 0.9, "lean": 4.0}), "a"],
+			[0.2, _mix(F, {"fade": 0.9, "x": 0.25, "sh_n": 90.0, "el_n": 0.0, "lean": 16.0}), "s"],
+			[0.26, _mix(F, {"fade": 0.0, "x": 0.25, "sh_n": 92.0, "el_n": 0.0, "lean": 18.0}), "s"],
+			[0.46, _mix(F, {"fade": 0.85, "x": 0.25}), "r"], [0.56, _mix(F, {"fade": 0.85, "x": 0.0}), "r"], [0.7, _mix(F, {"fade": 0.0}), "r"]], "ev": [[0.26, "hit"]]},
+		# Sylvari: a long whip of the arm in a wide arc, like a branch in the wind
+		"lash": {"pow": 2, "keys": [[0.0, F, "r"], [0.18, _mix(F, {"sh_n": -60.0, "el_n": 30.0, "lean": -10.0, "head": 6.0}), "a"],
+			[0.27, _mix(F, {"sh_n": 60.0, "el_n": 10.0, "lean": 14.0}), "s"], [0.33, _mix(F, {"sh_n": 115.0, "el_n": -10.0, "lean": 18.0, "x": 0.02}), "s"],
+			[0.6, _mix(F, {"sh_n": 80.0, "el_n": 40.0, "lean": 8.0}), "r"], [0.85, F, "r"]], "ev": [[0.29, "hit"]]},
+		# Oort: both arms up, a slow wobbling double slam
+		"slam": {"pow": 3, "keys": [[0.0, F, "r"], [0.3, _mix(F, {"sh_n": 175.0, "el_n": 30.0, "sh_f": 170.0, "el_f": 30.0, "lean": -12.0, "kn_n": 10.0, "kn_f": 10.0, "y": -0.01}), "a"],
+			[0.42, _mix(F, {"sh_n": 175.0, "el_n": 35.0, "sh_f": 172.0, "el_f": 35.0, "lean": -14.0}), "a"],
+			[0.5, _mix(F, {"sh_n": 70.0, "el_n": 0.0, "sh_f": 65.0, "el_f": 0.0, "lean": 30.0, "kn_n": 40.0, "kn_f": 40.0, "x": 0.03}), "s"],
+			[0.7, _mix(F, {"sh_n": 60.0, "el_n": 0.0, "sh_f": 55.0, "el_f": 0.0, "lean": 32.0, "kn_n": 44.0, "kn_f": 44.0, "x": 0.03}), "r"], [1.05, F, "r"]], "ev": [[0.5, "hit"]]},
 		# --- sword strokes (near hand) ---
 		"slash_down": {"pow": 1, "keys": [[0.0, B, "r"], [0.13, _mix(B, {"sh_n": 150.0, "el_n": 90.0, "wr": 70.0, "lean": -5.0, "head": -6.0}), "a"],
 			[0.19, _mix(B, {"sh_n": 85.0, "el_n": 30.0, "wr": 45.0, "lean": 12.0, "x": 0.02}), "s"], [0.25, _mix(B, {"sh_n": 18.0, "el_n": 10.0, "wr": 30.0, "lean": 20.0, "kn_n": 46.0, "x": 0.03}), "s"],
@@ -228,6 +255,11 @@ const COMBOS := {
 	"sword": ["slash_down", "slash_back", "chop"],
 	"sword_rise": ["slash_rise", "slash_back", "thrust"],
 	"sword_spin": ["slash_down", "spin_slash", "chop"],
+	"vaurak": ["cross", "hook", "tail_whip"],
+	"krellid": ["flurry", "knee", "flurry"],
+	"aethel": ["jab", "blink_strike", "spin_kick"],
+	"sylvari": ["lash", "teep", "lash"],
+	"oort": ["jab", "slam"],
 }
 
 static func _mix(a: Dictionary, b: Dictionary) -> Dictionary:
@@ -246,7 +278,8 @@ var evs: Array = []             # [time, name] stretched
 var fired := {}                 # event index -> true once sent this play
 var queue: Array = []           # [clip, ...] to play after a one-shot ends
 var chain: Array = []           # combo: the next moves, each starting in the cancel window
-const UNARMED := ["jab", "cross", "hook", "uppercut", "elbow", "knee", "teep", "roundhouse", "spin_kick", "sweep", "punch", "kick"]
+const UNARMED := ["jab", "cross", "hook", "uppercut", "elbow", "knee", "teep", "roundhouse", "spin_kick", "sweep", "punch", "kick",
+	"tail_whip", "flurry", "blink_strike", "lash", "slam"]
 var pose := {}                  # shown pose (after the spring)
 var vel := {}                   # spring velocities
 var move := 0.0                 # 0 standing, 1 walking, 2 running (eased)
@@ -385,7 +418,7 @@ func step(dt: float, moved: float = 0.0, rig_cycle: float = 80.0, run_cycle: flo
 	var h := sdt / sub
 	for _i in sub:
 		for k in target:
-			if k in ["x", "rot", "y", "run_w", "run_ph", "bob", "flip", "arm_f_front", "leg_f_front"] or (move > 0.3 and (k.begins_with("hip") or k.begins_with("kn") or k.begins_with("ank"))):
+			if k in ["x", "rot", "y", "run_w", "run_ph", "bob", "flip", "arm_f_front", "leg_f_front", "fade"] or (move > 0.3 and (k.begins_with("hip") or k.begins_with("kn") or k.begins_with("ank"))):
 				pose[k] = target[k]           # positions and stepping legs: exact, so nothing slides
 				vel[k] = 0.0
 				continue

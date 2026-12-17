@@ -181,8 +181,10 @@ func _build_races() -> void:
 	for i in 3:
 		at(T, func(): _all(func(f): f["anim"].play("shoot")))
 		T += 0.6
-	at(T, func(): _cap("Punches", ""); _all(func(f): f["weapon"] = ""; f["anim"].play("punch")))
-	T += 1.6
+	at(T, func(): _cap("Signature moves", "Vaurak tail whip · Krellid flurry · Sylvari lash · Aethel blink strike · Oort slam"); _all(func(f): f["weapon"] = ""; f["anim"].play("fists")))
+	T += 0.6
+	at(T, func(): _all(func(f): f["anim"].play_chain(FightAnim.COMBOS.get(f["race"], FightAnim.COMBOS["kicker"]))))
+	T += 2.6
 	at(T, func(): _cap("Hit", "flinch and stagger"); _all(func(f): f["anim"].play("stagger")))
 	T += 1.6
 	at(T, func(): _cap("Knocked down", ""); _all(func(f): f["anim"].play("knockdown")))
