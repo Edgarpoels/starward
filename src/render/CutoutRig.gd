@@ -17,6 +17,7 @@ var ok := false
 var girth := 1.0          # this figure's width against the base figure
 var tail_at := Vector2.ZERO   # where a tail joins, from the hip (part px)
 var neck := Vector2.ZERO   # torso px where the head sits
+var stand := 1.0           # standing height in texture px (sole to the top of the head)
 
 static func load_for(key: String, height: float) -> CutoutRig:
 	var r := CutoutRig.new()
@@ -43,7 +44,7 @@ func _load(dir: String, height: float) -> void:
 		tail_at = Vector2(j["tail"]["at"][0], j["tail"]["at"][1])
 	# standing height in texture px: sole to hip, hip to neck, neck to the top of the head
 	var leg := _len("thigh") + _len("shin") + _len("boot")
-	var stand: float = leg + (top["torso"].y - neck.y) + top["head"].y
+	stand = leg + (top["torso"].y - neck.y) + top["head"].y
 	scale = height / stand
 	# a full cycle covers twice the stance sweep of one foot
 	var lo := INF
@@ -179,3 +180,112 @@ func _part(ci: CanvasItem, base: Transform2D, p: String, at: Vector2, rot: float
 	ci.draw_set_transform_matrix(base * Transform2D(rot, Vector2(GIRTH.get(p, 1.0) * (girth if p != "head" and p != "tail" else 1.0), 1.0), 0.0, at))
 	var t: Texture2D = tex[p]
 	ci.draw_texture(t, -top[p], col)
+
+# --- fight poses (FightAnim) ---------------------------------------------------------
+## Draw a full pose: every joint is given in degrees (keys as in FightAnim.NEUTRAL).
+## Limbs: positive = swung forward. Knees: positive = bent. Feet: angle to the floor.
+## rot turns the whole body about the hips (+90 = lying on the back, -90 = face down);
+## the lowest point of the body is then put on the floor, so falls land where they should.
+## x, y move the body (fractions of its standing height; y < 0 = off the floor).
+## weapon: "", "pistol", "rifle", "heavy", "blade", "baton", "grenade" in the near hand.
+## Returns screen points: hand (near), hand_f, muzzle, head, hip, chest.
+func draw_pose(ci: CanvasItem, at: Vector2, face: float, P: Dictionary, tint: Color = Color.WHITE, weapon: String = "", wcol: Color = Color(0.72, 0.76, 0.8), glow: Color = Color(0.4, 0.9, 1.0)) -> Dictionary:
+	var lean := deg_to_rad(float(P.get("lean", 0.0)))
+	var torso_rot := -lean
+	var rot := deg_to_rad(float(P.get("rot", 0.0)))
+	var hip := Vector2.ZERO
+	var ln := _pose_leg(P, "n")
+	var lf := _pose_leg(P, "f")
+	var shoulder: Vector2 = hip + (bot["torso"] - top["torso"]).rotated(torso_rot)
+	var neck_at: Vector2 = hip + (neck - top["torso"]).rotated(torso_rot)
+	var head_a := torso_rot * 0.5 + deg_to_rad(float(P.get("head", 0.0)))
+	var an1 := deg_to_rad(float(P.get("sh_n", 3.0))) + torso_rot
+	var an2 := an1 + deg_to_rad(float(P.get("el_n", 4.0)))
+	var af1 := deg_to_rad(float(P.get("sh_f", 3.0))) + torso_rot
+	var af2 := af1 + deg_to_rad(float(P.get("el_f", 4.0)))
+	var elb_n: Vector2 = shoulder + (bot["uarm"] - top["uarm"]).rotated(an1)
+	var hand_n: Vector2 = elb_n + (bot["farm"] - top["farm"]).rotated(an2)
+	var elb_f: Vector2 = shoulder + (bot["uarm"] - top["uarm"]).rotated(af1)
+	var hand_f: Vector2 = elb_f + (bot["farm"] - top["farm"]).rotated(af2)
+	var head_top: Vector2 = neck_at + Vector2(0, -top["head"].y).rotated(head_a)
+	# which point of the turned body is lowest: that one rests on the floor
+	var R := Transform2D(rot, Vector2.ZERO)
+	var pts: Array = [head_top, neck_at, shoulder, hand_n, hand_f, elb_n, elb_f, hip]
+	for leg in [ln, lf]:
+		pts.append(leg[1])
+		pts.append(leg[2])
+		pts.append_array(_boot_corners(leg))
+	var low := -INF
+	for q in pts:
+		low = maxf(low, (R * q).y)
+	var off := Vector2(float(P.get("x", 0.0)) * stand, -low + float(P.get("y", 0.0)) * stand)
+	var base := Transform2D(0.0, Vector2(-face, 1.0) * scale, 0.0, at) * Transform2D(rot, off)
+	var dark := Color(tint.r * 0.62, tint.g * 0.62, tint.b * 0.66, tint.a)
+	if tex.has("tail"):
+		_part(ci, base, "tail", hip + tail_at.rotated(torso_rot), deg_to_rad(float(P.get("tail", 0.0))), tint)
+	_limb(ci, base, shoulder, af1, af2, dark, true)
+	_draw_leg(ci, base, hip, lf, dark)
+	_part(ci, base, "head", neck_at, head_a, tint)
+	_part(ci, base, "torso", hip, torso_rot, tint)
+	_draw_leg(ci, base, hip, ln, tint)
+	var wa := an2 + deg_to_rad(float(P.get("wr", 0.0)))
+	var muzzle := hand_n
+	if weapon != "":
+		muzzle = _weapon(ci, base, hand_n, wa, weapon, wcol, glow)
+	_limb(ci, base, shoulder, an1, an2, tint, true)
+	ci.draw_set_transform_matrix(Transform2D.IDENTITY)
+	return {"hand": base * hand_n, "hand_f": base * hand_f, "muzzle": base * muzzle, "head": base * head_top,
+		"hip": base * hip, "chest": base * shoulder.lerp(hip, 0.35), "dir": (base.basis_xform(Vector2(0, 1).rotated(wa))).normalized()}
+
+func _pose_leg(P: Dictionary, s: String) -> Array:
+	var a1 := deg_to_rad(float(P.get("hip_" + s, 0.0)))
+	var a2 := a1 - deg_to_rad(float(P.get("kn_" + s, 4.0)))
+	var aw := deg_to_rad(float(P.get("ank_" + s, 0.0)))
+	var knee := Vector2(0, _len("thigh")).rotated(a1)
+	var ankle := knee + Vector2(0, _len("shin")).rotated(a2)
+	var sole: Vector2 = ankle + (bot["boot"] - top["boot"]).rotated(aw)
+	return [Vector2.ZERO, knee, ankle, sole, a1, a2, aw]
+
+func _boot_corners(leg: Array) -> Array:
+	var bs: Vector2 = tex["boot"].get_size()
+	var a: Vector2 = leg[2]
+	var aw: float = leg[6]
+	return [a + (Vector2(0, bs.y) - top["boot"]).rotated(aw), a + (Vector2(bs.x, bs.y) - top["boot"]).rotated(aw)]
+
+## A hand weapon, drawn in the hand's frame: +y runs along the weapon. Returns the tip.
+func _weapon(ci: CanvasItem, base: Transform2D, hand: Vector2, a: float, kind: String, col: Color, glow: Color) -> Vector2:
+	ci.draw_set_transform_matrix(base * Transform2D(a, hand))
+	var u := stand / 100.0           # 1 unit = 1 % of standing height
+	var dk := col.darkened(0.45)
+	var tip := Vector2.ZERO
+	match kind:
+		"pistol":
+			ci.draw_rect(Rect2(-1.6 * u, -1.0 * u, 3.2 * u, 10.0 * u), dk)            # body along the forearm
+			ci.draw_rect(Rect2(-1.0 * u, 9.0 * u, 2.0 * u, 3.0 * u), col)
+			ci.draw_rect(Rect2(1.2 * u, 1.0 * u, 3.5 * u, 2.4 * u), dk)               # grip
+			ci.draw_circle(Vector2(0, 12.0 * u), 0.9 * u, glow)
+			tip = Vector2(0, 12.5 * u)
+		"rifle", "heavy":
+			var L := 30.0 if kind == "rifle" else 34.0
+			var w := 1.8 if kind == "rifle" else 3.0
+			ci.draw_rect(Rect2(-w * u, -9.0 * u, 2.0 * w * u, (L + 9.0) * u), dk)     # stock to muzzle
+			ci.draw_rect(Rect2(-w * 0.6 * u, (L - 2.0) * u, w * 1.2 * u, 4.0 * u), col)
+			ci.draw_rect(Rect2(w * u, 2.0 * u, 3.0 * u, 2.6 * u), dk)                 # grip
+			ci.draw_rect(Rect2(-w * u - 2.0 * u, 8.0 * u, 2.0 * u, 7.0 * u), col)     # sight rail
+			ci.draw_line(Vector2(0, 10.0 * u), Vector2(0, (L - 3.0) * u), glow, 0.7 * u)
+			tip = Vector2(0, (L + 2.0) * u)
+		"blade":
+			ci.draw_rect(Rect2(-1.2 * u, -5.0 * u, 2.4 * u, 7.0 * u), dk)             # hilt
+			ci.draw_rect(Rect2(-3.2 * u, 1.6 * u, 6.4 * u, 1.4 * u), col)              # guard
+			ci.draw_colored_polygon(PackedVector2Array([Vector2(-1.4 * u, 3.0 * u), Vector2(1.4 * u, 3.0 * u), Vector2(0.9 * u, 30.0 * u), Vector2(0, 34.0 * u), Vector2(-0.9 * u, 30.0 * u)]), col.lightened(0.25))
+			ci.draw_line(Vector2(0.6 * u, 4.0 * u), Vector2(0.4 * u, 31.0 * u), glow, 0.6 * u)
+			tip = Vector2(0, 34.0 * u)
+		"baton":
+			ci.draw_rect(Rect2(-1.3 * u, -4.0 * u, 2.6 * u, 26.0 * u), dk)
+			ci.draw_rect(Rect2(-1.5 * u, 19.0 * u, 3.0 * u, 4.0 * u), glow)
+			tip = Vector2(0, 23.0 * u)
+		"grenade":
+			ci.draw_circle(Vector2(0, 2.0 * u), 2.6 * u, dk)
+			ci.draw_circle(Vector2(0, 2.0 * u), 1.0 * u, glow)
+			tip = Vector2(0, 2.0 * u)
+	return hand + tip.rotated(a)
