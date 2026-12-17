@@ -2,3 +2,5 @@
 *.tmp
 desktop.ini
 shots/*.png
+
+.wrangler/
