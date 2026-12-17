@@ -535,4 +535,11 @@ func _flavour(p: Dictionary) -> Dictionary:
 		q["sh_n"] = float(q["sh_n"]) + sy * 4.0 * sin(clock * 1.1 + sd + 0.8)
 		q["sh_f"] = float(q["sh_f"]) + sy * 4.0 * sin(clock * 1.1 + sd + 1.6)
 	q["tail"] = float(q.get("tail", 0.0)) + 6.0 * sin(clock * 1.7 + sd) + float(q["lean"]) * 0.4
+	if race == "krellid" and not lying:
+		# the lower pair echoes the upper one a beat behind, with its own small twitch
+		q["arms2"] = 1.0
+		q["sh2_n"] = float(q["sh_n"]) * 0.8 + 12.0 + 6.0 * sin(clock * 9.0 + sd)
+		q["el2_n"] = float(q["el_n"]) * 0.7 + 30.0
+		q["sh2_f"] = float(q["sh_f"]) * 0.8 + 8.0 + 6.0 * sin(clock * 8.0 + sd + 1.0)
+		q["el2_f"] = float(q["el_f"]) * 0.7 + 30.0
 	return q

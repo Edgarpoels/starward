@@ -237,6 +237,12 @@ func draw_pose(ci: CanvasItem, at: Vector2, face: float, P: Dictionary, tint: Co
 	# a far limb that swings across the body is drawn in front of it (kicks, crosses)
 	var arm_front := float(P.get("arm_f_front", 0.0)) > 0.5
 	var leg_front := float(P.get("leg_f_front", 0.0)) > 0.5
+	# Krellid: a second, lower pair of arms (arms2 > 0.5), following the main pair a little behind
+	var four := float(P.get("arms2", 0.0)) > 0.5
+	var low_sh: Vector2 = hip + (shoulder - hip) * 0.7
+	if four:
+		var b1 := deg_to_rad(float(P.get("sh2_f", 10.0))) + torso_rot
+		_limb(ci, base, low_sh, b1, b1 + deg_to_rad(float(P.get("el2_f", 40.0))), dark.darkened(0.15), true)
 	if not arm_front:
 		_limb(ci, base, shoulder, af1, af2, dark, true)
 	if not leg_front:
@@ -248,6 +254,9 @@ func draw_pose(ci: CanvasItem, at: Vector2, face: float, P: Dictionary, tint: Co
 	if arm_front:
 		_limb(ci, base, shoulder, af1, af2, tint.darkened(0.12), true)
 	_draw_leg(ci, base, hip, ln, tint)
+	if four:
+		var c1 := deg_to_rad(float(P.get("sh2_n", 10.0))) + torso_rot
+		_limb(ci, base, low_sh, c1, c1 + deg_to_rad(float(P.get("el2_n", 40.0))), tint.darkened(0.1), true)
 	var wa := an2 + deg_to_rad(float(P.get("wr", 0.0)))
 	var muzzle := hand_n
 	if weapon != "":
