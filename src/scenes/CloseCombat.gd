@@ -866,6 +866,7 @@ func _process(delta: float) -> void:
 	for side in 2:
 		_side_step(side, delta)
 	_crew_step(delta)
+	_damage_pops(delta)
 	_reactor_restart(delta)
 	ai_t -= delta
 	if ai_t <= 0.0:
@@ -1299,6 +1300,29 @@ func _check_end() -> void:
 			_build_keys()
 
 var taken_t := 0.0               # last stand: how long our ship has had no defenders aboard
+var pops: Array = []             # damage numbers rising over heads: {i, n, life}
+var dmg_acc := {}                # crew index -> damage not yet shown
+var dmg_last := {}               # crew index -> health last frame
+var pop_t := 0.0
+
+## gather damage over a short moment and pop it up as one number (readable auto-fights)
+func _damage_pops(delta: float) -> void:
+	for i in crew.size():
+		var hp: float = crew[i]["hp"]
+		var was: float = dmg_last.get(i, hp)
+		if hp < was:
+			dmg_acc[i] = float(dmg_acc.get(i, 0.0)) + (was - hp)
+		dmg_last[i] = hp
+	pop_t -= delta
+	if pop_t <= 0.0:
+		pop_t = 0.45
+		for i in dmg_acc:
+			if float(dmg_acc[i]) >= 1.0:
+				pops.append({"i": i, "n": int(round(float(dmg_acc[i]))), "life": 1.0})
+		dmg_acc.clear()
+	for pp in pops:
+		pp["life"] = float(pp["life"]) - delta
+	pops = pops.filter(func(pp): return float(pp["life"]) > 0.0)
 
 ## our people still standing on our own ship
 func _defenders_home() -> int:
@@ -1590,6 +1614,14 @@ func _draw_overlay3d(font: Font) -> void:
 			"fix":
 				if fmod(t * 4.0 + i * 0.3, 1.0) < 0.5:
 					cv.draw_circle(head + Vector2(5, 10) + Vector2(sin(t * 20.0), cos(t * 17.0)) * 2.0, 0.9, Color(1, 0.85, 0.3))
+	for pp in pops:
+		var pm: Dictionary = crew[int(pp["i"])]
+		var psd: int = pm["ship"]
+		var ph: Vector2 = v3.world_to_screen(psd, v3.ships[psd].tile3(Vector2(pm["pos"])) + Vector3(0, 2.6, 0))
+		var k: float = pp["life"]
+		var big: bool = int(pp["n"]) >= 15
+		var pc: Color = (UI.DANGER if pm["team"] == 0 else Color(1.0, 0.95, 0.75))
+		cv.draw_string(font, ph + Vector2(4, -6 - (1.0 - k) * 14.0), "-%d" % int(pp["n"]), HORIZONTAL_ALIGNMENT_LEFT, -1, 9 if big else 7, Color(pc, minf(1.0, k * 2.0)))
 	for sh in shots:
 		var col := Color(0.5, 1.0, 0.6) if sh["mine"] else Color(1.0, 0.4, 0.3)
 		if sh["missile"]:

@@ -31,6 +31,7 @@ var atk_t := 0.0
 var was_down := false
 var race := "human"
 var team := 0
+var flash := 0.0                # hit flash: white for two frames, then a warm tint
 var turn: Array = []            # painted turnaround stills (dir0 front .. dir4 back), if any
 var view := ""                  # "" side view (the rig), "front" or "back" while walking up or down the screen
 
@@ -143,8 +144,11 @@ func step(m: Dictionary, delta: float, pos: Vector3, cam: Camera3D) -> void:
 		atk_t -= delta
 		_act(m, act)
 	# hit reactions: a sharp drop in health flinches or staggers them
+	if hp < last_hp - 1.0:
+		flash = 0.1
 	if not down and hp < last_hp - 4.0 and not anim.clip in ["knockdown", "getup"]:
 		var big := last_hp - hp > 12.0
+		anim.freeze(0.09 if big else 0.05)          # hit-stop
 		if not anim.busy() or big:
 			anim.play("stagger" if big else "flinch", "guard")
 	last_hp = hp
@@ -218,8 +222,12 @@ func _paint() -> void:
 		canvas.draw_texture_rect(tex, Rect2(-w * 0.5, -h, w, h), false, tint)
 		canvas.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 		return
+	var tn := tint
+	if flash > 0.0:
+		flash -= get_process_delta_time()
+		tn = Color(2.4, 2.4, 2.4) if flash > 0.067 else Color(1.5, 1.15, 1.0)
 	var glow: Color = FightAnim.TIER_COL[tier - 1]
 	var steel := Color(0.72, 0.76, 0.8).lerp(Color(0.92, 0.95, 1.0), clampf((tier - 1) / 3.0, 0.0, 1.0))
 	if tier >= 5:
 		steel = steel.lerp(glow, 0.45)
-	rig.draw_pose(canvas, at, face, anim.pose, tint, weapon, steel, glow)
+	rig.draw_pose(canvas, at, face, anim.pose, tn, weapon, steel, glow)
