@@ -360,6 +360,8 @@ func _hail_answer() -> void:
 	_open_talk()
 
 func _hail(tone: String) -> void:
+	if outcome != "":
+		return
 	hails += 1
 	var s = GameState.ship
 	var mine_power: float = s.laser_mw() + s.missiles * s.missile_mj() / 5.0
@@ -1221,11 +1223,40 @@ func _prize_menu() -> void:
 		_key("FREE HER CREW: goodwill, %s" % TelemetryExplain.mu(money * 1.6), false, func(): _prize("free"), 160, true)]))
 	add_child(reward_box)
 
+## Buck Rogers idea: better weapons are found as well as bought. A captured ship's armoury
+## gives one of her crew's weapons to the officer it improves most.
+func _armoury_loot() -> void:
+	var s = GameState.ship
+	var race := String(c["race"])
+	var g: Dictionary = Gear.foe_gear(race, int(GameState.story.d("foe_gear")) > 0, Gear.era_tiers(String(c.get("id", ""))) + 1)
+	var best := ""
+	var best_gain := 0
+	var best_i := -1
+	for slot in ["gun", "hand"]:
+		var id := String(g.get(slot, ""))
+		var ft := Gear.family_of(id)
+		if ft.is_empty():
+			continue
+		for i in s.crew.size():
+			Gear.ensure(s.crew[i])
+			var cur := Gear.family_of(String(s.crew[i]["gear"].get(slot, "")))
+			var cur_t: int = int(cur[1]) if not cur.is_empty() else 0
+			if int(ft[1]) - cur_t > best_gain:
+				best_gain = int(ft[1]) - cur_t
+				best = id
+				best_i = i
+	if best_i < 0:
+		return
+	var it := Gear.item(best)
+	s.crew[best_i]["gear"][String(it["slot"])] = best
+	_say("From her armoury: %s (tier %d) for %s." % [it["name"], int(Gear.family_of(best)[1]), String(s.crew[best_i]["name"]).split(" ")[0]])
+
 func _prize(kind: String) -> void:
 	if reward_box:
 		reward_box.queue_free()
 		reward_box = null
 	var s = GameState.ship
+	_armoury_loot()
 	match kind:
 		"salvage":
 			_win(2.5, "captured and stripped for parts")
