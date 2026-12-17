@@ -34,6 +34,7 @@ var dragging := false
 var drag_moved := 0.0
 var crew_spr := {}                # crew index -> Sprite3D
 var crew_ring := {}
+var crew_rig := {}                # crew index -> RigSprite3D (painted bone-rig fighters, HD-2D style)
 var t := 0.0
 
 func setup(combat, my_rect: Rect2, their_rect: Rect2) -> void:
@@ -133,8 +134,17 @@ func _place_cams(delta: float) -> void:
 
 # --- crew: the old 4-direction sheets for now, one Sprite3D per person ---------------
 func _make_crew() -> void:
+	var painted := not "--oldcrew" in OS.get_cmdline_user_args()
 	for i in cc.crew.size():
 		var m: Dictionary = cc.crew[i]
+		var key := RigSprite3D.key_for(m) if painted else ""
+		if key != "":
+			var rs := RigSprite3D.new()
+			rs.setup(m, key)
+			crew_rig[i] = rs
+			crew_spr[i] = rs                # placed and parented like the old sprites
+			crew_ring[i] = _ring()
+			continue
 		var tex := _crew_tex(m)
 		var sp := Sprite3D.new()
 		sp.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
@@ -147,6 +157,10 @@ func _make_crew() -> void:
 		sp.shaded = false
 		sp.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
 		crew_spr[i] = sp
+		crew_ring[i] = _ring()
+
+func _ring() -> MeshInstance3D:
+	if true:
 		var ring := MeshInstance3D.new()
 		var tm := TorusMesh.new()
 		tm.inner_radius = 0.45
@@ -157,7 +171,8 @@ func _make_crew() -> void:
 		tm.material = rm
 		ring.mesh = tm
 		ring.visible = false
-		crew_ring[i] = ring
+		return ring
+	return null
 
 func _crew_tex(m: Dictionary) -> Texture2D:
 	# paint the layers (uniform, skin, kit, hair) into one sheet in the person's colours
@@ -194,7 +209,7 @@ func _crew_tex(m: Dictionary) -> Texture2D:
 func _update_crew(delta: float) -> void:
 	for i in cc.crew.size():
 		var m: Dictionary = cc.crew[i]
-		var sp: Sprite3D = crew_spr[i]
+		var sp: Node3D = crew_spr[i]
 		var ring: MeshInstance3D = crew_ring[i]
 		var side: int = m["to_ship"] if float(m["fly"]) > 0.0 else m["ship"]
 		var vp: SubViewport = vps[side]
@@ -204,7 +219,7 @@ func _update_crew(delta: float) -> void:
 				ring.get_parent().remove_child(ring)
 			vp.add_child(sp)
 			vp.add_child(ring)
-		sp.visible = m["hp"] > 0.0
+		sp.visible = m["hp"] > 0.0 or crew_rig.has(i)       # painted fighters stay, lying down
 		var tp: Vector2 = Vector2(m["pos"]) if float(m["fly"]) <= 0.0 else Vector2(m["dest"])
 		var p: Vector3 = ships[side].tile3(tp)
 		if float(m["fly"]) > 0.0:                   # beaming across: rise out of the floor
@@ -221,6 +236,9 @@ func _update_crew(delta: float) -> void:
 			if fw.length() > 0.1:
 				m["face"] = fw
 		var cam: Camera3D = cams[side]
+		if crew_rig.has(i):
+			(crew_rig[i] as RigSprite3D).step(m, delta, p, cam)
+			continue
 		var f3 := Vector3(fw.x, 0, fw.y)
 		var right := cam.global_transform.basis.x
 		var fwd := -cam.global_transform.basis.z
@@ -233,7 +251,7 @@ func _update_crew(delta: float) -> void:
 		else:
 			row = 2 if sz > 0.0 else 0
 		var fr := int(fposmod(t * 10.0 + i, 8.0)) if walking else 0
-		sp.frame = row * 8 + fr
+		(sp as Sprite3D).frame = row * 8 + fr
 
 # --- the fight's 2D logic pixels <-> screen ----------------------------------------
 func logic_to_screen(side: int, p: Vector2) -> Vector2:

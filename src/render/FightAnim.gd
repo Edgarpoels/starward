@@ -22,6 +22,9 @@ const NEUTRAL := {"x": 0.0, "y": 0.0, "rot": 0.0, "lean": 0.0, "head": 0.0,
 ## about a third of the cycle, so there are two flight phases; the swing knee folds to
 ## about 115° (heel to the buttock); the hips are lowest in the "down" pose just after
 ## landing and highest in flight. One leg: [phase, thigh, knee, foot angle to the floor].
+## weapon-tier colours (chemical, magnetic, light, microwave, plasma, particle, fusion, gravity)
+const TIER_COL := [Color(0.75, 0.75, 0.75), Color(0.8, 0.88, 1.0), Color(1.0, 0.3, 0.25), Color(1.0, 0.7, 0.25),
+	Color(0.85, 0.55, 1.0), Color(0.35, 1.0, 0.6), Color(1.0, 0.95, 0.6), Color(0.6, 0.35, 1.0)]
 const RUN_STANCE := 0.32
 const RUN_KEYS := [[0.0, 27.0, 22.0, 8.0], [0.12, 5.0, 42.0, 0.0], [0.32, -22.0, 15.0, -40.0], [0.42, -16.0, 70.0, -55.0],
 	[0.55, 8.0, 115.0, -75.0], [0.7, 45.0, 95.0, -25.0], [0.85, 40.0, 45.0, 5.0], [1.0, 27.0, 22.0, 8.0]]
@@ -374,8 +377,10 @@ func step(dt: float, moved: float = 0.0, rig_cycle: float = 80.0, run_cycle: flo
 	# the spring: follow-through, overshoot and settling, different for each race
 	var w: float = prof["w"]
 	var z: float = prof["z"]
-	var sub := 2
-	var h := dt / sub
+	# small steps keep the spring stable even after a long frame (loading, a hitch)
+	var sdt := minf(dt, 0.1)
+	var sub := maxi(2, int(ceil(sdt * w * 2.0)))
+	var h := sdt / sub
 	for _i in sub:
 		for k in target:
 			if k in ["x", "rot", "y", "run_w", "run_ph", "bob", "flip", "arm_f_front", "leg_f_front"] or (move > 0.3 and (k.begins_with("hip") or k.begins_with("kn") or k.begins_with("ank"))):
@@ -387,6 +392,9 @@ func step(dt: float, moved: float = 0.0, rig_cycle: float = 80.0, run_cycle: flo
 			var a: float = w * w * (float(target[k]) - x) - 2.0 * z * w * v
 			v += a * h
 			x += v * h
+			if is_nan(x) or absf(x) > 1000.0:
+				x = float(target[k])            # never let a bad frame throw the body apart
+				v = 0.0
 			vel[k] = v
 			pose[k] = x
 	return out

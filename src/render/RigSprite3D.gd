@@ -1,0 +1,196 @@
+class_name RigSprite3D
+extends Node3D
+## One fighter in the 3D close fight, drawn the HD-2D way (Octopath-style): the painted
+## bone rig (CutoutRig + FightAnim) is drawn into its own small 2D viewport every frame,
+## and that picture stands upright in the 3D room on a Sprite3D that always faces the
+## camera. The fight rules (CloseCombat) say what the person is doing; this turns that
+## into moves: walking or running between rooms, shooting, combos, flinching when hit,
+## falling when down, getting up, working a console, fighting fires.
+
+const VP_W := 200
+const VP_H := 230
+const FIG_H := 150.0            # figure height in viewport pixels
+const BODY_M := 2.2             # how tall the figure stands in the room (a little over life size, so fights read)
+const FEET_Y := 18.0            # viewport pixels from the bottom edge to the feet
+const Gear = preload("res://src/sim/Gear.gd")
+
+var vp: SubViewport
+var canvas: Node2D
+var spr: Sprite3D
+var rig: CutoutRig
+var anim: FightAnim
+var face := 1.0
+var weapon := ""
+var tier := 1
+var tint := Color.WHITE
+var last_hp := 100.0
+var last_pos := Vector3.ZERO
+var atk_t := 0.0
+var was_down := false
+var race := "human"
+var team := 0
+
+## the painted rig for a crew member, or "" when that body has none yet
+static func key_for(m: Dictionary) -> String:
+	var r: String = m["race"]
+	var sx: String = String(m.get("sex", "x"))
+	if not sx in ["f", "m", "x"]:
+		sx = "x"
+	var key := ""
+	match r:
+		"human", "terran", "sol": key = "human_aurel_" + sx
+		"aethel", "krellid", "oort", "sylvari", "vaurak": key = r + "_" + sx
+	if key != "" and FileAccess.file_exists("res://assets/deckcrew/%s/rig/rig.json" % key):
+		return key
+	return ""
+
+func setup(m: Dictionary, key: String) -> void:
+	race = "human" if String(m["race"]) in ["terran", "sol"] else String(m["race"])
+	team = int(m["team"])
+	rig = CutoutRig.load_for(key, FIG_H)
+	anim = FightAnim.new(race, float(m["name"].hash() % 100) * 0.1)
+	anim.play("guard")
+	face = 1.0 if team == 0 else -1.0
+	# own colours: our crew warm and clean, theirs a little cold and red
+	tint = Color(1, 1, 1).lerp(Color(m["col"]), 0.12) if team == 0 else Color(1.0, 0.86, 0.84)
+	vp = SubViewport.new()
+	vp.size = Vector2i(VP_W, VP_H)
+	vp.transparent_bg = true
+	vp.disable_3d = true
+	vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	add_child(vp)
+	canvas = Node2D.new()
+	canvas.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	canvas.draw.connect(_paint)
+	vp.add_child(canvas)
+	spr = Sprite3D.new()
+	spr.texture = vp.get_texture()
+	spr.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
+	spr.pixel_size = BODY_M / FIG_H
+	spr.offset = Vector2(0, VP_H * 0.5 - FEET_Y)
+	spr.shaded = false
+	spr.alpha_cut = SpriteBase3D.ALPHA_CUT_DISABLED
+	spr.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	add_child(spr)
+	last_hp = float(m["hp"])
+
+func _weapon_for(m: Dictionary, gun: bool) -> String:
+	var g: Dictionary = m.get("gear", {})
+	var id := String(g.get("gun", "")) if gun else String(g.get("hand", ""))
+	var ft := Gear.family_of(id)
+	tier = int(ft[1]) if not ft.is_empty() else 1
+	var fam: String = ft[0] if not ft.is_empty() else ""
+	match fam:
+		"pistol", "arc": return "pistol"
+		"rifle": return "rifle"
+		"heavy": return "heavy"
+		"blade": return "blade"
+		"baton": return "baton"
+	return ""
+
+## called every frame by the 3D view. pos = feet in the room; cam = the ship's camera
+func step(m: Dictionary, delta: float, pos: Vector3, cam: Camera3D) -> void:
+	var moved_m := Vector2(pos.x - last_pos.x, pos.z - last_pos.z).length()
+	if moved_m > 3.0:
+		moved_m = 0.0                       # a jump (boarding pod): no steps for that
+	last_pos = pos
+	position = pos
+	# face left or right on screen, from the way they face in the room
+	var fw: Vector2 = m.get("face", Vector2(1, 0))
+	var f3 := Vector3(fw.x, 0, fw.y)
+	var sx := f3.dot(cam.global_transform.basis.x)
+	if absf(sx) > 0.2:
+		face = signf(sx)
+	var hp: float = m["hp"]
+	var act: String = m.get("act", "")
+	var walking := not (m.get("path", []) as Array).is_empty() or float(m.get("fly", 0.0)) > 0.0
+	# down: fall, lie still, get up when back on their feet
+	var down := hp <= 0.0 or float(m.get("down", 0.0)) > 0.0
+	if down:
+		if not anim.clip in ["knockdown", "out", "die"]:
+			anim.play("knockdown")
+		was_down = true
+		anim.move_to = 0.0
+	elif was_down:
+		was_down = false
+		anim.play("getup", "guard")
+	elif walking:
+		anim.move_to = 2.0                  # crew cross rooms at 3 tiles a second: a run
+		weapon = ""
+		if anim.busy():
+			anim.play("guard")
+	else:
+		anim.move_to = 0.0
+		atk_t -= delta
+		_act(m, act)
+	# hit reactions: a sharp drop in health flinches or staggers them
+	if not down and hp < last_hp - 4.0 and not anim.clip in ["knockdown", "getup"]:
+		var big := last_hp - hp > 12.0
+		if not anim.busy() or big:
+			anim.play("stagger" if big else "flinch", "guard")
+	last_hp = hp
+	var px_per_m := FIG_H / BODY_M
+	anim.step(delta, moved_m * px_per_m, rig.cycle, rig.run_cycle())
+	canvas.queue_redraw()
+	if OS.has_environment("RIG_DUMP") and Engine.get_frames_drawn() == 90:
+		vp.get_texture().get_image().save_png("%s/rig_%s.png" % [OS.get_environment("RIG_DUMP"), String(m["name"]).replace(" ", "_")])
+
+func _act(m: Dictionary, act: String) -> void:
+	var st: Dictionary = m.get("st", {})
+	match act:
+		"fight", "sabotage":
+			var gun: bool = String(st.get("gun", "")) != "" and act == "fight" and randf() < 0.6
+			if atk_t <= 0.0 and not anim.busy():
+				if gun:
+					weapon = _weapon_for(m, true)
+					if weapon == "":
+						weapon = "pistol"
+					anim.play("burst" if weapon in ["rifle", "heavy"] else "shoot")
+					atk_t = randf_range(0.5, 1.1) / float(anim.prof["tempo"])
+				else:
+					weapon = _weapon_for(m, false)
+					anim.play_chain(FightAnim.COMBOS[_string_for(weapon)])
+					atk_t = randf_range(1.4, 2.4) / float(anim.prof["tempo"])
+		"grapple":
+			if atk_t <= 0.0 and not anim.busy():
+				weapon = ""
+				anim.play_chain(FightAnim.COMBOS["clinch"])
+				atk_t = 2.0
+		"held":
+			if not anim.busy() and anim.clip != "block":
+				anim.play("block")
+		"fire":
+			weapon = ""
+			if anim.clip != "aim":
+				anim.play("aim")                 # spraying the extinguisher
+		"fix":
+			weapon = ""
+			if not anim.busy():
+				anim.play("reload")              # hands busy at the panel
+		_:
+			if not anim.busy() and not anim.clip in ["idle", "guard", "fists"]:
+				anim.play("idle")
+
+## which combo strings each race likes (research: never repeat the same string twice)
+func _string_for(w: String) -> String:
+	if w in ["blade", "baton"]:
+		return ["sword", "sword_rise", "sword_spin"][randi() % 3]
+	match race:
+		"krellid": return ["clinch", "boxer"][randi() % 2]
+		"vaurak": return ["kicker", "clinch"][randi() % 2]
+		"sylvari": return ["spinner", "kicker"][randi() % 2]
+		"aethel": return ["boxer", "spinner"][randi() % 2]
+	return ["boxer", "kicker", "spinner"][randi() % 3]
+
+func _paint() -> void:
+	if rig == null:
+		return
+	var at := Vector2(VP_W * 0.5, VP_H - FEET_Y)
+	canvas.draw_set_transform(at + Vector2(0, 1), 0.0, Vector2(1.0, 0.25))
+	canvas.draw_circle(Vector2.ZERO, FIG_H * 0.2, Color(0, 0, 0, 0.35))
+	canvas.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	var glow: Color = FightAnim.TIER_COL[tier - 1]
+	var steel := Color(0.72, 0.76, 0.8).lerp(Color(0.92, 0.95, 1.0), clampf((tier - 1) / 3.0, 0.0, 1.0))
+	if tier >= 5:
+		steel = steel.lerp(glow, 0.45)
+	rig.draw_pose(canvas, at, face, anim.pose, tint, weapon, steel, glow)
