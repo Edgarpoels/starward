@@ -1678,7 +1678,7 @@ func _demo() -> void:
 				print("BOARD ODDS ", board_odds())
 				_launch_pods()
 				busy = true
-			elif grab_t >= 0.0 and not board:
+			elif grab_t >= 0.0 and not board and GameState.ship.hull < 50.0:    # healthy: let them come and fight inside
 				demo_dir = _rel(them["p"], me["p"]).normalized()     # burn away from a grapple run
 				busy = true
 			if busy:

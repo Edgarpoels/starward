@@ -25,9 +25,9 @@ Godot: `E:\Tools\Godot\Godot_v4.3-stable_win64.exe` (console build alongside for
       determinism, save round trip, Earth → Moon ice → refine → sell → upgrade loop
 
 ## Not done yet / known gaps
-- Web and Android builds need the Godot 4.3 export templates (~1 GB download, owner to allow). See docs/platforms.md.
-- Crew in the 3D fight are still the Blender sprites; Gemini crew sheets per character not made yet.
-- Enemy ships in 3D are kit hulls; hulls shaped from each race's Gemini art not made yet.
+- Crew in the 3D fight are painted bone-rig fighters now (18 Dec), but only the gold human uniform and six alien races
+  have rigs; other human uniforms and the Pyre still use the Blender sprites.
+- Enemy ships in 3D are kit hulls; the Vaurak hull is painted (art/gemini/hulls), the other seven are to paint, then build.
 
 ## Overnight build, 15–16 Dec 2026 (Fable, working alone — see docs/overnight-plan.md)
 - [x] Title screen (New career / Continue) and painted intro slides (Gemini)
@@ -115,9 +115,34 @@ Godot: `E:\Tools\Godot\Godot_v4.3-stable_win64.exe` (console build alongside for
       - Bone-rig walks for all 18 captain figures (`art/pipeline/build_rig_from_base.py`, `src/render/CutoutRig.gd`)
       - Every `--` flag now uses the test save slot. Time a fight: `-- --practicetime=<contact id>` (headless)
 
-## Milestone 2 — next
-Galaxy map (Orion Spur, Perseus, Sagittarius, Core), charged FTL jumps, wormholes,
-proximity (≤100 km) FTL cutaway combat with Space pause, power routing, crew movement, O2/fire venting.
+## Night of 17–18 Dec 2026 — boarding, fighters, weapon tiers (Claude, cloud session)
+Branch `claude/continue-build`. Plan and details: `docs/boarding-animation-plan.md`.
+- [x] Godot 4.3 runs in the cloud container (`/opt/godot`), with rendering through a virtual screen,
+      so tests, smoke runs, recordings and full career runs can be done there
+- [x] Boarding the Black Flag / X4 way: DEAD IN SPACE at zero hull, boarding plan (strength vs
+      resistance), pods (t = d ÷ v), morale bar, choose a prize, enemy grapple runs you can burn away
+      from (Δv = a × t), our own ship goes dead and makes a last stand (lose: cargo and a quarter of
+      the money). Silent orbit lock removed
+- [x] Painted 2D fighters on bones, HD-2D style in the 3D close-combat ships (`RigSprite3D`):
+      research-based run, punch and kick combos with a real roundhouse, six sword strokes, hit-stop,
+      trails, races move differently. Painted front and back when walking up and down the screen
+- [x] Weapon tiers 1–8 for blade, baton, pistol, arc, rifle, heavy, shield, armour (chemical → gravity);
+      unlock with clues; enemy crews better in later eras
+- [x] Fixes from full career runs: the stunned flagship can be boarded with pods; last stands end
+- [x] Vaurak hull painted by the owner in Gemini (`art/gemini/hulls`); prompts for the other seven on Drive
+- 128 tests pass
 
-## Milestone 3
-7 alien races with hails and ciphers, xenobiology, 4 endgame paths, audio, desktop/Web export.
+## Next
+- Owner checks the HD-2D look (`docs/hd2d-close-combat.mp4`) and the animation tests (`docs/anim-test2-*.mp4`)
+- Rigs for the other human uniforms and the Pyre; front and back rigs (build plan step 7)
+- The other seven enemy hulls (owner paints with the Drive prompts; Claude builds the 3D hulls)
+- Footfall sound on walks; enemy turn rate check (build plan step 1)
+- Design question: is early money too easy for a human who mines and trades?
+
+## Owed checks (owner's PC)
+- Battle Practice dark panel and return to title
+- 16 of the 17 new rigs on the deck; the orbital-scan globe; shaders in the web build
+- The Vanguard yard row and buy button; system damage on screen
+- New: the boarding plan panel and prize panel on screen; HD-2D fighters in the web build
+  (one small viewport per fighter: check the frame rate on phones)
+- Web and APK builds are behind: nothing after commit 980e373a is live

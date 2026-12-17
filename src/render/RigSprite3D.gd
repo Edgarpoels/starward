@@ -13,6 +13,8 @@ const FIG_H := 150.0            # figure height in viewport pixels
 const BODY_M := 2.2             # how tall the figure stands in the room (a little over life size, so fights read)
 const FEET_Y := 18.0            # viewport pixels from the bottom edge to the feet
 const Gear = preload("res://src/sim/Gear.gd")
+const CASTE_OF := {"captain": "aurel", "Navigation": "cerul", "Engineering": "ochre", "Science": "verd",
+	"Medicine": "alba", "Communications": "viola"}
 
 var vp: SubViewport
 var canvas: Node2D
@@ -29,6 +31,8 @@ var atk_t := 0.0
 var was_down := false
 var race := "human"
 var team := 0
+var turn: Array = []            # painted turnaround stills (dir0 front .. dir4 back), if any
+var view := ""                  # "" side view (the rig), "front" or "back" while walking up or down the screen
 
 ## the painted rig for a crew member, or "" when that body has none yet
 static func key_for(m: Dictionary) -> String:
@@ -38,7 +42,11 @@ static func key_for(m: Dictionary) -> String:
 		sx = "x"
 	var key := ""
 	match r:
-		"human", "terran", "sol": key = "human_aurel_" + sx
+		"human", "terran", "sol":
+			# the uniform colour of their post, as on the station deck (enemies: by name)
+			var castes := ["alba", "cerul", "ochre", "verd", "viola"]
+			var caste: String = CASTE_OF.get(String(m.get("role", "")), castes[absi(String(m["name"]).hash()) % castes.size()])
+			key = "human_%s_%s" % [caste, sx]
 		"aethel", "krellid", "oort", "sylvari", "vaurak": key = r + "_" + sx
 	if key != "" and FileAccess.file_exists("res://assets/deckcrew/%s/rig/rig.json" % key):
 		return key
@@ -48,6 +56,9 @@ func setup(m: Dictionary, key: String) -> void:
 	race = "human" if String(m["race"]) in ["terran", "sol"] else String(m["race"])
 	team = int(m["team"])
 	rig = CutoutRig.load_for(key, FIG_H)
+	for d in 8:
+		var tp := "res://assets/deckcrew/%s/dir%d.png" % [key, d]
+		turn.append(load(tp) if ResourceLoader.exists(tp) else null)
 	anim = FightAnim.new(race, float(m["name"].hash() % 100) * 0.1)
 	anim.play("guard")
 	face = 1.0 if team == 0 else -1.0
@@ -101,6 +112,14 @@ func step(m: Dictionary, delta: float, pos: Vector3, cam: Camera3D) -> void:
 	var sx := f3.dot(cam.global_transform.basis.x)
 	if absf(sx) > 0.2:
 		face = signf(sx)
+	# walking mostly towards or away from the camera: show the painted front or back
+	var fwd := -cam.global_transform.basis.z
+	fwd.y = 0.0
+	var sz := f3.dot(fwd.normalized())
+	var walking_now := not (m.get("path", []) as Array).is_empty()
+	view = ""
+	if walking_now and absf(sz) > 0.75 and turn.size() > 4 and turn[0] != null and turn[4] != null:
+		view = "back" if sz > 0.0 else "front"
 	var hp: float = m["hp"]
 	var act: String = m.get("act", "")
 	var walking := not (m.get("path", []) as Array).is_empty() or float(m.get("fly", 0.0)) > 0.0
@@ -189,6 +208,16 @@ func _paint() -> void:
 	canvas.draw_set_transform(at + Vector2(0, 1), 0.0, Vector2(1.0, 0.25))
 	canvas.draw_circle(Vector2.ZERO, FIG_H * 0.2, Color(0, 0, 0, 0.35))
 	canvas.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	if view != "":
+		# front or back: the painted turnaround, bobbing with the step and swaying a little
+		var tex: Texture2D = turn[0] if view == "front" else turn[4]
+		var h := FIG_H * (1.0 - 0.02 * absf(sin(TAU * anim.phase * 2.0)))
+		var w := h * tex.get_width() / float(tex.get_height())
+		var sway := 2.0 * sin(TAU * anim.phase)
+		canvas.draw_set_transform(at + Vector2(sway, 0), deg_to_rad(1.5) * sin(TAU * anim.phase), Vector2.ONE)
+		canvas.draw_texture_rect(tex, Rect2(-w * 0.5, -h, w, h), false, tint)
+		canvas.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		return
 	var glow: Color = FightAnim.TIER_COL[tier - 1]
 	var steel := Color(0.72, 0.76, 0.8).lerp(Color(0.92, 0.95, 1.0), clampf((tier - 1) / 3.0, 0.0, 1.0))
 	if tier >= 5:

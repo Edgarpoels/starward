@@ -70,7 +70,7 @@ func _process(delta: float) -> void:
 		var si := int(floor(walk_dist / crig.cycle * 2.0 + 0.5))
 		if si != step_i:
 			if step_i >= 0:
-				Sound.play("land", -16.0)
+				Sound.play("step" if si % 2 == 0 else "step2", -2.0)     # left, right: two slightly different boots
 			step_i = si
 	if open_door == "":
 		var dir := 0.0

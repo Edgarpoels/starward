@@ -162,6 +162,7 @@ func _ready() -> void:
 		Gear.ensure(m)
 		_set_gear(crew[crew.size() - 1], (m["gear"] as Dictionary).duplicate())
 		_tint(crew[crew.size() - 1], int(m.get("portrait", 0)), String(m.get("sex", "")))
+		crew[crew.size() - 1]["role"] = String(m.get("role", ""))
 	if not s.cap.is_empty():
 		var cr := String(s.cap.get("race", "terran"))
 		var parts: PackedStringArray = String(s.captain).split(" ")
@@ -169,6 +170,7 @@ func _ready() -> void:
 		Gear.ensure(s.cap)
 		_set_gear(crew[crew.size() - 1], (s.cap["gear"] as Dictionary).duplicate())
 		_tint(crew[crew.size() - 1], int(s.cap.get("portrait", 0)), String(s.cap.get("sex", "")))
+		crew[crew.size() - 1]["role"] = "captain"
 	var posts := ["BRIDGE", "WEAPONS", "SHIELDS", "ENGINES", "O2", "REACTOR", "WEAPONS", "SHIELDS"]
 	var race := String(c["race"])
 	for i in mini(int(c["crew"]), 8):
@@ -1260,6 +1262,11 @@ func _check_end() -> void:
 		_finish("won")
 	elif GameState.ship.hull <= 0.0 or _alive(0) == 0:
 		_finish("lost")
+	elif enc.last_stand and _boarders_left() > 0 and _defenders_home() == 0:
+		taken_t += 1.0 / 60.0 if Engine.get_frames_per_second() <= 0 else get_process_delta_time()
+		if taken_t > 10.0:
+			_say("Nobody is left to hold our ship: they take the bridge.")
+			_finish("lost")
 	elif enc.last_stand and t > 20.0 and _boarders_left() == 0:
 		_say("The last boarder is down: their ship cuts the grapple and pulls away.")
 		_finish("broke")
@@ -1290,6 +1297,16 @@ func _check_end() -> void:
 			offer = true
 			_say("%s: \"Enough! We surrender. Take what you want.\"" % enc._lines()[0] if bool(c["talks"]) else "Their ship powers down its guns: surrender.")
 			_build_keys()
+
+var taken_t := 0.0               # last stand: how long our ship has had no defenders aboard
+
+## our people still standing on our own ship
+func _defenders_home() -> int:
+	var n := 0
+	for i in _my_crew():
+		if crew[i]["hp"] > 0.0 and int(crew[i]["ship"]) == 0 and int(crew[i]["to_ship"]) == 0:
+			n += 1
+	return n
 
 ## enemies still on our ship, or on their way over
 func _boarders_left() -> int:
@@ -1355,17 +1372,20 @@ func _ai() -> void:
 	# a last stand: they want the ship, so everyone comes across and hunts our people down
 	if enc.last_stand:
 		var prey := ""
+		var prey_ship := 0
 		for i in _my_crew():
-			if crew[i]["hp"] > 0.0 and crew[i]["ship"] == 0 and float(crew[i]["move"]) <= 0.0:
+			if crew[i]["hp"] > 0.0 and float(crew[i]["move"]) <= 0.0:
 				prey = crew[i]["room"]
-				break
+				prey_ship = int(crew[i]["ship"])
+				if prey_ship == 0:
+					break                          # defenders on our ship come first
 		if prey != "":
 			for j in free:
-				_move(j, 0, prey)
+				_move(j, prey_ship, prey)
 			free.clear()
 			for i in crew.size():
 				var m: Dictionary = crew[i]
-				if m["team"] == 1 and m["hp"] > 0.0 and m["ship"] == 0 and float(m["move"]) <= 0.0 and m["room"] != prey:
+				if m["team"] == 1 and m["hp"] > 0.0 and int(m["ship"]) == prey_ship and float(m["move"]) <= 0.0 and m["room"] != prey and prey_ship == 0:
 					var busy := false
 					for o in crew:
 						if o["team"] == 0 and o["hp"] > 0.0 and o["ship"] == 0 and o["room"] == m["room"]:
