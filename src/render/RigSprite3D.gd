@@ -167,8 +167,6 @@ func step(m: Dictionary, delta: float, pos: Vector3, cam: Camera3D) -> void:
 		e["life"] = float(e["life"]) - delta
 	fx = fx.filter(func(e): return float(e["life"]) > 0.0)
 	canvas.queue_redraw()
-	if OS.has_environment("RIG_DUMP") and Engine.get_frames_drawn() == 90:
-		vp.get_texture().get_image().save_png("%s/rig_%s.png" % [OS.get_environment("RIG_DUMP"), String(m["name"]).replace(" ", "_")])
 
 func _act(m: Dictionary, act: String) -> void:
 	var st: Dictionary = m.get("st", {})
@@ -254,6 +252,14 @@ func _paint() -> void:
 	if tier >= 5:
 		steel = steel.lerp(glow, 0.45)
 	pts = rig.draw_pose(canvas, at, face, anim.pose, tn, weapon, steel, glow)
+	# telegraph (research: readable auto-fights): a heavy blow shows a red "!" while it winds up
+	var cd: Dictionary = FightAnim._clips().get(anim.clip, {})
+	if int(cd.get("pow", 0)) >= 3 and not anim.evs.is_empty() and anim.t < float(anim.evs[0][0]) and pts.has("head"):
+		var hp2: Vector2 = pts["head"] + Vector2(0, -18)
+		var pulse := 0.75 + 0.25 * sin(anim.clock * 20.0)
+		canvas.draw_circle(hp2, 9.0 * pulse, Color(0.85, 0.12, 0.1, 0.9))
+		canvas.draw_rect(Rect2(hp2 + Vector2(-1.5, -6), Vector2(3, 7)), Color.WHITE)
+		canvas.draw_rect(Rect2(hp2 + Vector2(-1.5, 3), Vector2(3, 3)), Color.WHITE)
 	for e in fx:
 		var k: float = float(e["life"])
 		if e["kind"] == "flash" and pts.has("muzzle"):
