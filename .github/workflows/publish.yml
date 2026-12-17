@@ -1,0 +1,86 @@
+# Tests the game, builds the web version and publishes it to GitHub Pages on every push to master.
+# Live address: https://edgarpoels.github.io/starward/
+name: Test, build and publish
+
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+env:
+  GODOT_VERSION: 4.3-stable
+  TEMPLATES_DIR: /home/runner/.local/share/godot/export_templates/4.3.stable
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache Godot and the web export templates
+        id: godot-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/godot
+            ~/.local/share/godot/export_templates
+          key: godot-${{ env.GODOT_VERSION }}-web-nothreads
+
+      - name: Download Godot and the web export templates
+        if: steps.godot-cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/godot "$TEMPLATES_DIR"
+          base="https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}"
+          curl -sSL -o /tmp/godot.zip "$base/Godot_v${GODOT_VERSION}_linux.x86_64.zip"
+          unzip -q /tmp/godot.zip -d ~/godot
+          mv ~/godot/Godot_v${GODOT_VERSION}_linux.x86_64 ~/godot/godot
+          curl -sSL -o /tmp/templates.tpz "$base/Godot_v${GODOT_VERSION}_export_templates.tpz"
+          unzip -q -j /tmp/templates.tpz templates/web_nothreads_release.zip templates/web_nothreads_debug.zip templates/version.txt -d "$TEMPLATES_DIR"
+          rm /tmp/godot.zip /tmp/templates.tpz
+
+      - name: Use the standard export templates (the preset names files on the owner's PC)
+        run: sed -i -E 's#^(custom_template/(debug|release))=.*#\1=""#' export_presets.cfg
+
+      - name: Import the project's resources
+        run: |
+          ~/godot/godot --headless --path . --import > import.log 2>&1 || true
+          tail -5 import.log
+
+      - name: Run the tests
+        run: |
+          ~/godot/godot --headless --path . --script tests/run_tests.gd > tests.log 2>&1 || { tail -40 tests.log; exit 1; }
+          grep "RESULT" tests.log
+          if grep -q "SCRIPT ERROR" tests.log; then grep -A3 "SCRIPT ERROR" tests.log | head -40; exit 1; fi
+
+      - name: Export the web version
+        run: |
+          mkdir -p build/web
+          ~/godot/godot --headless --path . --export-release "Web" "$PWD/build/web/index.html" > export.log 2>&1 || { tail -40 export.log; exit 1; }
+          if grep -q "SCRIPT ERROR" export.log; then grep -A3 "SCRIPT ERROR" export.log | head -40; exit 1; fi
+          test -s build/web/index.html && test -s build/web/index.pck && test -s build/web/index.wasm
+          ls -la build/web
+
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: build/web
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
