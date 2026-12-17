@@ -308,3 +308,16 @@ func _story() -> void:
 	check("kit packs", sg.buy_kit("breach_charge") and int(sg.kit["breach_charge"]) == 3 and sg.use_kit("breach_charge") and int(sg.kit["breach_charge"]) == 2)
 	check("gear survives a save", (ShipScript.new() as Object) != null and JSON.stringify(sg.to_dict()).contains("foam_gun"))
 	check("stretch foes carry better guns", String(GearT.foe_gear("terran", true)["gun"]) == "carbine")
+	# weapon tiers (17 Dec): 8 per family, tier 1 is the old item, damage and price climb
+	var t8: Dictionary = GearT.item("pistol_t8")
+	check("pistol tier 8 exists", String(t8.get("name", "")) == "Grav pistol" and int(t8["tier"]) == 8)
+	check("tier 8 damage = base × 3.24", near(float(t8["dmg"]), 10.0 * 3.24, 1e-6))
+	check("tier 1 is the old sidearm", GearT.family_of("sidearm") == ["pistol", 1] and GearT.tier_id("pistol", 1) == "sidearm")
+	check("lasers barely kick", float(GearT.item("pistol_t3")["recoil"]) < float(GearT.item("sidearm")["recoil"]))
+	check("armour tiers keep the old ids", GearT.tier_id("armour", 2) == "armour_2" and near(float(GearT.item("armour_t8")["armour"]), 3.0, 1e-6))
+	check("late-era Krellid carry tier-5 blades", String(GearT.foe_gear("krellid", false, 4)["hand"]) == "blade_t5")
+	var st8: Dictionary = GearT.stats({"hand": "blade_t8", "gun": "rifle_t8", "suit": "", "armour": "armour_t8", "helmet": false}, "terran")
+	check("tier-8 fighter outclasses tier 1", GearT.power(st8) > 5.0 * GearT.power(GearT.stats(GearT.default_gear(), "terran")))
+	var sb := ShipScript.new()
+	sb.credits = 1e6
+	check("buy a tier-4 rifle", sb.buy_gear(0, "rifle_t4") and String(sb.crew[0]["gear"]["gun"]) == "rifle_t4")

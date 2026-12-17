@@ -174,7 +174,7 @@ func _ready() -> void:
 	for i in mini(int(c["crew"]), 8):
 		_add_crew("%s %d" % [race.capitalize(), i + 1], 1, posts[i], RACE_COL.get(race, UI.DANGER),
 			"human" if race in ["sol", "terran"] else race)
-		_set_gear(crew[crew.size() - 1], Gear.foe_gear(race, int(GameState.story.d("foe_gear")) > 0))
+		_set_gear(crew[crew.size() - 1], Gear.foe_gear(race, int(GameState.story.d("foe_gear")) > 0, Gear.era_tiers(String(c.get("id", "")))))
 		_tint(crew[crew.size() - 1], 0, CK.SEXES[i % 3])
 	foe_charges = int(Gear.foe_extra(race, "charges"))
 	_ai_power()

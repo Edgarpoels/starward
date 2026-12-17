@@ -1,45 +1,475 @@
 {
-  "_about": "Crew gear for boarding fights (docs/boarding-combat-plan.md sections 4-5). Prices in MU. dmg = health per second of fighting; range in tiles; hull = chance per second of firing that a miss holes an outer wall.",
-  "slots": ["suit", "armour", "gun", "hand"],
-  "items": {
-    "stun_baton":   {"slot": "hand", "name": "Stun baton", "price": 0, "dmg": 8, "range": 1, "hull": 0.0, "stun": 2.0, "text": "Every crew member starts with one. Low damage, stuns for 2 s."},
-    "cutter_knife": {"slot": "hand", "name": "Cutter knife", "price": 150, "dmg": 9, "range": 1, "hull": 0.0, "cuts": true, "text": "Medium damage. Also cuts through sealed doors, slowly."},
-    "riot_shield":  {"slot": "hand", "name": "Riot shield", "price": 900, "dmg": 3, "range": 1, "hull": 0.0, "shield": 0.6, "slow": 0.8, "text": "Cover you carry: 60% less damage from the front, but you walk slower."},
-    "sidearm":      {"slot": "gun", "name": "Sidearm (gel rounds)", "price": 600, "dmg": 10, "range": 4, "hull": 0.01, "recoil": 0.2, "text": "Gel rounds flatten on walls: very low hull risk."},
-    "arc_pistol":   {"slot": "gun", "name": "Arc pistol", "price": 1200, "dmg": 9, "range": 3, "hull": 0.0, "arc": true, "text": "The arc jumps to a second foe. Needs air to carry it: useless in a vented room."},
-    "carbine":      {"slot": "gun", "name": "Flechette carbine", "price": 2200, "dmg": 16, "range": 6, "hull": 0.06, "recoil": 0.5, "text": "Strong, but a miss can hole the hull (medium risk)."},
-    "foam_gun":     {"slot": "gun", "name": "Foam gun", "price": 800, "dmg": 0, "range": 3, "hull": 0.0, "glue": 4.0, "foam": true, "text": "Glues a foe for 4 s and puts out fires."},
-    "breach_shotgun": {"slot": "gun", "name": "Breach shotgun", "price": 3000, "dmg": 24, "range": 2, "hull": 0.15, "recoil": 1.0, "text": "Blows doors open. Very high damage and high hull risk."},
-    "suit_1":   {"slot": "suit", "name": "EVA suit 1", "price": 800, "air": 60, "text": "60 s of air in a vented room."},
-    "suit_2":   {"slot": "suit", "name": "EVA suit 2", "price": 2000, "air": 120, "text": "120 s of air."},
-    "suit_3":   {"slot": "suit", "name": "EVA suit 3", "price": 4500, "air": 300, "mag": true, "text": "300 s of air and magnetic boots: you stay standing when air rushes out."},
-    "armour_1": {"slot": "armour", "name": "Body armour 1", "price": 600, "armour": 0.3, "slow": 0.95, "text": "Armour 0.3: damage ÷ 1.3."},
-    "armour_2": {"slot": "armour", "name": "Body armour 2", "price": 1500, "armour": 0.6, "slow": 0.9, "text": "Armour 0.6: damage ÷ 1.6. Heavier, so slower."},
-    "armour_3": {"slot": "armour", "name": "Body armour 3", "price": 3500, "armour": 1.0, "slow": 0.85, "text": "Armour 1.0: damage halved. Slowest."},
-    "helmet":   {"slot": "armour_extra", "name": "Helmet", "price": 300, "text": "25% less stun, and flash grenades do not blind you."}
+ "_about": "Crew gear for boarding fights (docs/boarding-combat-plan.md sections 4-5). Prices in MU. dmg = health per second of fighting; range in tiles; hull = chance per second of firing that a miss holes an outer wall.",
+ "slots": [
+  "suit",
+  "armour",
+  "gun",
+  "hand"
+ ],
+ "items": {
+  "stun_baton": {
+   "slot": "hand",
+   "name": "Stun baton",
+   "price": 0,
+   "dmg": 8,
+   "range": 1,
+   "hull": 0.0,
+   "stun": 2.0,
+   "text": "Every crew member starts with one. Low damage, stuns for 2 s."
   },
-  "kit": {
-    "medkit":       {"name": "Medkits (×3)", "price": 250, "count": 3, "text": "+40 health in 3 s; used by itself when someone is badly hurt."},
-    "patch_kit":    {"name": "Patch kit", "price": 400, "count": 1, "text": "Seals breaches 50% faster."},
-    "breach_charge": {"name": "Breach charges (×3)", "price": 900, "count": 3, "text": "Boarders blow a hole into the room they board: air rushes out and knocks the foes down."},
-    "door_seal":    {"name": "Door seal kits (×2)", "price": 500, "count": 2, "text": "Weld a door shut for 20 s."},
-    "foam_grenade": {"name": "Foam grenades (×3)", "price": 450, "count": 3, "text": "Put out a fire in one go, and glue boarders."},
-    "flash_grenade": {"name": "Flash grenades (×3)", "price": 450, "count": 3, "text": "Stun everyone in a room for 3 s (yours too, unless helmeted)."}
+  "cutter_knife": {
+   "slot": "hand",
+   "name": "Cutter knife",
+   "price": 150,
+   "dmg": 9,
+   "range": 1,
+   "hull": 0.0,
+   "cuts": true,
+   "text": "Medium damage. Also cuts through sealed doors, slowly."
   },
-  "ship": {
-    "blast_doors": {"name": "Internal blast doors", "price": 3000, "text": "Doors you can seal from the bridge."},
-    "armoury":     {"name": "Crew armoury", "price": 2500, "text": "Crew re-arm and heal to full between fights."}
+  "riot_shield": {
+   "slot": "hand",
+   "name": "Riot shield",
+   "price": 900,
+   "dmg": 3,
+   "range": 1,
+   "hull": 0.0,
+   "shield": 0.6,
+   "slow": 0.8,
+   "text": "Cover you carry: 60% less damage from the front, but you walk slower."
   },
-  "foes": {
-    "_about": "Gear by race (plan section 6). Stretch moves every foe one step up (gun_up).",
-    "sol":     {"gun": "sidearm", "hand": "cutter_knife", "armour": "armour_1", "charges": 1},
-    "terran":  {"gun": "sidearm", "hand": "stun_baton", "armour": "armour_1", "charges": 1},
-    "krellid": {"gun": "", "hand": "cutter_knife", "armour": "armour_2", "claws": 1.4},
-    "aethel":  {"gun": "arc_pistol", "hand": "stun_baton", "armour": "", "flash": 1},
-    "vaurak":  {"gun": "sidearm", "hand": "riot_shield", "armour": "armour_3"},
-    "sylvari": {"gun": "foam_gun", "hand": "stun_baton", "armour": "armour_1"},
-    "oort":    {"gun": "foam_gun", "hand": "stun_baton", "armour": "", "suit": "suit_2"},
-    "pyre":    {"gun": "foam_gun", "hand": "cutter_knife", "armour": "armour_2"},
-    "gun_up":  {"": "sidearm", "sidearm": "carbine", "foam_gun": "sidearm", "arc_pistol": "carbine", "carbine": "carbine"}
+  "sidearm": {
+   "slot": "gun",
+   "name": "Sidearm (gel rounds)",
+   "price": 600,
+   "dmg": 10,
+   "range": 4,
+   "hull": 0.01,
+   "recoil": 0.2,
+   "text": "Gel rounds flatten on walls: very low hull risk."
+  },
+  "arc_pistol": {
+   "slot": "gun",
+   "name": "Arc pistol",
+   "price": 1200,
+   "dmg": 9,
+   "range": 3,
+   "hull": 0.0,
+   "arc": true,
+   "text": "The arc jumps to a second foe. Needs air to carry it: useless in a vented room."
+  },
+  "carbine": {
+   "slot": "gun",
+   "name": "Flechette carbine",
+   "price": 2200,
+   "dmg": 16,
+   "range": 6,
+   "hull": 0.06,
+   "recoil": 0.5,
+   "text": "Strong, but a miss can hole the hull (medium risk)."
+  },
+  "foam_gun": {
+   "slot": "gun",
+   "name": "Foam gun",
+   "price": 800,
+   "dmg": 0,
+   "range": 3,
+   "hull": 0.0,
+   "glue": 4.0,
+   "foam": true,
+   "text": "Glues a foe for 4 s and puts out fires."
+  },
+  "breach_shotgun": {
+   "slot": "gun",
+   "name": "Breach shotgun",
+   "price": 3000,
+   "dmg": 24,
+   "range": 2,
+   "hull": 0.15,
+   "recoil": 1.0,
+   "text": "Blows doors open. Very high damage and high hull risk."
+  },
+  "suit_1": {
+   "slot": "suit",
+   "name": "EVA suit 1",
+   "price": 800,
+   "air": 60,
+   "text": "60 s of air in a vented room."
+  },
+  "suit_2": {
+   "slot": "suit",
+   "name": "EVA suit 2",
+   "price": 2000,
+   "air": 120,
+   "text": "120 s of air."
+  },
+  "suit_3": {
+   "slot": "suit",
+   "name": "EVA suit 3",
+   "price": 4500,
+   "air": 300,
+   "mag": true,
+   "text": "300 s of air and magnetic boots: you stay standing when air rushes out."
+  },
+  "armour_1": {
+   "slot": "armour",
+   "name": "Body armour 1",
+   "price": 600,
+   "armour": 0.3,
+   "slow": 0.95,
+   "text": "Armour 0.3: damage ÷ 1.3."
+  },
+  "armour_2": {
+   "slot": "armour",
+   "name": "Body armour 2",
+   "price": 1500,
+   "armour": 0.6,
+   "slow": 0.9,
+   "text": "Armour 0.6: damage ÷ 1.6. Heavier, so slower."
+  },
+  "armour_3": {
+   "slot": "armour",
+   "name": "Body armour 3",
+   "price": 3500,
+   "armour": 1.0,
+   "slow": 0.85,
+   "text": "Armour 1.0: damage halved. Slowest."
+  },
+  "helmet": {
+   "slot": "armour_extra",
+   "name": "Helmet",
+   "price": 300,
+   "text": "25% less stun, and flash grenades do not blind you."
   }
+ },
+ "kit": {
+  "medkit": {
+   "name": "Medkits (×3)",
+   "price": 250,
+   "count": 3,
+   "text": "+40 health in 3 s; used by itself when someone is badly hurt."
+  },
+  "patch_kit": {
+   "name": "Patch kit",
+   "price": 400,
+   "count": 1,
+   "text": "Seals breaches 50% faster."
+  },
+  "breach_charge": {
+   "name": "Breach charges (×3)",
+   "price": 900,
+   "count": 3,
+   "text": "Boarders blow a hole into the room they board: air rushes out and knocks the foes down."
+  },
+  "door_seal": {
+   "name": "Door seal kits (×2)",
+   "price": 500,
+   "count": 2,
+   "text": "Weld a door shut for 20 s."
+  },
+  "foam_grenade": {
+   "name": "Foam grenades (×3)",
+   "price": 450,
+   "count": 3,
+   "text": "Put out a fire in one go, and glue boarders."
+  },
+  "flash_grenade": {
+   "name": "Flash grenades (×3)",
+   "price": 450,
+   "count": 3,
+   "text": "Stun everyone in a room for 3 s (yours too, unless helmeted)."
+  }
+ },
+ "ship": {
+  "blast_doors": {
+   "name": "Internal blast doors",
+   "price": 3000,
+   "text": "Doors you can seal from the bridge."
+  },
+  "armoury": {
+   "name": "Crew armoury",
+   "price": 2500,
+   "text": "Crew re-arm and heal to full between fights."
+  }
+ },
+ "foes": {
+  "_about": "Gear by race (plan section 6). Stretch moves every foe one step up (gun_up).",
+  "sol": {
+   "gun": "sidearm",
+   "hand": "cutter_knife",
+   "armour": "armour_1",
+   "charges": 1
+  },
+  "terran": {
+   "gun": "sidearm",
+   "hand": "stun_baton",
+   "armour": "armour_1",
+   "charges": 1
+  },
+  "krellid": {
+   "gun": "",
+   "hand": "cutter_knife",
+   "armour": "armour_2",
+   "claws": 1.4
+  },
+  "aethel": {
+   "gun": "arc_pistol",
+   "hand": "stun_baton",
+   "armour": "",
+   "flash": 1
+  },
+  "vaurak": {
+   "gun": "sidearm",
+   "hand": "riot_shield",
+   "armour": "armour_3"
+  },
+  "sylvari": {
+   "gun": "foam_gun",
+   "hand": "stun_baton",
+   "armour": "armour_1"
+  },
+  "oort": {
+   "gun": "foam_gun",
+   "hand": "stun_baton",
+   "armour": "",
+   "suit": "suit_2"
+  },
+  "pyre": {
+   "gun": "foam_gun",
+   "hand": "cutter_knife",
+   "armour": "armour_2"
+  },
+  "gun_up": {
+   "": "sidearm",
+   "sidearm": "carbine",
+   "foam_gun": "sidearm",
+   "arc_pistol": "carbine",
+   "carbine": "carbine"
+  }
+ },
+ "families": {
+  "_about": "Eight tiers per weapon family, like the improved weapons in the old Buck Rogers games: each tier is a step up the ladder of physics (chemical, magnetic, light, microwave, plasma, particle, fusion, gravity). Tier 1 is the original item id; higher tiers are '<family>_t<N>'. dmg x (1 + 0.32 (N-1)), price x 1.75^(N-1). Higher tiers unlock as you learn more (clues found).",
+  "blade": {
+   "t1": "cutter_knife",
+   "slot": "hand",
+   "names": [
+    "Cutter knife",
+    "Vibro-knife",
+    "Mono-edge blade",
+    "Thermal sabre",
+    "Plasma-edge sword",
+    "Ion-arc blade",
+    "Fusion blade",
+    "Gravitic edge"
+   ],
+   "sci": [
+    "A hard steel edge.",
+    "Vibrates 30,000 times a second, so it saws as it cuts.",
+    "An edge one molecule wide: tiny area, so huge pressure (P = F ÷ A).",
+    "Heated to 1,500 K: it melts as it cuts (heat = energy moving).",
+    "A sheath of plasma, the fourth state of matter, around the edge.",
+    "Charged ions arc along the blade: it shorts out suits and armour.",
+    "A hair-thin fusion jet held in a magnetic bottle.",
+    "Bends space at the edge: nothing holds together where it passes."
+   ]
+  },
+  "baton": {
+   "t1": "stun_baton",
+   "slot": "hand",
+   "names": [
+    "Stun baton",
+    "Shock rod",
+    "Arc mace",
+    "Pulse maul",
+    "Ion hammer",
+    "Neural lash",
+    "Fusion maul",
+    "Grav maul"
+   ],
+   "sci": [
+    "A jolt of current: muscles lock for a moment.",
+    "Higher voltage, same safe current.",
+    "The arc jumps the last few centimetres through the air.",
+    "Stores energy in a capacitor and dumps it in one pulse (P = E ÷ t).",
+    "Ions hit the nerves' own signals.",
+    "Matches the frequency of nerve impulses: a long stun.",
+    "A fusion cell drives the head: very heavy blows.",
+    "A pocket of strong gravity in the head: hits like a falling ship."
+   ]
+  },
+  "pistol": {
+   "t1": "sidearm",
+   "slot": "gun",
+   "names": [
+    "Sidearm (gel rounds)",
+    "Gauss pistol",
+    "Laser pistol",
+    "Maser pistol",
+    "Plasma pistol",
+    "Ion pistol",
+    "Fusion pistol",
+    "Grav pistol"
+   ],
+   "sci": [
+    "A chemical charge pushes a soft gel round.",
+    "Magnetic coils pull a steel slug faster and faster (F = BIL).",
+    "Coherent light: no recoil, travels at 300,000 km/s.",
+    "Microwaves heat water inside the target, like an oven.",
+    "Fires a bolt of ionised gas held together by a magnetic field.",
+    "A beam of charged particles: drains shields and suits.",
+    "A tiny fusion burst sends out a stream of fast neutrons.",
+    "Throws a ripple in gravity: knocks people flat."
+   ]
+  },
+  "arc": {
+   "t1": "arc_pistol",
+   "slot": "gun",
+   "names": [
+    "Arc pistol",
+    "Tesla pistol",
+    "Chain caster",
+    "Storm caster",
+    "Plasma arc",
+    "Ion storm",
+    "Lightning lance",
+    "Sky-fire caster"
+   ],
+   "sci": [
+    "Air carries the spark from one foe to the next.",
+    "A resonant coil builds a million volts.",
+    "The arc chains to every foe in the room.",
+    "Charges the whole room's air, then discharges.",
+    "Plasma carries the arc even in thin air.",
+    "A cloud of ions: the arc can jump in a vacuum.",
+    "Lightning down a laser-made channel of hot air.",
+    "A tame thunderstorm in a gun."
+   ]
+  },
+  "rifle": {
+   "t1": "carbine",
+   "slot": "gun",
+   "names": [
+    "Flechette carbine",
+    "Gauss rifle",
+    "Laser rifle",
+    "Maser rifle",
+    "Plasma rifle",
+    "Particle rifle",
+    "Fusion lance",
+    "Grav rifle"
+   ],
+   "sci": [
+    "Fires a cloud of steel darts.",
+    "Magnetic coils, longer barrel: much faster slugs (KE = ½mv²).",
+    "A steady beam: aim, hold and burn.",
+    "Microwave beam: goes through thin walls, heats what is behind.",
+    "Plasma bolts: very hot, can start fires.",
+    "A beam of protons near light speed.",
+    "A fusion jet that reaches across a room.",
+    "Bends space along a line: anything on it is crushed."
+   ]
+  },
+  "heavy": {
+   "t1": "breach_shotgun",
+   "slot": "gun",
+   "names": [
+    "Breach shotgun",
+    "Coil cannon",
+    "Heavy laser",
+    "Microwave projector",
+    "Plasma thrower",
+    "Ion cannon",
+    "Fusion cannon",
+    "Gravity hammer"
+   ],
+   "sci": [
+    "Blows doors open; very high hull risk.",
+    "A big coil gun: huge slugs, huge recoil (momentum p = mv).",
+    "Burns through doors without the hull risk of shot.",
+    "Cooks a whole room's worth of foes.",
+    "Sprays plasma: sets fires, useless in vacuum.",
+    "Knocks out every system it touches.",
+    "A fusion blast in a box.",
+    "A gravity pulse: walls hold, people fly."
+   ]
+  },
+  "shield": {
+   "t1": "riot_shield",
+   "slot": "hand",
+   "names": [
+    "Riot shield",
+    "Alloy shield",
+    "Kinetic barrier",
+    "Hard-light shield",
+    "Plasma screen",
+    "Ion screen",
+    "Phase shield",
+    "Grav shield"
+   ],
+   "sci": [
+    "Plate you carry: blocks blows from the front.",
+    "Lighter, stronger alloy.",
+    "A field that pushes back on anything fast.",
+    "Light made solid by a field: almost weightless.",
+    "A sheet of plasma burns up shots.",
+    "Charged ions deflect particle beams.",
+    "Shots slip out of step and pass by.",
+    "Bends the path of anything coming at you."
+   ]
+  },
+  "armour": {
+   "t1": "armour_1",
+   "slot": "armour",
+   "names": [
+    "Body armour 1",
+    "Body armour 2",
+    "Body armour 3",
+    "Ceramic plate",
+    "Nanoweave suit",
+    "Reactive armour",
+    "Exo-frame",
+    "Grav-weave"
+   ],
+   "armour": [
+    0.3,
+    0.6,
+    1.0,
+    1.3,
+    1.6,
+    2.0,
+    2.4,
+    3.0
+   ],
+   "slow": [
+    0.95,
+    0.9,
+    0.85,
+    0.88,
+    0.92,
+    0.9,
+    0.95,
+    1.0
+   ],
+   "price": [
+    600,
+    1500,
+    3500,
+    6000,
+    10000,
+    16000,
+    25000,
+    40000
+   ],
+   "sci": [
+    "Fibre layers spread the force.",
+    "Thicker layers: damage ÷ 1.6.",
+    "Plates: damage halved, heavy.",
+    "Ceramic shatters as it stops a shot, taking the energy.",
+    "Woven carbon nanotubes: strong and light.",
+    "Pushes back when hit, like an airbag.",
+    "A powered frame carries the weight for you.",
+    "Bends shots away: no weight at all."
+   ]
+  }
+ }
 }

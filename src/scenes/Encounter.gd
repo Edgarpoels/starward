@@ -1045,7 +1045,7 @@ func board_odds() -> Dictionary:
 	for i in party:
 		strength += float(mine[i])
 	var race := String(c["race"])
-	var g: Dictionary = Gear.foe_gear(race, int(GameState.story.d("foe_gear")) > 0)
+	var g: Dictionary = Gear.foe_gear(race, int(GameState.story.d("foe_gear")) > 0, Gear.era_tiers(String(c.get("id", ""))))
 	var one := Gear.power(Gear.stats(g, "terran" if race in ["sol", "terran"] else race)) * float(GameState.story.d("boarder"))
 	var crew_n := mini(int(c["crew"]), 8)
 	var cold := crew_n / 3 if dead else 0                  # a dead ship: one in three is out cold

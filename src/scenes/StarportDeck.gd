@@ -471,15 +471,36 @@ func _outfitter(i: int) -> void:
 		", helmet" if g["helmet"] else "", st["armour"], 1.0 + st["armour"], int(st["air"]),
 		"hull risk %d%% a second" % int(st["hull"] * 100.0) if st["gun"] != "" else "no gun"], UI.PALE)
 	var items: Dictionary = Gear.data()["items"]
+	var top := Gear.max_tier()
+	_text("Weapon tiers: each family has 8, from chemical to gravity. Outfitters here sell up to tier %d; learn more (clues) to unlock better." % top, UI.PALE)
 	for slot in ["hand", "gun", "suit", "armour", "armour_extra"]:
 		var row := []
+		var offer := []
+		var seen_fam := {}
 		for id in items:
-			var it: Dictionary = items[id]
-			if it["slot"] != slot:
+			var ft0 := Gear.family_of(id)
+			if ft0.is_empty():
+				offer.append(id)
+				continue
+			var fam: String = ft0[0]
+			if seen_fam.has(fam):
+				continue
+			seen_fam[fam] = true
+			# the family's next step up from what this officer wears, else its first tier
+			var cur := Gear.family_of(String(g.get(slot, "")))
+			var t := 1
+			if not cur.is_empty() and cur[0] == fam:
+				t = mini(int(cur[1]) + 1, top) if int(cur[1]) < top else int(cur[1])
+			offer.append(Gear.tier_id(fam, t))
+		for id in offer:
+			var it: Dictionary = Gear.item(id)
+			if it.is_empty() or it["slot"] != slot:
 				continue
 			var gid: String = id
 			var have: bool = (bool(g["helmet"]) if slot == "armour_extra" else String(g.get(slot, "")) == gid)
-			var label: String = ("✓ " if have else "") + "%s %s" % [String(it["name"]).replace("Body armour", "Armour").replace("(gel rounds)", ""), TelemetryExplain.mu(Gear.price(gid))]
+			var fam_t := Gear.family_of(gid)
+			var tier_s := "" if fam_t.is_empty() else " T%d" % int(fam_t[1])
+			var label: String = ("✓ " if have else "") + "%s%s %s" % [String(it["name"]).replace("Body armour", "Armour").replace("(gel rounds)", ""), tier_s, TelemetryExplain.mu(Gear.price(gid))]
 			var b := UI.button(label, func():
 				if not s.buy_gear(i, gid):
 					GameState.say("Already wearing it, or not enough MU.")

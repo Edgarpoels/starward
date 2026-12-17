@@ -414,13 +414,17 @@ func _fire(n: Dictionary) -> Dictionary:
 			"A hull breach is a hole that vents a room by itself until it is fixed."]}
 
 func _boarding(n: Dictionary) -> Dictionary:
-	return {"title": "Boarding and surrender", "equation": "",
+	return {"title": "Boarding: dead in space, pods and grapples", "equation": "t = d ÷ v    Δv = a × t",
 		"lines": [
-			"When two ships are close and moving together, they lock into orbit round each other.",
-			"Send crew across to fight in a room. Each crew member deals damage every",
-			"second to the enemies in the same room — more crew in a room wins faster.",
-			"Knock out their weapons and shields, or most of their crew, and they may",
-			"surrender. A captured ship is worth more than a wreck.",
+			"Knock a ship's hull to zero and it goes DEAD IN SPACE: reactor down, crew dazed,",
+			"drifting in a straight line (nothing pushes it, so it keeps its speed: Newton's 1st law).",
+			"Board her (B) before her engineer restarts the reactor, or fire again to scuttle her.",
+			"Boarding pods take t = d ÷ v to cross: 450 m at 90 m/s is 5 s.",
+			"The plan weighs your boarding strength against their resistance (crew fit to fight).",
+			"Inside, their morale falls as their crew go down and you hold their rooms.",
+			"A captured ship pays double, and you choose a prize.",
+			"Boarders make grapple runs at you. To break one, open the gap faster than 12 m/s:",
+			"with a push of a = 45 m/s² that takes Δv ÷ a = 12 ÷ 45 ≈ 0.3 s of full thrust.",
 			"Missiles are solid objects, so energy shields cannot stop them."]}
 
 func _orbit_lock(n: Dictionary) -> Dictionary:

@@ -9,6 +9,7 @@ extends Node2D
 ## speed, wind-up, crouch, bounce and settle can be seen at once.
 
 const FLOOR := 300.0
+const Gear = preload("res://src/sim/Gear.gd")
 var rigs := {}
 var figs: Array = []          # {rig, anim, x, face, tint, weapon, label, race}
 var show: Array = []          # [time, callable]
@@ -18,6 +19,11 @@ var fx: Array = []            # {kind, p, q, life, max}
 var caption := ""
 var sub := ""
 var races_mode := false
+var tiers_mode := false
+## weapon tiers 1-8 (chemical, magnetic, light, microwave, plasma, particle, fusion, gravity):
+## the same moves, with effects that escalate (research section 4.5)
+const TIER_COL := [Color(0.75, 0.75, 0.75), Color(0.8, 0.88, 1.0), Color(1.0, 0.3, 0.25), Color(1.0, 0.7, 0.25),
+	Color(0.85, 0.55, 1.0), Color(0.35, 1.0, 0.6), Color(1.0, 0.95, 0.6), Color(0.6, 0.35, 1.0)]
 var quit_after := false
 var font: Font
 
@@ -25,8 +31,11 @@ func _ready() -> void:
 	font = ThemeDB.fallback_font
 	var args := OS.get_cmdline_user_args()
 	races_mode = "--races" in args
+	tiers_mode = "--tiers" in args
 	quit_after = "--quit-after-show" in args
-	if races_mode:
+	if tiers_mode:
+		_build_tiers()
+	elif races_mode:
 		_build_races()
 	else:
 		_build_moves()
@@ -185,6 +194,37 @@ func _build_races() -> void:
 	if quit_after:
 		at(T, func(): get_tree().quit())
 
+# --- eight weapon tiers, same moves ---------------------------------------------------
+func _build_tiers() -> void:
+	for i in 8:
+		var col := i % 4
+		var row := i / 4
+		var f := _fig("human_aurel_m", "human", 50.0 + col * 160.0, 1.0, 105.0, Color.WHITE, i * 1.3)
+		f["row"] = row
+		f["cell"] = col
+		f["tier"] = i + 1
+		f["weapon"] = "blade"
+		var fd: Dictionary = Gear.data()["families"]["blade"]
+		f["label"] = "T%d %s" % [i + 1, fd["names"][i]]
+		f["note"] = Gear.TIER_NAMES[i]
+		f["anim"].play("guard")
+	var T := 0.6
+	at(T, func(): _cap("Weapon tiers 1 to 8", "same sword combo; the effects grow with the physics of each tier"))
+	T += 1.0
+	at(T, func(): _all(func(f): f["anim"].play_chain(FightAnim.COMBOS["sword"])))
+	T += 2.6
+	at(T, func(): _cap("Spin slash combo", ""); _all(func(f): f["anim"].play_chain(FightAnim.COMBOS["sword_spin"])))
+	T += 2.8
+	at(T, func(): _cap("Pistols, tiers 1 to 8", "chemical round, coil slug, laser, maser, plasma, ion, fusion, gravity"); _all(func(f): f["weapon"] = "pistol"; f["anim"].play("aim")))
+	T += 0.8
+	for k in 3:
+		at(T, func(): _all(func(f): f["anim"].play("shoot")))
+		T += 0.6
+	at(T, func(): _cap("", ""))
+	T += 0.5
+	if quit_after:
+		at(T, func(): get_tree().quit())
+
 func _all(c: Callable) -> void:
 	for f in figs:
 		c.call(f)
@@ -243,15 +283,22 @@ func _event(f: Dictionary, ev: String) -> void:
 	var p: Dictionary = f["pts"]
 	match ev:
 		"fire":
-			Sound.play("gun", -6.0)
+			Sound.play("gun" if int(f.get("tier", 1)) < 3 else "laser", -6.0)
 			var m: Vector2 = p.get("muzzle", Vector2(f["x"], FLOOR - 100))
 			fx.append({"kind": "flash", "p": m, "life": 0.06, "max": 0.06})
+			if tiers_mode:
+				var tr: int = int(f["tier"])
+				var end := m + Vector2(float(f["face"]) * 120.0, 0)
+				fx.append({"kind": "tracer", "p": m, "q": end, "life": 0.06 + 0.02 * tr, "max": 0.06 + 0.02 * tr, "col": TIER_COL[tr - 1], "w": 1.0 + 0.5 * tr})
+				_tier_hit(f, end)
 			if foe != null:
 				var tgt: Vector2 = foe["pts"].get("chest", Vector2(foe["x"], FLOOR - 90))
 				fx.append({"kind": "tracer", "p": m, "q": tgt, "life": 0.08, "max": 0.08})
 				fx.append({"kind": "sparks", "p": tgt, "life": 0.3, "max": 0.3, "dir": -signf(float(foe["face"]))})
 				_hit(foe, 0.045, 0.25, "flinch" if f["weapon"] == "pistol" else "stagger")
 		"hit":
+			if foe == null:
+				_tier_hit(f, p.get("muzzle", Vector2(f["x"], 200)) if f["weapon"] != "" else p.get("hand", Vector2(f["x"], 200)))
 			if foe != null:
 				# hit strength sets everything (research section 4): hit-stop 3 / 5 / 9 frames,
 				# shake, knock-back and the reaction; a blocked blow gets sparks and a short stop
@@ -280,6 +327,17 @@ func _event(f: Dictionary, ev: String) -> void:
 		"thud":
 			shake = maxf(shake, 0.25)
 			fx.append({"kind": "dust", "p": f["pts"].get("hip", Vector2(f["x"], FLOOR)), "life": 0.5, "max": 0.5})
+
+func _tier_hit(f: Dictionary, at_p: Vector2) -> void:
+	var tier: int = int(f.get("tier", 1))
+	var pw: int = int(FightAnim._clips()[f["anim"].clip].get("pow", 2))
+	fx.append({"kind": "sparks", "p": at_p, "life": 0.25 + 0.04 * tier, "max": 0.25 + 0.04 * tier, "dir": float(f["face"]), "big": tier >= 4, "col": TIER_COL[tier - 1]})
+	if tier >= 6:
+		fx.append({"kind": "motes", "p": at_p, "life": 0.6, "max": 0.6, "col": TIER_COL[tier - 1]})
+	if tier >= 8 and pw >= 2:
+		fx.append({"kind": "ring", "p": at_p, "life": 0.4, "max": 0.4, "col": TIER_COL[tier - 1]})
+	f["anim"].freeze(([0.05, 0.085, 0.15][pw - 1]) + 0.012 * (tier - 1))
+	shake = maxf(shake, 0.04 * tier * pw * 0.5)
 
 func _hit(foe: Dictionary, stop: float, kick: float, react: String) -> void:
 	foe["anim"].freeze(stop)
@@ -311,15 +369,17 @@ func _draw() -> void:
 func _backdrop() -> void:
 	draw_rect(Rect2(-20, -20, 680, 400), Color(0.07, 0.08, 0.11))
 	# a deck: back wall panels, a lit strip and a floor in perspective
-	if races_mode:
+	if races_mode or tiers_mode:
 		for row in 2:
 			var fy: float = 165.0 + row * 175.0
 			draw_rect(Rect2(-20, fy - 128, 680, 128), Color(0.11, 0.12, 0.16))
 			draw_rect(Rect2(-20, fy - 128, 680, 3), Color(0.3, 0.75, 0.9, 0.35))
 			draw_rect(Rect2(-20, fy, 680, 40), Color(0.15, 0.15, 0.18))
-			for c in 3:
-				var cx := 60.0 + c * 213.0
-				draw_line(Vector2(cx + 150, fy - 128), Vector2(cx + 150, fy + 40), Color(0, 0, 0, 0.5), 2.0)
+			var nc := 4 if tiers_mode else 3
+			var cw := 160.0 if tiers_mode else 213.0
+			for c in nc:
+				var cx := float(c) * cw
+				draw_line(Vector2(cx + cw, fy - 128), Vector2(cx + cw, fy + 40), Color(0, 0, 0, 0.5), 2.0)
 		return
 	draw_rect(Rect2(-20, 40, 680, FLOOR - 40), Color(0.11, 0.12, 0.16))
 	for i in 9:
@@ -332,7 +392,7 @@ func _backdrop() -> void:
 		draw_line(Vector2(x0, FLOOR), Vector2(x0 - 40.0, 380), Color(0, 0, 0, 0.35), 1.0)
 
 func _floor_of(f: Dictionary) -> float:
-	return 165.0 + float(f.get("row", 0)) * 175.0 if races_mode else FLOOR
+	return 165.0 + float(f.get("row", 0)) * 175.0 if (races_mode or tiers_mode) else FLOOR
 
 func _draw_fig(f: Dictionary) -> void:
 	var rig: CutoutRig = f["rig"]
@@ -351,10 +411,22 @@ func _draw_fig(f: Dictionary) -> void:
 	if float(f.get("flash", 0.0)) > 0.0:
 		f["flash"] = float(f["flash"]) - get_process_delta_time()
 		tint = Color(2.4, 2.4, 2.4) if float(f["flash"]) > 0.067 else Color(1.5, 1.15, 1.0)
-	var glow := Color(0.4, 0.9, 1.0) if A.race != "vaurak" else Color(1.0, 0.5, 0.2)
-	f["pts"] = rig.draw_pose(self, Vector2(x, fy), f["face"], A.pose, tint, f["weapon"], Color(0.72, 0.76, 0.8), glow)
+	var tier: int = int(f.get("tier", 1))
+	var glow: Color = TIER_COL[tier - 1] if tier > 1 else (Color(0.4, 0.9, 1.0) if A.race != "vaurak" else Color(1.0, 0.5, 0.2))
+	var steel := Color(0.72, 0.76, 0.8).lerp(Color(0.92, 0.95, 1.0), clampf((tier - 1) / 3.0, 0.0, 1.0))
+	if tier >= 5:
+		steel = steel.lerp(TIER_COL[tier - 1], 0.45)              # glowing edge
+	# tier 7+: an afterimage a moment behind
+	if tier >= 7 and FightAnim._clips()[A.clip].has("pow"):
+		var ghost: Dictionary = f.get("ghost", A.pose)
+		rig.draw_pose(self, Vector2(x, fy), f["face"], ghost, Color(TIER_COL[tier - 1], 0.25), f["weapon"], steel, glow)
+	f["ghost"] = A.pose.duplicate()
+	f["pts"] = rig.draw_pose(self, Vector2(x, fy), f["face"], A.pose, tint, f["weapon"], steel, glow)
 	_trail(f, A)
 	draw_set_transform(sh, 0.0, Vector2.ONE)
+	if tiers_mode:
+		draw_string(font, Vector2(float(f["cell"]) * 160.0 + 6.0, fy - 112.0), String(f["label"]), HORIZONTAL_ALIGNMENT_LEFT, 150, 9, TIER_COL[int(f["tier"]) - 1].lightened(0.3))
+		draw_string(font, Vector2(float(f["cell"]) * 160.0 + 6.0, fy - 101.0), String(f["note"]), HORIZONTAL_ALIGNMENT_LEFT, 150, 8, Color(0.85, 0.9, 0.95, 0.8))
 	if races_mode:
 		var note: String = FightAnim.RACE[A.race]["note"]
 		draw_string(font, Vector2(float(f["cell"]) * 213.0 + 8.0, fy - 112.0), String(f["label"]).to_upper(), HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(1.0, 0.85, 0.4))
@@ -383,17 +455,20 @@ func _trail(f: Dictionary, A: FightAnim) -> void:
 		kind = "fist"
 		tip = p["hand_f"] if A.clip in ["cross", "uppercut"] else p["hand"]
 		root = tip
+	var tier: int = int(f.get("tier", 1))
 	var tr: Array = f.get("trail", [])
 	tr.push_front([root, tip])
-	while tr.size() > 7:
+	while tr.size() > (2 + tier if tiers_mode else 7):
 		tr.pop_back()
 	f["trail"] = tr
-	if tr.size() < 2 or A.hold > 0.0 and kind != "blade":
+	if tr.size() < 2 or A.hold > 0.0 and kind != "blade" or (tiers_mode and tier <= 2 and kind == "blade"):
 		return
 	var speed: float = (tr[0][1] - tr[1][1]).length()
 	if speed < 4.0:
 		return
 	var col := Color(0.75, 0.95, 1.0) if kind == "blade" else Color(1.0, 0.95, 0.8)
+	if tiers_mode and tier >= 4:
+		col = TIER_COL[tier - 1]
 	for i in tr.size() - 1:
 		var a: Array = tr[i]
 		var b: Array = tr[i + 1]
@@ -412,7 +487,14 @@ func _fx(e: Dictionary) -> void:
 			draw_circle(p, 9.0 * k + 3.0, Color(1.0, 0.9, 0.5, 0.85 * k))
 			draw_circle(p, 4.0, Color(1, 1, 1, k))
 		"tracer":
-			draw_line(e["p"], e["q"], Color(1.0, 0.95, 0.6, k), 2.0)
+			draw_line(e["p"], e["q"], Color(e.get("col", Color(1.0, 0.95, 0.6)), k), float(e.get("w", 2.0)))
+		"motes":
+			var pm: Vector2 = e["p"]
+			for i in 12:
+				var a := i * 0.52 + float(e["max"]) * 3.0
+				draw_circle(pm + Vector2(cos(a), sin(a) - 0.5) * (1.0 - k) * 30.0 * (0.5 + 0.5 * sin(i * 3.7)), 1.6, Color(e["col"], k))
+		"ring":
+			draw_arc(e["p"], 6.0 + (1.0 - k) * 46.0, 0.0, TAU, 40, Color(e["col"], k), 2.5, true)
 		"sparks":
 			var p2: Vector2 = e["p"]
 			var n := 10 if e.get("big", true) else 6
@@ -420,7 +502,8 @@ func _fx(e: Dictionary) -> void:
 				var a := (i * 2.4 + float(e["max"]) * 13.0)
 				var d := Vector2(cos(a) * 0.6 + float(e.get("dir", 1.0)) * 0.8, sin(a) - 0.2).normalized()
 				var r := (1.0 - k) * (26.0 if e.get("big", true) else 14.0) * (0.6 + 0.4 * sin(i * 7.1))
-				draw_line(p2 + d * r * 0.6, p2 + d * r, Color(1.0, 0.8 - 0.4 * (1.0 - k), 0.3, k), 1.5)
+				var sc: Color = e.get("col", Color(1.0, 0.8 - 0.4 * (1.0 - k), 0.3))
+				draw_line(p2 + d * r * 0.6, p2 + d * r, Color(sc, k), 1.5)
 			draw_circle(p2, 6.0 * k, Color(1, 1, 0.8, 0.7 * k))
 		"dust":
 			var p3: Vector2 = e["p"]
