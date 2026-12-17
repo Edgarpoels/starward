@@ -34,9 +34,8 @@ credits screen and any page that ships the file.
 "Quaternius Asset License v1.0", updated 28 Aug 2026) is *not* CC0: it allows use in games but
 forbids redistributing the assets themselves. Both animation-library pack pages still say CC0
 today, the mirrored copies were published under CC0 before that date, and the QAL says it does
-not apply retroactively. So these two files are kept as CC0. If you would rather be cautious,
-delete `anim/quaternius/` before the repo goes public: the JSON in `anim/json/` is all the
-game needs, and the tool can rebuild it from a fresh download.
+not apply retroactively. So these two files are kept as CC0. The owner decided on
+17 December 2026 to keep them in the repo, so the JSON can be rebuilt or extended at any time.
 
 ### Derived files
 
