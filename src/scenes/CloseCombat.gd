@@ -1260,6 +1260,9 @@ func _check_end() -> void:
 		_finish("won")
 	elif GameState.ship.hull <= 0.0 or _alive(0) == 0:
 		_finish("lost")
+	elif enc.last_stand and t > 20.0 and _boarders_left() == 0:
+		_say("The last boarder is down: their ship cuts the grapple and pulls away.")
+		_finish("broke")
 	elif _alive(1) == 0:
 		var aboard := false
 		for i in _my_crew():
@@ -1287,6 +1290,14 @@ func _check_end() -> void:
 			offer = true
 			_say("%s: \"Enough! We surrender. Take what you want.\"" % enc._lines()[0] if bool(c["talks"]) else "Their ship powers down its guns: surrender.")
 			_build_keys()
+
+## enemies still on our ship, or on their way over
+func _boarders_left() -> int:
+	var n := 0
+	for m in crew:
+		if m["team"] == 1 and m["hp"] > 0.0 and (int(m["ship"]) == 0 or int(m["to_ship"]) == 0):
+			n += 1
+	return n
 
 func _finish(how: String) -> void:
 	done = how

@@ -1,176 +1,60 @@
-# Starward: plan for boarding triggers, disabled ships, unit orders and fight animations
+# Starward: boarding, fighters and weapon tiers
 
-Written 17 Dec 2026 for the owner to approve. Nothing in this plan is built yet.
-It follows `docs/boarding-combat-plan.md` (16 Dec), most of which is now built.
+Rewritten 17–18 Dec 2026 (overnight) after the owner's decisions. Replaces the Blender-3D-character plan of 17 Dec.
 
-## What the owner asked for (17 Dec)
+## The owner's decisions (17 Dec, evening)
 
-1. Ships that get too close may try to board you. A prompt appears and you can try to avoid it; a check decides whether you get away.
-2. You can choose close combat yourself, because winning it gives better loot.
-3. All kinds of weapons and items for boarding.
-4. Animations for fighting, shooting, being hurt, out cold or dead, and hand-to-hand.
-5. A ship that is about to be destroyed (theirs or yours) goes dead in space instead of exploding, which makes boarding easy.
-6. Fluid movement. Units act by themselves (AI); the player gives them orders.
+- **Characters are painted 2D figures in the 3D ships**, like the HD-2D Switch RPGs (Octopath Traveler). No Blender 3D people.
+- **Animation must be fluid and natural**, with many frames; races move differently (slower, quicker, more or less agile).
+- **Boarding the Black Flag + X4 way**: wear a ship down until it can be boarded, send boarding pods, weigh strength against resistance, a morale bar, double loot, choose a prize. Enemies can try to board you; you get a warning and a chance to escape.
+- **Weapons in 8 tiers**, improved the way the old Buck Rogers games did it.
+- Combos, a roundhouse kick, different sword strokes; research how other games do combat.
 
-## What the game already has (checked in the code today)
+## What was built overnight (branch `claude/continue-build`)
 
-| Area | Now | Where |
-|---|---|---|
-| Start of close combat | Automatic: within 70 m and moving within 8 m/s of each other for 1 s, the ships lock into orbit. No warning, no choice. | `Encounter.gd` lines 963-972 |
-| End of a ship | At 0 hull a ship explodes and you win or lose at once. Only the Pyre flagship can be stunned for 60 s and then boarded. | `Encounter.gd` 501, 521, 224-229 |
-| Loot | Destroyed ×1, surrender ×1.5, capture ×2 salvage. | `Encounter.gd` 989-994 |
-| Orders | FTL style: pick a crew member (or 1-5), click a room. Space pauses. G cycles attack / guard / grapple. | `CloseCombat.gd` 535-700 |
-| Unit AI | Only inside a room: fight the nearest foe, put out fire, repair, heal in the medbay, use a medkit below 35 health. The enemy side sends defenders and a boarding party of two. | `CloseCombat.gd` 989-1135, 1238-1290 |
-| Fighting | Room-wide: everyone in a room fights the nearest foe. Gun or melee is chosen by range. Damage = weapon × strength ÷ (1 + armour). Stun, glue, knock-down, pin, zero-g push, stray shots can hole the hull. | `CloseCombat.gd` 1086-1135 |
-| Gear | 8 weapons (stun baton, cutter knife, riot shield, sidearm, arc pistol, carbine, foam gun, breach shotgun), 3 suits, 3 armours, helmet, 6 kit items, blast doors, armoury. Enemy gear by race. | `src/data/gear.json`, `src/sim/Gear.gd` |
-| Crew pictures in the fight | One Sprite3D each: 4 facings × 8 walk frames. Nothing for shooting, hitting, hurt or down; a downed person simply disappears. | `CombatView3D.gd` 134-235 |
-| Smooth walks elsewhere | Bone-rig walks on the station deck, driven by distance so feet never slide. | `src/render/CutoutRig.gd` |
+### Fighters: paint once, animate with bones
 
-So the rules for boarding fights are mostly there. What is missing is the **choice before the fight**, the **dead-in-space state**, **positions inside a room** (cover, line of sight) and **every animation except walking**.
+- **How**: Gemini paints each character once per view; the painting is cut into parts and moved on bones (`src/render/CutoutRig.gd`). Every move is key poses with smooth curves between them, worked out fresh each frame, so there is no frame limit and no flicker from repainting (`src/render/FightAnim.gd`).
+- **Moves**: idle, guard, walk, **run** (research-based: a flight phase, the swing knee folds to about 115°, hips highest in the air), aim, shoot, rifle burst, reload, **jab, cross, hook, uppercut, elbow, knee, front kick, roundhouse** (shift, chamber, turn over, extend, head goes back), **spinning back kick** (facing flips mid-spin), **sweep**, block, flinch, stagger, knockdown, out cold (breathing), get up, die, throw, and **six sword strokes**: diagonal down, backhand, rising cut, overhead chop, thrust (lunge), spin slash.
+- **Combos** chain with cancel windows: boxer, kicker, spinner, clinch and three sword strings; races prefer their own strings.
+- **Game feel**: hit-stop of 3 / 5 / 9 frames by hit strength, flash, shake, knock-back, sparks, swing trails.
+- **Races** (`FightAnim.RACE`): tempo, wind-up length, crouch, lean, bounce, arm swing and a spring that settles heavily (Vaurak), snaps and jitters (Krellid), flows (Sylvari), floats (Aethel) or wobbles (Oort).
+- **In the game**: `src/render/RigSprite3D.gd` stands each painted fighter upright in the 3D close-combat rooms (HD-2D). The fight rules drive the moves. Pyre have no rig yet and keep the old sheets.
+- **Test bench**: `godot --path . res://src/scenes/AnimTest.tscn` (moves), `-- --races`, `-- --tiers`. Videos: `docs/anim-test2-moves.mp4`, `docs/anim-test2-races.mp4`, `docs/anim-test2-tiers.mp4`, `docs/hd2d-close-combat.mp4`.
+- **Research**: `docs/combat-animation-research.md` (run cycle, frame data, roundhouse, swords, hit-stop, readable auto-fights, free materials, sources).
 
-## 1. Boarding attempts: a warning, a choice and a check
+### Boarding the Black Flag / X4 way (`Encounter.gd`, `CloseCombat.gd`)
 
-When a ship that likes to board (Krellid, Vaurak, Sol raiders, Pyre) closes in, it no longer locks on silently.
+- At zero hull a ship goes **DEAD IN SPACE** (reactor down, crew dazed, slow tumble) instead of exploding. Overkill (below −25 % of its hull), a crewless ship, or a second time at zero breaks it up.
+- Her engineer **restarts the reactor in 45 s** unless your party holds her REACTOR room.
+- A ship under 35 % hull with shields down can also be boarded (harder: crew awake).
+- **B: boarding plan**: your boarding strength (best 4 crew: best blow × (1 + armour)) against their resistance (crew fit to fight × gear × morale), odds STRONG / EVEN / RISKY, and pods crossing at t = d ÷ v.
+- Inside: **morale bar**; under 35 % they surrender. Guns hold fire on a ship being taken.
+- **Capture → choose a prize**: strip her (×2.5), patch your hull to 100 % (×2), take her stores (fuel and 4 missiles, ×2) or free her crew (standing +15, ×1.6).
+- **Enemy grapple runs**: boarding races warn you (BOARDING ATTEMPT, 6 s; 8 s on Support, 4 s on Stretch). Escape by opening the gap faster than 12 m/s (Δv = a × t) or getting past 430 m.
+- **Our ship dead in space**: boarders hold fire and come aboard. **Last stand** on a dark ship. Lose it and they take your cargo and a quarter of your money, then let you go (no game over).
+- The silent orbit lock is gone. The BOARD card explains the physics.
 
-1. Under 400 m a banner appears: **"BOARDING ATTEMPT: Vaurak grapple in 6 s"**, with a countdown ring on their ship. The game slows to half speed while the banner is up (Support: full pause).
-2. Four choices:
-   - **EVADE**: a hard burn away. The check is physics you can see, not a dice roll: to break the lock you must open a speed gap of more than 8 m/s before the countdown ends. The banner shows *gap needed*, *your push* (a = F ÷ m, so a full hold makes it harder) and *time left*, and the line fills as you burn. Your Navigator's skill adds push. Pass: "They missed the grapple" and the space fight goes on. Fail: lock and close combat.
-   - **JAM**: the Science officer scrambles their grapple sensors. A shown chance: Science skill against their tech level, and a jam costs 1 reactor bar while it runs. Pass adds 4 s to the countdown, so you can still evade.
-   - **LET THEM COME**: you accept. Your crew get 5 s to take positions before the boarders arrive (an ambush bonus: they start in cover).
-   - **BOARD THEM FIRST**: you lock on instead and your party crosses first.
-3. Difficulty: Support shows the needed burn as an arrow and gives 8 s; Stretch gives 4 s.
+### Weapon tiers 1–8 (`src/data/gear.json` "families", `src/sim/Gear.gd`)
 
-**You choose close combat.** When any hostile ship is within 300 m and the speed gap is under 15 m/s, a **GRAPPLE** button lights up (key B). Winning inside pays better than blowing the ship up (see section 3). FTL players reckon killing the crew pays about 15 % more than destroying the ship; we make the gap bigger and clearer, because boarding is riskier here.
+- Families: **blade, baton, pistol, arc, rifle, heavy, shield, armour**, each with 8 tiers up the ladder of physics: chemical, magnetic, light, microwave, plasma, particle, fusion, gravity. Each tier has a one-line science note.
+- Damage × (1 + 0.32 (N − 1)), price × 1.75^(N − 1). Lasers and above barely recoil and reach one tile further. Plasma can start fires. Particle tiers and up stun. Shields block more as they climb, and armour runs from 0.3 to 3.0.
+- Tier 1 keeps the old item ids, so saves still load.
+- **Unlocking**: outfitters sell up to tier 2 + (clues found ÷ 2). The Outfitter offers each family's next step.
+- **Enemies**: crews carry better gear in later eras (middle +2, late +4).
+- **Looks**: each tier has its own colour and the effects grow: trails, a glowing edge, particles, afterimages, and a shockwave at tier 8.
 
-Teaching card `[?] grapple`: Δv = a × t, a = F ÷ m, so a heavy ship cannot shake off a light one.
+## Next steps (proposed)
 
-## 2. Dead in space instead of exploding
+1. **Owner checks the look** of `docs/hd2d-close-combat.mp4` and the test videos.
+2. **Front and back views**: the rigs are side views only, so fighters walking up or down the screen still show their side. Gemini paints front and back (build plan step 7); the rig gets a turn.
+3. **Rigs for every face**: only the gold human uniform and the six alien races have rigs. The other human colours need cutting the same way.
+4. **Pyre rig** (armour shell).
+5. **Remaining enemy hulls** (Gemini prompts on Drive; Vaurak done) built into 3D hulls.
+6. **Free assets**: the new "starward" environment can reach OpenGameArt, Quaternius, Kenney and CMU mocap, which this session could not.
 
-When a ship's hull falls to 0 it goes **DEAD IN SPACE** instead of exploding:
+## Questions for the owner
 
-- The reactor scrams: lights go dim red, shields and guns go out, engines stop. The ship drifts in a straight line at its last speed and slowly spins (Newton's first law, shown on a `[?] drift` card).
-- Its crew are shaken: everyone is stunned for 10-20 s, and 1 in 3 are knocked out cold.
-- **Their engineer restarts the reactor** after 45 s (shown as a timer) unless you board and take the REACTOR room. This is the pressure to act.
-- Your choices on their dead ship: **BOARD** (easy: they start stunned, no gravity, doors on emergency power), **SCUTTLE** (fire once more: it blows up, ×1 salvage), or **LEAVE** it.
-- **Overkill still explodes:** a hit that takes the hull below −25 % of its full value (for example a missile volley) destroys it outright, with the lowest loot. This teaches energy: too much energy and there is nothing left to take.
-- **Your own ship** works the same way: at 0 hull you are dead in space. Boarding races then board you and you fight a **last stand** on your own decks, in the dark, with the reactor to restart (your engineer, 45 s). Win and you limp home; lose and you are **taken prisoner**: you lose your cargo and some money and wake at the nearest friendly station. No game over from a single fight. Races that do not board just leave, and you are towed (the rescue tow that exists now).
-
-## 3. Loot that makes boarding worth it
-
-| How the fight ends | Salvage | Extras |
-|---|---|---|
-| Scuttled / destroyed | ×1 | — |
-| They surrender | ×1.5 | half their cargo |
-| Captured (all their crew down, yours aboard) | ×2 | all their cargo, one item from their armoury (race weapon), their ship's log (can hold a clue or a star chart) |
-| Captured with no one killed (everyone stunned, glued or out cold) | ×2.5 | as above, plus standing with that race goes up instead of down, and a prisoner may offer to join your crew |
-
-## 4. Units with orders and their own minds
-
-You give orders; each person works out how.
-
-**Orders** (pick someone, then right-click or use the order wheel; Space pauses):
-
-| Order | What the unit then does by itself |
-|---|---|
-| Go to (room or tile) | Finds a path, avoids fire and vacuum, opens doors |
-| Attack (enemy) | Closes to its weapon's best range, finds cover on the way, shoots or fights |
-| Hold (tile or door) | Takes the nearest cover facing the door, shoots anyone coming through |
-| Take cover | Moves behind the nearest console, crate or wall corner away from the threat |
-| Use (item) | Grenade, medkit, breach charge, door seal, foam |
-| Help (downed friend) | Revives them with a medkit or drags them to the medbay |
-| Fall back | Retreats to a named room, covering as it goes |
-
-**The unit brain (utility AI).** Every quarter second each person scores what they could do and does the best one. The scores use what they can see: hit chance, cover, their own health, ammunition, friends down, the order given.
-
-- An order adds a big bonus to the actions that serve it; it does not script every step.
-- Without an order a unit still fights back, ducks into cover, reloads, uses a medkit, drags a hurt friend or puts out fire.
-- **Morale:** each race has its own. Vaurak never fall back; Oort fall back early; Krellid swarm the nearest enemy. Below a threshold a unit falls back or surrenders.
-- **Positions inside rooms:** rooms are already tiles. Each tile gets a cover value from the items in it (consoles and crates already exist as 3D items). Line of sight between tiles decides who can shoot whom. Hit chance = base × range fall-off × (1 − cover), shown as a % when you hover over a target.
-
-## 5. Animations
-
-### The plan: real 3D characters, animated in Blender by code
-
-The close fight is already 3D, so the crew should be 3D too: rigged models with animation clips, blended in Godot by an AnimationTree. Movement then blends smoothly at any frame rate, a person can walk and aim at once, and hits play on top of whatever they are doing.
-
-- **Made in Blender by code**, like the ship kit and the race bodies today (`art/pipeline/build_race_sprites.py`, `tools/blender/ship_kit.py`): one skeleton per body type, keyframes written by a script, exported as `.glb` with named clips. Everything is original and can be rebuilt at any time.
-- **Why not Mixamo:** Adobe's free animations may be used in games, but the raw files may not be passed on, and this repository is public; they also only fit human bodies, not Krellid four arms or Oort tentacles. Mixamo could still be used as a guide to timing.
-- **Painted look:** each body gets its Gemini-painted texture (the crew sheets in the art plan), so the 3D people match the paintings.
-
-### Body types (one skeleton each)
-
-Human (female / male / other share one skeleton with different proportions), Sylvari, Vaurak (tail), Aethel (crystal, floats slightly), Krellid (four arms), Oort (dome suit, tentacles), Pyre (armour shell).
-
-### Clips per body
-
-| Group | Clips |
-|---|---|
-| Moving | idle, idle alert, walk, run, side-step, turn on the spot, crouch, crouch-walk |
-| Cover | into cover, cover idle, peek and shoot, blind fire |
-| Guns | aim (pistol / long gun / heavy), fire (with recoil by weapon), reload, throw grenade, plant charge |
-| Hand-to-hand | baton or knife swing (2-hit combo), punch combo, kick, block, guard stance, grapple and pin, being pinned, break free |
-| Getting hit | flinch front / back / left / right, stagger, knocked down and get up, stunned (sparks round the head), glued (stuck, struggling) |
-| Out cold and dead | fall and lie still breathing (out cold, can be revived), death (enemies only, see question 1), carried or dragged |
-| Work | repair (welding), put out fire, console work, heal in the medbay, suit on |
-| Zero g | float, tumble after a blow, push off a wall, magnetic boots walk |
-
-About 40 clips per body; the Krellid and Oort get their own versions of the hand-to-hand clips (claws, tentacles).
-
-### How it stays fluid in Godot 4.3
-
-- **AnimationTree**: a state machine (move / fight / hurt / down) with a blend space for walk-run by speed, 0.1-0.2 s cross-fades between states.
-- **Upper-body layer**: a filtered blend so the arms aim and shoot while the legs walk.
-- **OneShot nodes** for hits, flinches and melee swings, so they play over anything and return.
-- **Feet that do not slide**: walk speed and clip speed are tied together (the same rule the deck rigs use today).
-- **Aim**: the chest and arms turn towards the target in code each frame.
-- **Zero g**: knocked-out people and tumbling fighters drift with the push the fight rules already work out (m₁v₁ = m₂v₂).
-- **Effects**: muzzle flashes, tracers and bolts you can follow, sparks on hits (no blood), shield shimmer on riot shields, stun sparks, an "OUT COLD" marker over downed people.
-
-## 6. Weapons and items
-
-The 8 weapons and 6 kit items in `gear.json` stay. Each gets a 3D model (Blender by code), a hand position on the skeleton, its own fire clip, sound and effect. New ones:
-
-| New item | What it does | Why it teaches |
-|---|---|---|
-| Grav hammer (Vaurak) | Slow, huge knock-back | Momentum and impulse |
-| Light lance (Aethel) | Beam that bends round glass | Refraction |
-| Thorn rifle (Sylvari) | Spore pods that slow targets | — |
-| Flamer (Pyre) | Starts fires, useless in vacuum | Combustion needs oxygen |
-| Krellid claws | Natural weapons, fast combo | — |
-| Oort stun-tendril | Long reach, stuns | — |
-| Stretcher | Two crew carry a downed friend faster | — |
-| Med-stim | Wakes an out-cold friend for 20 s | — |
-| Deployable cover | Folding wall: cover in an empty room | — |
-| Grapple jammer (ship kit) | Bonus to the JAM check | — |
-
-Race weapons are dropped as loot from a captured armoury.
-
-## 7. Order of work (proposed)
-
-Each step ends with: tests passing, a smoke run with no SCRIPT ERROR, a recording looked at, a commit.
-
-| Step | What | Size |
-|---|---|---|
-| 1 | Boarding warning with EVADE / JAM / LET THEM / BOARD FIRST, GRAPPLE button, `[?] grapple` card | 1 session |
-| 2 | Dead in space (theirs and yours), reactor restart timer, scuttle, overkill, last stand, taken prisoner, new loot table | 1 session |
-| 3 | Tile positions, cover and line of sight, hit chance shown, orders and the unit brain, morale by race | 2 sessions |
-| 4 | **One** human body rigged in Blender with 6 clips (idle, walk, run, aim and fire, flinch, out cold) in the 3D fight: owner checks the look | 1 session |
-| 5 | All clips for the human body, then the other 6 bodies | 3-4 sessions |
-| 6 | 3D weapon models, effects, sounds; new race weapons and items | 2 sessions |
-| 7 | Painted textures on the bodies (Gemini prompts, owner paints) | with the art plan |
-| 8 | Test pilot plays 50 boardings and reports the balance and fight times | 1 session |
-
-Steps 1-3 need no art and can start at once. Step 4 needs **Blender**, which is not installed in the cloud container (Godot 4.3 now is); it is on the owner's PC.
-
-## 8. Questions for the owner
-
-1. **Death.** Your crew are never lost for good today ("down" means hurt and rescued). Should enemies be able to die, or are all fighters knocked out cold (better for a school game, and it makes the no-kill capture bonus easy to explain)? Should your own crew be able to die on Stretch?
-2. **Animation route.** Blender by code (original, fits every alien body, rebuildable) as recommended, or Mixamo for humans?
-3. **Taken prisoner.** Is losing cargo and some money and waking at a station the right price for losing a last stand?
-4. **Order.** Start with steps 1-3 (rules, no art) while the hull art is painted, then step 4?
-
-## Sources
-
-- FTL boarding rewards (player estimates, not official): [GOG forum](https://gog.com/forum/ftl_advanced_edition/boarding_parties_and_loot/page1), [Steam discussion](https://steamcommunity.com/app/212680/discussions/0/530646080843147113)
-- Godot AnimationTree (state machine, blend spaces, OneShot, filters): [Godot docs](https://docs.godotengine.org/en/stable/tutorials/animation/animation_tree.html)
-- Mixamo licence: [Adobe Mixamo FAQ](https://helpx.adobe.com/creative-cloud/faq/mixamo-faq.html), [Adobe community licensing FAQ](https://community.adobe.com/t5/mixamo-discussions/mixamo-faq-licensing-royalties-ownership-eula-and-tos/td-p/13234775)
+1. Can enemies die, or is everyone knocked out cold? (Right now enemies can play a death fall in the test bench. In the game everyone goes "down" and lies still.)
+2. Is losing your cargo and a quarter of your money the right price for losing a last stand?
+3. Is tier 2 + clues ÷ 2 the right speed for unlocking better weapons?

@@ -240,11 +240,12 @@ func pyre_stunned() -> void:
 		them["shield"] = 0.0
 		them["up"] = false
 		stun_t = 60.0
+		dead = true                      # dead in space: board her (Black Flag / X4 style)
 		c["crew"] = 4                    # the pulse knocks out most of her crew
 		them["cd"] = 60.0
 		them["mcd"] = 60.0
 		hostile = true
-		_say("The flagship's shields collapse; its engines and guns stall for about a minute, and most of her crew lie stunned! Match speed alongside, grapple and board it.")
+		_say("The flagship's shields collapse; its engines and guns stall for about a minute, and most of her crew lie stunned! She is DEAD IN SPACE: close to %d m and board her (B)." % int(POD_RANGE))
 		_keys()
 		return
 	outcome = "left"
@@ -1270,6 +1271,14 @@ func close_done(how: String) -> void:
 		"broke":
 			cc.queue_free()
 			cc = null
+			if last_stand:
+				# we drove the boarders off: the engineer restarts the reactor and we limp away
+				last_stand = false
+				my_dead_t = 0.0
+				outcome = "fled"
+				_say("We drove them off our ship! Engineering restarts the reactor and we limp away.")
+				_keys()
+				return
 			close_t = -6.0               # no re-grapple for a few seconds
 			var away: Vector2 = _rel(them["p"], me["p"]).normalized()
 			me["v"] += away * 25.0

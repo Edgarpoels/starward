@@ -71,7 +71,9 @@ const RACE := {
 }
 
 ## Stances used inside the clips.
-const GUARD := {"lean": 8.0, "head": -3.0, "sh_n": 38.0, "el_n": 72.0, "sh_f": 30.0, "el_f": 82.0, "hip_n": 22.0, "kn_n": 36.0, "ank_n": 0.0, "hip_f": -14.0, "kn_f": 26.0, "ank_f": 0.0, "wr": 90.0}
+## sword guard: sword hand at the waist, forearm level, blade angled up at the foe;
+## the free arm back and bent for balance (fencing / kendo-like side view)
+const GUARD := {"lean": 6.0, "head": -3.0, "sh_n": 22.0, "el_n": 74.0, "sh_f": -18.0, "el_f": 62.0, "hip_n": 22.0, "kn_n": 34.0, "ank_n": 0.0, "hip_f": -16.0, "kn_f": 26.0, "ank_f": -10.0, "wr": 48.0}
 const AIM_P := {"lean": 4.0, "head": -2.0, "sh_n": 88.0, "el_n": 2.0, "sh_f": 72.0, "el_f": 22.0, "hip_n": 16.0, "kn_n": 18.0, "hip_f": -12.0, "kn_f": 14.0, "wr": 0.0}
 const AIM_R := {"lean": 6.0, "head": 2.0, "sh_n": 30.0, "el_n": 58.0, "sh_f": 78.0, "el_f": 14.0, "hip_n": 18.0, "kn_n": 22.0, "hip_f": -14.0, "kn_f": 16.0, "wr": 2.0}
 const FISTS := {"lean": 6.0, "head": -5.0, "sh_n": 42.0, "el_n": 84.0, "sh_f": 22.0, "el_f": 118.0, "hip_n": 15.0, "kn_n": 22.0, "hip_f": -15.0, "kn_f": 22.0, "ank_f": -12.0}
