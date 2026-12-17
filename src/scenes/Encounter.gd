@@ -1171,6 +1171,43 @@ func grab_secs() -> float:
 		"stretch": return 4.0
 	return 6.0
 
+## A clear prompt across the top of the battle view: a grapple run to escape, or a ship
+## that can be boarded now.
+func _banner(font: Font) -> void:
+	if outcome != "" or cc:
+		return
+	var txt := ""
+	var sub := ""
+	var col: Color = UI.GOLD
+	var bar := -1.0
+	if grab_t >= 0.0:
+		col = UI.DANGER
+		var away: Vector2 = _rel(them["p"], me["p"]).normalized()
+		var opening: float = (me["v"] - them["v"]).dot(away)
+		txt = "BOARDING ATTEMPT!  %.1f s" % grab_t
+		sub = "Burn away: open the gap faster than %d m/s (now %d)" % [int(ESCAPE_V), int(opening)]
+		bar = clampf(opening / ESCAPE_V, 0.0, 1.0)
+	elif dead:
+		txt = "DEAD IN SPACE: press B to board"
+		sub = "Her reactor restarts in %d s. Fire again to scuttle her instead." % int(maxf(0.0, stun_t))
+	elif board_ready():
+		txt = "SHE CAN BE BOARDED: press B"
+		sub = "Hull failing, shields down. Pods reach %d m." % int(POD_RANGE)
+	elif my_dead_t > 0.0:
+		col = UI.DANGER
+		txt = "OUR REACTOR IS DOWN"
+		sub = "They are coming aboard: get ready to fight inside."
+	if txt == "":
+		return
+	var r := Rect2(VIEW.position.x + 60, VIEW.position.y + 22, VIEW.size.x - 120, 34.0 if bar >= 0.0 else 26.0)
+	draw_rect(r, Color(0, 0, 0, 0.7))
+	draw_rect(r, col, false, 1.0)
+	draw_string(font, r.position + Vector2(6, 11), txt, HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 12, 10, col)
+	draw_string(font, r.position + Vector2(6, 22), sub, HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 12, 7, UI.CREAM)
+	if bar >= 0.0:
+		draw_rect(Rect2(r.position + Vector2(6, 26), Vector2(r.size.x - 12, 4)), Color(1, 1, 1, 0.15))
+		draw_rect(Rect2(r.position + Vector2(6, 26), Vector2((r.size.x - 12) * bar, 4)), UI.LOGO if bar >= 1.0 else UI.GOLD)
+
 func _grab_line() -> String:
 	if grab_t < 0.0:
 		return ""
@@ -1471,6 +1508,12 @@ func _readout(r: float) -> String:
 		"Range %d m   closing %d m/s" % [int(r), int(-(them["v"] - me["v"]).dot(_rel(me["p"], them["p"]).normalized()))],
 		"Posture: %s" % ("HOSTILE" if hostile else ("wary (trust %d)" % int(trust) if bool(c["talks"]) else "?")),
 	]
+	if dead:
+		lines.append("DEAD IN SPACE: reactor back in %d s" % int(maxf(0.0, stun_t)))
+	elif board_ready():
+		lines.append("READY TO BOARD: B (pods reach %d m)" % int(POD_RANGE))
+	if my_dead_t > 0.0:
+		lines.append("OUR REACTOR IS DOWN: %d s" % int(my_dead_t))
 	if scanned:
 		lines.append("Their hull %d MJ  shields %d MJ" % [int(maxf(0.0, float(them["hull"]))), int(them["shield"]) if them["up"] else 0])
 		lines.append("Their push %.1f m/s²  turn %d°/s" % [float(c["accel"]), int(c["turn_dps"])])
@@ -1497,15 +1540,6 @@ func _readout(r: float) -> String:
 	if s.laser_mw() <= 0.0 and s.missiles <= 0:
 		lines.append("Unarmed: hold G to warp out,")
 		lines.append("or HAIL and talk.")
-	if dead:
-		lines.append("THEY ARE DEAD IN SPACE: reactor back in %d s" % int(maxf(0.0, stun_t)))
-		lines.append("B: board (pods reach %d m)" % int(POD_RANGE))
-	elif board_ready():
-		lines.append("READY TO BOARD: B (pods reach %d m)" % int(POD_RANGE))
-	if grab_t >= 0.0:
-		lines.append(_grab_line())
-	if my_dead_t > 0.0:
-		lines.append("OUR REACTOR IS DOWN: %d s" % int(my_dead_t))
 	if paused:
 		lines.append("❚❚ PAUSED (P)")
 	return "\n".join(lines)
@@ -1627,6 +1661,7 @@ func _draw() -> void:
 	for bo in booms:
 		var sz := float(bo["size"]) * zoom * 2.0 * (1.2 - float(bo["life"]) * 0.3)
 		draw_texture_rect(glow_tex, Rect2(_w2s(bo["p"], cam) - Vector2(sz, sz) * 0.5, Vector2(sz, sz)), false, Color(1, 1, 1, clampf(float(bo["life"]), 0.0, 1.0)))
+	_banner(font)
 	# an arrow at the edge if they are off screen
 	var tq := _w2s(them["p"], cam)
 	if not VIEW.grow(-6).has_point(tq) and outcome == "":
@@ -1705,7 +1740,11 @@ func _demo() -> void:
 			var want_board := board_ready() and float(board_odds()["ratio"]) >= 0.9
 			if want_board and pods.is_empty() and r >= POD_RANGE:
 				busy = false
-			if want_board and pods.is_empty() and r < POD_RANGE:
+			if want_board and pods.is_empty() and r < POD_RANGE and "--showplan" in OS.get_cmdline_user_args():
+				if plan_box == null:
+					_board_plan()                     # recorded demo: show the plan panel and wait
+				busy = true
+			elif want_board and pods.is_empty() and r < POD_RANGE:
 				print("BOARD ODDS ", board_odds())
 				_launch_pods()
 				busy = true
