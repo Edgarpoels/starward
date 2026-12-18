@@ -34,6 +34,7 @@ var team := 0
 var flash := 0.0                # hit flash: white for two frames, then a warm tint
 var felled := false             # set the frame this fighter is knocked down; the view clears it
 var fx: Array = []              # muzzle flashes and sparks in this fighter's picture: {kind, life}
+var trail: Array = []           # swing smear: [root, tip] of the striking point over the last frames
 var pts: Dictionary = {}        # where the hand, muzzle and feet were last drawn
 var turn: Array = []            # painted turnaround stills (dir0 front .. dir4 back), if any
 var view := ""                  # "" side view (the rig), "front" or "back" while walking up or down the screen
@@ -239,6 +240,36 @@ func _strike_point() -> Vector2:
 		return pts["foot_f"]
 	return pts["hand_f"] if anim.clip in ["cross", "uppercut"] else pts["hand"]
 
+## Swing smears (as in the test bench): the striking point's last few positions as a fading fan
+## while it moves fast. Blades draw a full fan from the hand; fists and feet a tapering streak.
+func _smear(glow: Color) -> void:
+	var cd: Dictionary = FightAnim._clips().get(anim.clip, {})
+	if not cd.has("pow") or not pts.has("hand"):
+		trail.clear()
+		return
+	var blade := weapon in ["blade", "baton"]
+	var tip: Vector2 = _strike_point()
+	var root: Vector2 = pts["hand"] if blade else tip
+	trail.push_front([root, tip])
+	while trail.size() > 6:
+		trail.pop_back()
+	if trail.size() < 2 or (anim.hold > 0.0 and not blade):
+		return
+	if (trail[0][1] - trail[1][1]).length() < 4.0:
+		return
+	var col := Color(0.75, 0.95, 1.0) if blade else Color(1.0, 0.95, 0.8)
+	if tier >= 4:
+		col = glow
+	for i in trail.size() - 1:
+		var a: Array = trail[i]
+		var b: Array = trail[i + 1]
+		var al := 0.55 * (1.0 - float(i) / trail.size())
+		if blade:
+			canvas.draw_colored_polygon(PackedVector2Array([a[0], a[1], b[1], b[0]]), Color(col, al * 0.6))
+			canvas.draw_line(a[1], b[1], Color(1, 1, 1, al), 2.0)
+		else:
+			canvas.draw_line(a[1], b[1], Color(col, al), 6.0 * (1.0 - float(i) / trail.size()) + 1.0)
+
 func _paint() -> void:
 	if rig == null:
 		return
@@ -265,6 +296,7 @@ func _paint() -> void:
 	if tier >= 5:
 		steel = steel.lerp(glow, 0.45)
 	pts = rig.draw_pose(canvas, at, face, anim.pose, tn, weapon, steel, glow)
+	_smear(glow)
 	# telegraph (research: readable auto-fights): a heavy blow shows a red "!" while it winds up
 	var cd: Dictionary = FightAnim._clips().get(anim.clip, {})
 	if int(cd.get("pow", 0)) >= 3 and not anim.evs.is_empty() and anim.t < float(anim.evs[0][0]) and pts.has("head"):
