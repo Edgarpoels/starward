@@ -169,11 +169,17 @@ func combat_handling(eng: float = 1.0) -> Dictionary:
 	var turn := maxf(MIN_TURN, combat_torque() / (m * size * size)) + 6.0 * (skill("Navigation") - 1)
 	var top := (COMBAT_TOP + combat_top_bonus()) * (1.0 + (eng - 1.0) * 0.5)
 	return {"mass_t": m, "acc": acc, "turn": turn, "top": top, "force_kn": combat_force_kn()}
-## gravity drive: a charge store that cancels part of the ship's inertia while it runs
+## antigravity hold: a charge store; while it runs the cargo in the hold weighs nothing
 func grav_store_mj() -> float: return _mod_sum("grav_mj")
 func grav_drain_mw() -> float: return _mod_sum("grav_mw")
 func grav_recharge_mw() -> float: return _mod_sum("grav_recharge_mw")
-func grav_cut() -> float: return clampf(_mod_sum("grav_cut"), 0.0, 0.8)
+func grav_seconds() -> float: return grav_store_mj() / maxf(0.1, grav_drain_mw())
+## how much quicker the ship is with the hold's mass taken out: total mass ÷ (total − cargo)
+func grav_boost_x() -> float:
+	if grav_store_mj() <= 0.0:
+		return 1.0
+	var m := total_mass_t()
+	return m / maxf(1.0, m - cargo_mass_t())
 func laser_full_bonus_m() -> float: return _mod_sum("laser_full_m")
 func laser_cd_x() -> float: return 1.0 - _mod_sum("laser_cd_cut")
 ## buy the other ship: fittings, crew and cargo move across, the hull is new

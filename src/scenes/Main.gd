@@ -196,7 +196,8 @@ func _ready() -> void:
 				"thrusters4": hs.install("thruster_4")
 				"armour5": hs.install("armour_5")
 				"both": hs.install("thruster_4"); hs.install("armour_5")
-				"grav3": hs.install("gravdrive_3")
+				"loaded": hs.cargo = [{"id": "platinum", "tonnes": 20.0, "purity": 0.9}]
+				"grav4": hs.install("gravdrive_4"); hs.cargo = [{"id": "platinum", "tonnes": 20.0, "purity": 0.9}]
 			hs.credits = 3000.0
 			GameState.ctx = {"contact": "drone", "practice": true, "planet": false}
 			GameState.goto("Encounter")
