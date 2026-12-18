@@ -229,8 +229,24 @@ func build_ship(root: Node3D, modules: Array, table: Dictionary, hull_id: String
 	_thrusters(ship, int(c.get("thruster", 1)))
 	_gravdrive(ship, int(c.get("gravdrive", 0)))
 	_deflector(ship, int(c.get("deflector", 0)))
-	_laser(ship, int(c.get("laser", 0)), int(c.get("lens", 0)), int(c.get("capacitor", 0)), hull_id == "vanguard")
-	_missiles(ship, int(c.get("missile", 0)))
+	var hp := hardpoints(modules, table)
+	var caps_done := false
+	for i in HARDPOINTS:
+		var id: String = hp[i]
+		if id == "":
+			continue
+		var g := String(table[id]["group"])
+		var cls := int(table[id].get("class", 1))
+		var base: Vector3 = HP_AT[i]
+		var before := _part_count()
+		if g == "laser":
+			_laser(ship, cls, int(c.get("lens", 0)), 0 if caps_done else int(c.get("capacitor", 0)), hull_id == "vanguard", base, "hp%d" % (i + 1))
+			caps_done = true
+		else:
+			_missiles(ship, cls, base, "hp%d" % (i + 1))
+		_tag_slot(i, g, before)
+	if not caps_done and int(c.get("capacitor", 0)) > 0:     # a capacitor bank with no laser yet
+		_laser(ship, 0, 0, int(c.get("capacitor", 0)), false, HP_AT[0], "capacitor")
 	_chute(ship, int(c.get("chute", 0)))
 	_radar(ship, int(c.get("radar", 1)))
 	_group = ""
@@ -238,6 +254,40 @@ func build_ship(root: Node3D, modules: Array, table: Dictionary, hull_id: String
 		_hull_mat.set_shader_parameter("ship_origin", ship.global_position)
 		_hull_mat.set_shader_parameter("ship_scale", ship.global_transform.basis.get_scale().x)
 	return holder
+
+# --- weapon hardpoints ------------------------------------------------------------------
+
+const HARDPOINTS := 2
+## hardpoint 1 on the spine at the nose, hardpoint 2 on a pedestal amidships (behind the dome)
+var HP_AT := [HULL_C + Vector3(13.0, TOP + 0.5, 0.0), HULL_C + Vector3(-7.0, TOP + 2.6, 0.0)]
+
+## the first two weapon modules, in order (the same rule as ShipState.hardpoints)
+static func hardpoints(modules: Array, table: Dictionary) -> Array:
+	var out := []
+	for id in modules:
+		if String(table.get(id, {}).get("group", "")) in ["laser", "missile"] and out.size() < HARDPOINTS:
+			out.append(String(id))
+	while out.size() < HARDPOINTS:
+		out.append("")
+	return out
+
+func _part_count() -> Dictionary:
+	var d := {}
+	for g in parts:
+		d[g] = (parts[g] as Array).size()
+	return d
+
+## parts drawn for a hardpoint glow when either the slot or its weapon family is picked
+func _tag_slot(i: int, family: String, before: Dictionary) -> void:
+	var key := "hp%d" % (i + 1)
+	for mi in parts.get(key, []):
+		if not parts.has(family):
+			parts[family] = []
+		if not mi in parts[family]:
+			parts[family].append(mi)
+	for g in ["lens", "capacitor"]:
+		for k in range(int(before.get(g, 0)), (parts.get(g, []) as Array).size()):
+			parts[key].append(parts[g][k])
 
 # --- the hull, after the hero art -----------------------------------------------------
 
@@ -454,10 +504,12 @@ func _deflector(p: Node3D, cls: int) -> void:
 
 ## laser turret on the back: longer barrel per class, twin barrels from class 3 (and on the cruiser);
 ## the focusing mirror is a gold ring on the muzzle, the capacitor bank sits behind the turret
-func _laser(p: Node3D, cls: int, lens: int, cap: int, twin_hull: bool) -> void:
-	var base := HULL_C + Vector3(9.0, TOP + 0.5, 0)
+func _laser(p: Node3D, cls: int, lens: int, cap: int, twin_hull: bool, base: Vector3, slot: String) -> void:
+	if base.y > TOP + 1.5:              # amidships: a pedestal lifts it clear of the dome
+		_group = slot
+		cyl(p, Vector3(base.x, (TOP + base.y) * 0.5, base.z), 0.7, 1.1, base.y - TOP, DARK)
 	if cls >= 1:
-		_group = "laser"
+		_group = slot
 		cyl(p, base + Vector3(0, 0.4, 0), 1.2 + 0.15 * cls, 1.5 + 0.15 * cls, 0.8, DARK)
 		ball(p, base + Vector3(0, 1.0, 0), 1.0 + 0.1 * cls, WHITE, 0.0, Vector3(1.2, 0.7, 1.2))
 		var bl := 3.0 + 1.5 * cls
@@ -468,7 +520,7 @@ func _laser(p: Node3D, cls: int, lens: int, cap: int, twin_hull: bool) -> void:
 			if lens >= 1:
 				_group = "lens"
 				cyl(p, base + Vector3(bl * 0.75 + 0.6, 1.1, z), 0.35 + 0.08 * lens, 0.35 + 0.08 * lens, 0.25 + 0.1 * lens, GOLD, Vector3(0, 0, -PI * 0.5), 0.6)
-				_group = "laser"
+				_group = slot
 	if cap >= 1:
 		_group = "capacitor"
 		for k in cap + 1:
@@ -476,18 +528,21 @@ func _laser(p: Node3D, cls: int, lens: int, cap: int, twin_hull: bool) -> void:
 			cyl(p, at, 0.45, 0.45, 1.4, DARK)
 			cyl(p, at + Vector3(0, 0.75, 0), 0.3, 0.3, 0.12, BLUE, Vector3.ZERO, 1.6)
 
-## missile racks on both cheeks of the nose, one more tube per class
-func _missiles(p: Node3D, cls: int) -> void:
-	_group = "missile"
+## a missile launcher: twin pods either side of the hardpoint, one more tube per class
+func _missiles(p: Node3D, cls: int, base: Vector3, slot: String) -> void:
+	_group = slot
 	if cls < 1:
 		return
+	if base.y > TOP + 1.5:
+		cyl(p, Vector3(base.x, (TOP + base.y) * 0.5, base.z), 0.7, 1.1, base.y - TOP, DARK)
+	box(p, base + Vector3(0, 0.1, 0), Vector3(2.4, 0.5, 2.0), DARK)
 	for side in [-1.0, 1.0]:
-		var at := HULL_C + Vector3(10.0, TOP + 0.6, side * RZ * 0.42)
-		box(p, at + Vector3(0, -0.5, 0), Vector3(4.2, 0.3, 0.8 + cls * 0.75), DARK)
+		var at := base + Vector3(0, 0.9, side * (1.2 + cls * 0.3))
+		box(p, at + Vector3(0, -0.45, 0), Vector3(4.2, 0.3, 0.6 + cls * 0.55), DARK)
 		for k in cls:
-			var z: float = side * (k - (cls - 1) * 0.5) * 0.75
-			cyl(p, at + Vector3(0, 0, z), 0.28, 0.28, 4.0, WHITE, Vector3(0, 0, -PI * 0.5))
-			ball(p, at + Vector3(2.1, 0, z), 0.28, RED)
+			var z: float = (k - (cls - 1) * 0.5) * 0.55
+			cyl(p, at + Vector3(0, 0, z), 0.24, 0.24, 4.0, WHITE, Vector3(0, 0, -PI * 0.5))
+			ball(p, at + Vector3(2.05, 0, z), 0.24, RED)
 
 ## parachute: a drum on the stern, bigger per class
 func _chute(p: Node3D, cls: int) -> void:

@@ -15,7 +15,7 @@ const UI = preload("res://src/scenes/ui_kit.gd")
 const Models = preload("res://src/render/HangarModels.gd")
 
 const BAYS := {
-	"ship": {"tab": "SHIP", "groups": ["thruster", "gravdrive", "laser", "lens", "capacitor", "missile", "deflector", "armour", "tank", "cargo"],
+	"ship": {"tab": "SHIP", "groups": ["thruster", "gravdrive", "hp1", "hp2", "lens", "capacitor", "deflector", "armour", "tank", "cargo"],
 		"target": Vector3(0, 7.0, 0), "dist": 64.0, "pitch": 0.36, "zoom": [30.0, 110.0]},
 	"lander": {"tab": "LANDER", "groups": ["engine", "shield", "chute", "radar", "tank"],
 		"target": Vector3(0, 12.0, 0), "dist": 48.0, "pitch": -0.18, "zoom": [26.0, 90.0]},
@@ -23,6 +23,7 @@ const BAYS := {
 		"target": Vector3(0, 1.1, 0), "dist": 8.5, "pitch": 0.32, "zoom": [4.5, 16.0]},
 }
 const NAMES := {
+	"hp1": "Weapon hardpoint 1 (nose, Space)", "hp2": "Weapon hardpoint 2 (amidships, E)",
 	"thruster": "Combat thrusters", "gravdrive": "Antigravity hold", "laser": "Laser", "lens": "Laser focusing mirror", "capacitor": "Laser capacitor bank",
 	"missile": "Missile rack", "deflector": "Deflector shields", "armour": "Hull armour", "tank": "Fuel tank",
 	"cargo": "Cargo hold", "engine": "Landing engine", "shield": "Heat shield", "chute": "Parachute", "radar": "Landing radar",
@@ -84,6 +85,8 @@ func _ready() -> void:
 			var id := a.substr(16)
 			if GameState.ship.module_table.has(id):
 				group = String(GameState.ship.module_table[id]["group"])
+				if group in ["laser", "missile"]:
+					group = "hp%d" % (GameState.ship.target_slot(id) + 1) if GameState.ship.has_method("target_slot") else "hp1"
 				preview = id
 	_set_bay(bay, group == "")
 	if "--hangarcycle" in args:
@@ -438,6 +441,16 @@ func _trial() -> Array:
 	var out: Array = s.modules.duplicate()
 	if preview == "":
 		return out
+	if _slot() >= 0:              # a hardpoint: the new weapon takes that slot's place
+		var n := -1
+		for k in out.size():
+			if String(s.module_table[out[k]].get("group", "")) in ["laser", "missile"]:
+				n += 1
+				if n == _slot():
+					out[k] = preview
+					return out
+		out.append(preview)
+		return out
 	for id in s.modules:
 		if String(s.module_table[id].get("group", "")) == group:
 			out.erase(id)
@@ -445,9 +458,15 @@ func _trial() -> Array:
 		out.append(preview)
 	return out
 
+## 0 or 1 when a weapon hardpoint is picked, else -1
+func _slot() -> int:
+	return int(group.substr(2)) - 1 if group.begins_with("hp") else -1
+
 func _group_modules(g: String) -> Array:
 	var s = GameState.ship
 	var out := []
+	if g.begins_with("hp"):
+		return _group_modules("laser") + _group_modules("missile")
 	for id in s.module_table:
 		if String(s.module_table[id].get("group", "")) == g:
 			out.append(s.module_table[id])
@@ -456,6 +475,8 @@ func _group_modules(g: String) -> Array:
 
 func _fitted_id(g: String) -> String:
 	var s = GameState.ship
+	if g.begins_with("hp"):
+		return String(Models.hardpoints(s.modules, s.module_table)[int(g.substr(2)) - 1])
 	for id in s.modules:
 		if String(s.module_table[id].get("group", "")) == g:
 			return String(id)
@@ -480,13 +501,19 @@ func _fill_detail() -> void:
 	# class buttons: try any of them on
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 2)
-	if STANDARD.has(group) or fitted == "":
+	if (STANDARD.has(group) or fitted == "") and _slot() < 0:
 		var sel_std := preview == "std" or (preview == "" and fitted == "")
 		row.add_child(_class_button("STD" if STANDARD.has(group) else "NONE", sel_std, func(): _try("std" if fitted != "" else "")))
 	for m in _group_modules(group):
 		var id := String(m["id"])
 		var sel := preview == id or (preview == "" and fitted == id)
-		row.add_child(_class_button("C%d" % int(m["class"]), sel, func(): _try(id if id != fitted else "")))
+		var tag := ("L%d" if String(m["group"]) == "laser" else "M%d") if _slot() >= 0 else "C%d"
+		if _slot() >= 0 and String(m["group"]) == "missile" and row.get_child_count() > 0 and String(row.get_meta("fam", "")) == "laser":
+			detail.add_child(row)
+			row = HBoxContainer.new()
+			row.add_theme_constant_override("separation", 2)
+		row.set_meta("fam", String(m["group"]))
+		row.add_child(_class_button(tag % int(m["class"]), sel, func(): _try(id if id != fitted else "")))
 	detail.add_child(row)
 	if preview == "" or preview == "std":
 		var tip := "Pick a class above to try it on: the ship shows the part, and the numbers below show the change."
@@ -497,6 +524,8 @@ func _fill_detail() -> void:
 	var m: Dictionary = s.module_table[preview]
 	detail.add_child(_wrap(String(m.get("text", "")), UI.CREAM))
 	var cost: float = float(m["price"]) - s.trade_in(preview)
+	if _slot() >= 0:                  # trades in whatever that hardpoint holds
+		cost = float(m["price"]) - (roundf(float(s.module_table[fitted]["price"]) * 0.5) if fitted != "" else 0.0)
 	var lock := _lock_reason(preview)
 	var fit_text := "Fit it: %s" % TelemetryExplain.mu(cost)
 	if lock != "":
@@ -519,8 +548,12 @@ func _fill_list() -> void:
 		c.free()
 	var s = GameState.ship
 	for g in BAYS[bay]["groups"]:
-		var fc: int = s.fitted_class(g)
-		var txt := "%s%s · %s" % ["▶ " if g == group else "", NAMES.get(g, g), ("class %d" % fc) if fc > 0 else "none"]
+		var fc: int = s.fitted_class(g) if not g.begins_with("hp") else 0
+		var state := ("class %d" % fc) if fc > 0 else "none"
+		if g.begins_with("hp"):
+			var wid := _fitted_id(g)
+			state = "empty" if wid == "" else "%s %d" % ["laser" if String(s.module_table[wid]["group"]) == "laser" else "missiles", int(s.module_table[wid]["class"])]
+		var txt := "%s%s · %s" % ["▶ " if g == group else "", NAMES.get(g, g), state]
 		var b := UI.button(txt, func(): _pick(g), 226)
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		b.add_theme_font_size_override("font_size", 9)
@@ -530,7 +563,8 @@ func _fill_list() -> void:
 
 func _fit(id: String) -> void:
 	var s = GameState.ship
-	if s.install(id):
+	var ok: bool = s.install_weapon(id, _slot()) if _slot() >= 0 and s.has_method("install_weapon") else s.install(id)
+	if ok:
 		GameState.say("Fitted: %s." % s.module_table[id]["name"])
 		var snd: Node = get_tree().root.get_node_or_null("Sound")
 		if snd:
