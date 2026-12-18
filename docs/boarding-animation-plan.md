@@ -44,11 +44,23 @@ Rewritten 17–18 Dec 2026 (overnight) after the owner's decisions. Replaces the
 - **Enemies**: crews carry better gear in later eras (middle +2, late +4).
 - **Looks**: each tier has its own colour and the effects grow: trails, a glowing edge, particles, afterimages, and a shockwave at tier 8.
 
+### Second half of the night: making fights read and feel right
+
+- **Every blow connects**: fighters step into range (punch about 95 px, kick 105, clinch 74) and press forward through a combo.
+- **Hit reactions by zone** (Sifu, Arkham): the head snaps, the body folds, the legs go; finishers knock down.
+- **Finisher cam** (Assassin's Creed, Sifu): a knockdown pushes the camera in with a moment of slow motion. **K** turns it off; the choice is saved.
+- **Readable gunfights** (X4): each shot flies as a bolt in the weapon's tier colour, and the fighter shows a gun or a blow to match the fight rules. Gunners in guard stance kneel to shoot.
+- **Parries, smears, surrender** (Black Flag): guarding fighters block light blows with a spark and a clang; swings leave smears; a beaten crew kneels with hands up.
+- **Weapons look and sound their tier**: revolver to energy pistol, steel knife to gravity blade; one synthesised sound per tier (`tools/audio/make_weapons.py`).
+- **HD-2D finish**: a gentle tilt-shift and vignette on the close-combat views (`--notilt` to compare; `docs/tiltshift-before-after.png`).
+- **Life**: crews never move in lockstep; starport officers breathe and shift their weight; crew work at consoles, weld and fight fires.
+- Videos: `docs/overnight-highlights.mp4` (67 s reel), `docs/finisher-cam.mp4`, `docs/anim-test2-*.mp4`.
+
 ## Next steps (proposed)
 
 1. **Owner checks the look** of `docs/hd2d-close-combat.mp4` and the test videos.
-2. **Front and back views**: the rigs are side views only, so fighters walking up or down the screen still show their side. Gemini paints front and back (build plan step 7); the rig gets a turn.
-3. **Rigs for every face**: only the gold human uniform and the six alien races have rigs. The other human colours need cutting the same way.
+2. **Front and back views**: walking up or down the screen now shows the painted front or back still; a rigged front and back (build plan step 7) would let them fight facing the camera.
+3. **Rigs for every face**: done for all 15 human uniforms and six alien races.
 4. **Pyre rig** (armour shell).
 5. **Remaining enemy hulls** (Gemini prompts on Drive; Vaurak done) built into 3D hulls.
 6. **Free assets**: the new "starward" environment can reach OpenGameArt, Quaternius, Kenney and CMU mocap, which this session could not.
@@ -58,3 +70,6 @@ Rewritten 17–18 Dec 2026 (overnight) after the owner's decisions. Replaces the
 1. Can enemies die, or is everyone knocked out cold? (Right now enemies can play a death fall in the test bench. In the game everyone goes "down" and lies still.)
 2. Is losing your cargo and a quarter of your money the right price for losing a last stand?
 3. Is tier 2 + clues ÷ 2 the right speed for unlocking better weapons?
+4. The Pyre flagship is on a knife-edge for the test pilot: one career run won with 1 hull left, another lost twice before winning (day 357). Ease it a little?
+5. Battle Practice: the test pilot wins every fight with full hull. Is practice meant to be that gentle?
+6. Is the finisher cam's slow motion too much, or should it be off by default on phones?
