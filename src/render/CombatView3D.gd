@@ -41,6 +41,8 @@ var marks: Array = []             # move markers: {node, mat, life}
 var sparks: Array = []            # one-shot spark bursts: {node, life}
 var frames: Array = []            # per side: {mat, col}
 var tube: Node3D
+var tube_a := Vector3.ZERO        # the tube's mouth on our hull and on theirs (floor level)
+var tube_b := Vector3.ZERO
 var t := 0.0
 const TILT := preload("res://src/render/tiltshift.gdshader")
 # finisher cam (Black Flag, Sifu): when someone is knocked down the camera pushes in on them
@@ -205,6 +207,7 @@ func _plinth(side: int) -> void:
 func _frame(side: int, col: Color) -> void:
 	var box := ship_box(side).grow(0.9)
 	var mat := _glow_mat(col, 1.4)
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	var root := Node3D.new()
 	vp.add_child(root)
 	var y := 0.08
@@ -243,6 +246,8 @@ func _tube() -> void:
 	var x1 := (ships[1] as Node3D).position.x + 0.2
 	var z := float(L0["H"]) * Ship3D.TILE * 0.5
 	var y := 0.9
+	tube_a = Vector3(x0 - 0.6, 0.0, z)
+	tube_b = Vector3(x1 + 0.6, 0.0, z)
 	var glass := StandardMaterial3D.new()
 	glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	glass.albedo_color = Color(0.55, 0.8, 1.0, 0.22)
@@ -333,6 +338,11 @@ func frame_label_at(side: int) -> Vector2:
 # --- camera ------------------------------------------------------------------------------
 func turn(dir: int) -> void:
 	yaw_i += dir
+	if posmod(yaw_i, 2) == 1 and pan_to.length() < 3.0:
+		# side-on the ships stand one behind the other: look at ours rather than the gap between them
+		var base := ship_box(0).merge(ship_box(1)).get_center()
+		var c0 := ship_box(0).get_center()
+		pan_to = Vector3(c0.x - base.x, 0.0, c0.z - base.z)
 
 func view_name() -> String:
 	return ["N", "E", "S", "W"][posmod(yaw_i, 4)]
@@ -376,19 +386,14 @@ func _place_cam(delta: float) -> void:
 	yaw = lerpf(yaw, yaw_i * 90.0, k)
 	zoom = lerpf(zoom, zoom_to, k)
 	pan = pan.lerp(pan_to, k)
-	var both := ship_box(0).merge(ship_box(1))
 	var c := _centre()
+	var both := _fit_box(c)
 	if focus_room != "" and cc.lay[0]["rooms"].has(focus_room):
 		var fr: Rect2i = cc.lay[0]["rooms"][focus_room]
 		c = w3(0, Vector2(fr.position) + Vector2(fr.size) * 0.5 - Vector2(0.5, 0.5))
 	var yr := deg_to_rad(yaw)
 	var pr := deg_to_rad(PITCH)
-	var half_w := 0.5 * (both.size.x * absf(cos(yr)) + both.size.z * absf(sin(yr)))
-	var half_d := 0.5 * (both.size.x * absf(sin(yr)) + both.size.z * absf(cos(yr)))
-	var half_v := half_d * sin(absf(pr)) + 1.2
-	var aspect := rect.size.x / rect.size.y
-	var vt := tan(deg_to_rad(cam.fov * 0.5))
-	var dist := maxf(half_w / (vt * aspect), half_v / vt) * 1.04 / zoom
+	var dist := _dist_for(both, yaw) / zoom
 	var w := _killcam_w()
 	if w > 0.0:
 		c = c.lerp(kc_at + Vector3(0, 0.8, 0), w)
@@ -396,6 +401,34 @@ func _place_cam(delta: float) -> void:
 	var dir := Vector3(cos(pr) * sin(yr), -sin(pr), cos(pr) * cos(yr))
 	cam.position = c + dir * dist
 	cam.look_at(c, Vector3.UP)
+
+## what zoom 1 shows: both ships side by side; turned 90° (one ship behind the other) only the nearer ship
+func _fit_box(c: Vector3) -> AABB:
+	if posmod(yaw_i, 2) == 0:
+		return ship_box(0).merge(ship_box(1))
+	var d0 := ship_box(0).get_center().distance_to(c)
+	var d1 := ship_box(1).get_center().distance_to(c)
+	return ship_box(0) if d0 <= d1 else ship_box(1)
+
+## camera distance that just fits a box at this turn of the camera
+func _dist_for(box: AABB, yaw_deg: float) -> float:
+	var yr := deg_to_rad(yaw_deg)
+	var pr := deg_to_rad(PITCH)
+	var half_w := 0.5 * (box.size.x * absf(cos(yr)) + box.size.z * absf(sin(yr)))
+	var half_d := 0.5 * (box.size.x * absf(sin(yr)) + box.size.z * absf(cos(yr)))
+	var half_v := half_d * sin(absf(pr)) + box.size.y * 0.5 * cos(pr) + 0.6
+	var aspect := rect.size.x / rect.size.y
+	var vt := tan(deg_to_rad(cam.fov * 0.5))
+	return maxf(half_w / (vt * aspect), half_v / vt) * 1.04
+
+## frame one box (a room or a few rooms) tightly: it fills about `fill` of the view
+func look_box(box: AABB, fill: float = 0.8) -> void:
+	var c := box.get_center()
+	c.y = 0.0
+	var base := ship_box(0).merge(ship_box(1)).get_center()
+	pan_to = Vector3(c.x - base.x, 0.0, c.z - base.z)
+	var yw := float(yaw_i) * 90.0
+	zoom_to = clampf(_dist_for(_fit_box(c), yw) / (_dist_for(box, yw) / fill), 0.85, 4.0)
 
 # --- crew -------------------------------------------------------------------------------
 func _make_crew() -> void:
@@ -630,13 +663,22 @@ func _update_crew(delta: float) -> void:
 		var side: int = m["to_ship"] if arriving else m["ship"]
 		var tp: Vector2 = Vector2(m["dest"]) if arriving else Vector2(m["pos"])
 		var p: Vector3 = w3(side, tp)
-		var bm := 1.0
-		if fly > 1.0:
-			bm = clampf(fly - 1.0, 0.0, 1.0)          # leaving: 1 → 0
-		elif fly > 0.0:
-			bm = clampf(1.0 - fly, 0.0, 1.0)          # arriving: 0 → 1
-		ps.beam = bm
-		_beam_fx(i, side, p, fly)
+		if fly > 0.0 and cc.tube_walk:
+			# running the boarding tube, mouth to mouth (2 s)
+			var k := clampf(1.0 - fly / 2.0, 0.0, 1.0)
+			var outward := int(m["ship"]) == 0
+			p = tube_a.lerp(tube_b, k) if outward else tube_b.lerp(tube_a, k)
+			p.z += 0.35 * sin(float(i) * 1.7)              # not all in single file
+			m["face"] = Vector2(1, 0) if outward else Vector2(-1, 0)
+			ps.beam = 1.0
+		else:
+			var bm := 1.0
+			if fly > 1.0:
+				bm = clampf(fly - 1.0, 0.0, 1.0)          # leaving: 1 → 0
+			elif fly > 0.0:
+				bm = clampf(1.0 - fly, 0.0, 1.0)          # arriving: 0 → 1
+			ps.beam = bm
+			_beam_fx(i, side, p, fly)
 		var walking := not (m.get("path", []) as Array).is_empty()
 		if walking:
 			var fw := (Vector2(m["path"][0]) - tp)
@@ -790,7 +832,11 @@ func refresh(delta: float) -> void:
 			ship.show_room(rn, int(r["hp"]), cc.ROOM_HP, float(r["fire"]), bool(r["breach"]), bool(r["vent"]), float(r["o2"]), r["hole"], lit)
 		for dr in cc.lay[side]["doors"]:
 			ship.set_door(dr[0], dr[1], cc._door_open(side, dr[0], dr[1]), delta)
-	if frames.size() > 1:
-		(frames[1]["mat"] as StandardMaterial3D).emission_energy_multiplier = 1.2 + 0.5 * sin(t * 3.0)
+	# the frames say whose ship is whose from afar; close in they fade so they don't cut across the room
+	var fa := 1.0 - 0.85 * smoothstep(1.3, 2.2, zoom)
+	for k in frames.size():
+		var fm: StandardMaterial3D = frames[k]["mat"]
+		fm.albedo_color.a = fa
+		fm.emission_energy_multiplier = (1.2 + (0.5 * sin(t * 3.0) if k == 1 else 0.2)) * fa
 	_step_doors()
 	_update_crew(delta)

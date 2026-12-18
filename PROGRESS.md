@@ -173,6 +173,10 @@ Branch `claude/boarding-hd2d`. Owner feedback: "the FTL mode is a mess, the char
 - [x] Myth-style control: drag a box to pick a squad (shift adds), right-click to move or attack, T for line or
       wedge, move markers, target rings, tracers with muzzle flares, sparks and knock-back. Rules and maths unchanged.
       The old 2D view is still there with `--2d`
+- [x] Planning-session fixes: the controls line fades after 6 s (T shows it again); room plates sit above the crew;
+      zoomed in, the ship frames fade and C frames the squad's rooms tightly; turned 90° the camera fits one ship;
+      boarders walk to the airlock, run the tube (the same 2 s crossing) and walk from the far airlock to their room
+      (crossings take a little longer in the 3D view; the old 2D view and its teleport are unchanged)
 - [x] Recorded demo `-- --fightdemo --contact=raiders --closedemo --hd2ddemo --nokillcam`; clip `docs/hd2d-boarding.mp4`
 - 157 tests pass (6 new: facing rows, sheets for every race, Gemini grid cutting); smoke run 0 script errors
 - Not tested: touch screens with the new box select (taps still select, and tapping a room or foe still orders),

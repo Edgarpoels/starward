@@ -108,6 +108,9 @@ var formation := "line"         # how a squad stands at a right-click: line or w
 var box_from := Vector2(-1, -1) # left-drag selection box
 var box_to := Vector2.ZERO
 var view_clip: Control
+var help_t := 0.0               # when the controls line was last shown
+var tube_walk := false          # 3D view: crossings go on foot through the boarding tube (airlock to airlock)
+var airlocks := {}              # side -> the deck tile at the tube's mouth
 const MY_WIN := Rect2(0, 20, 402, 212)
 const ISO_X := Vector2(1.0, 0.0)               # where a world step right lands on screen
 const ISO_Y := Vector2(0.0, 0.78)              # 3/4 view: floor seen at a slant, walls stand up
@@ -213,6 +216,7 @@ func _ready() -> void:
 		v3 = CombatView3D.new()
 		add_child(v3)
 		move_child(v3, 0)
+		tube_walk = true
 		v3.setup(self, BATTLE)
 		view_clip.position = BATTLE.position
 		view_clip.size = BATTLE.size
@@ -625,6 +629,7 @@ func _set_squad(list: Array) -> void:
 
 func toggle_formation() -> void:
 	formation = "wedge" if formation == "line" else "line"
+	help_t = rt
 	_say("Formation: %s. Right-click a spot and the picked squad stands that way, facing where they walked." % formation.to_upper())
 	_build_keys()
 
@@ -689,6 +694,8 @@ func _input(event: InputEvent) -> void:
 			_build_keys()
 		elif event.keycode == KEY_T:
 			toggle_formation()
+		elif event.keycode == KEY_C and v3:
+			_frame_squad()
 		elif v3 and event.keycode in [KEY_LEFT, KEY_RIGHT, KEY_UP, KEY_DOWN]:
 			var dv: Vector2 = {KEY_LEFT: Vector2(40, 0), KEY_RIGHT: Vector2(-40, 0), KEY_UP: Vector2(0, 40), KEY_DOWN: Vector2(0, -40)}[event.keycode]
 			v3.pan_by(dv)
@@ -828,6 +835,31 @@ func _gui_3d(event: InputEvent) -> void:
 		return
 	if event.button_index == MOUSE_BUTTON_RIGHT and event.pressed:
 		_right_click(p)
+
+## C: the camera frames the rooms the picked squad (or the whole crew) stand in, tightly
+func _frame_squad() -> void:
+	var who := _squad()
+	if who.is_empty():
+		who = _my_crew()
+	var rooms: Array = []
+	for i in who:
+		var m: Dictionary = crew[i]
+		if float(m["hp"]) > 0.0 and float(m["fly"]) <= 0.0 and lay[int(m["ship"])]["rooms"].has(m["room"]):
+			var k := [int(m["ship"]), String(m["room"])]
+			if not rooms.has(k):
+				rooms.append(k)
+	frame_rooms(rooms)
+
+func frame_rooms(rooms: Array) -> void:
+	if rooms.is_empty():
+		return
+	var box := AABB()
+	for k2 in rooms.size():
+		var ri: Rect2i = lay[int(rooms[k2][0])]["rooms"][rooms[k2][1]]
+		var a: Vector3 = v3.w3(int(rooms[k2][0]), Vector2(ri.position) - Vector2(0.5, 0.5))
+		var b: AABB = AABB(a, Vector3(ri.size.x, 0, ri.size.y) * 2.0 + Vector3(0, 2.2, 0))
+		box = b if k2 == 0 else box.merge(b)
+	v3.look_box(box, 0.8)
 
 ## the crew member (of that team) drawn under a screen point, or -1
 func _unit_at(p: Vector2, team: int) -> int:
@@ -1022,6 +1054,15 @@ func _move(i: int, side: int, rn: String) -> void:
 	m["to_ship"] = side
 	m["to_room"] = rn
 	m["dest"] = _pick_tile(side, rn, i)
+	if tube_walk and side != int(m["ship"]) and float(m["fly"]) <= 0.0:
+		# across on foot: walk to our airlock first, then run the tube (see _walk)
+		m["xfer"] = true
+		m["path"] = _path(int(m["ship"]), m["tile"], _airlock(int(m["ship"])))
+		m["move"] = 1.0
+		if (m["path"] as Array).is_empty():
+			_start_cross(i)
+		return
+	m["xfer"] = false
 	if side != int(m["ship"]) or float(m["fly"]) > 0.0:
 		# across to the other ship in a boarding pod
 		m["from_px"] = _crew_pos(i)
@@ -1035,6 +1076,27 @@ func _move(i: int, side: int, rn: String) -> void:
 		m["move"] = 0.0
 	else:
 		m["move"] = 1.0
+
+## the deck tile at the boarding tube's mouth: our ship's right side, their ship's nose (left), mid-deck
+func _airlock(side: int) -> Vector2i:
+	if not airlocks.has(side):
+		var L: Dictionary = lay[side]
+		var want := Vector2(float(L["W"]) - 0.5 if side == 0 else -0.5, float(L["H"]) * 0.5 - 0.5)
+		var best: Vector2i = L["walk"].keys()[0]
+		for tl in L["walk"]:
+			if Vector2(tl).distance_to(want) < Vector2(best).distance_to(want):
+				best = tl
+		airlocks[side] = best
+	return airlocks[side]
+
+## at the airlock: two seconds' run through the tube (the same crossing time as before)
+func _start_cross(i: int) -> void:
+	var m: Dictionary = crew[i]
+	m["xfer"] = false
+	m["from_px"] = _crew_pos(i)
+	m["fly"] = 2.0
+	m["path"] = []
+	m["move"] = 1.0
 
 func _board() -> void:
 	var tgt: String = sides[0]["target"] if sides[0]["target"] != "" else "WEAPONS"
@@ -1381,6 +1443,9 @@ func _walk(m: Dictionary, delta: float) -> void:
 			m["pos"] = m["pos"] + d / L * step
 			m["face"] = d / L
 			step = 0.0
+	if path.is_empty() and bool(m.get("xfer", false)):
+		_start_cross(crew.find(m))
+		return
 	if path.is_empty():
 		if String(m["room"]) != String(m["to_room"]) or float(m["move"]) > 0.0:
 			m["entered_t"] = t                     # just came through the door (see _fight: holding a door)
@@ -1409,13 +1474,23 @@ func _crew_step(delta: float) -> void:
 					m["pos"] = Vector2(m["dest"])
 					m["path"] = []
 					m["move"] = 0.0
+					if tube_walk:
+						# out of the tube at their airlock, then on foot to the room
+						var al := _airlock(int(m["ship"]))
+						m["tile"] = al
+						m["pos"] = Vector2(al)
+						m["path"] = _path(int(m["ship"]), al, m["dest"])
+						if not (m["path"] as Array).is_empty():
+							m["move"] = 1.0
+							m["room"] = lay[int(m["ship"])]["walk"].get(al, m["to_room"])
 					booms.append({"p": _crew_pos(i), "life": 0.3})
-					if m["team"] == 0 and int(m["ship"]) == 1 and charge_room == m["room"]:
+					# a breach charge goes off at the room they were sent to (not the airlock they come in by)
+					if m["team"] == 0 and int(m["ship"]) == 1 and charge_room == m["to_room"]:
 						charge_room = ""
-						_blow(1, m["room"], "Breach charge!")
+						_blow(1, m["to_room"], "Breach charge!")
 					elif m["team"] == 1 and int(m["ship"]) == 0 and foe_charges > 0:
 						foe_charges -= 1
-						_blow(0, m["room"], "They blew a breach charge!")
+						_blow(0, m["to_room"], "They blew a breach charge!")
 			else:
 				_walk(m, delta)
 			continue
@@ -1932,78 +2007,6 @@ func _draw_overlay3d(font: Font) -> void:
 		cv.draw_rect(Rect2(r.position, Vector2(2, r.size.y)), col)
 		cv.draw_string(font, r.position + Vector2(5, 8), nm, HORIZONTAL_ALIGNMENT_LEFT, -1, 7, col)
 		plates.append(r)
-	# rooms: the aimed-at room first, then the systems, then the rest; a plate that would overlap is left out
-	var order: Array = []
-	for side in [1, 0]:
-		for rn in sides[side]["rooms"]:
-			var pri := 2
-			if side == 1 and sides[0]["target"] == rn:
-				pri = 0
-			elif rn in SYS or rn == "BRIDGE" or rn == "REACTOR":
-				pri = 1
-			order.append([pri, side, rn])
-	order.sort_custom(func(x, y): return x[0] < y[0])
-	for o in order:
-		var side: int = o[1]
-		var rn: String = o[2]
-		var r: Dictionary = sides[side]["rooms"][rn]
-		var ri: Rect2i = lay[side]["rooms"][rn]
-		var corners: Array = []
-		for k in 4:
-			var tp := Vector2(ri.position) + Vector2(ri.size) * Vector2(1.0 if k == 1 or k == 2 else 0.0, 1.0 if k >= 2 else 0.0) - Vector2(0.5, 0.5)
-			corners.append(v3.world_to_screen(side, v3.w3(side, tp)))
-		var poly := PackedVector2Array(corners)
-		if side == 1 and sides[0]["target"] == rn:
-			cv.draw_polyline(poly + PackedVector2Array([corners[0]]), Color(UI.DANGER, 0.7 + 0.3 * sin(t * 6.0)), 1.5, true)
-			var cpt: Vector2 = (corners[0] + corners[2]) * 0.5
-			cv.draw_arc(cpt, 8.0, 0, TAU, 20, UI.DANGER, 1.2, true)
-			for dv in [Vector2(1, 0), Vector2(-1, 0), Vector2(0, 1), Vector2(0, -1)]:
-				cv.draw_line(cpt + dv * 4.0, cpt + dv * 12.0, UI.DANGER, 1.0)
-		elif side == 0 and sel_room == rn:
-			cv.draw_polyline(poly + PackedVector2Array([corners[0]]), UI.GOLD, 1.5, true)
-		# the plate hangs on the room's far wall (whichever is far for this camera turn), clear of the heads
-		var rc := Vector2(ri.position) + Vector2(ri.size) * 0.5 - Vector2(0.5, 0.5)
-		var mid := Vector2(INF, INF)
-		for ev in [Vector2(0, -0.5), Vector2(0, 0.5), Vector2(-0.5, 0), Vector2(0.5, 0)]:
-			var ep: Vector2 = v3.world_to_screen(side, v3.w3(side, rc + Vector2(ri.size) * ev) + Vector3(0, 1.4, 0))
-			if ep.y < mid.y:
-				mid = ep
-		var nm: String = NAMES.get(rn, rn)
-		var hp := int(r["hp"])
-		var tw := font.get_string_size(nm, HORIZONTAL_ALIGNMENT_LEFT, -1, 6).x
-		var pw := 12.0 + tw + 2.0 + ROOM_HP * 4.0 + 2.0
-		var pr := Rect2(mid - Vector2(pw * 0.5, 5), Vector2(pw, 10))
-		if not BATTLE.grow(-1).encloses(pr):
-			continue
-		var clash := false
-		for q in plates:
-			if (q as Rect2).grow(1.0).intersects(pr):
-				clash = true
-				break
-		if clash:
-			continue
-		plates.append(pr)
-		var tint: Color = Color(0.35, 0.95, 0.85) if side == 0 else Color(1.0, 0.45, 0.38)
-		var lit: bool = not (rn in SYS and _eff(side, rn) <= 0)
-		cv.draw_rect(pr, Color(0.02, 0.03, 0.05, 0.78))
-		cv.draw_rect(Rect2(pr.position, Vector2(pr.size.x, 1)), Color(tint, 0.8))
-		_draw_icon(rn, pr.position + Vector2(6, 5), 4.0, tint if lit else Color(0.5, 0.5, 0.55), side)
-		cv.draw_string(font, pr.position + Vector2(12, 8), nm, HORIZONTAL_ALIGNMENT_LEFT, -1, 6, UI.CREAM if lit else Color(0.6, 0.6, 0.65))
-		var bx := pr.position.x + 12.0 + tw + 2.0
-		for k in ROOM_HP:
-			cv.draw_rect(Rect2(bx + k * 4.0, pr.position.y + 3.5, 3.0, 3.0), UI.LOGO if k < hp else UI.DANGER)
-		var warn := ""
-		if float(r["fire"]) > 0.0:
-			warn = "FIRE"
-		elif bool(r["breach"]):
-			warn = "BREACH"
-		elif float(r["o2"]) < 75.0:
-			warn = "air %d%%" % int(r["o2"])
-		if warn != "":
-			var wr := Rect2(pr.position + Vector2(0, 10), Vector2(font.get_string_size(warn, HORIZONTAL_ALIGNMENT_LEFT, -1, 6).x + 4, 8))
-			cv.draw_rect(wr, Color(0.3, 0.02, 0.02, 0.85))
-			cv.draw_string(font, wr.position + Vector2(2, 6.5), warn, HORIZONTAL_ALIGNMENT_LEFT, -1, 6, Color(1.0, 0.75, 0.5))
-			plates.append(wr)
 	# order lines (FTL): where each of ours is walking to, and who they are told to fight
 	for i in _my_crew():
 		var m: Dictionary = crew[i]
@@ -2080,6 +2083,78 @@ func _draw_overlay3d(font: Font) -> void:
 	for bo in booms:
 		var sz := 30.0 * (1.3 - float(bo["life"]))
 		cv.draw_texture_rect(enc.glow_tex, Rect2(_scr(bo["p"]) - Vector2(sz, sz) * 0.5, Vector2(sz, sz)), false, Color(1, 1, 1, clampf(float(bo["life"]) * 1.6, 0.0, 1.0)))
+	# rooms: the aimed-at room first, then the systems, then the rest; a plate that would overlap is left out
+	var order: Array = []
+	for side in [1, 0]:
+		for rn in sides[side]["rooms"]:
+			var pri := 2
+			if side == 1 and sides[0]["target"] == rn:
+				pri = 0
+			elif rn in SYS or rn == "BRIDGE" or rn == "REACTOR":
+				pri = 1
+			order.append([pri, side, rn])
+	order.sort_custom(func(x, y): return x[0] < y[0])
+	for o in order:
+		var side: int = o[1]
+		var rn: String = o[2]
+		var r: Dictionary = sides[side]["rooms"][rn]
+		var ri: Rect2i = lay[side]["rooms"][rn]
+		var corners: Array = []
+		for k in 4:
+			var tp := Vector2(ri.position) + Vector2(ri.size) * Vector2(1.0 if k == 1 or k == 2 else 0.0, 1.0 if k >= 2 else 0.0) - Vector2(0.5, 0.5)
+			corners.append(v3.world_to_screen(side, v3.w3(side, tp)))
+		var poly := PackedVector2Array(corners)
+		if side == 1 and sides[0]["target"] == rn:
+			cv.draw_polyline(poly + PackedVector2Array([corners[0]]), Color(UI.DANGER, 0.7 + 0.3 * sin(t * 6.0)), 1.5, true)
+			var cpt: Vector2 = (corners[0] + corners[2]) * 0.5
+			cv.draw_arc(cpt, 8.0, 0, TAU, 20, UI.DANGER, 1.2, true)
+			for dv in [Vector2(1, 0), Vector2(-1, 0), Vector2(0, 1), Vector2(0, -1)]:
+				cv.draw_line(cpt + dv * 4.0, cpt + dv * 12.0, UI.DANGER, 1.0)
+		elif side == 0 and sel_room == rn:
+			cv.draw_polyline(poly + PackedVector2Array([corners[0]]), UI.GOLD, 1.5, true)
+		# the plate hangs on the room's far wall (whichever is far for this camera turn), clear of the heads
+		var rc := Vector2(ri.position) + Vector2(ri.size) * 0.5 - Vector2(0.5, 0.5)
+		var mid := Vector2(INF, INF)
+		for ev in [Vector2(0, -0.5), Vector2(0, 0.5), Vector2(-0.5, 0), Vector2(0.5, 0)]:
+			var ep: Vector2 = v3.world_to_screen(side, v3.w3(side, rc + Vector2(ri.size) * ev) + Vector3(0, 2.7, 0))
+			if ep.y < mid.y:
+				mid = ep
+		var nm: String = NAMES.get(rn, rn)
+		var hp := int(r["hp"])
+		var tw := font.get_string_size(nm, HORIZONTAL_ALIGNMENT_LEFT, -1, 6).x
+		var pw := 12.0 + tw + 2.0 + ROOM_HP * 4.0 + 2.0
+		var pr := Rect2(mid - Vector2(pw * 0.5, 5), Vector2(pw, 10))
+		if not BATTLE.grow(-1).encloses(pr):
+			continue
+		var clash := false
+		for q in plates:
+			if (q as Rect2).grow(1.0).intersects(pr):
+				clash = true
+				break
+		if clash:
+			continue
+		plates.append(pr)
+		var tint: Color = Color(0.35, 0.95, 0.85) if side == 0 else Color(1.0, 0.45, 0.38)
+		var lit: bool = not (rn in SYS and _eff(side, rn) <= 0)
+		cv.draw_rect(pr, Color(0.02, 0.03, 0.05, 0.78))
+		cv.draw_rect(Rect2(pr.position, Vector2(pr.size.x, 1)), Color(tint, 0.8))
+		_draw_icon(rn, pr.position + Vector2(6, 5), 4.0, tint if lit else Color(0.5, 0.5, 0.55), side)
+		cv.draw_string(font, pr.position + Vector2(12, 8), nm, HORIZONTAL_ALIGNMENT_LEFT, -1, 6, UI.CREAM if lit else Color(0.6, 0.6, 0.65))
+		var bx := pr.position.x + 12.0 + tw + 2.0
+		for k in ROOM_HP:
+			cv.draw_rect(Rect2(bx + k * 4.0, pr.position.y + 3.5, 3.0, 3.0), UI.LOGO if k < hp else UI.DANGER)
+		var warn := ""
+		if float(r["fire"]) > 0.0:
+			warn = "FIRE"
+		elif bool(r["breach"]):
+			warn = "BREACH"
+		elif float(r["o2"]) < 75.0:
+			warn = "air %d%%" % int(r["o2"])
+		if warn != "":
+			var wr := Rect2(pr.position + Vector2(0, 10), Vector2(font.get_string_size(warn, HORIZONTAL_ALIGNMENT_LEFT, -1, 6).x + 4, 8))
+			cv.draw_rect(wr, Color(0.3, 0.02, 0.02, 0.85))
+			cv.draw_string(font, wr.position + Vector2(2, 6.5), warn, HORIZONTAL_ALIGNMENT_LEFT, -1, 6, Color(1.0, 0.75, 0.5))
+			plates.append(wr)
 	if box_from.x >= 0.0 and box_from.distance_to(box_to) > 5.0:
 		var br := Rect2(box_from, Vector2.ZERO).expand(box_to)
 		cv.draw_rect(br, Color(0.35, 1.0, 0.55, 0.12))
@@ -2130,10 +2205,13 @@ func _draw_hud3d(font: Font) -> void:
 		var x := 4.0 if k == 0 else 636.0 - w
 		cv.draw_rect(Rect2(x, gy - 8, w, 10), Color(0.02, 0.03, 0.05, 0.8))
 		cv.draw_string(font, Vector2(x + 3, gy), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 6, teal if k == 0 else red)
-	var help := "drag: pick squad · right-click: move / attack · T: %s · Q/E: turn · wheel: zoom" % formation
-	var hw := font.get_string_size(help, HORIZONTAL_ALIGNMENT_LEFT, -1, 6).x
-	cv.draw_rect(Rect2(320 - hw * 0.5 - 3, BATTLE.position.y + 1, hw + 6, 9), Color(0.02, 0.03, 0.05, 0.6))
-	cv.draw_string(font, Vector2(320 - hw * 0.5, BATTLE.position.y + 8), help, HORIZONTAL_ALIGNMENT_LEFT, -1, 6, Color(UI.PALE, 0.8))
+	# the controls line shows for the first seconds (and after T), then fades so it never sits on the plates
+	var ha := 1.0 - smoothstep(6.0, 7.0, rt - help_t)
+	if ha > 0.01:
+		var help := "drag: pick squad · right-click: move / attack · T: %s · Q/E: turn · C: frame squad · wheel: zoom" % formation
+		var hw := font.get_string_size(help, HORIZONTAL_ALIGNMENT_LEFT, -1, 6).x
+		cv.draw_rect(Rect2(320 - hw * 0.5 - 3, BATTLE.end.y - 22, hw + 6, 9), Color(0.02, 0.03, 0.05, 0.75 * ha))
+		cv.draw_string(font, Vector2(320 - hw * 0.5, BATTLE.end.y - 15), help, HORIZONTAL_ALIGNMENT_LEFT, -1, 6, Color(UI.PALE, 0.9 * ha))
 	if paused:
 		var pt := "❚❚ PAUSED — give orders"
 		var pw := font.get_string_size(pt, HORIZONTAL_ALIGNMENT_LEFT, -1, 9).x + 12
@@ -2685,14 +2763,14 @@ func _demo_hd2d() -> void:
 			_formation_move(_squad(), 0, lay[0]["console"]["BAY"])
 			_build_keys()
 		4:
-			v3.look(v3.w3(0, Vector2(13, 4)), 2.3)
+			frame_rooms([[0, "BAY"], [0, "SHIELDS"]])
 		5:
 			v3.look((v3.w3(0, Vector2(14, 4)) + v3.w3(1, Vector2(2, 4))) * 0.5, 1.6)
 			var tgt: Vector2i = lay[1]["console"]["WEAPONS"]
 			_formation_move(_squad(), 1, tgt)
 			_say("Right-click their WEAPONS room: the squad crosses the boarding tube.")
 		6:
-			v3.look(v3.w3(1, Vector2(lay[1]["console"]["WEAPONS"])), 2.6)
+			frame_rooms([[1, "WEAPONS"]])
 		7:
 			var foe := -1
 			for i in crew.size():
@@ -2714,6 +2792,7 @@ func _demo_hd2d() -> void:
 		11:
 			v3.look(v3.w3(0, Vector2(8, 4)), 1.0)
 			v3.pan_to = Vector3.ZERO
+			v3.yaw_i = 0
 		12:
 			_say("Both ships, same scale, locked together by the tube.")
 	hd_step += 1

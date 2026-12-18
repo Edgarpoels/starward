@@ -153,7 +153,7 @@ func step(m: Dictionary, delta: float, pos: Vector3, cam: Camera3D) -> void:
 	row = PC.dir_row(face3, cam.global_transform.basis)
 	var hp: float = m["hp"]
 	var down := hp <= 0.0 or float(m.get("down", 0.0)) > 0.0
-	var walking := not (m.get("path", []) as Array).is_empty() or String(m.get("act", "")) == "close_in"
+	var walking := not (m.get("path", []) as Array).is_empty() or String(m.get("act", "")) == "close_in" or float(m.get("fly", 0.0)) > 0.0
 	var act := String(m.get("act", ""))
 	var hide_gear := true
 	# damage from anything the view doesn't show landing (fire, vacuum, arcs): flinch now and then
