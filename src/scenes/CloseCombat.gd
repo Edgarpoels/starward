@@ -196,6 +196,7 @@ func _ready() -> void:
 		_say("LAST STAND: our reactor is down. Hold the ship: put them down or drive them out.")
 	_say("Locked together, %d m apart: neither ship can flee. Click one of their rooms to aim." % int(enc.me["p"].distance_to(enc.them["p"])))
 	_say("Click a crew member (or press 1–5), then a room. Mouse wheel or Z zooms in. Space pauses.")
+	_say("Orders: H to the medbay · A all repel boarders · B board · X recall · G stance.")
 	if "--iso" in OS.get_cmdline_user_args():
 		iso = true
 	if not "--2d" in OS.get_cmdline_user_args():
@@ -628,6 +629,14 @@ func _input(event: InputEvent) -> void:
 			_flash()
 		elif event.keycode == KEY_D:
 			_seal()
+		elif event.keycode == KEY_H and done == "":
+			_order_medbay()
+		elif event.keycode == KEY_A and done == "":
+			_order_repel()
+		elif event.keycode == KEY_B and done == "":
+			_board()
+		elif event.keycode == KEY_X and done == "":
+			_recall()
 		elif event.keycode == KEY_Z:
 			if zoom_to > 1.01:
 				set_zoom(1.0, VIEW.get_center())
@@ -744,6 +753,38 @@ func _board() -> void:
 		return
 	_say("Boarding party (%d) crossing to their %s!" % [sent.size(), tgt])
 	_build_keys()
+
+## Orders (the crew still decide how): H heals, A repels boarders.
+func _order_medbay() -> void:
+	var sent := 0
+	for i in _my_crew():
+		var m: Dictionary = crew[i]
+		if m["hp"] <= 0.0 or int(m["ship"]) != 0:
+			continue
+		if (sel >= 0 and i == sel) or (sel < 0 and float(m["hp"]) < 50.0):
+			_move(i, 0, "MEDBAY")
+			sent += 1
+	_say("%d to the medbay: it heals 6 health a second while it has power." % sent if sent > 0 else "Nobody hurt enough to send to the medbay (select someone to send them anyway).")
+
+func _order_repel() -> void:
+	var count := {}
+	for m in crew:
+		if m["team"] == 1 and m["hp"] > 0.0 and int(m["ship"]) == 0:
+			count[m["room"]] = int(count.get(m["room"], 0)) + 1
+	if count.is_empty():
+		_say("No boarders on our ship.")
+		return
+	var worst := ""
+	for rn in count:
+		if worst == "" or int(count[rn]) > int(count[worst]):
+			worst = rn
+	var sent := 0
+	for i in _my_crew():
+		var m: Dictionary = crew[i]
+		if m["hp"] > 0.0 and int(m["ship"]) == 0 and m["room"] != worst and float(m["hp"]) >= 30.0:
+			_move(i, 0, worst)
+			sent += 1
+	_say("All hands to %s: %d going to repel %d boarder%s." % [worst, sent, int(count[worst]), "" if int(count[worst]) == 1 else "s"])
 
 func _recall() -> void:
 	for i in _my_crew():
@@ -2183,6 +2224,8 @@ func smoke_test() -> void:
 	_vent()
 	_toggle_pause()
 	_toggle_pause()
+	_order_medbay()
+	_order_repel()
 	for k in 60:
 		_process(0.1)
 	# every deck plan must let crew reach every room
