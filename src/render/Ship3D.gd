@@ -18,6 +18,7 @@ static var _fit := {}
 var L: Dictionary
 var key := "S"
 var emergency := false     # dead in space: red emergency lighting
+var tone := {}             # room -> lamp colour (the close-combat view sets warm and cool rooms)
 var race := ""             # enemy race: use art/3d/ships/hull_<race>.obj (built from the owner's paintings) when there is one
 var flip := false
 var doors := {}            # "ax,ay|bx,by" -> [panel_a, panel_b, axis]
@@ -241,7 +242,7 @@ func show_room(rn: String, hp: int, hp_max: int, fire: float, breach: bool, vent
 	if fx.is_empty():
 		return
 	var lt: OmniLight3D = room_lights[rn]
-	var base: Color = {"REACTOR": Color(0.6, 1.0, 0.8), "ENGINES": Color(1.0, 0.8, 0.6), "SHIELDS": Color(0.7, 0.85, 1.0)}.get(rn, Color(1.0, 0.96, 0.9))
+	var base: Color = tone.get(rn, {"REACTOR": Color(0.6, 1.0, 0.8), "ENGINES": Color(1.0, 0.8, 0.6), "SHIELDS": Color(0.7, 0.85, 1.0)}.get(rn, Color(1.0, 0.96, 0.9)))
 	var col := base.lerp(Color(1.0, 0.45, 0.55), clampf((85.0 - o2) / 85.0, 0.0, 1.0))
 	var e := (1.4 if lit else 0.45) * (0.5 if painted.has(rn) else 1.0)
 	if hp <= 0:
