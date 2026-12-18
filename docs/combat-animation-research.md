@@ -440,3 +440,25 @@ Free mocap
 - MoCap Online free sword pack: https://mocaponline.itch.io/free-3d-sword-animation-pack
 - HDM05: https://resources.mpi-inf.mpg.de/HDM05
 - OpenGameArt Dojo Jim: https://opengameart.org/content/dojo-jim
+
+## 8. Applied in the game, night of 17–18 Dec (second half)
+
+What was built from this reference, and which game it follows. The game comparisons come from
+general knowledge of those games, not from sources checked tonight, so treat them as [E].
+
+| Feature | Follows | What it does in Starward | Where |
+|---|---|---|---|
+| Hit reactions by zone | Sifu, Batman Arkham | jab, cross, hook, elbow, roundhouse: the head snaps back; knee, teep, body blows: the body folds; sweep: the legs go; power-3 finisher: knockdown | `FightAnim.react_for`, clips `hit_head`, `hit_body`, `hit_fold` |
+| Range and pressing | Arkham freeflow | punches start from about 95 px (kicks 105, clinch 74) and the attacker shuffles after a knocked-back foe so every blow in a combo lands | `AnimTest` press, `CloseCombat` close-in |
+| Finisher cam | Assassin's Creed kill cams, Sifu slow motion | a knockdown pushes the camera in for 1.5 s with slow motion; timed in unslowed game time; K turns it off (saved) | `CombatView3D._killcam` |
+| Parry | Black Flag counters | guard stance: light blows hit the forearms, a spark and a clang | clip `parry` |
+| Swing smears | 2D fighting games | fading fans for blades, streaks for fists and feet; tier colour from tier 4 | `RigSprite3D._smear` |
+| Visible bolts | X4 readability | each shot flies from the gun to the target at 40 m/s in the weapon's tier colour; the sprite's gun-or-blow matches the sim | `CombatView3D._bolt` |
+| Kneeling fire | cover shooters | gunners in guard stance kneel to shoot | clips `*_kneel` |
+| Surrender | Black Flag boarding | when morale breaks, terms are offered or the ship is taken, their crew kneel with hands up | clip `surrender` |
+| Tilt-shift and vignette | Octopath Traveler (HD-2D) | a sharp band across the middle of each ship view, softer edges, light vignette; bloom was already on | `tiltshift.gdshader` |
+| Tier look and sound | Buck Rogers upgrade ladder | revolver → coil gun → laser → maser → energy pistols; steel knife → vibro → mono-edge → hot edge → plasma sheath → ion arcs → fusion core → gravity blade; one synthesised sound per tier | `CutoutRig._weapon`, `tools/audio/make_weapons.py` |
+
+Checked tonight by recording and looking at frames (videos in `docs/`). Not checked: how any of it feels
+on the owner's PC or a phone, the sound levels by ear, and the frame rate with the tilt-shift on phones.
+
