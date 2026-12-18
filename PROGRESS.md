@@ -138,6 +138,11 @@ Branch `claude/continue-build`. Plan and details: `docs/boarding-animation-plan.
       K turns it off (saved), for players who get motion sick
 - [x] Swing smears on the in-game fighters; fighters in guard stance visibly block (parry spark)
 - [x] Human rigs for all 15 uniforms; footfall sounds on the starport deck
+- [x] Readable gunfights: bolts in tier colours; gunners in guard stance kneel; a beaten crew surrenders
+      (kneel, hands up); weapons look and sound their tier; HD-2D tilt-shift (`--notilt`); crews never
+      move in lockstep; starport officers breathe
+- Checked: 138 tests, smoke run, five Battle Practice fights (all won), and a full career run to the
+  breakthrough ending on day 155 with no script or engine errors (it lost the flagship once first)
 - 138 tests pass. Videos: `docs/anim-test2-*.mp4`, `docs/finisher-cam.mp4`, `docs/overnight-highlights.mp4`
 
 ## Next
