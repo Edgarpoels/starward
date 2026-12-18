@@ -390,15 +390,21 @@ func _stat(font: Font, r: Rect2, head: String, big: String, small: String) -> vo
 	draw_string(font, r.position + Vector2(5, 30), small, HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 8, 6, UI.PALE)
 
 func _draw_empty_hold(font: Font) -> void:
-	# an empty hold: bare racks and a tip
+	# an empty hold: bare racks, each with a ghost of what a nearby world offers
+	var hints := [["moon", "water_ice"], ["mars", "iron_oxide"], ["moon", "ilmenite"], ["ceres", "nickel_iron"], ["europa", "water_ice"]]
 	for i in 5:
 		var x := 60.0 + i * 110.0
 		draw_rect(Rect2(x, 150, 80, 50), Color(GLOW, 0.05))
+		var id: String = hints[i][1]
+		MA.draw_ore(self, Rect2(x + 16, 154, 48, 40), id, Color(String(_md(id).get("colour", "#888888"))), t)
+		draw_rect(Rect2(x, 150, 80, 50), Color(SCREEN, 0.6))
 		draw_rect(Rect2(x, 150, 80, 50), Color(GLOW, 0.2), false, 1.0)
 		draw_line(Vector2(x, 200), Vector2(x + 80, 200), BRASS_D, 2.0)
+		draw_string(font, Vector2(x, 211), _body_name(hints[i][0]).replace("The ", ""), HORIZONTAL_ALIGNMENT_CENTER, 80, 7, UI.PALE)
+		draw_string(font, Vector2(x, 220), String(_md(id).get("name", id)).to_lower(), HORIZONTAL_ALIGNMENT_CENTER, 80, 6, Color(UI.PALE, 0.6))
 	draw_string(font, Vector2(8, 120), "THE HOLD IS EMPTY", HORIZONTAL_ALIGNMENT_CENTER, 624, 12, UI.GOLD)
-	draw_string(font, Vector2(8, 230), "Land on the Moon, Mars, Ceres or Europa and use the rover to mine.", HORIZONTAL_ALIGNMENT_CENTER, 624, 9, UI.CREAM)
-	draw_string(font, Vector2(8, 246), "Every sample you bring back gets a card here: its element, where you found it and what it is for.", HORIZONTAL_ALIGNMENT_CENTER, 624, 7, UI.PALE)
+	draw_string(font, Vector2(8, 248), "Land on the Moon, Mars, Ceres or Europa and use the rover to mine.", HORIZONTAL_ALIGNMENT_CENTER, 624, 9, UI.CREAM)
+	draw_string(font, Vector2(8, 264), "Every sample you bring back gets a card here: its element, where you found it and what it is for.", HORIZONTAL_ALIGNMENT_CENTER, 624, 7, UI.PALE)
 
 # --- REFINERY: hopper → furnace → ingots ------------------------------------------------------------
 
