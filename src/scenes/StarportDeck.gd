@@ -230,11 +230,17 @@ func _draw_body(b: Dictionary, x: float, dir: int, walk: float) -> void:
 	var w := h * tex.get_width() / float(tex.get_height())
 	var bob := 0.0
 	var lean := 0.0
+	var breathe := 1.0
 	if walk >= 0.0:
 		bob = absf(sin(walk * TAU)) * 2.5
 		lean = sin(walk * TAU) * 0.035
+	else:
+		# standing: slow breathing and a gentle weight shift, each person on their own phase
+		var ph := float(String(b.get("name", "")).hash() % 997) * 0.01
+		breathe = 1.0 + 0.007 * sin(t * 1.6 + ph)
+		lean = 0.006 * sin(t * 0.45 + ph * 1.7) + 0.003 * sin(t * 1.1 + ph)
 	var base := Vector2(x, FLOOR_Y)
-	draw_set_transform(base, lean, Vector2(1.0, 1.0 - bob * 0.004))
+	draw_set_transform(base, lean, Vector2(1.0, (1.0 - bob * 0.004) * breathe))
 	draw_texture_rect(tex, Rect2(-w * 0.5, -h - bob, w, h), false)
 	draw_set_transform(Vector2.ZERO)
 	draw_circle(base + Vector2(0, 1), w * 0.28, Color(0, 0, 0, 0.18))
