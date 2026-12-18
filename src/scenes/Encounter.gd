@@ -908,7 +908,9 @@ func _process(delta: float) -> void:
 	if "--closedemo" in OS.get_cmdline_user_args() and cc == null and t > 0.5 and outcome == "":
 		_go_hostile()
 		_start_close()
-	if "--fightdemo" in OS.get_cmdline_user_args():
+	if " ".join(OS.get_cmdline_user_args()).contains("--handlingdemo="):
+		_handling_demo()
+	elif "--fightdemo" in OS.get_cmdline_user_args():
 		_demo()
 	elif autopilot:
 		_auto(delta)
@@ -1725,6 +1727,22 @@ var demo_dir := Vector2.ZERO
 var demo_talk_t := 0.0
 var end_t := 0.0
 var cc_t := 0.0
+## The same manoeuvre for every fit, so the difference is felt: burn east, turn round and burn west,
+## then burn north. Same seconds each time; how far and how fast you get is a = F ÷ m.
+func _handling_demo() -> void:
+	hostile = false
+	demo_dir = Vector2.ZERO
+	if t < 3.0:
+		demo_dir = Vector2(1, 0)
+	elif t < 6.0:
+		demo_dir = Vector2(-1, 0)
+	elif t < 8.5:
+		demo_dir = Vector2(0, -1)
+	if t > 9.5:
+		var h: Dictionary = GameState.ship.combat_handling()
+		print("HANDLING mass %.0f t push %.0f m/s² turn %.0f °/s speed now %.0f m/s" % [h["mass_t"], h["acc"], h["turn"], Vector2(me["v"]).length()])
+		get_tree().quit()
+
 func _demo() -> void:
 	var r: float = _rel(me["p"], them["p"]).length()
 	demo_dir = Vector2.ZERO

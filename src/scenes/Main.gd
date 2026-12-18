@@ -187,6 +187,18 @@ func _ready() -> void:
 			get_tree().create_timer(2.6).timeout.connect(func():
 				for i in 6:
 					current._system_hit(100.0))
+	for a in OS.get_cmdline_user_args():                  # one fixed manoeuvre, stock or upgraded (a = F ÷ m)
+		if a.begins_with("--handlingdemo="):
+			GameState.new_game()
+			var hs = GameState.ship
+			hs.credits = 1e7
+			match a.substr(15):
+				"thrusters4": hs.install("thruster_4")
+				"armour5": hs.install("armour_5")
+				"both": hs.install("thruster_4"); hs.install("armour_5")
+			hs.credits = 3000.0
+			GameState.ctx = {"contact": "drone", "practice": true, "planet": false}
+			GameState.goto("Encounter")
 	for a in OS.get_cmdline_user_args():                  # time a practice fight flown by the test pilot
 		if a.begins_with("--practicetime="):
 			_goto("Title")
