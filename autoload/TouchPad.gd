@@ -34,7 +34,7 @@ func _ready() -> void:
 	_key(root, "ESC", KEY_ESCAPE, Vector2(rx, cy + 14.0 - PAD * 1.3))
 	# a thin row of extra keys along the right edge
 	var y := 70.0
-	for k in [["V", KEY_V], ["M", KEY_M], ["G", KEY_G], ["F", KEY_F], ["D", KEY_D], ["Z", KEY_Z]]:
+	for k in [["V", KEY_V], ["M", KEY_M], ["G", KEY_G], ["F", KEY_F], ["D", KEY_D], ["Z", KEY_Z], ["⇧", KEY_SHIFT]]:
 		_key(root, k[0], k[1], Vector2(vw - 14.0, y), 0.6)
 		y += 22.0
 	toggle = _key(self, "PAD", KEY_NONE, Vector2(vw - 14.0, 44.0), 0.6)

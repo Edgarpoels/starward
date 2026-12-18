@@ -169,6 +169,11 @@ func combat_handling(eng: float = 1.0) -> Dictionary:
 	var turn := maxf(MIN_TURN, combat_torque() / (m * size * size)) + 6.0 * (skill("Navigation") - 1)
 	var top := (COMBAT_TOP + combat_top_bonus()) * (1.0 + (eng - 1.0) * 0.5)
 	return {"mass_t": m, "acc": acc, "turn": turn, "top": top, "force_kn": combat_force_kn()}
+## gravity drive: a charge store that cancels part of the ship's inertia while it runs
+func grav_store_mj() -> float: return _mod_sum("grav_mj")
+func grav_drain_mw() -> float: return _mod_sum("grav_mw")
+func grav_recharge_mw() -> float: return _mod_sum("grav_recharge_mw")
+func grav_cut() -> float: return clampf(_mod_sum("grav_cut"), 0.0, 0.8)
 func laser_full_bonus_m() -> float: return _mod_sum("laser_full_m")
 func laser_cd_x() -> float: return 1.0 - _mod_sum("laser_cd_cut")
 ## buy the other ship: fittings, crew and cargo move across, the hull is new
@@ -227,7 +232,7 @@ func damage_mj(mj: float) -> void:
 
 func fitted_class(group: String) -> int:
 	# class 1 is the standard kit every ship starts with (no parachute at all: class 0)
-	var c := 0 if group in ["chute", "deflector", "laser", "missile", "lens", "capacitor", "rv_float", "rv_mortar", "rv_net", "rv_laser", "rv_sonic"] else 1
+	var c := 0 if group in ["gravdrive", "chute", "deflector", "laser", "missile", "lens", "capacitor", "rv_float", "rv_mortar", "rv_net", "rv_laser", "rv_sonic"] else 1
 	for id in modules:
 		if module_table[id].get("group", "") == group:
 			c = maxi(c, int(module_table[id]["class"]))

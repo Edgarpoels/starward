@@ -15,7 +15,7 @@ const UI = preload("res://src/scenes/ui_kit.gd")
 const Models = preload("res://src/render/HangarModels.gd")
 
 const BAYS := {
-	"ship": {"tab": "SHIP", "groups": ["thruster", "laser", "lens", "capacitor", "missile", "deflector", "armour", "tank", "cargo"],
+	"ship": {"tab": "SHIP", "groups": ["thruster", "gravdrive", "laser", "lens", "capacitor", "missile", "deflector", "armour", "tank", "cargo"],
 		"target": Vector3(0, 7.0, 0), "dist": 64.0, "pitch": 0.36, "zoom": [30.0, 110.0]},
 	"lander": {"tab": "LANDER", "groups": ["engine", "shield", "chute", "radar", "tank"],
 		"target": Vector3(0, 12.0, 0), "dist": 48.0, "pitch": -0.18, "zoom": [26.0, 90.0]},
@@ -23,7 +23,7 @@ const BAYS := {
 		"target": Vector3(0, 1.1, 0), "dist": 8.5, "pitch": 0.32, "zoom": [4.5, 16.0]},
 }
 const NAMES := {
-	"thruster": "Combat thrusters", "laser": "Laser", "lens": "Laser focusing mirror", "capacitor": "Laser capacitor bank",
+	"thruster": "Combat thrusters", "gravdrive": "Gravity drive", "laser": "Laser", "lens": "Laser focusing mirror", "capacitor": "Laser capacitor bank",
 	"missile": "Missile rack", "deflector": "Deflector shields", "armour": "Hull armour", "tank": "Fuel tank",
 	"cargo": "Cargo hold", "engine": "Landing engine", "shield": "Heat shield", "chute": "Parachute", "radar": "Landing radar",
 	"wheels": "Wheels", "rv_motor": "Motor", "rv_susp": "Suspension", "rv_jets": "Jump jets", "drill": "Drill",
@@ -356,8 +356,6 @@ func _fill_detail() -> void:
 		return
 	var m: Dictionary = s.module_table[preview]
 	detail.add_child(_wrap(String(m.get("text", "")), UI.CREAM))
-	if String(m.get("why", "")) != "":
-		detail.add_child(_wrap(String(m["why"]), UI.PALE, 8))
 	var cost: float = float(m["price"]) - s.trade_in(preview)
 	var lock := _lock_reason(preview)
 	var fit_text := "Fit it: %s" % TelemetryExplain.mu(cost)
@@ -429,9 +427,11 @@ func _ship_rows(s) -> Array:
 		["Turn rate", h["turn"], "°/s", 0, true],
 		["Full turn", 360.0 / maxf(1.0, h["turn"]), "s", 2, false],
 		["Top speed", h["top"], "m/s", 0, true],
+		["Boost push", h["acc"] / (1.0 - s.grav_cut()), "m/s²", 0, true],
+		["Boost time", s.grav_store_mj() / maxf(0.1, s.grav_drain_mw()), "s", 1, true],
 		["Armour", s.armour() * 100.0, "%", 0, true],
 		["Shields", s.shield_mj(), "MJ", 0, true],
-		["Recharge", s.shield_mw(), "MW", 0, true],
+		["Shield recharge", s.shield_mw(), "MW", 0, true],
 		["Laser", s.laser_mw(), "MW", 0, true],
 		["Missile", s.missile_mj(), "MJ", 0, true],
 		["Fuel tank", s.fuel_cap_t(), "t", 0, true],

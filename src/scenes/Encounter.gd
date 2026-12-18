@@ -778,15 +778,55 @@ func _leave() -> void:
 
 # --- simulation ------------------------------------------------------------
 
+# --- gravity drive (hold Shift): cancels part of the ship's inertia while its charge lasts ---
+var grav_mj := -1.0          # stored charge, MJ (starts full)
+var grav_on := false
+var grav_said := false
+var grav_lock := false      # after running dry: let go of Shift before it starts again
+
+## how much more push and turn the drive gives right now: 1 ÷ (1 − cut), or 1 when off
+func _grav_x() -> float:
+	return 1.0 / (1.0 - GameState.ship.grav_cut()) if grav_on else 1.0
+
+func _grav_step(delta: float) -> void:
+	var s = GameState.ship
+	var cap: float = s.grav_store_mj()
+	if cap <= 0.0:
+		grav_on = false
+		if " ".join(OS.get_cmdline_user_args()).contains("--handlingdemo=") and t >= 3.5 and t - delta < 3.5:
+			print("AT 3.5 s: speed %.0f m/s, no drive" % Vector2(me["v"]).length())
+		return
+	if grav_mj < 0.0:
+		grav_mj = cap
+	var held: bool = Input.is_key_pressed(KEY_SHIFT) or ("--handlingdemo=grav3" in OS.get_cmdline_user_args() and t > 0.5 and t < 3.5)
+	if " ".join(OS.get_cmdline_user_args()).contains("--handlingdemo=") and t >= 3.5 and t - delta < 3.5:
+		print("AT 3.5 s: speed %.0f m/s, drive charge %.0f MJ" % [Vector2(me["v"]).length(), grav_mj])
+	var want: bool = outcome == "" and my_dead_t <= 0.0 and _sys_ok("engines") and held
+	if not want:
+		grav_lock = false
+	if want and grav_mj > 0.0 and not grav_lock:
+		if not grav_said:
+			grav_said = true
+			_say("Gravity drive: %d%% of our inertia cancelled, so %.1f× push and turn. %d MJ ÷ %d MW = %.1f s of boost." % [int(s.grav_cut() * 100.0), 1.0 / (1.0 - s.grav_cut()), int(cap), int(s.grav_drain_mw()), cap / maxf(0.1, s.grav_drain_mw())])
+		grav_on = true
+		grav_mj = maxf(0.0, grav_mj - s.grav_drain_mw() * delta)
+		if grav_mj <= 0.0:
+			grav_on = false
+			grav_lock = true
+			_say("Gravity drive empty: recharging at %.1f MW." % s.grav_recharge_mw())
+	else:
+		grav_on = false
+		grav_mj = minf(cap, grav_mj + s.grav_recharge_mw() * delta)
+
 func _my_acc() -> float:
 	# tactical thrusters: the landing engine's push spread over the whole ship
 	# a = F ÷ m: the thrusters' force over everything on board (hull, armour, fuel, cargo)
-	return float(GameState.ship.combat_handling(float(POWER[power]["eng"]))["acc"]) * (1.0 if _sys_ok("engines") else 0.5)
+	return float(GameState.ship.combat_handling(float(POWER[power]["eng"]))["acc"]) * (1.0 if _sys_ok("engines") else 0.5) * _grav_x()
 
 func _my_turn() -> float:
 	# a heavier ship has more moment of inertia, so the same thrusters spin it slower
 	# a skilled Navigator times the thruster pulses better: 6°/s per level above 1
-	return float(GameState.ship.combat_handling()["turn"])
+	return float(GameState.ship.combat_handling()["turn"]) * _grav_x()
 
 func _my_full_m() -> float:
 	# a skilled Science officer keeps the beam on one spot: 12 m more full-power range per level above 1
@@ -966,11 +1006,13 @@ func _process(delta: float) -> void:
 		elif warp_t > 0.0:
 			warp_t = 0.0
 			_say("Warp cancelled.")
+	_grav_step(delta)
 	thrusting = thrust_k > 0.0
 	# the world in the middle pulls on everything; above top speed only after a slingshot
 	me["v"] += _gravity(me["p"]) * delta
 	var sp: float = me["v"].length()
 	var top: float = (TOP_SPEED + float(GameState.ship.combat_top_bonus())) * (1.0 + (float(POWER[power]["eng"]) - 1.0) * 0.5)
+	top *= 1.0 + 0.5 * (_grav_x() - 1.0)                      # the gravity drive lets her outrun her usual limit too
 	top += 170.0 * clampf((_rel(me["p"], them["p"]).length() - 700.0) / 600.0, 0.0, 1.0)      # the run-in: main engines until the ships are close
 	if sp > top:
 		me["v"] = (me["v"] as Vector2).limit_length(maxf(top, sp - (60.0 if thrusting else 20.0) * delta))
@@ -1536,6 +1578,8 @@ func _readout(r: float) -> String:
 	lines.append("YOUR SHIP  %.0f t   push %.0f m/s²" % [s.total_mass_t(), _my_acc()])
 	lines.append("Engine %d%%   " % int(thrust_k * 100.0) + ("warp %d%%" % int(warp_t / WARP_S * 100.0) if warp_t > 0.0 else ""))
 	lines.append("Turn %d°/s   speed %d m/s" % [int(_my_turn()), int(me["v"].length())])
+	if s.grav_store_mj() > 0.0:
+		lines.append("Gravity drive %d / %d MJ  (hold Shift)%s" % [int(maxf(0.0, grav_mj)), int(s.grav_store_mj()), ("  ON ×%.1f" % _grav_x()) if grav_on else ""])
 	lines.append("Hull %d%%   armour −%d%%" % [int(s.hull), int(s.armour() * 100.0)])
 	lines.append("Crew: Nav L%d +%d°/s  Sci L%d +%d m  Eng L%d" % [s.skill("Navigation"), 6 * (s.skill("Navigation") - 1), s.skill("Science"), 12 * (s.skill("Science") - 1), s.skill("Engineering")])
 	for k in sys_out:
@@ -1658,6 +1702,10 @@ func _draw() -> void:
 			var fl := my_px * (0.25 + 0.5 * thrust_k) * (0.85 + 0.15 * sin(t * 40.0))
 			draw_texture_rect(glow_tex, Rect2(mp + back * (my_px * 0.45 + fl * 0.5) - Vector2(fl, fl) * 0.5, Vector2(fl, fl)), false, Color(0.6, 0.8, 1.0))
 		_draw_ship(ship_tex, mp, float(me["head"]), Color.WHITE, me["up"], my_px)
+		if grav_on:                       # the gravity drive: a violet shimmer round the hull
+			for k in 3:
+				var rr: float = my_px * (0.62 + 0.1 * k + 0.05 * sin(Time.get_ticks_msec() * 0.012 + k))
+				draw_arc(mp, rr, 0.0, TAU, 40, Color(0.72, 0.5, 1.0, 0.55 - 0.15 * k), 1.5)
 		if warp_t > 0.0:
 			draw_arc(mp, my_px * (1.2 - warp_t / WARP_S * 0.6), 0, TAU, 40, Color(0.7, 0.9, 1.0, 0.8), 2.0, true)
 	# boarding pods crossing; a grapple run shows a countdown ring and their hooks

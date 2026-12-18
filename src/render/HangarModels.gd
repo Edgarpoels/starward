@@ -27,6 +27,7 @@ const BLUE := Color(0.45, 0.75, 1.0)
 const RED := Color(0.85, 0.25, 0.2)
 const ORANGE := Color(0.95, 0.5, 0.15)
 const TAN := Color(0.62, 0.58, 0.48)
+const VIOLET := Color(0.72, 0.5, 1.0)
 
 static var _mats := {}
 
@@ -152,6 +153,7 @@ func build_ship(root: Node3D, modules: Array, table: Dictionary, hull_id: String
 	_cargo(ship, int(c.get("cargo", 1)))
 	_armour(ship, int(c.get("armour", 1)))
 	_thrusters(ship, int(c.get("thruster", 1)))
+	_gravdrive(ship, int(c.get("gravdrive", 0)))
 	_deflector(ship, int(c.get("deflector", 0)))
 	_laser(ship, int(c.get("laser", 0)), int(c.get("lens", 0)), int(c.get("capacitor", 0)), hull_id == "vanguard")
 	_missiles(ship, int(c.get("missile", 0)))
@@ -249,6 +251,21 @@ func _thrusters(p: Node3D, cls: int) -> void:
 			var d: Vector3 = dirs[k % 4]
 			var nz := cyl(p, at + d * (s * 0.5 + 0.25), 0.12 + 0.03 * cls, 0.22 + 0.04 * cls, 0.5, DARK)
 			point_y(nz, d)
+
+## gravity drive: a ring of violet coils round the dorsal dome; wider with more coils per class
+func _gravdrive(p: Node3D, cls: int) -> void:
+	_group = "gravdrive"
+	if cls < 1:
+		return
+	var r := 5.0 + 1.6 * cls
+	var tm := TorusMesh.new()
+	tm.inner_radius = r - 0.35
+	tm.outer_radius = r + 0.35
+	_add(p, tm, HULL_C + Vector3(-2.0, TOP + 0.35, 0), mat(VIOLET, 0.3, 0.4, 1.4))
+	var n := 4 + cls * 4
+	for k in n:
+		var a := TAU * k / n
+		box(p, HULL_C + Vector3(-2.0 + cos(a) * r, TOP + 0.45, sin(a) * r), Vector3(0.7, 0.9, 0.7), DARK, Vector3(0, -a, 0))
 
 ## deflector: glowing emitters round the rim and a faint bubble, stronger per class
 func _deflector(p: Node3D, cls: int) -> void:
