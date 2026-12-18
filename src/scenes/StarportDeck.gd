@@ -25,6 +25,8 @@ const DOORS := [
 ]
 
 var px := 200.0
+var hangar: Control = null       # the 3D hangar (src/scenes/Hangar.gd), opened from the yard
+var hangar_demo_done := false
 var face := 1.0
 var cam := 0.0
 var walk_t := 0.0
@@ -101,6 +103,16 @@ func _process(delta: float) -> void:
 			GameState.ship.credits = 90000.0
 			GameState.story.add_clue("toll_way")
 		_open("yard")
+	if not hangar_demo_done:
+		for a in OS.get_cmdline_user_args():
+			if a.begins_with("--hangardemo"):          # --hangardemo=ship|lander|rover  (add --hangarpreview=<module id>)
+				hangar_demo_done = true
+				GameState.ship.credits = 90000.0
+				for id in ["thruster_2", "laser_2", "missile_1", "deflector_1", "fuel_tank", "chute_1", "wheels_2", "drill_2"]:
+					GameState.ship.install(id)
+				_open("yard")
+				_open_hangar(a.get_slice("=", 1) if "=" in a else "ship")
+				return
 	if "--crewdemo" in OS.get_cmdline_user_args() and open_door == "":   # Personnel and the Outfitter (weapon tiers)
 		GameState.ship.credits = 90000.0
 		for cl in ["toll_way", "flare_speed", "forebears", "spectrum"]:
@@ -329,6 +341,22 @@ func _open(id: String) -> void:
 
 func _refresh() -> void:
 	_open(open_door)
+
+## the 3D hangar sits over the deck; the deck stops walking and listening until you leave it
+func _open_hangar(b: String) -> void:
+	if hangar != null:
+		return
+	hangar = preload("res://src/scenes/Hangar.gd").new()
+	hangar.bay = b if b in ["ship", "lander", "rover"] else "ship"
+	panel.visible = false
+	set_process(false)
+	set_process_unhandled_input(false)
+	hangar.closed.connect(func():
+		hangar = null
+		set_process(true)
+		set_process_unhandled_input(true)
+		_open("yard"))
+	add_child(hangar)
 
 func _title(text: String) -> void:
 	panel_box.add_child(UI.label(text, UI.GOLD, 13))
@@ -576,6 +604,10 @@ const YARD_GROUPS := [
 func _yard() -> void:
 	var s = GameState.ship
 	_title("Ship & TV Yard — upgrades")
+	panel_box.add_child(UI.row([
+		UI.button("Into the hangar: your ship in 3D", func(): _open_hangar("ship"), 190),
+		UI.button("Lander bay", func(): _open_hangar("lander"), 90),
+		UI.button("Rover bay", func(): _open_hangar("rover"), 90)]))
 	_text("Dry mass %.1f t  ·  Fuel %d t  ·  Cargo %d t  ·  Landing thrust %d kN  ·  Heat shield %d kW/m²  ·  Radar %d m" % [s.dry_mass_t(), int(s.fuel_cap_t()), int(s.cargo_cap_t()), int(s.retro_thrust_kn()), int(s.heat_limit_kw()), int(s.radar_m())])
 	_text("Every part has a class. Better classes cost more and most weigh more: a heavier ship needs more fuel and a stronger engine. Your old part is traded in for half its price.", UI.PALE)
 	var pv := Control.new()                     # the ship as it looks now, parts and all

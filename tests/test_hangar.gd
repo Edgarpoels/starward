@@ -1,0 +1,73 @@
+extends SceneTree
+## Hangar checks (separate from run_tests.gd so the two sessions do not edit one file):
+##   godot --headless --path . --script tests/test_hangar.gd
+## Every upgrade must show on the 3D model, and the hangar's numbers must move the right way.
+
+const ShipScript = preload("res://src/sim/ShipState.gd")
+const Models = preload("res://src/render/HangarModels.gd")
+const Hangar = preload("res://src/scenes/Hangar.gd")
+
+var passes := 0
+var fails := 0
+
+func _init() -> void:
+	_parts_show()
+	_handling_moves()
+	print("RESULT passes=%d fails=%d" % [passes, fails])
+	quit(1 if fails > 0 else 0)
+
+func check(label: String, ok: bool, detail: String = "") -> void:
+	if ok:
+		passes += 1
+	else:
+		fails += 1
+		print("FAIL ", label, "  ", detail)
+
+func _count(group: String, mods: Array, table: Dictionary, rover: bool) -> int:
+	var root := Node3D.new()
+	var m := Models.new()
+	if rover:
+		m.build_rover(root, mods, table)
+	else:
+		m.build_ship(root, mods, table)
+	var n: int = m.parts.get(group, []).size()
+	root.free()
+	return n
+
+## each module, fitted on its own, must add or change parts in its group
+func _parts_show() -> void:
+	var s = ShipScript.new()
+	var rover_groups := ["wheels", "rv_motor", "rv_susp", "rv_jets", "drill", "scanner", "rv_float", "rv_mortar", "rv_net", "rv_laser", "rv_sonic"]
+	var by_group := {}
+	for id in s.module_table:
+		var g := String(s.module_table[id].get("group", ""))
+		if g == "":
+			continue
+		if not by_group.has(g):
+			by_group[g] = []
+		by_group[g].append(s.module_table[id])
+	for g in by_group:
+		var rover: bool = g in rover_groups
+		var base := _count(g, [], s.module_table, rover)
+		for m in by_group[g]:
+			var n := _count(g, [m["id"]], s.module_table, rover)
+			check("hangar shows %s" % m["id"], n > 0 and (n != base or g in ["wheels", "rv_motor", "rv_susp", "rv_jets", "drill", "scanner", "engine", "shield", "radar", "thruster"]), "%d parts, %d standard" % [n, base])
+	# a few that must grow with class
+	check("more armour rings per class", _count("armour", ["armour_5"], s.module_table, false) > _count("armour", ["armour_2"], s.module_table, false))
+	check("more missile tubes per class", _count("missile", ["missile_5"], s.module_table, false) > _count("missile", ["missile_1"], s.module_table, false))
+	check("more thruster nozzles per class", _count("thruster", ["thruster_4"], s.module_table, false) > _count("thruster", [], s.module_table, false))
+	check("more landing nozzles per class", _count("engine", ["engine_4"], s.module_table, false) > _count("engine", [], s.module_table, false))
+
+## upgrades must change the numbers the hangar shows, in the right direction
+func _handling_moves() -> void:
+	var s = ShipScript.new()
+	var stock: Dictionary = Hangar.handling(s)
+	s.modules = ["thruster_4"]
+	var quick: Dictionary = Hangar.handling(s)
+	s.modules = ["armour_5"]
+	var heavy: Dictionary = Hangar.handling(s)
+	check("thrusters add push", quick["acc"] > stock["acc"], "%s → %s" % [stock["acc"], quick["acc"]])
+	check("thrusters turn quicker", quick["turn"] > stock["turn"])
+	check("thrusters raise top speed", quick["top"] > stock["top"])
+	check("armour adds mass", heavy["mass_t"] > stock["mass_t"] + 20.0)
+	check("armour turns slower", heavy["turn"] < stock["turn"], "%s → %s" % [stock["turn"], heavy["turn"]])

@@ -1,0 +1,433 @@
+extends RefCounted
+## 3D models for the spaceport hangar. Every fitted upgrade is built as its own part,
+## so the player sees the ship (and the rover) change the moment a part is fitted.
+## Parts are grouped by module group: build_ship() and build_rover() return
+## {group: [MeshInstance3D, ...]} so the hangar can make the part being looked at glow.
+##
+## Ship frame: the deck-S hull from art/3d/ships (hull_S.glb, roof_S.glb), nose along +x.
+## Its bounds in hull space are x −5..41, y −2.3..4.35, z −8.7..24.7; the holder node
+## moves it so the ship's middle sits at the origin, standing on its landing legs.
+## Rover frame: the same layout as RoverModel.gd (x forward, y left, z up, metres),
+## turned into Godot's y-up space by rv().
+
+const ShipParts = preload("res://src/render/ShipParts.gd")
+
+const HULL_C := Vector3(18.0, 0.0, 8.0)   # middle of the hull in hull space
+const X0 := -5.0                           # stern
+const X1 := 41.0                           # nose
+const TOP := 4.35                          # roof
+const BOT := -2.3                          # keel
+const RX := 23.0                           # rim ellipse, half length
+const RZ := 16.7                           # rim ellipse, half width
+const LEG_H := 2.6                         # keel height above the floor on its legs
+
+const WHITE := Color(0.86, 0.87, 0.84)
+const DARK := Color(0.24, 0.26, 0.29)
+const GREEN := Color(0.24, 0.48, 0.37)
+const GOLD := Color(0.85, 0.66, 0.28)
+const BLUE := Color(0.45, 0.75, 1.0)
+const RED := Color(0.85, 0.25, 0.2)
+const ORANGE := Color(0.95, 0.5, 0.15)
+const TAN := Color(0.62, 0.58, 0.48)
+
+static var _mats := {}
+
+var parts := {}          # group -> Array of MeshInstance3D
+var _group := ""         # the group the next mesh belongs to
+
+# --- small helpers -------------------------------------------------------------
+
+static func mat(col: Color, metal: float = 0.25, rough: float = 0.6, glow: float = 0.0) -> StandardMaterial3D:
+	var k := "%s|%.2f|%.2f|%.2f" % [col.to_html(), metal, rough, glow]
+	if not _mats.has(k):
+		var m := StandardMaterial3D.new()
+		m.albedo_color = col
+		m.metallic = metal
+		m.roughness = rough
+		if col.a < 1.0:
+			m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			m.cull_mode = BaseMaterial3D.CULL_DISABLED
+		if glow > 0.0:
+			m.emission_enabled = true
+			m.emission = Color(col.r, col.g, col.b)
+			m.emission_energy_multiplier = glow
+		_mats[k] = m
+	return _mats[k]
+
+func _add(parent: Node3D, mesh: Mesh, pos: Vector3, m: Material, rot: Vector3 = Vector3.ZERO, scl: Vector3 = Vector3.ONE) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.material_override = m
+	mi.position = pos
+	mi.rotation = rot
+	mi.scale = scl
+	parent.add_child(mi)
+	if _group != "":
+		if not parts.has(_group):
+			parts[_group] = []
+		parts[_group].append(mi)
+	return mi
+
+func box(parent: Node3D, pos: Vector3, size: Vector3, col: Color, rot: Vector3 = Vector3.ZERO, glow: float = 0.0) -> MeshInstance3D:
+	var bm := BoxMesh.new()
+	bm.size = size
+	return _add(parent, bm, pos, mat(col, 0.25, 0.6, glow), rot)
+
+## a cylinder along y; rot turns it (Vector3(0, 0, PI / 2) lays it along x)
+func cyl(parent: Node3D, pos: Vector3, r_top: float, r_bot: float, h: float, col: Color, rot: Vector3 = Vector3.ZERO, glow: float = 0.0, sides: int = 16) -> MeshInstance3D:
+	var cm := CylinderMesh.new()
+	cm.top_radius = r_top
+	cm.bottom_radius = r_bot
+	cm.height = h
+	cm.radial_segments = sides
+	cm.rings = 1
+	return _add(parent, cm, pos, mat(col, 0.3, 0.5, glow), rot)
+
+func ball(parent: Node3D, pos: Vector3, r: float, col: Color, glow: float = 0.0, scl: Vector3 = Vector3.ONE) -> MeshInstance3D:
+	var sm := SphereMesh.new()
+	sm.radius = r
+	sm.height = r * 2.0
+	sm.radial_segments = 24
+	sm.rings = 12
+	return _add(parent, sm, pos, mat(col, 0.2, 0.4, glow), Vector3.ZERO, scl)
+
+## turn a part so its own y axis (a cylinder's length) points along d, in its parent's space
+static func point_y(n: Node3D, d: Vector3) -> void:
+	var u := d.normalized()
+	if u.dot(Vector3.UP) < -0.999:
+		n.basis = Basis(Vector3.RIGHT, PI)
+	else:
+		n.basis = Basis(Quaternion(Vector3.UP, u))
+
+## a point on the rim ellipse at angle a (0 = nose), in hull space
+static func rim(a: float, grow: float = 0.0) -> Vector3:
+	return HULL_C + Vector3(cos(a) * (RX + grow), 0.0, sin(a) * (RZ + grow))
+
+# --- the ship --------------------------------------------------------------------
+
+## Builds the ship with these modules into `root`. Returns the holder node.
+## The ship stands on its legs with the keel LEG_H above the floor (y = 0).
+func build_ship(root: Node3D, modules: Array, table: Dictionary, hull_id: String = "scout") -> Node3D:
+	parts.clear()
+	var c: Dictionary = ShipParts.classes(modules, table)
+	var holder := Node3D.new()
+	root.add_child(holder)
+	if hull_id == "vanguard":
+		holder.scale = Vector3.ONE * 1.3
+	holder.position = Vector3(0.0, (LEG_H - BOT) * holder.scale.y, 0.0)
+	var ship := Node3D.new()
+	ship.position = -HULL_C
+	holder.add_child(ship)
+	_group = ""
+	for part in ["hull", "roof"]:
+		var p := "res://art/3d/ships/%s_S.glb" % part
+		if ResourceLoader.exists(p):
+			ship.add_child((load(p) as PackedScene).instantiate())
+	if hull_id == "vanguard":                 # the cruiser: gold command stripe and a second dorsal fin
+		box(ship, HULL_C + Vector3(4.0, TOP + 0.1, 0.0), Vector3(30.0, 0.15, 1.2), GOLD)
+		box(ship, HULL_C + Vector3(-8.0, TOP + 1.4, 0.0), Vector3(6.0, 2.8, 0.4), WHITE)
+	_legs(ship)
+	_landing_engine(ship, int(c.get("engine", 1)))
+	_heat_shield(ship, int(c.get("shield", 1)))
+	_tanks(ship, int(c.get("tank", 1)))
+	_cargo(ship, int(c.get("cargo", 1)))
+	_armour(ship, int(c.get("armour", 1)))
+	_thrusters(ship, int(c.get("thruster", 1)))
+	_deflector(ship, int(c.get("deflector", 0)))
+	_laser(ship, int(c.get("laser", 0)), int(c.get("lens", 0)), int(c.get("capacitor", 0)), hull_id == "vanguard")
+	_missiles(ship, int(c.get("missile", 0)))
+	_chute(ship, int(c.get("chute", 0)))
+	_radar(ship, int(c.get("radar", 1)))
+	_group = ""
+	return holder
+
+func _legs(p: Node3D) -> void:
+	_group = ""
+	for a in [PI * 0.25, PI * 0.75, PI * 1.25, PI * 1.75]:
+		var foot := HULL_C + Vector3(cos(a) * RX * 0.62, BOT - LEG_H, sin(a) * RZ * 0.62)
+		var hip := HULL_C + Vector3(cos(a) * RX * 0.45, BOT + 0.3, sin(a) * RZ * 0.45)
+		var mid := (foot + hip) * 0.5
+		var d := hip - foot
+		var leg := cyl(p, mid, 0.28, 0.28, d.length(), DARK)
+		point_y(leg, d)
+		cyl(p, foot + Vector3(0, 0.12, 0), 0.9, 1.0, 0.24, DARK)
+
+## landing engine: more and bigger nozzle bells under the keel, one per class
+func _landing_engine(p: Node3D, cls: int) -> void:
+	_group = "engine"
+	var n := maxi(1, cls)
+	for k in n:
+		var a := TAU * k / n
+		var off := Vector3.ZERO if n == 1 else Vector3(cos(a), 0, sin(a)) * 3.2
+		var r := 1.1 + 0.18 * cls
+		cyl(p, HULL_C + off + Vector3(-2.0, BOT - 0.8, 0), r * 0.45, r, 1.6, DARK)
+		cyl(p, HULL_C + off + Vector3(-2.0, BOT - 1.62, 0), r * 0.95, r * 0.95, 0.06, ORANGE, Vector3.ZERO, 1.5)
+
+## heat shield: a plate over the keel; thicker and darker per class
+func _heat_shield(p: Node3D, cls: int) -> void:
+	_group = "shield"
+	var col: Color = [Color(0.55, 0.56, 0.58), Color(0.45, 0.33, 0.24), Color(0.16, 0.15, 0.15)][clampi(cls - 1, 0, 2)]
+	var th := 0.2 + 0.25 * (cls - 1)
+	var plate := cyl(p, HULL_C + Vector3(0, BOT - th * 0.5, 0), 1.0, 1.0, th, col, Vector3.ZERO, 0.0, 40)
+	plate.scale = Vector3(RX * 0.82, 1.0, RZ * 0.82)
+	if cls >= 3:          # a glowing edge: the ablative layer
+		var rim_ring := cyl(p, HULL_C + Vector3(0, BOT - th, 0), 1.0, 1.0, 0.06, ORANGE, Vector3.ZERO, 0.8, 40)
+		rim_ring.scale = Vector3(RX * 0.83, 1.0, RZ * 0.83)
+
+## fuel tanks: long cylinders down both flanks, longer and fatter per class
+func _tanks(p: Node3D, cls: int) -> void:
+	_group = "tank"
+	if cls < 2:
+		return
+	var ln := 14.0 + 8.0 * (cls - 2)
+	var r := 1.6 + 0.35 * (cls - 2)
+	for side in [-1.0, 1.0]:
+		var z: float = HULL_C.z + side * (RZ * 0.78 + r)
+		var at := Vector3(HULL_C.x - 2.0, 0.6, z)
+		cyl(p, at, r, r, ln, WHITE, Vector3(0, 0, PI * 0.5))
+		for b in 3:
+			cyl(p, at + Vector3(-ln * 0.3 + b * ln * 0.3, 0, 0), r * 1.03, r * 1.03, 0.4, GREEN, Vector3(0, 0, PI * 0.5))
+
+## cargo pods: boxes at the stern corners (2 for class 2, 4 for class 3)
+func _cargo(p: Node3D, cls: int) -> void:
+	_group = "cargo"
+	if cls < 2:
+		return
+	var rows := 1 if cls == 2 else 2
+	for row in rows:
+		for side in [-1.0, 1.0]:
+			var at := Vector3(X0 + 7.0 + row * 5.5, 1.4, HULL_C.z + side * RZ * 0.62)
+			box(p, at, Vector3(4.6, 3.2, 4.0), TAN)
+			box(p, at + Vector3(0, 1.62, 0), Vector3(4.7, 0.12, 4.1), DARK)
+			box(p, at + Vector3(2.32, 0, 0), Vector3(0.1, 2.4, 2.6), GOLD)
+
+## armour: rings of plates round the rim, one more ring and thicker plates per class
+func _armour(p: Node3D, cls: int) -> void:
+	_group = "armour"
+	if cls < 2:
+		return
+	var n := 30
+	for k in cls - 1:
+		var grow := 0.6 + k * 0.7
+		var th := 0.35 + 0.12 * k
+		for j in n:
+			var a := TAU * (j + 0.5 * (k % 2)) / n
+			var at := rim(a, grow) + Vector3(0, 0.6 + k * 0.35, 0)
+			var tangent := Vector3(-sin(a) * RX, 0, cos(a) * RZ).normalized()
+			var yaw := atan2(-tangent.z, tangent.x)
+			box(p, at, Vector3(TAU * RX / n * 0.95, 1.3, th), DARK if k % 2 == 0 else Color(0.36, 0.38, 0.4), Vector3(0, yaw, 0))
+
+## combat thrusters: quads at the four corners, bigger with more nozzles per class
+func _thrusters(p: Node3D, cls: int) -> void:
+	_group = "thruster"
+	for a in [PI * 0.2, PI * 0.8, PI * 1.2, PI * 1.8]:
+		var at := rim(a, 0.4) + Vector3(0, 1.8, 0)
+		var s := 0.8 + 0.3 * cls
+		box(p, at, Vector3(s, s, s), WHITE)
+		var out := Vector3(cos(a), 0, sin(a))
+		for k in cls:
+			var dirs := [out, Vector3.UP, -out.cross(Vector3.UP), out.cross(Vector3.UP)]
+			var d: Vector3 = dirs[k % 4]
+			var nz := cyl(p, at + d * (s * 0.5 + 0.25), 0.12 + 0.03 * cls, 0.22 + 0.04 * cls, 0.5, DARK)
+			point_y(nz, d)
+
+## deflector: glowing emitters round the rim and a faint bubble, stronger per class
+func _deflector(p: Node3D, cls: int) -> void:
+	_group = "deflector"
+	if cls < 1:
+		return
+	var n := 2 + cls * 2
+	for k in n:
+		var a := TAU * (k + 0.5) / n
+		var at := rim(a, -1.0) + Vector3(0, 3.2, 0)
+		cyl(p, at, 0.45, 0.6, 0.6, DARK)
+		ball(p, at + Vector3(0, 0.45, 0), 0.38, BLUE, 2.5)
+	ball(p, HULL_C + Vector3(0, 1.0, 0), 1.0, Color(BLUE, 0.05 + 0.025 * cls), 0.4 + 0.15 * cls, Vector3(RX + 3.5, 8.0, RZ + 3.5))
+
+## laser turret on the back: longer barrel per class, twin barrels from class 3 (and on the cruiser);
+## the focusing mirror is a gold ring on the muzzle, the capacitor bank sits behind the turret
+func _laser(p: Node3D, cls: int, lens: int, cap: int, twin_hull: bool) -> void:
+	var base := HULL_C + Vector3(9.0, TOP, 0)
+	if cls >= 1:
+		_group = "laser"
+		cyl(p, base + Vector3(0, 0.4, 0), 1.2 + 0.15 * cls, 1.5 + 0.15 * cls, 0.8, DARK)
+		ball(p, base + Vector3(0, 1.0, 0), 1.0 + 0.1 * cls, WHITE, 0.0, Vector3(1.2, 0.7, 1.2))
+		var bl := 3.0 + 1.5 * cls
+		var zs := [0.0] if (cls < 3 and not twin_hull) else [-0.55, 0.55]
+		for z in zs:
+			cyl(p, base + Vector3(bl * 0.5 + 0.6, 1.1, z), 0.22, 0.3, bl, DARK, Vector3(0, 0, -PI * 0.5))
+			cyl(p, base + Vector3(bl + 0.65, 1.1, z), 0.2, 0.2, 0.2, RED, Vector3(0, 0, -PI * 0.5), 2.0)
+			if lens >= 1:
+				_group = "lens"
+				cyl(p, base + Vector3(bl * 0.75 + 0.6, 1.1, z), 0.35 + 0.08 * lens, 0.35 + 0.08 * lens, 0.25 + 0.1 * lens, GOLD, Vector3(0, 0, -PI * 0.5), 0.6)
+				_group = "laser"
+	if cap >= 1:
+		_group = "capacitor"
+		for k in cap + 1:
+			var at := base + Vector3(-3.0 - k * 1.1, 0.7, 0)
+			cyl(p, at, 0.45, 0.45, 1.4, DARK)
+			cyl(p, at + Vector3(0, 0.75, 0), 0.3, 0.3, 0.12, BLUE, Vector3.ZERO, 1.6)
+
+## missile racks on both cheeks of the nose, one more tube per class
+func _missiles(p: Node3D, cls: int) -> void:
+	_group = "missile"
+	if cls < 1:
+		return
+	for side in [-1.0, 1.0]:
+		var at := HULL_C + Vector3(14.0, 2.2, side * RZ * 0.55)
+		box(p, at + Vector3(0, -0.5, 0), Vector3(4.2, 0.3, 0.8 + cls * 0.75), DARK)
+		for k in cls:
+			var z: float = side * (k - (cls - 1) * 0.5) * 0.75
+			cyl(p, at + Vector3(0, 0, z), 0.28, 0.28, 4.0, WHITE, Vector3(0, 0, -PI * 0.5))
+			ball(p, at + Vector3(2.1, 0, z), 0.28, RED)
+
+## parachute: a drum on the stern, bigger per class
+func _chute(p: Node3D, cls: int) -> void:
+	_group = "chute"
+	if cls < 1:
+		return
+	var r := 1.0 + 0.4 * cls
+	cyl(p, Vector3(X0 + 4.0, TOP + r * 0.45, HULL_C.z), r, r, r * 0.9, ORANGE)
+	cyl(p, Vector3(X0 + 4.0, TOP + r * 0.92, HULL_C.z), r * 0.6, r, 0.2, DARK)
+
+## landing radar: a mast on the nose, taller per class, a dish from class 3
+func _radar(p: Node3D, cls: int) -> void:
+	_group = "radar"
+	var h := 1.0 + 1.5 * cls
+	var at := HULL_C + Vector3(17.0, TOP, 4.0)
+	cyl(p, at + Vector3(0, h * 0.5, 0), 0.12, 0.18, h, DARK)
+	ball(p, at + Vector3(0, h + 0.2, 0), 0.25, RED, 2.0)
+	if cls >= 3:
+		var d := cyl(p, at + Vector3(0, h * 0.7, 0), 1.3, 0.2, 0.5, WHITE)
+		d.rotation = Vector3(0, 0, -0.5)
+
+# --- the Terrain Vehicle ------------------------------------------------------------
+
+## rover space (x forward, y left, z up) to Godot space (x, y up, z towards the viewer's right)
+static func rv(v: Vector3) -> Vector3:
+	return Vector3(v.x, v.z, -v.y)
+
+static func rvs(s: Vector3) -> Vector3:
+	return Vector3(s.x, s.z, s.y)
+
+func rbox(p: Node3D, at: Vector3, size: Vector3, col: Color, glow: float = 0.0) -> MeshInstance3D:
+	return box(p, rv(at), rvs(size), col, Vector3.ZERO, glow)
+
+## a wheel: a cylinder whose axis runs sideways (along rover y)
+func rwheel(p: Node3D, at: Vector3, r: float, w: float, col: Color) -> MeshInstance3D:
+	return cyl(p, rv(at), r, r, w, col, Vector3(PI * 0.5, 0, 0), 0.0, 20)
+
+## Builds the TV with these modules into `root`, standing on the floor. Returns the holder.
+func build_rover(root: Node3D, modules: Array, table: Dictionary) -> Node3D:
+	parts.clear()
+	var c: Dictionary = ShipParts.classes(modules, table)
+	var weapons := []
+	for id in modules:
+		var w := String(table.get(id, {}).get("rv_weapon", ""))
+		if w != "":
+			weapons.append([String(table[id]["group"]), w])
+	var holder := Node3D.new()
+	root.add_child(holder)
+	var wh: int = c.get("wheels", 1)
+	var su: int = c.get("rv_susp", 1)
+	var lift := 0.12 * (su - 1)
+	var wr: float = [0.45, 0.5, 0.45][clampi(wh - 1, 0, 2)]
+	var body := Node3D.new()
+	body.position = Vector3(0, lift + (wr - 0.45), 0)
+	holder.add_child(body)
+	# wheels, or tracks at class 3
+	_group = "wheels"
+	var xs := [1.15, 0.0, -1.15]
+	if wh >= 3:
+		for side in [-1.0, 1.0]:
+			rbox(holder, Vector3(0, 1.1 * side, 0.45), Vector3(3.3, 0.46, 0.9), Color(0.17, 0.17, 0.18))
+			for k in 6:
+				rbox(holder, Vector3(-1.4 + k * 0.56, 1.1 * side, 0.92), Vector3(0.14, 0.48, 0.06), Color(0.34, 0.34, 0.35))
+			for x in xs:
+				rwheel(holder, Vector3(x, 1.1 * side, 0.45), 0.3, 0.5, GOLD)
+	else:
+		for x in xs:
+			for side in [-1.0, 1.0]:
+				var ww := 0.36 + 0.08 * (wh - 1)
+				rwheel(holder, Vector3(x, 1.1 * side, wr), wr, ww, Color(0.17, 0.17, 0.18))
+				rwheel(holder, Vector3(x, 1.1 * side + 0.02 * side, wr), wr * 0.55, ww + 0.02, Color(0.6, 0.6, 0.62) if wh == 1 else GOLD)
+				if wh == 2:       # deeper tread: lugs round the tyre
+					for k in 8:
+						var a := TAU * k / 8.0
+						rbox(holder, Vector3(x + cos(a) * wr, 1.1 * side, wr + sin(a) * wr), Vector3(0.1, ww + 0.04, 0.1), Color(0.1, 0.1, 0.1))
+	# suspension: taller legs, gold springs at class 3
+	_group = "rv_susp"
+	for x in xs:
+		for side in [-1.0, 1.0]:
+			var leg_h := 0.3 + lift
+			rbox(holder, Vector3(x, 0.92 * side, wr + 0.2 + leg_h * 0.5), Vector3(0.12, 0.12, leg_h), DARK)
+			if su >= 2:
+				cyl(holder, rv(Vector3(x, 0.92 * side, wr + 0.2 + leg_h * 0.5)), 0.12, 0.12, leg_h * 0.8, GOLD if su >= 3 else Color(0.6, 0.6, 0.62))
+	# body, cab, lights, ore bin, solar panel
+	_group = ""
+	rbox(body, Vector3(0, 0, 0.78), Vector3(3.2, 1.9, 0.42), WHITE)
+	rbox(body, Vector3(0.95, 0, 1.25), Vector3(1.05, 1.5, 0.55), WHITE)
+	rbox(body, Vector3(1.48, 0, 1.28), Vector3(0.03, 1.3, 0.38), Color(0.18, 0.3, 0.38), 0.3)
+	rbox(body, Vector3(1.62, 0.6, 0.85), Vector3(0.08, 0.2, 0.12), Color(1.0, 0.95, 0.6), 2.0)
+	rbox(body, Vector3(1.62, -0.6, 0.85), Vector3(0.08, 0.2, 0.12), Color(1.0, 0.95, 0.6), 2.0)
+	rbox(body, Vector3(-0.85, 0, 1.12), Vector3(1.25, 1.6, 0.3), GOLD)
+	rbox(body, Vector3(0.15, 0, 1.58), Vector3(0.7, 2.1, 0.05), Color(0.16, 0.24, 0.5), 0.2)
+	rbox(body, Vector3(0.55, 0.62, 1.95), Vector3(0.1, 0.1, 0.9), DARK)
+	rbox(body, Vector3(0.6, 0.62, 2.45), Vector3(0.28, 0.4, 0.2), WHITE)
+	# scanner: a dish on the camera mast, bigger at class 2, glowing at class 3 (deep scan)
+	var sc: int = c.get("scanner", 1)
+	_group = "scanner"
+	if sc >= 2:
+		var dish := cyl(body, rv(Vector3(0.6, 0.62, 2.75)), 0.2 + 0.15 * sc, 0.06, 0.18, WHITE if sc == 2 else BLUE, Vector3.ZERO, 0.0 if sc == 2 else 1.2)
+		dish.rotation = Vector3(0, 0, -0.6)
+	# motor: a housing at the back, bigger per class, gold fins at class 3
+	var mo: int = c.get("rv_motor", 1)
+	_group = "rv_motor"
+	rbox(body, Vector3(-1.5, 0, 0.62), Vector3(0.35 + 0.12 * mo, 0.7 + 0.25 * mo, 0.34 + 0.06 * mo), DARK)
+	for k in mo + 1:
+		rbox(body, Vector3(-1.72 - 0.06 * mo, -0.35 + 0.7 * k / maxf(1.0, mo), 0.62), Vector3(0.05, 0.05, 0.4), GOLD if mo >= 3 else Color(0.6, 0.6, 0.62))
+	# jump jets on the flanks: bigger pods and nozzles per class
+	var jt: int = c.get("rv_jets", 1)
+	_group = "rv_jets"
+	var js := 1.0 + 0.3 * (jt - 1)
+	for side in [-1.0, 1.0]:
+		rbox(body, Vector3(-0.15, 1.03 * side, 1.05), Vector3(0.55, 0.22, 0.3) * js, Color(0.55, 0.56, 0.58))
+		cyl(body, rv(Vector3(-0.15, 1.03 * side, 0.85 - 0.05 * js)), 0.07 * js, 0.12 * js, 0.18 * js, DARK)
+		if jt >= 3:
+			rbox(body, Vector3(-0.15, 1.03 * side, 1.25), Vector3(0.5, 0.05, 0.05), ORANGE, 1.5)
+	# pontoons
+	_group = "rv_float"
+	if c.get("rv_float", 0) >= 1:
+		for side in [-1.0, 1.0]:
+			cyl(holder, rv(Vector3(0.1, 1.5 * side, 0.85 + lift)), 0.18, 0.18, 2.8, ORANGE, Vector3(0, 0, PI * 0.5))
+	# weapons: each fitted one gets its own mount on the roof
+	var mounts := [Vector3(0.95, 0, 1.62), Vector3(-0.85, 0.5, 1.32), Vector3(-0.85, -0.5, 1.32), Vector3(0.3, -0.7, 1.32)]
+	for i in mini(weapons.size(), mounts.size()):
+		_group = String(weapons[i][0])
+		_rover_weapon(body, mounts[i], String(weapons[i][1]))
+	# drill arm at the back, unfolded for show; the bit tells the class
+	var dr: int = c.get("drill", 1)
+	_group = "drill"
+	var piv := Vector3(-1.55, 0, 1.05)
+	rbox(body, piv + Vector3(-0.45, 0, 0.2), Vector3(0.9, 0.2, 0.2), Color(0.92, 0.75, 0.3))
+	rbox(body, piv + Vector3(-0.95, 0, -0.35), Vector3(0.18, 0.18, 1.0), Color(0.6, 0.6, 0.62))
+	var bit_col: Color = [Color(0.7, 0.7, 0.74), GOLD, Color(0.55, 0.95, 1.0)][clampi(dr - 1, 0, 2)]
+	var bit := cyl(body, rv(piv + Vector3(-0.95, 0, -1.05)), 0.2 + 0.04 * dr, 0.02, 0.45 + 0.12 * dr, bit_col, Vector3.ZERO, 0.0 if dr < 3 else 0.8)
+	bit.rotation = Vector3.ZERO
+	_group = ""
+	return holder
+
+func _rover_weapon(p: Node3D, at: Vector3, w: String) -> void:
+	rbox(p, at, Vector3(0.4, 0.4, 0.16), DARK)
+	match w:
+		"mortar":
+			cyl(p, rv(at + Vector3(0.12, 0, 0.3)), 0.13, 0.13, 0.55, DARK, Vector3(0, 0, -0.6))
+		"net":
+			rbox(p, at + Vector3(0.25, 0, 0.18), Vector3(0.5, 0.3, 0.3), Color(0.4, 0.6, 0.4))
+		"laser":
+			cyl(p, rv(at + Vector3(0.45, 0, 0.12)), 0.05, 0.07, 0.9, Color(0.75, 0.2, 0.2), Vector3(0, 0, -PI * 0.5))
+			ball(p, rv(at + Vector3(0.9, 0, 0.12)), 0.06, RED, 2.5)
+		"sonic":
+			cyl(p, rv(at + Vector3(0.2, 0, 0.15)), 0.28, 0.08, 0.3, Color(0.75, 0.75, 0.8), Vector3(0, 0, -PI * 0.5))
+		_:
+			cyl(p, rv(at + Vector3(0.4, 0, 0.12)), 0.06, 0.06, 0.8, DARK, Vector3(0, 0, -PI * 0.5))
