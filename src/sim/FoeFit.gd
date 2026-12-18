@@ -11,6 +11,9 @@ const DAYS_PER_LEVEL := 60.0
 const CLUES_PER_LEVEL := 3
 const MAX_LEVEL := 5
 const DIFF_SHIFT := {"support": -1, "core": 0, "stretch": 1}
+## Ships that were already the hardest of their era grow their hull, shields and guns more slowly (owner, 18 Dec:
+## at threat 5 the Vaurak toll cruiser beat a well-fitted ship; it should stay a hard fight, not a wall).
+const SOFT := {"vaurak_middle": 0.7, "vaurak_late": 0.75}
 
 static func level(story) -> int:
 	if story == null:
@@ -32,14 +35,15 @@ static func fit(c0: Dictionary, lv: int) -> Dictionary:
 	c["accel"] = f0 * thr / m                        # a = F ÷ m
 	c["turn_dps"] = float(c["turn_dps"]) * thr / arm # torque up with the thrusters, inertia up with the mass
 	c["top_speed"] = float(c["top_speed"]) * (1.0 + 0.05 * lv)
-	c["hull_mj"] = float(c["hull_mj"]) * (1.0 + 0.12 * lv)
+	var soft := float(SOFT.get(String(c.get("id", "")), 1.0))
+	c["hull_mj"] = float(c["hull_mj"]) * (1.0 + 0.12 * lv * soft)
 	var sh := float(c["shield_mj"])
 	if sh <= 0.0 and lv >= 3:
 		sh = 10.0 * lv                               # an unshielded hull buys a small shield late on
 		c["shield_mw"] = maxf(float(c.get("shield_mw", 0.0)), 2.0)
-	c["shield_mj"] = sh * (1.0 + 0.12 * lv)
-	c["shield_mw"] = float(c.get("shield_mw", 0.0)) * (1.0 + 0.12 * lv)
-	var gun := 1.0 + 0.10 * lv
+	c["shield_mj"] = sh * (1.0 + 0.12 * lv * soft)
+	c["shield_mw"] = float(c.get("shield_mw", 0.0)) * (1.0 + 0.12 * lv * soft)
+	var gun := 1.0 + 0.10 * lv * soft
 	var w: Dictionary = c.get("weapon", {})
 	if w.has("mw"):
 		w["mw"] = float(w["mw"]) * gun

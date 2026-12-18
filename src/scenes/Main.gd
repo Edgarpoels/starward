@@ -212,6 +212,12 @@ func _ready() -> void:
 		s.credits = 30000.0
 		for m in ["laser_2", "missile_2", "deflector_2", "armour_2"]:
 			s.install(m)
+		for a in OS.get_cmdline_user_args():          # --fit=laser_3,laser_3: what the two hardpoints hold
+			if a.begins_with("--fit="):
+				s.credits = 1e7
+				var ws: PackedStringArray = a.substr(6).split(",")
+				for k in mini(ws.size(), 2):
+					s.install_weapon(ws[k], k)
 		s.credits = 3000.0
 		var cid := "drone" if "--drone" in OS.get_cmdline_user_args() else "raiders"
 		for a in OS.get_cmdline_user_args():
@@ -252,6 +258,21 @@ func _ready() -> void:
 		_goto("StarMap")
 		current.event = current.EVENTS[2]
 		current._build()
+	for arg in OS.get_cmdline_user_args():      # recordings: open a starport door, show an ending
+		if arg.begins_with("--fit=") and not "--fightdemo" in OS.get_cmdline_user_args():
+			var keep: float = GameState.ship.credits
+			GameState.ship.credits = 1e7
+			var ws: PackedStringArray = arg.substr(6).split(",")
+			for k in mini(ws.size(), 2):
+				GameState.ship.install_weapon(ws[k], k)
+			GameState.ship.credits = maxf(keep, 20000.0)
+		if arg.begins_with("--door="):
+			current._open.call_deferred(arg.substr(7))
+		if arg.begins_with("--endingdemo="):
+			GameState.ctx = {"ending": arg.substr(13)}
+			_goto("Ending")
+	if "--commsdemo" in OS.get_cmdline_user_args():
+		_toggle_comms.call_deferred()
 	for arg in OS.get_cmdline_user_args():      # recorded history scene: --hist=<id>
 		if arg.begins_with("--hist="):
 			_goto("StarMap")

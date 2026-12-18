@@ -142,7 +142,7 @@ const HULLS := {
 func hull_spec() -> Dictionary: return HULLS.get(hull_id, HULLS["scout"])
 func sprite_path() -> String: return String(hull_spec()["sprite"])
 func hull_mj() -> float: return float(hull_spec()["hull_mj"])
-func missile_load() -> int: return int(hull_spec()["missiles"])
+func missile_load() -> int: return int(hull_spec()["missiles"]) * maxi(1, launchers())   # each launcher brings its own magazine
 # in a fight: extra push, turn rate and top speed from the hull and the combat thrusters
 func combat_acc_bonus() -> float: return float(hull_spec()["acc"]) + _mod_sum("combat_acc")
 func combat_turn_bonus() -> float: return float(hull_spec()["turn"]) + _mod_sum("turn_dps")
@@ -230,8 +230,105 @@ const MISSILE_LOAD := 4
 func shield_mj() -> float: return _mod_sum("shield_mj")
 func shield_mw() -> float: return _mod_sum("shield_mw")
 func laser_mw() -> float: return _mod_sum("laser_mw") * float(hull_spec()["laser_x"])    # the cruiser has twin mounts
-func missile_mj() -> float: return _mod_sum("missile_mj")
-func missile_dv() -> float: return _mod_sum("missile_dv")
+# two weapon hardpoints (owner, 18 Dec): any ship weapon family in either; the best launcher sets the missiles
+func missile_mj() -> float: return _best_launcher("missile_mj")
+func missile_dv() -> float: return _best_launcher("missile_dv")
+
+# --- Weapon hardpoints ------------------------------------------------------------------------
+# The ship has two hardpoints. Any weapon family can go in either (two lasers, two launchers, or
+# one of each). The hardpoints are simply the first two weapon modules in `modules`, in order, so
+# old saves and anything that edits `modules` keep working.
+const WEAPON_GROUPS := ["laser", "missile"]
+const HARDPOINTS := 2
+func is_weapon(id: String) -> bool:
+	return module_table.has(id) and String(module_table[id].get("group", "")) in WEAPON_GROUPS
+## [slot 1 id, slot 2 id]; "" for an empty hardpoint
+func hardpoints() -> Array:
+	var out := []
+	for id in modules:
+		if is_weapon(id) and out.size() < HARDPOINTS:
+			out.append(id)
+	while out.size() < HARDPOINTS:
+		out.append("")
+	return out
+func slot_group(i: int) -> String:
+	var id: String = hardpoints()[i]
+	return "" if id == "" else String(module_table[id]["group"])
+func slot_laser_mw(i: int) -> float:
+	var id: String = hardpoints()[i]
+	if id == "" or slot_group(i) != "laser":
+		return 0.0
+	return float(module_table[id].get("laser_mw", 0.0)) * float(hull_spec()["laser_x"])
+func slot_missile(i: int, key: String) -> float:
+	var id: String = hardpoints()[i]
+	return 0.0 if id == "" or slot_group(i) != "missile" else float(module_table[id].get(key, 0.0))
+func launchers() -> int:
+	var n := 0
+	for i in HARDPOINTS:
+		if slot_group(i) == "missile":
+			n += 1
+	return n
+func _best_launcher(key: String) -> float:
+	var b := 0.0
+	for i in HARDPOINTS:
+		b = maxf(b, slot_missile(i, key))
+	return b
+## Fit a weapon on hardpoint `slot` (0 or 1); slot -1 = an empty hardpoint, else the one holding the
+## same family (an upgrade), else the second. Pays the price less half the value of what it replaces.
+func install_weapon(id: String, slot: int = -1) -> bool:
+	if not is_weapon(id):
+		return false
+	var hp := hardpoints()
+	if slot < 0:
+		slot = target_slot(id)
+	var old: String = hp[slot]
+	if old == id:
+		return false
+	var price := float(module_table[id]["price"]) - (roundf(float(module_table[old]["price"]) * 0.5) if old != "" else 0.0)
+	if price > credits:
+		return false
+	credits -= price
+	if old != "":
+		modules.remove_at(_weapon_index(slot))
+		modules.insert(_weapon_insert_at(slot), id)
+	else:
+		modules.insert(_weapon_insert_at(slot), id)
+	if launchers() > 0:
+		missiles = missile_load()
+	return true
+## the hardpoint a new weapon goes on by default: an empty one, else the one with the same family, else the second
+func target_slot(id: String) -> int:
+	var hp := hardpoints()
+	var k := hp.find("")
+	if k >= 0:
+		return k
+	var g: String = module_table[id]["group"]
+	for j in HARDPOINTS:
+		if String(module_table[hp[j]]["group"]) == g:
+			return j
+	return HARDPOINTS - 1
+## where hardpoint `slot`'s module sits in `modules`
+func _weapon_index(slot: int) -> int:
+	var n := -1
+	for k in modules.size():
+		if is_weapon(modules[k]):
+			n += 1
+			if n == slot:
+				return k
+	return -1
+func _weapon_insert_at(slot: int) -> int:
+	var k := _weapon_index(slot)
+	if k >= 0:
+		return k
+	return modules.size() if slot > 0 or _weapon_index(0) < 0 else _weapon_index(0)
+## swap what the two hardpoints hold
+func swap_hardpoints() -> void:
+	var a := _weapon_index(0)
+	var b := _weapon_index(1)
+	if a >= 0 and b >= 0:
+		var t: String = modules[a]
+		modules[a] = modules[b]
+		modules[b] = t
 func damage_mj(mj: float) -> void:
 	# hits are energy (MJ); armour turns some of it aside
 	damage(mj / hull_mj() * 100.0)
@@ -245,7 +342,10 @@ func fitted_class(group: String) -> int:
 	return c
 
 func trade_in(id: String) -> float:
-	# half the price of whatever this replaces in the same group
+	# half the price of whatever this replaces in the same group (weapons: on the hardpoint it goes to)
+	if is_weapon(id):
+		var old: String = hardpoints()[target_slot(id)]
+		return roundf(float(module_table[old]["price"]) * 0.5) if old != "" else 0.0
 	var g: String = module_table[id].get("group", "")
 	for old in modules:
 		if module_table[old].get("group", "") == g:
@@ -412,6 +512,8 @@ func build(r: Dictionary, artefacts: Array) -> bool:
 # --- Yard and crew ----------------------------------------------------------
 
 func install(id: String) -> bool:
+	if is_weapon(id):
+		return install_weapon(id)                   # weapons go on a hardpoint (two of them)
 	if id in modules or not module_table.has(id):
 		return false
 	var price := float(module_table[id]["price"]) - trade_in(id)

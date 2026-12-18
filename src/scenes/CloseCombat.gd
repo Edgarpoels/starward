@@ -1538,7 +1538,7 @@ func _ai() -> void:
 # --- drawing -----------------------------------------------------------------
 
 func _say(text: String) -> void:
-	if "--fightdemo" in OS.get_cmdline_user_args():
+	if "--fightdemo" in OS.get_cmdline_user_args() or "--fightlog" in OS.get_cmdline_user_args():
 		print("  cc %5.1f  %s" % [t, text])
 	log_lines.append(text)
 	if log_lines.size() > 4:

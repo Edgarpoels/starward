@@ -642,7 +642,10 @@ func _yard() -> void:
 		panel_box.add_child(UI.row([vl, vb]))
 	else:
 		_text("The yard is laying down a new cruiser hull. It will be offered when you have found the road to the Core.", UI.PALE)
+	_hardpoints_section(s)
 	for gr in YARD_GROUPS:
+		if String(gr[0]) in s.WEAPON_GROUPS:
+			continue                                 # weapons have their own hardpoint section above
 		var cls: int = s.fitted_class(gr[0])
 		var now := String(gr[2])
 		var nxt: Dictionary = {}
@@ -683,6 +686,48 @@ func _yard() -> void:
 		_refresh())
 	rb.disabled = rc <= 0.0
 	panel_box.add_child(rb)
+
+## Two weapon hardpoints: what each holds, a swap, and every weapon class with a button per hardpoint
+func _hardpoints_section(s) -> void:
+	var hp: Array = s.hardpoints()
+	var names := []
+	for k in s.HARDPOINTS:
+		names.append("%d: %s" % [k + 1, String(s.module_table[hp[k]]["name"]) if hp[k] != "" else "empty"])
+	var sw := UI.button("Swap", func():
+		s.swap_hardpoints()
+		GameState.notify()
+		_refresh(), 50)
+	sw.disabled = hp.has("")
+	var head := UI.label("Weapon hardpoints  ·  " + "   ·   ".join(names), UI.GOLD, 10)
+	head.custom_minimum_size = Vector2(300, 0)
+	head.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	panel_box.add_child(UI.row([head, sw]))
+	var ids: Array = []
+	for id in s.module_table:
+		if s.is_weapon(id):
+			ids.append(id)
+	ids.sort_custom(func(a, b): return [String(s.module_table[a]["group"]), int(s.module_table[a]["class"])] < [String(s.module_table[b]["group"]), int(s.module_table[b]["class"])])
+	for id in ids:
+		var m: Dictionary = s.module_table[id]
+		var lbl := UI.label("%s  ·  %s" % [m["name"], String(m["text"]).get_slice(".", 0)], UI.CREAM, 9)
+		lbl.custom_minimum_size = Vector2(230, 0)
+		lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		var parts: Array = [lbl]
+		for k in s.HARDPOINTS:
+			var old: String = hp[k]
+			var cost: float = float(m["price"]) - (roundf(float(s.module_table[old]["price"]) * 0.5) if old != "" else 0.0)
+			var slot: int = k
+			var b := UI.button("→ %d: %s" % [k + 1, TelemetryExplain.mu(cost)], func():
+				if not s.install_weapon(id, slot):
+					GameState.say("Not enough MU.")
+				else:
+					GameState.say("Fitted on hardpoint %d: %s." % [slot + 1, m["name"]])
+				GameState.notify()
+				_refresh(), 86)
+			b.disabled = old == id or cost > s.credits
+			parts.append(b)
+		parts.append(UI.help(func(): TelemetryExplain.show_card("upgrade", {"module": m, "ship_t": s.total_mass_t()})))
+		panel_box.add_child(UI.row(parts))
 
 func _trade() -> void:
 	var s = GameState.ship
