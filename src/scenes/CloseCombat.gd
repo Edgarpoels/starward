@@ -1124,6 +1124,15 @@ func _crew_step(delta: float) -> void:
 		if m["team"] == 0 and float(m["hp"]) < 35.0 and GameState.ship.use_kit("medkit"):
 			m["hp"] = float(m["hp"]) + 40.0
 			_say("%s uses a medkit (+40)." % m["name"])
+		# badly hurt with no medkit left: fall back to the medbay by themselves (not when told to guard)
+		if m["team"] == 0 and float(m["hp"]) < 20.0 and m["stance"] != "guard" and int(m["ship"]) == 0 and m["room"] != "MEDBAY" \
+				and not bool(m.get("fell_back", false)) and int(sides[0]["rooms"]["MEDBAY"]["hp"]) > 0:
+			m["fell_back"] = true
+			_move(i, 0, "MEDBAY")
+			_say("%s is badly hurt and falls back to the medbay." % m["name"])
+			continue
+		if float(m["hp"]) >= 90.0:
+			m["fell_back"] = false
 		# enemies in the same room fight
 		var foes := []
 		for o in crew:
