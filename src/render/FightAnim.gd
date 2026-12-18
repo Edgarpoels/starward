@@ -155,6 +155,10 @@ static func _clips() -> Dictionary:
 	var more := _moves()
 	for k in more:
 		CLIPS[k] = more[k]
+	# a blocked blow: forearms knocked back into the face, a half step back, guard comes up again
+	var bp: Dictionary = CLIPS["block"]["keys"][0][1]
+	CLIPS["parry"] = {"keys": [[0.0, bp, "s"], [0.05, _mix(bp, {"lean": -12.0, "head": -18.0, "sh_n": 52.0, "el_n": 132.0, "sh_f": 64.0, "el_f": 124.0, "kn_n": 38.0, "x": -0.02}), "s"],
+		[0.32, _mix(bp, {"x": -0.025}), "r"]], "ev": [[0.0, "parry"]]}
 	return CLIPS
 
 ## Hand-to-hand and sword moves, keyed from docs/combat-animation-research.md (sections 2

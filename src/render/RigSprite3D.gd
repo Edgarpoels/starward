@@ -158,7 +158,9 @@ func step(m: Dictionary, delta: float, pos: Vector3, cam: Camera3D) -> void:
 	if not down and hp < last_hp - 4.0 and not anim.clip in ["knockdown", "getup"]:
 		var big := last_hp - hp > 12.0
 		anim.freeze(0.09 if big else 0.05)          # hit-stop
-		if not anim.busy() or big:
+		if String(m.get("stance", "")) == "guard" and not big and not anim.busy():
+			anim.play("parry", "block")           # guarding: the forearms take it
+		elif not anim.busy() or big:
 			# no attacker clip here, so vary it: head snaps and body folds, stagger for a heavy blow
 			var small := "hit_head" if (int(Time.get_ticks_msec() / 97) % 2) == 0 else "hit_body"
 			anim.play(("stagger" if randf() < 0.5 else "hit_fold") if big else small, "guard")
@@ -169,6 +171,8 @@ func step(m: Dictionary, delta: float, pos: Vector3, cam: Camera3D) -> void:
 			fx.append({"kind": "flash", "life": 0.07})
 		elif ev == "hit":
 			fx.append({"kind": "spark", "life": 0.22, "p": _strike_point()})
+		elif ev == "parry" and pts.has("hand"):
+			fx.append({"kind": "spark", "life": 0.22, "p": (pts["hand"] + pts.get("hand_f", pts["hand"])) * 0.5 + Vector2(face * 8.0, 0)})
 	for e in fx:
 		e["life"] = float(e["life"]) - delta
 	fx = fx.filter(func(e): return float(e["life"]) > 0.0)
