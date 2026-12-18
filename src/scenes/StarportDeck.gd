@@ -95,7 +95,12 @@ func _process(delta: float) -> void:
 			GameState.ship.credits = 90000.0
 			GameState.story.add_clue("toll_way")
 		_open("yard")
-	if "--yarddemo" in OS.get_cmdline_user_args():
+	if "--crewdemo" in OS.get_cmdline_user_args() and open_door == "":   # Personnel and the Outfitter (weapon tiers)
+		GameState.ship.credits = 90000.0
+		for cl in ["toll_way", "flare_speed", "forebears", "spectrum"]:
+			GameState.story.add_clue(cl)
+		_open("crew")
+	if "--yarddemo" in OS.get_cmdline_user_args() or "--crewdemo" in OS.get_cmdline_user_args():
 		for a in OS.get_cmdline_user_args():
 			if a.begins_with("--scroll="):
 				for sc in find_children("*", "ScrollContainer", true, false):
