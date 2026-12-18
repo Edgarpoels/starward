@@ -198,6 +198,31 @@ Owner feedback: "the depot is just a menu … the same with the message centre".
 - 151 tests pass, smoke run 0 SCRIPT ERROR. Not checked: web/APK builds, touch input on the new rooms,
   the planet shader thumbnails inside scroll lists on phones
 
+## 18 Dec 2026 (evening): HD-2D boarding (Claude, cloud session)
+Branch `claude/boarding-hd2d`. Owner feedback: "the FTL mode is a mess, the characters look like cardboard… ship vs ship".
+- [x] Crew are pixel-art sprites with 8 facing directions (idle, walk, shoot/use, hit, down) standing in the lit rooms
+      (`src/render/PixelSprite3D.gd`, `pixel_sprite.gdshader`). Y billboard, nearest pixels, fixed pixel scale,
+      1 px team outline, soft floor shadow. The row is picked from heading against the camera, so turning the view turns them.
+- [x] Placeholders: `tools/pixelcrew/make_crew_sheets.py` → `art/crew_px/` (9 bodies, palette-indexed so every
+      person gets their own skin, hair and post colour). `src/render/PixelCrew.gd` loads the owner's Gemini sheets
+      from `art/crew_sheets/` first. Prompts: `docs/gemini-crew-sprites.md`
+- [x] One diorama: both ships side by side at the same scale on dark plinths (hull models hidden), boarding tube
+      and grapples between them, ours framed teal, the enemy framed red and named. Q / E turn the camera 90°,
+      the wheel zooms at the pointer, middle-drag or arrow keys pan. Warm and cool room lights, tilt-shift, door sills
+      (green open, amber shut, red sealed), one plate per room with its system icon (plates never overlap)
+- [x] One HUD: status strip (ours left, theirs right), then reactor, crew cards and log in their own boxes
+- [x] Myth-style control: drag a box to pick a squad (shift adds), right-click to move or attack, T for line or
+      wedge, move markers, target rings, tracers with muzzle flares, sparks and knock-back. Rules and maths unchanged.
+      The old 2D view is still there with `--2d`
+- [x] Planning-session fixes: the controls line fades after 6 s (T shows it again); room plates sit above the crew;
+      zoomed in, the ship frames fade and C frames the squad's rooms tightly; turned 90° the camera fits one ship;
+      boarders walk to the airlock, run the tube (the same 2 s crossing) and walk from the far airlock to their room
+      (crossings take a little longer in the 3D view; the old 2D view and its teleport are unchanged)
+- [x] Recorded demo `-- --fightdemo --contact=raiders --closedemo --hd2ddemo --nokillcam`; clip `docs/hd2d-boarding.mp4`
+- 157 tests pass (6 new: facing rows, sheets for every race, Gemini grid cutting); smoke run 0 script errors
+- Not tested: touch screens with the new box select (taps still select, and tapping a room or foe still orders),
+  the web build and the APK, frame rate on phones (one viewport now instead of one per fighter, so it should be faster)
+
 ## Next
 - Owner checks the HD-2D look (`docs/hd2d-close-combat.mp4`) and the animation tests (`docs/anim-test2-*.mp4`)
 - Rig for the Pyre (no painted body yet: Drive prompts written); front and back rigs (build plan step 7)

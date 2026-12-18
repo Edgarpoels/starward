@@ -1,40 +1,48 @@
 extends Control
-## The two ships of a close-combat fight in real 3D: yours in the big window,
-## theirs in the target frame. Each has its own camera; both share one angle,
-## from straight down through 3/4 and isometric to side-on and from below.
-## Drag with the right mouse button to swing round, or press V for the next view.
+## The close fight as one HD-2D diorama: both locked ships side by side in the same lit 3D world,
+## at the same scale, joined by the boarding tube and grapples. Ours is framed in teal, theirs in red.
+## One tilted camera (like a pixel-art RPG): Q / E turn it in 90° steps, the wheel zooms towards
+## the pointer, middle-drag or the arrow keys pan. Crew are pixel-art sprites (PixelSprite3D) that
+## pick their facing from the camera, so turning the camera turns the figures with it.
 ## CloseCombat still runs the fight in its 2D "logic" pixels; this class converts.
 
 const Ship3D = preload("res://src/render/Ship3D.gd")
+const PixelSprite3D = preload("res://src/render/PixelSprite3D.gd")
 
-const VIEWS := [
-	{"name": "TOP", "pitch": -89.0, "yaw": 0.0},
-	{"name": "3/4", "pitch": -58.0, "yaw": 0.0},
-	{"name": "ISO", "pitch": -35.3, "yaw": 45.0},
-	{"name": "SIDE", "pitch": -8.0, "yaw": 0.0},
-	{"name": "BELOW", "pitch": 50.0, "yaw": 20.0},
-	{"name": "OUTSIDE", "pitch": -40.0, "yaw": 30.0},
-]
 const SS := 2                     # render at twice the 640×360 screen for crisp pixels
+const PITCH := -52.0              # the one diorama angle
+const GAP := 5.0                  # metres of space between the two hulls (the tube crosses it)
+const TONE := {                   # warm rooms where people live and steer, cool where machines work
+	"BRIDGE": Color(1.0, 0.86, 0.62), "QUARTERS": Color(1.0, 0.8, 0.6), "MEDBAY": Color(0.95, 0.95, 0.85),
+	"LAB": Color(0.75, 0.95, 0.9), "COMMS": Color(1.0, 0.88, 0.7), "BAY": Color(0.95, 0.9, 0.8),
+	"WEAPONS": Color(1.0, 0.7, 0.55), "REACTOR": Color(0.55, 1.0, 0.8), "ENGINES": Color(1.0, 0.72, 0.45),
+	"SHIELDS": Color(0.6, 0.8, 1.0), "O2": Color(0.65, 0.9, 1.0)}
 
 var cc                            # the CloseCombat scene
-var rects: Array = []             # screen rect of each ship window
+var rect: Rect2                   # the battle view on screen
+var rects: Array = []             # [rect, rect]: both ships share the one view now
+var vp: SubViewport
 var vps: Array = []
+var cam: Camera3D
 var cams: Array = []
 var ships: Array = []
+var show: TextureRect
 var shows: Array = []
-var view_i := 1
-var pitch := -58.0
+var yaw_i := 0                    # 90° steps
 var yaw := 0.0
-var pitch_to := -58.0
-var yaw_to := 0.0
 var zoom := 1.0
-var focus_room := ""        # --focus=ROOM centres our camera on one room (for close shots)
-var dragging := false
-var drag_moved := 0.0
-var crew_spr := {}                # crew index -> Sprite3D
-var crew_ring := {}
-var crew_rig := {}                # crew index -> RigSprite3D (painted bone-rig fighters, HD-2D style)
+var zoom_to := 1.0
+var pan := Vector3.ZERO           # metres the view has been slid from the middle
+var pan_to := Vector3.ZERO
+var focus_room := ""              # --focus=ROOM centres the camera on one of our rooms (for close shots)
+var crew_spr := {}                # crew index -> PixelSprite3D
+var crew_ring := {}               # crew index -> selection ring
+var marks: Array = []             # move markers: {node, mat, life}
+var sparks: Array = []            # one-shot spark bursts: {node, life}
+var frames: Array = []            # per side: {mat, col}
+var tube: Node3D
+var tube_a := Vector3.ZERO        # the tube's mouth on our hull and on theirs (floor level)
+var tube_b := Vector3.ZERO
 var t := 0.0
 const TILT := preload("res://src/render/tiltshift.gdshader")
 # finisher cam (Black Flag, Sifu): when someone is knocked down the camera pushes in on them
@@ -47,139 +55,474 @@ var kc_t0 := 0.0                 # kc_clock when it started
 var kc_next := 0.0               # not again before this real time
 var killcam_on := GameState.finisher_cam and not "--nokillcam" in OS.get_cmdline_user_args()
 
-func setup(combat, my_rect: Rect2, their_rect: Rect2) -> void:
+func setup(combat, view_rect: Rect2, _unused: Rect2 = Rect2()) -> void:
 	cc = combat
-	rects = [my_rect, their_rect]
+	rect = view_rect
+	rects = [rect, rect]
 	kc_next = kc_clock + 4.0      # not for the crew stunned as a boarding starts
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	set_anchors_preset(Control.PRESET_FULL_RECT)
+	vp = SubViewport.new()
+	vp.size = Vector2i(rect.size * SS)
+	vp.own_world_3d = true
+	vp.transparent_bg = false
+	vp.msaa_3d = Viewport.MSAA_4X
+	vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	add_child(vp)
+	vps = [vp, vp]
+	var env := WorldEnvironment.new()
+	var e := Environment.new()
+	e.background_mode = Environment.BG_COLOR
+	e.background_color = Color(0.012, 0.016, 0.03)
+	e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	e.ambient_light_color = Color(0.5, 0.56, 0.72)
+	e.ambient_light_energy = 0.5
+	e.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	e.glow_enabled = true
+	e.glow_intensity = 0.7
+	e.glow_bloom = 0.08
+	e.glow_hdr_threshold = 0.9
+	env.environment = e
+	vp.add_child(env)
+	var sun := DirectionalLight3D.new()           # a soft key light from the upper left, with shadows
+	sun.rotation_degrees = Vector3(-58, -35, 0)
+	sun.light_energy = 0.55
+	sun.light_color = Color(0.85, 0.9, 1.0)
+	sun.shadow_enabled = true
+	sun.shadow_blur = 2.0
+	vp.add_child(sun)
+	_stars()
 	for side in 2:
-		var vp := SubViewport.new()
-		vp.size = Vector2i(rects[side].size * SS)
-		vp.own_world_3d = true
-		vp.transparent_bg = false
-		vp.msaa_3d = Viewport.MSAA_4X
-		vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
-		add_child(vp)
-		var env := WorldEnvironment.new()
-		var e := Environment.new()
-		e.background_mode = Environment.BG_COLOR
-		e.background_color = Color(0.015, 0.02, 0.035)
-		e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-		e.ambient_light_color = Color(0.55, 0.6, 0.7)
-		e.ambient_light_energy = 0.55
-		e.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-		e.glow_enabled = true
-		e.glow_intensity = 0.6
-		e.glow_bloom = 0.1
-		env.environment = e
-		vp.add_child(env)
-		var sun := DirectionalLight3D.new()
-		sun.rotation_degrees = Vector3(-55, 35, 0)
-		sun.light_energy = 0.9
-		sun.shadow_enabled = true
-		vp.add_child(sun)
 		var ship: Node3D = Ship3D.new()
 		vp.add_child(ship)
 		if side == 1:
 			ship.race = String(cc.c.get("race", ""))          # a hull built from that race's painting, if there is one
 		ship.build(cc.lay[side], _deck_key(side), side)
 		ships.append(ship)
-		var cam := Camera3D.new()
-		cam.fov = 32.0
-		cam.far = 400.0
-		vp.add_child(cam)
-		cams.append(cam)
-		vps.append(vp)
-		var show := TextureRect.new()
-		show.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		show.stretch_mode = TextureRect.STRETCH_SCALE
-		show.texture = vp.get_texture()
-		show.position = rects[side].position
-		show.size = rects[side].size
-		show.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		show.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
-		if not "--notilt" in OS.get_cmdline_user_args():
-			var sm := ShaderMaterial.new()          # HD-2D tilt-shift and vignette
-			sm.shader = TILT
-			sm.set_shader_parameter("hq", not (OS.has_feature("mobile") or OS.has_feature("web")))
-			show.material = sm
-		add_child(show)
-		shows.append(show)
+	# side by side, same scale, middles level: ours on the left (nose right), theirs on the right (nose left)
+	var w0 := float(cc.lay[0]["W"]) * Ship3D.TILE
+	var h0 := float(cc.lay[0]["H"]) * Ship3D.TILE
+	var h1 := float(cc.lay[1]["H"]) * Ship3D.TILE
+	ships[1].position = Vector3(w0 + GAP, 0.0, (h0 - h1) * 0.5)
+	for side in 2:
+		for rn in (ships[side] as Node3D).room_lights:
+			var lt: OmniLight3D = ships[side].room_lights[rn]
+			lt.light_color = TONE.get(rn, Color(1, 0.95, 0.88))
+	for side in 2:
+		# a cutaway diorama: the outer hull model is hidden and each deck sits on a dark plinth
+		var hold: Node3D = ships[side].get_child(0)        # Ship3D.build adds the hull holder first
+		hold.visible = false
+		_plinth(side)
+	_frame(0, Color(0.25, 0.85, 0.8))
+	_frame(1, Color(1.0, 0.22, 0.18))
+	_tube()
+	_door_marks()
+	cam = Camera3D.new()
+	cam.fov = 30.0
+	cam.far = 500.0
+	vp.add_child(cam)
+	cams = [cam, cam]
+	show = TextureRect.new()
+	show.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	show.stretch_mode = TextureRect.STRETCH_SCALE
+	show.texture = vp.get_texture()
+	show.position = rect.position
+	show.size = rect.size
+	show.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	show.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	if not "--notilt" in OS.get_cmdline_user_args():
+		var sm := ShaderMaterial.new()          # HD-2D tilt-shift and vignette
+		sm.shader = TILT
+		sm.set_shader_parameter("hq", not (OS.has_feature("mobile") or OS.has_feature("web")))
+		sm.set_shader_parameter("band", 0.3)
+		sm.set_shader_parameter("strength", 2.0)
+		show.material = sm
+	add_child(show)
+	shows = [show, show]
 	_make_crew()
-	set_view(view_i)
+	_place_cam(1.0)
 
 func _deck_key(side: int) -> String:
 	if side == 0:
 		return "S"
 	return String(cc.RACE_DECK.get(String(cc.c["race"]), "A"))
 
-func set_view(i: int) -> void:
-	view_i = posmod(i, VIEWS.size())
-	pitch_to = float(VIEWS[view_i]["pitch"])
-	yaw_to = float(VIEWS[view_i]["yaw"])
-	for s in ships:
-		s.show_roof(VIEWS[view_i]["name"] == "OUTSIDE")
+## a deck tile (logic tile coordinates) of either ship, in the shared world
+func w3(side: int, tp: Vector2) -> Vector3:
+	return (ships[side] as Node3D).position + ships[side].tile3(tp)
+
+func ship_box(side: int) -> AABB:
+	var L: Dictionary = cc.lay[side]
+	return AABB((ships[side] as Node3D).position, Vector3(float(L["W"]) * Ship3D.TILE, 2.5, float(L["H"]) * Ship3D.TILE))
+
+# --- the diorama dressing: star dust below, ship frames, the boarding tube ----------------------
+func _stars() -> void:
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = true
+	var qm := QuadMesh.new()
+	qm.size = Vector2(0.18, 0.18)
+	qm.orientation = PlaneMesh.FACE_Y
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.vertex_color_use_as_albedo = true
+	qm.material = m
+	mm.mesh = qm
+	mm.instance_count = 420 if DisplayServer.get_name() != "headless" else 0
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7
+	for k in mm.instance_count:
+		var p := Vector3(rng.randf_range(-60, 130), rng.randf_range(-40, -14), rng.randf_range(-60, 80))
+		mm.set_instance_transform(k, Transform3D(Basis().scaled(Vector3.ONE * rng.randf_range(0.6, 2.2)), p))
+		var b := rng.randf_range(0.35, 1.0)
+		mm.set_instance_color(k, Color(b, b, b * 1.1) if rng.randf() > 0.15 else Color(1.0, 0.85, 0.55) * b)
+	var mi := MultiMeshInstance3D.new()
+	mi.multimesh = mm
+	vp.add_child(mi)
+
+func _glow_mat(col: Color, energy: float = 1.6) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.albedo_color = col
+	m.emission_enabled = true
+	m.emission = col
+	m.emission_energy_multiplier = energy
+	return m
+
+func _plinth(side: int) -> void:
+	var box := ship_box(side).grow(0.6)
+	var mi := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = Vector3(box.size.x, 1.2, box.size.z)
+	var m := StandardMaterial3D.new()
+	m.albedo_color = Color(0.09, 0.1, 0.13) if side == 0 else Color(0.13, 0.08, 0.09)
+	m.roughness = 0.8
+	m.metallic = 0.3
+	bm.material = m
+	mi.mesh = bm
+	mi.position = Vector3(box.get_center().x, -0.62, box.get_center().z)
+	vp.add_child(mi)
+
+## a glowing line round the deck, with corner brackets: teal for ours, red for the enemy
+func _frame(side: int, col: Color) -> void:
+	var box := ship_box(side).grow(0.9)
+	var mat := _glow_mat(col, 1.4)
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	var root := Node3D.new()
+	vp.add_child(root)
+	var y := 0.08
+	var a := box.position
+	var b := box.position + box.size
+	var edges := [[Vector3(a.x, y, a.z), Vector3(b.x, y, a.z)], [Vector3(b.x, y, a.z), Vector3(b.x, y, b.z)],
+		[Vector3(b.x, y, b.z), Vector3(a.x, y, b.z)], [Vector3(a.x, y, b.z), Vector3(a.x, y, a.z)]]
+	for ed in edges:
+		_bar(root, ed[0], ed[1], 0.07, mat)
+	for cx in [a.x, b.x]:
+		for cz in [a.z, b.z]:
+			_bar(root, Vector3(cx, 0.0, cz), Vector3(cx, 1.6, cz), 0.1, mat)      # corner posts
+	frames.append({"mat": mat, "col": col})
+
+func _bar(parent: Node, p0: Vector3, p1: Vector3, thick: float, mat: Material) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = Vector3(thick, thick, maxf(0.01, p0.distance_to(p1)))
+	bm.material = mat
+	mi.mesh = bm
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(mi)
+	mi.position = (p0 + p1) * 0.5
+	if p0.distance_to(p1) > 0.01:
+		var up := Vector3.UP if absf((p1 - p0).normalized().y) < 0.99 else Vector3.RIGHT
+		mi.look_at_from_position(mi.position, p1, up)
+	return mi
+
+## the boarding tube between the hulls, with two grapple cables and a ring every metre
+func _tube() -> void:
+	tube = Node3D.new()
+	vp.add_child(tube)
+	var L0: Dictionary = cc.lay[0]
+	var L1: Dictionary = cc.lay[1]
+	var x0 := float(L0["W"]) * Ship3D.TILE - 0.2
+	var x1 := (ships[1] as Node3D).position.x + 0.2
+	var z := float(L0["H"]) * Ship3D.TILE * 0.5
+	var y := 0.9
+	tube_a = Vector3(x0 - 0.6, 0.0, z)
+	tube_b = Vector3(x1 + 0.6, 0.0, z)
+	var glass := StandardMaterial3D.new()
+	glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	glass.albedo_color = Color(0.55, 0.8, 1.0, 0.22)
+	glass.emission_enabled = true
+	glass.emission = Color(0.3, 0.6, 0.9)
+	glass.emission_energy_multiplier = 0.25
+	glass.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var cy := MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	cm.top_radius = 0.95
+	cm.bottom_radius = 0.95
+	cm.height = x1 - x0
+	cm.material = glass
+	cy.mesh = cm
+	cy.rotation_degrees = Vector3(0, 0, 90)
+	cy.position = Vector3((x0 + x1) * 0.5, y, z)
+	cy.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	tube.add_child(cy)
+	var rib := _glow_mat(Color(0.55, 0.85, 1.0), 0.9)
+	var n := int((x1 - x0) / 1.0)
+	for k in n + 1:
+		var r := MeshInstance3D.new()
+		var tm := TorusMesh.new()
+		tm.inner_radius = 0.92
+		tm.outer_radius = 1.04
+		tm.material = rib
+		r.mesh = tm
+		r.rotation_degrees = Vector3(0, 0, 90)
+		r.position = Vector3(lerpf(x0, x1, float(k) / maxf(1.0, n)), y, z)
+		tube.add_child(r)
+	var cable := _glow_mat(Color(1.0, 0.75, 0.3), 0.6)
+	for dz in [-3.2, 3.2]:
+		_bar(tube, Vector3(x0 - 1.2, 0.4, z + dz), Vector3(x1 + 1.2, 0.4, z + dz * 0.8), 0.06, cable)
+		var claw := MeshInstance3D.new()
+		var sm := SphereMesh.new()
+		sm.radius = 0.22
+		sm.height = 0.44
+		sm.material = cable
+		claw.mesh = sm
+		claw.position = Vector3(x1 + 1.2, 0.4, z + dz * 0.8)
+		tube.add_child(claw)
+
+## doors made obvious: a glowing sill across every doorway, green when open, amber shut, red when sealed
+var door_marks: Array = []        # {side, a, b, mat}
+func _door_marks() -> void:
+	for side in 2:
+		for dr in cc.lay[side]["doors"]:
+			var a: Vector2i = dr[0]
+			var b: Vector2i = dr[1]
+			var mid := w3(side, (Vector2(a) + Vector2(b)) * 0.5)
+			var along_z := a.x != b.x                  # the wall runs along z, so the sill does too
+			var half := Vector3(0, 0, 0.55) if along_z else Vector3(0.55, 0, 0)
+			var mat := _glow_mat(Color(1.0, 0.75, 0.25), 1.2)
+			_bar(vp, mid - half + Vector3(0, 0.07, 0), mid + half + Vector3(0, 0.07, 0), 0.16, mat)
+			door_marks.append({"side": side, "a": a, "b": b, "mat": mat})
+
+func _step_doors() -> void:
+	for d in door_marks:
+		var side: int = d["side"]
+		var sealed := false
+		for tl in [d["a"], d["b"]]:
+			var rn: String = cc.lay[side]["walk"].get(tl, "")
+			if cc.sides[side]["rooms"].has(rn) and float(cc.sides[side]["rooms"][rn].get("seal", 0.0)) > 0.0:
+				sealed = true
+		var col := Color(1.0, 0.2, 0.15) if sealed else (Color(0.35, 1.0, 0.55) if cc._door_open(side, d["a"], d["b"]) else Color(1.0, 0.72, 0.22))
+		var m: StandardMaterial3D = d["mat"]
+		m.albedo_color = col
+		m.emission = col
+
+## slide and zoom the camera to a point (the recorded demo uses this)
+func look(w: Vector3, z: float) -> void:
+	var a := ship_box(0).merge(ship_box(1))
+	var c := a.get_center()
+	pan_to = Vector3(w.x - c.x, 0.0, w.z - c.z)
+	zoom_to = z
+
+## the screen point over a ship's frame corner (for its name plate)
+func frame_label_at(side: int) -> Vector2:
+	var box := ship_box(side).grow(0.9)
+	var best := Vector2(INF, INF)
+	for cx in [box.position.x, box.end.x]:
+		for cz in [box.position.z, box.end.z]:
+			var s := world_to_screen(side, Vector3(cx, 1.6, cz))
+			if s.y < best.y - 0.5 or (absf(s.y - best.y) <= 0.5 and s.x < best.x):
+				best = s
+	return best
+
+# --- camera ------------------------------------------------------------------------------
+func turn(dir: int) -> void:
+	yaw_i += dir
+	if posmod(yaw_i, 2) == 1 and pan_to.length() < 3.0:
+		# side-on the ships stand one behind the other: look at ours rather than the gap between them
+		var base := ship_box(0).merge(ship_box(1)).get_center()
+		var c0 := ship_box(0).get_center()
+		pan_to = Vector3(c0.x - base.x, 0.0, c0.z - base.z)
 
 func view_name() -> String:
-	return String(VIEWS[view_i]["name"])
+	return ["N", "E", "S", "W"][posmod(yaw_i, 4)]
 
 func next_view() -> void:
-	set_view(view_i + 1)
+	turn(1)
+
+func set_view(i: int) -> void:
+	yaw_i = i
+	yaw = yaw_i * 90.0
 
 func orbit(rel: Vector2) -> void:
-	yaw_to -= rel.x * 0.4
-	pitch_to = clampf(pitch_to - rel.y * 0.4, -89.0, 70.0)
+	# middle-drag pans the diorama
+	var right := cam.global_transform.basis.x
+	right.y = 0.0
+	var fwd := -cam.global_transform.basis.z
+	fwd.y = 0.0
+	var k := 0.06 / zoom
+	pan_to += (-right.normalized() * rel.x + fwd.normalized() * rel.y) * k
 
-func _place_cams(delta: float) -> void:
-	var k := 1.0 - exp(-delta * 6.0)
-	pitch = lerpf(pitch, pitch_to, k)
-	yaw = lerpf(yaw, yaw_to, k)
-	for side in 2:
-		var ship: Node3D = ships[side]
-		var cam: Camera3D = cams[side]
-		var c: Vector3 = ship.centre()
-		if side == 0 and focus_room != "" and cc.lay[0]["rooms"].has(focus_room):
-			var fr: Rect2i = cc.lay[0]["rooms"][focus_room]
-			c = Vector3((fr.position.x + fr.size.x * 0.5) * Ship3D.TILE, 0.0, (fr.position.y + fr.size.y * 0.5) * Ship3D.TILE)
-		var span: float = maxf(float(cc.lay[side]["W"]) * Ship3D.TILE + 8.0, float(cc.lay[side]["H"]) * Ship3D.TILE * rects[side].size.x / rects[side].size.y)
-		var dist: float = span * 0.5 / tan(deg_to_rad(cam.fov * 0.5)) / (rects[side].size.x / rects[side].size.y) * 1.05 / zoom
-		var w := _killcam_w() if side == kc_side else 0.0
-		if w > 0.0:
-			c = c.lerp(kc_at + Vector3(0, 0.8, 0), w)
-			dist = lerpf(dist, minf(dist, 9.0), w)
-		var yw := yaw if side == 0 else -yaw
-		var dir := Vector3(cos(deg_to_rad(pitch)) * sin(deg_to_rad(yw)), -sin(deg_to_rad(pitch)), cos(deg_to_rad(pitch)) * cos(deg_to_rad(yw)))
-		cam.position = c + dir * dist
-		var up := Vector3.UP if absf(pitch) < 88.5 else Vector3(0, 0, -1)
-		cam.look_at(c, up)
+func pan_by(v: Vector2) -> void:
+	orbit(v)
 
-# --- crew: the old 4-direction sheets for now, one Sprite3D per person ---------------
+func zoom_at(f: float, screen_p: Vector2) -> void:
+	var old := zoom_to
+	zoom_to = clampf(zoom_to * f, 0.85, 4.0)
+	var hit := _floor_hit(screen_p)
+	if hit.x > -9000.0 and zoom_to != old:
+		# keep the point under the pointer roughly where it is
+		var c := _centre()
+		pan_to += (hit - c) * (1.0 - old / zoom_to)
+
+func _centre() -> Vector3:
+	var a := ship_box(0).merge(ship_box(1))
+	var c := a.get_center()
+	c.y = 0.0
+	return c + pan
+
+func _place_cam(delta: float) -> void:
+	var k := 1.0 - exp(-delta * 7.0)
+	yaw = lerpf(yaw, yaw_i * 90.0, k)
+	zoom = lerpf(zoom, zoom_to, k)
+	pan = pan.lerp(pan_to, k)
+	var c := _centre()
+	var both := _fit_box(c)
+	if focus_room != "" and cc.lay[0]["rooms"].has(focus_room):
+		var fr: Rect2i = cc.lay[0]["rooms"][focus_room]
+		c = w3(0, Vector2(fr.position) + Vector2(fr.size) * 0.5 - Vector2(0.5, 0.5))
+	var yr := deg_to_rad(yaw)
+	var pr := deg_to_rad(PITCH)
+	var dist := _dist_for(both, yaw) / zoom
+	var w := _killcam_w()
+	if w > 0.0:
+		c = c.lerp(kc_at + Vector3(0, 0.8, 0), w)
+		dist = lerpf(dist, minf(dist, 11.0), w)
+	var dir := Vector3(cos(pr) * sin(yr), -sin(pr), cos(pr) * cos(yr))
+	cam.position = c + dir * dist
+	cam.look_at(c, Vector3.UP)
+
+## what zoom 1 shows: both ships side by side; turned 90° (one ship behind the other) only the nearer ship
+func _fit_box(c: Vector3) -> AABB:
+	if posmod(yaw_i, 2) == 0:
+		return ship_box(0).merge(ship_box(1))
+	var d0 := ship_box(0).get_center().distance_to(c)
+	var d1 := ship_box(1).get_center().distance_to(c)
+	return ship_box(0) if d0 <= d1 else ship_box(1)
+
+## camera distance that just fits a box at this turn of the camera
+func _dist_for(box: AABB, yaw_deg: float) -> float:
+	var yr := deg_to_rad(yaw_deg)
+	var pr := deg_to_rad(PITCH)
+	var half_w := 0.5 * (box.size.x * absf(cos(yr)) + box.size.z * absf(sin(yr)))
+	var half_d := 0.5 * (box.size.x * absf(sin(yr)) + box.size.z * absf(cos(yr)))
+	var half_v := half_d * sin(absf(pr)) + box.size.y * 0.5 * cos(pr) + 0.6
+	var aspect := rect.size.x / rect.size.y
+	var vt := tan(deg_to_rad(cam.fov * 0.5))
+	return maxf(half_w / (vt * aspect), half_v / vt) * 1.04
+
+## frame one box (a room or a few rooms) tightly: it fills about `fill` of the view
+func look_box(box: AABB, fill: float = 0.8) -> void:
+	var c := box.get_center()
+	c.y = 0.0
+	var base := ship_box(0).merge(ship_box(1)).get_center()
+	pan_to = Vector3(c.x - base.x, 0.0, c.z - base.z)
+	var yw := float(yaw_i) * 90.0
+	zoom_to = clampf(_dist_for(_fit_box(c), yw) / (_dist_for(box, yw) / fill), 0.85, 4.0)
+
+# --- crew -------------------------------------------------------------------------------
 func _make_crew() -> void:
-	var painted := not "--oldcrew" in OS.get_cmdline_user_args()
 	for i in cc.crew.size():
 		var m: Dictionary = cc.crew[i]
-		var key := RigSprite3D.key_for(m) if painted else ""
-		if key != "":
-			var rs := RigSprite3D.new()
-			rs.setup(m, key)
-			crew_rig[i] = rs
-			crew_spr[i] = rs                # placed and parented like the old sprites
-			crew_ring[i] = _ring()
-			continue
-		var tex := _crew_tex(m)
-		var sp := Sprite3D.new()
-		sp.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
-		sp.texture = tex
-		sp.hframes = 8
-		sp.vframes = 4
-		sp.pixel_size = 2.3 / float(tex.get_height() / 4)
-		sp.offset = Vector2(0, float(tex.get_height() / 4) * 0.5 * 0.86)
-		sp.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
-		sp.shaded = false
-		sp.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
-		crew_spr[i] = sp
-		crew_ring[i] = _ring()
+		var ps := PixelSprite3D.new()
+		ps.setup(m, _colours(m))
+		crew_spr[i] = ps
+		crew_ring[i] = _ring(int(m["team"]))
+
+func _colours(m: Dictionary) -> Dictionary:
+	var race := String(m["race"])
+	var skin: Color = cc.RACE_SKIN.get(race, m.get("skin", Color(0.8, 0.6, 0.45)))
+	var hs: Array = cc.hair_for(m)
+	var mine := int(m["team"]) == 0
+	var feature: Color = {"vaurak": Color(0.92, 0.86, 0.7), "sylvari": Color(0.4, 0.8, 0.3), "aethel": Color(0.85, 0.78, 1.0),
+		"oort": Color(0.65, 0.88, 1.0), "krellid": Color(0.95, 0.75, 0.3), "pyre": Color(1.0, 0.5, 0.15)}.get(race, Color(0.8, 0.8, 0.8))
+	return {"skin": skin, "hair": Color(hs[1]) if Color(hs[1]).a > 0.5 else Color(0.2, 0.15, 0.1), "uniform": Color(m["col"]),
+		"trim": Color(0.95, 0.8, 0.35) if mine else Color(0.22, 0.12, 0.14), "feature": feature}
+
+func _ring(team: int) -> MeshInstance3D:
+	var ring := MeshInstance3D.new()
+	var tm := TorusMesh.new()
+	tm.inner_radius = 0.5
+	tm.outer_radius = 0.6
+	tm.rings = 24
+	var rm := _glow_mat(Color(0.35, 1.0, 0.55) if team == 0 else Color(1.0, 0.25, 0.2), 1.2)
+	tm.material = rm
+	ring.mesh = tm
+	ring.scale = Vector3(1, 0.25, 1)
+	ring.visible = false
+	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	vp.add_child(ring)
+	return ring
+
+## a move marker: a ring that shrinks onto the spot and fades (Myth-style order feedback)
+func mark(side: int, tp: Vector2, attack: bool = false) -> void:
+	var mi := MeshInstance3D.new()
+	var tm := TorusMesh.new()
+	tm.inner_radius = 0.38
+	tm.outer_radius = 0.48
+	var mat := _glow_mat(Color(1.0, 0.3, 0.2) if attack else Color(0.4, 1.0, 0.6), 1.6)
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	tm.material = mat
+	mi.mesh = tm
+	mi.position = w3(side, tp) + Vector3(0, 0.06, 0)
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	vp.add_child(mi)
+	marks.append({"node": mi, "mat": mat, "life": 0.9})
+
+func _step_marks(delta: float) -> void:
+	for mk in marks:
+		mk["life"] = float(mk["life"]) - delta
+		var k: float = clampf(float(mk["life"]) / 0.9, 0.0, 1.0)
+		(mk["node"] as MeshInstance3D).scale = Vector3.ONE * (0.6 + 1.2 * k) * Vector3(1, 0.3, 1)
+		var c: Color = (mk["mat"] as StandardMaterial3D).albedo_color
+		c.a = k
+		(mk["mat"] as StandardMaterial3D).albedo_color = c
+		if float(mk["life"]) <= 0.0:
+			(mk["node"] as Node3D).queue_free()
+	marks = marks.filter(func(mk): return float(mk["life"]) > 0.0)
+
+## a burst of sparks where a shot or blow lands (bright, brief, no gore)
+func spark(at: Vector3, col: Color = Color(1.0, 0.85, 0.4), n: int = 14) -> void:
+	if sparks.size() > 20 or DisplayServer.get_name() == "headless":
+		return
+	var p := CPUParticles3D.new()
+	p.one_shot = true
+	p.emitting = true
+	p.amount = n
+	p.lifetime = 0.35
+	p.explosiveness = 1.0
+	p.direction = Vector3(0, 1, 0)
+	p.spread = 80.0
+	p.initial_velocity_min = 2.0
+	p.initial_velocity_max = 4.5
+	p.gravity = Vector3(0, -9.0, 0)
+	p.scale_amount_min = 0.5
+	p.scale_amount_max = 1.0
+	var bm := BoxMesh.new()
+	bm.size = Vector3(0.05, 0.05, 0.05)
+	bm.material = _glow_mat(col, 3.0)
+	p.mesh = bm
+	p.position = at
+	vp.add_child(p)
+	sparks.append({"node": p, "life": 0.6})
+
+func _step_sparks(delta: float) -> void:
+	for s in sparks:
+		s["life"] = float(s["life"]) - delta
+		if float(s["life"]) <= 0.0:
+			(s["node"] as Node3D).queue_free()
+	sparks = sparks.filter(func(s): return float(s["life"]) > 0.0)
+
 
 ## Teleport (owner, 18 Dec): a light column where they stand, a scan ring riding up with the build
 ## line, sparks rising, and a sound as each half starts. fly: 2 → 1 leaving, 1 → 0 arriving.
@@ -250,26 +593,30 @@ func _beam_fx(i: int, side: int, p: Vector3, fly: float) -> void:
 		sp4.position = Vector3(cos(an) * float(sk[2]), h, sin(an) * float(sk[2]))
 		sp4.visible = glow > 0.15
 
-## A gun bolt flying from shooter to target (X4 / Black Flag readability): a short glowing dash,
-## chest high, that travels at 40 m/s and fades out on arrival. Tier 1 is a yellow tracer.
-var bolts: Array = []           # {node, a, b, t, life}
-func _bolt(side: int, a: Vector3, b: Vector3, col: Color) -> void:
+
+## A tracer from shooter to target: a bright streak at chest height that crosses at 45 m/s,
+## a muzzle flare where it leaves and sparks where it lands. Tier 1 is a yellow tracer.
+var bolts: Array = []           # {node, a, b, t, life, col, side}
+func _bolt(side: int, a: Vector3, b: Vector3, col: Color, victim: int = -1) -> void:
 	if bolts.size() > 24:
 		return
-	var up := Vector3(0, 1.1, 0)
 	var mi := MeshInstance3D.new()
 	var bm := BoxMesh.new()
-	bm.size = Vector3(0.07, 0.07, 0.55)
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.albedo_color = col.lightened(0.3)
-	mat.emission_enabled = true
-	mat.emission = col
-	bm.material = mat
+	bm.size = Vector3(0.06, 0.06, 0.9)
+	bm.material = _glow_mat(col.lightened(0.35), 4.0)
 	mi.mesh = bm
-	vps[side].add_child(mi)
-	var life := maxf(0.06, a.distance_to(b) / 40.0)
-	bolts.append({"node": mi, "a": a + up, "b": b + up, "t": 0.0, "life": life})
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	vp.add_child(mi)
+	var fl := MeshInstance3D.new()                     # muzzle flare
+	var sm := SphereMesh.new()
+	sm.radius = 0.16
+	sm.height = 0.32
+	sm.material = _glow_mat(Color(1.0, 0.9, 0.6), 5.0)
+	fl.mesh = sm
+	fl.position = a
+	vp.add_child(fl)
+	var life := maxf(0.06, a.distance_to(b) / 45.0)
+	bolts.append({"node": mi, "flare": fl, "a": a, "b": b, "t": 0.0, "life": life, "col": col, "victim": victim})
 
 func _step_bolts(delta: float) -> void:
 	for bo in bolts:
@@ -281,150 +628,135 @@ func _step_bolts(delta: float) -> void:
 		mi.position = a.lerp(b, k)
 		if mi.position.distance_to(b) > 0.02:
 			mi.look_at(b, Vector3.UP if absf((b - a).normalized().y) < 0.99 else Vector3.RIGHT)
+		if bo["flare"] != null:
+			var fl: MeshInstance3D = bo["flare"]
+			fl.scale = Vector3.ONE * maxf(0.0, 1.0 - float(bo["t"]) / 0.08)
+			if float(bo["t"]) > 0.08:
+				fl.queue_free()
+				bo["flare"] = null
 		if k >= 1.0:
+			if bo["flare"] != null:
+				(bo["flare"] as Node3D).queue_free()
+				bo["flare"] = null
+			var vi: int = int(bo.get("victim", -1))
+			if vi >= 0 and crew_spr.has(vi) and float(cc.crew[vi]["hp"]) > 0.0:
+				(crew_spr[vi] as PixelSprite3D).react(b - a, 0.22)     # the sprite throws its own sparks
+			else:
+				spark(b, Color(bo["col"]).lightened(0.3), 10)
 			mi.queue_free()
 	bolts = bolts.filter(func(bo): return float(bo["t"]) < float(bo["life"]))
-
-func _ring() -> MeshInstance3D:
-	if true:
-		var ring := MeshInstance3D.new()
-		var tm := TorusMesh.new()
-		tm.inner_radius = 0.45
-		tm.outer_radius = 0.55
-		var rm := StandardMaterial3D.new()
-		rm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		rm.albedo_color = Color(0.88, 0.7, 0.24)
-		tm.material = rm
-		ring.mesh = tm
-		ring.visible = false
-		return ring
-	return null
-
-func _crew_tex(m: Dictionary) -> Texture2D:
-	# paint the layers (uniform, skin, kit, hair) into one sheet in the person's colours
-	var spr: Dictionary = cc.sprites_for(m)
-	if not spr.has("uniform"):
-		var img := Image.create(64, 64, false, Image.FORMAT_RGBA8)
-		img.fill(Color(m["col"]))
-		return ImageTexture.create_from_image(img)
-	var base: Image = (spr["uniform"] as Texture2D).get_image()
-	base.convert(Image.FORMAT_RGBA8)
-	var out := Image.create(base.get_width(), base.get_height(), false, Image.FORMAT_RGBA8)
-	var race: String = m["race"]
-	var skin: Color = cc.RACE_SKIN.get(race, m["skin"])
-	var hs: Array = cc.hair_for(m)
-	var style: int = hs[0]
-	var hair: Color = hs[1]
-	var layers := [["uniform", Color(m["col"])], ["skin", skin], ["fixed", Color.WHITE]]
-	if style != 2 and spr.has("hair%d" % style):
-		layers.append(["hair%d" % style, hair])
-	for ly in layers:
-		if not spr.has(ly[0]) or spr[ly[0]] == null:
-			continue                       # some bodies (Pyre armour, Oort suit) have no skin or hair layer
-		var li: Image = (spr[ly[0]] as Texture2D).get_image()
-		li.convert(Image.FORMAT_RGBA8)
-		var col: Color = ly[1]
-		for y in li.get_height():
-			for x in li.get_width():
-				var p := li.get_pixel(x, y)
-				if p.a > 0.01:
-					var q := Color(p.r * col.r, p.g * col.g, p.b * col.b, p.a * col.a)
-					out.set_pixel(x, y, out.get_pixel(x, y).blend(q))
-	return ImageTexture.create_from_image(out)
 
 func _update_crew(delta: float) -> void:
 	# their crew give up when morale breaks, they offer terms or the ship is taken
 	var gave_up: bool = cc.offer or String(cc.done) in ["surrendered", "captured"] or float(cc.morale) < 35.0
+	var ys := clampf(cos(deg_to_rad(28.0)) / cos(deg_to_rad(90.0 + PITCH)), 1.0, 1.45)
 	for i in cc.crew.size():
 		var m: Dictionary = cc.crew[i]
 		m["yield"] = gave_up and int(m["team"]) == 1
-		var sp: Node3D = crew_spr[i]
+		var ps: PixelSprite3D = crew_spr[i]
 		var ring: MeshInstance3D = crew_ring[i]
+		if ps.get_parent() != vp:
+			vp.add_child(ps)
 		# beaming across takes 2 s: the first second dissolves them where they stand, the second builds them at the far end
 		var fly: float = float(m["fly"])
 		var arriving: bool = fly > 0.0 and fly <= 1.0
 		var side: int = m["to_ship"] if arriving else m["ship"]
-		var vp: SubViewport = vps[side]
-		if sp.get_parent() != vp:
-			if sp.get_parent():
-				sp.get_parent().remove_child(sp)
-				ring.get_parent().remove_child(ring)
-			vp.add_child(sp)
-			vp.add_child(ring)
-		sp.visible = m["hp"] > 0.0 or crew_rig.has(i)       # painted fighters stay, lying down
 		var tp: Vector2 = Vector2(m["dest"]) if arriving else Vector2(m["pos"])
-		var p: Vector3 = ships[side].tile3(tp)
-		var bm := 1.0
-		if fly > 1.0:
-			bm = clampf(fly - 1.0, 0.0, 1.0)          # leaving: 1 → 0
-		elif fly > 0.0:
-			bm = clampf(1.0 - fly, 0.0, 1.0)          # arriving: 0 → 1
-		if crew_rig.has(i):
-			(crew_rig[i] as RigSprite3D).beam = bm
-		elif fly > 0.0:
-			p.y = -2.0 * (1.0 - bm)                   # old sheets: sink and rise
-		_beam_fx(i, side, p, fly)
-		sp.position = p
-		ring.position = p + Vector3(0, 0.03, 0)
-		ring.visible = sp.visible and i == cc.sel
-		# which way they face, as seen from this camera, picks the sheet row
-		var fw: Vector2 = m.get("face", Vector2(1, 0))
-		var path: Array = m.get("path", [])
-		var walking := not path.is_empty()
-		if walking:
-			fw = (Vector2(path[0]) - tp).normalized()
-			if fw.length() > 0.1:
-				m["face"] = fw
-		var cam: Camera3D = cams[side]
-		if crew_rig.has(i):
-			(crew_rig[i] as RigSprite3D).step(m, delta, p, cam)
-			var rs: RigSprite3D = crew_rig[i]
-			var fi: int = int(m.get("foe_i", -1))
-			if fi >= 0 and crew_rig.has(fi) and String(m.get("act", "")) == "fight":
-				var vr: RigSprite3D = crew_rig[fi]
-				vr.incoming = rs.anim.clip            # the victim reacts to the move that lands
-				rs.foe_hurt = float(cc.crew[fi]["hp"]) < 40.0
-				if rs.struck:
-					# take turns: the foe answers only after this exchange has played out
-					vr.atk_t = maxf(vr.atk_t, rs.anim.length() * (1 + rs.anim.chain.size()) * 0.8 + 0.5)
-			rs.struck = false
-			if rs.shots > 0:
-				rs.shots = 0
-				if m.has("foe_at") and bool(m.get("gun_on", false)):
-					_bolt(side, p, ships[side].tile3(Vector2(m["foe_at"])), FightAnim.TIER_COL[clampi(rs.tier, 1, 8) - 1] if rs.tier > 1 else Color(1.0, 0.85, 0.4))
-			if (crew_rig[i] as RigSprite3D).felled:
-				(crew_rig[i] as RigSprite3D).felled = false
-				if float(m.get("hp", 0.0)) > -999.0 and float(m.get("fly", 0.0)) <= 0.0:
-					_killcam(side, p)
-			continue
-		var f3 := Vector3(fw.x, 0, fw.y)
-		var right := cam.global_transform.basis.x
-		var fwd := -cam.global_transform.basis.z
-		fwd.y = 0.0
-		var sx := f3.dot(right)
-		var sz := f3.dot(fwd.normalized())
-		var row := 0
-		if absf(sx) > absf(sz):
-			row = 1 if sx > 0.0 else 3
+		var p: Vector3 = w3(side, tp)
+		if fly > 0.0 and cc.tube_walk:
+			# running the boarding tube, mouth to mouth (2 s)
+			var k := clampf(1.0 - fly / 2.0, 0.0, 1.0)
+			var outward := int(m["ship"]) == 0
+			p = tube_a.lerp(tube_b, k) if outward else tube_b.lerp(tube_a, k)
+			p.z += 0.35 * sin(float(i) * 1.7)              # not all in single file
+			m["face"] = Vector2(1, 0) if outward else Vector2(-1, 0)
+			ps.beam = 1.0
 		else:
-			row = 2 if sz > 0.0 else 0
-		var fr := int(fposmod(t * 10.0 + i, 8.0)) if walking else 0
-		(sp as Sprite3D).frame = row * 8 + fr
+			var bm := 1.0
+			if fly > 1.0:
+				bm = clampf(fly - 1.0, 0.0, 1.0)          # leaving: 1 → 0
+			elif fly > 0.0:
+				bm = clampf(1.0 - fly, 0.0, 1.0)          # arriving: 0 → 1
+			ps.beam = bm
+			_beam_fx(i, side, p, fly)
+		var walking := not (m.get("path", []) as Array).is_empty()
+		if walking:
+			var fw := (Vector2(m["path"][0]) - tp)
+			if fw.length() > 0.05:
+				m["face"] = fw.normalized()
+		ps.y_stretch = ys
+		ps.tint = _room_tint(side, String(m.get("to_room", "")) if arriving else String(m.get("room", "")))
+		ps.selected = cc.is_selected(i)
+		ps.step(m, delta, p, cam)
+		ring.position = p + Vector3(0, 0.05, 0)
+		ring.visible = fly <= 0.0 and float(m["hp"]) > 0.0 and (ps.selected or (int(m["team"]) == 1 and cc.is_target(i)))
+		if ring.visible:
+			ring.scale = Vector3(1.0 + 0.06 * sin(t * 6.0), 0.25, 1.0 + 0.06 * sin(t * 6.0))
+		# turn-taking: the foe answers only after this exchange has played out
+		var fi: int = int(m.get("foe_i", -1))
+		if ps.struck:
+			ps.struck = false
+			if fi >= 0 and crew_spr.has(fi) and String(m.get("act", "")) in ["fight", "grapple", "sabotage"]:
+				var vr: PixelSprite3D = crew_spr[fi]
+				vr.atk_t = maxf(vr.atk_t, PixelSprite3D.strike_len() + 0.9)
+				vr.hit_later(0.3, vr.global_position - ps.global_position)
+		if fi >= 0 and crew_spr.has(fi):
+			ps.foe_hurt = float(cc.crew[fi]["hp"]) < 40.0
+		if ps.shots > 0:
+			ps.shots = 0
+			if m.has("foe_at") and bool(m.get("gun_on", false)):
+				var target: Vector3 = (crew_spr[fi] as PixelSprite3D).chest() if fi >= 0 and crew_spr.has(fi) else w3(int(m["ship"]), Vector2(m["foe_at"])) + Vector3(0, 1.0, 0)
+				_bolt(side, ps.muzzle(), target, FightAnim.TIER_COL[clampi(ps.tier, 1, 8) - 1] if ps.tier > 1 else Color(1.0, 0.85, 0.4), fi)
+		for at in ps.blows:
+			spark(at, Color(1.0, 0.92, 0.6), 8)
+		ps.blows.clear()
+		if ps.felled:
+			ps.felled = false
+			if float(m.get("fly", 0.0)) <= 0.0:
+				_killcam(side, p)
+
+## the light a person stands in: the room's warm or cool lamp, dimmer without power, red when the ship is dead
+func _room_tint(side: int, rn: String) -> Color:
+	var base: Color = Color(1, 0.96, 0.92).lerp(TONE.get(rn, Color(1, 0.95, 0.9)), 0.35)
+	if not cc.sides[side]["rooms"].has(rn):
+		return base * 0.9
+	var r: Dictionary = cc.sides[side]["rooms"][rn]
+	if (side == 1 and bool(cc.enc.dead)) or (side == 0 and float(cc.enc.my_dead_t) > 0.0):
+		base = Color(1.0, 0.55, 0.5) * 0.8
+	elif rn in cc.SYS and cc._eff(side, rn) <= 0:
+		base *= 0.72
+	if float(r["fire"]) > 0.0:
+		base = base.lerp(Color(1.0, 0.7, 0.45), 0.5)
+	base.a = 1.0
+	return base
 
 # --- the fight's 2D logic pixels <-> screen ----------------------------------------
 func logic_to_screen(side: int, p: Vector2) -> Vector2:
 	var L: Dictionary = cc.lay[side]
 	var tp := (p - Vector2(L["o"])) / float(L["T"]) - Vector2(0.5, 0.5)
-	return world_to_screen(side, ships[side].tile3(tp))
+	return world_to_screen(side, w3(side, tp))
 
-func world_to_screen(side: int, w: Vector3) -> Vector2:
-	var cam: Camera3D = cams[side]
-	var sp := cam.unproject_position(w) / float(SS)
-	return rects[side].position + sp
+func world_to_screen(_side: int, w: Vector3) -> Vector2:
+	if cam.is_position_behind(w):
+		return Vector2(-9999, -9999)
+	return rect.position + cam.unproject_position(w) / float(SS)
 
+func _floor_hit(p: Vector2) -> Vector3:
+	if not rect.has_point(p):
+		return Vector3(-9999, 0, -9999)
+	var lp: Vector2 = (p - rect.position) * float(SS)
+	var o := cam.project_ray_origin(lp)
+	var d := cam.project_ray_normal(lp)
+	if absf(d.y) < 0.0001:
+		return Vector3(-9999, 0, -9999)
+	return o + d * (-o.y / d.y)
+
+## which ship's deck is under this screen point (-1: neither)
 func screen_side(p: Vector2) -> int:
-	for side in [1, 0]:
-		if rects[side].has_point(p):
+	var hit := _floor_hit(p)
+	for side in 2:
+		var b := ship_box(side).grow(0.4)
+		if hit.x >= b.position.x and hit.x <= b.end.x and hit.z >= b.position.z and hit.z <= b.end.z:
 			return side
 	return -1
 
@@ -432,16 +764,18 @@ func screen_to_logic(p: Vector2) -> Vector2:
 	var side := screen_side(p)
 	if side < 0:
 		return Vector2(-9999, -9999)
-	var cam: Camera3D = cams[side]
-	var lp: Vector2 = (p - rects[side].position) * float(SS)
-	var o := cam.project_ray_origin(lp)
-	var d := cam.project_ray_normal(lp)
-	if absf(d.y) < 0.0001:
-		return Vector2(-9999, -9999)
-	var k := -o.y / d.y
-	var hit := o + d * k
+	var hit := _floor_hit(p) - (ships[side] as Node3D).position
 	var L: Dictionary = cc.lay[side]
 	return Vector2(L["o"]) + Vector2(hit.x, hit.z) / Ship3D.TILE * float(L["T"])
+
+## the deck tile under a screen point, as [side, tile] (side -1: none)
+func screen_to_tile(p: Vector2) -> Array:
+	var side := screen_side(p)
+	if side < 0:
+		return [-1, Vector2i.ZERO]
+	var hit := _floor_hit(p) - (ships[side] as Node3D).position
+	return [side, Vector2i(int(floorf(hit.x / Ship3D.TILE)), int(floorf(hit.z / Ship3D.TILE)))]
+
 
 ## 0..1: how far the finisher cam is pushed in right now (eases in, holds, eases out).
 func _killcam_w() -> float:
@@ -485,9 +819,12 @@ func _process(delta: float) -> void:
 func refresh(delta: float) -> void:
 	t += delta
 	_step_bolts(delta)
-	_place_cams(delta)
+	_step_marks(delta)
+	_step_sparks(delta)
+	_place_cam(delta)
 	for side in 2:
 		var ship = ships[side]
+		ship.tone = TONE
 		ship.emergency = (side == 1 and bool(cc.enc.dead)) or (side == 0 and float(cc.enc.my_dead_t) > 0.0)
 		for rn in cc.sides[side]["rooms"]:
 			var r: Dictionary = cc.sides[side]["rooms"][rn]
@@ -495,4 +832,11 @@ func refresh(delta: float) -> void:
 			ship.show_room(rn, int(r["hp"]), cc.ROOM_HP, float(r["fire"]), bool(r["breach"]), bool(r["vent"]), float(r["o2"]), r["hole"], lit)
 		for dr in cc.lay[side]["doors"]:
 			ship.set_door(dr[0], dr[1], cc._door_open(side, dr[0], dr[1]), delta)
+	# the frames say whose ship is whose from afar; close in they fade so they don't cut across the room
+	var fa := 1.0 - 0.85 * smoothstep(1.3, 2.2, zoom)
+	for k in frames.size():
+		var fm: StandardMaterial3D = frames[k]["mat"]
+		fm.albedo_color.a = fa
+		fm.emission_energy_multiplier = (1.2 + (0.5 * sin(t * 3.0) if k == 1 else 0.2)) * fa
+	_step_doors()
 	_update_crew(delta)
