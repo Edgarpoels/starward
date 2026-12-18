@@ -14,6 +14,7 @@ const UI = preload("res://src/scenes/ui_kit.gd")
 const ART = preload("res://src/render/PixelArtGen.gd")
 const PE = preload("res://src/sim/PhysicsEconomy.gd")
 const GalaxyGen = preload("res://src/sim/GalaxyGenerator.gd")
+const OrbitInsertion = preload("res://src/scenes/OrbitInsertion.gd")
 
 const TIME_SCALE := 9000.0     # ship seconds per real second (2.5 h a second: travel stays brisk)
 const PX_PER_KMS := 11.0       # map pixels per second for each km/s
@@ -51,6 +52,7 @@ var hud: Label
 var grav_label: Label
 var pull := {}                 # the strongest pull right now: {id, a, r_m, gm, dir}
 var predict := PackedVector2Array()
+var inserting := false         # the orbit-insertion cut-in is playing
 var contacts: Array = []     # [{key, id, p, hostile}] blips on the scanner
 const CONTACT_PLAN := [["drone", "moon", Vector2(70, -40)], ["raiders", "mars", Vector2(-80, 60)], ["surveyor", "ceres", Vector2(50, 50)]]
 
@@ -134,6 +136,13 @@ func _radial(col: Color) -> Texture2D:
 
 func _process(delta: float) -> void:
 	t += delta
+	if inserting:
+		return
+	if "--orbitdemo" in OS.get_cmdline_user_args() and t > 1.2:
+		near_id = GameState.ship.location
+		vel = Vector2(2.5, 0.0)
+		_enter()
+		return
 	var s = GameState.ship
 	var dir := Vector2.ZERO
 	var power := 1.0
@@ -356,6 +365,8 @@ func _mode_text() -> void:
 	mode_btn.text = "CONTROLS: " + ("STEER (V)" if GameState.flight_mode == "rotate" else "FREE (V)")
 
 func _unhandled_input(event: InputEvent) -> void:
+	if inserting:
+		return
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_V:
 		_toggle_mode()
 		return
@@ -371,8 +382,19 @@ func _enter() -> void:
 	var b: Dictionary = GameState.galaxy.body(near_id)
 	if b["type"] == "gas_giant":
 		return
+	if inserting:
+		return
+	inserting = true
 	GameState.ship.location = near_id
-	if near_id == "earth":
+	# a short cut-in: fall in, braking burn, the orbit closes, then the ship circles
+	var ins = OrbitInsertion.new()
+	ins.setup(b, vel.length(), ship_tex, _arrived.bind(near_id))
+	add_child(ins)
+	if "--orbitdemo" in OS.get_cmdline_user_args():
+		print("ORBIT %s v_inf %.2f km/s v_p %.2f v_c %.2f e %.2f fuel %.2f t" % [near_id, ins.v_inf / 1000.0, ins.v_p / 1000.0, ins.v_c / 1000.0, ins.e_in, ins.fuel_t])
+
+func _arrived(id: String) -> void:
+	if id == "earth":
 		GameState.say("Docked at Earth Orbital Spaceport. Game saved.")
 		GameState.goto("StarportDeck")
 	else:
@@ -569,3 +591,9 @@ func _draw_console() -> void:
 func smoke_test() -> void:
 	vel = Vector2(1, 0)
 	_process(0.1)
+	var ins = OrbitInsertion.new()
+	ins.setup(GameState.galaxy.body("mars"), 3.0, ship_tex, func(): pass)
+	add_child(ins)
+	for k in 70:
+		ins._process(0.1)
+	ins.queue_free()
