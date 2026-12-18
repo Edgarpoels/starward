@@ -178,6 +178,26 @@ Owner feedback: Mars had no gravity; mining, orbit and lander felt slow with no 
 - Owed checks (owner's PC): feel with keyboard and touch; skipping the cut-ins by touch; escaping Jupiter's
   well in a heavy ship; frame rate of the launch globe on phones; web and APK builds
 
+## 18 Dec 2026 (evening) — Trade Depot and Ship's Comms made graphical (Claude, branch `claude/depot-comms`)
+Owner feedback: "the depot is just a menu … the same with the message centre".
+- [x] Trade Depot is its own room (`src/scenes/Depot.gd`), three tabs:
+      HOLD & SALES: a card per lot with a periodic-table tile (symbol, Z, relative mass), drawn ore and refined
+      samples, where it was mined (globe via PlanetShade, body and site lat/long, other worlds that have it), density,
+      price, grade, the sale sum (t × purity × price) and the refining sum (t × grade = pure t → × mass fraction),
+      uses in the game and in real life, a fact. REFINERY: hopper → belt → furnace → belt → ingots, animated, with a
+      live assay screen and the chain written out. WORKSHOP: stores on shelves (bars ≈ 0.5 t, m³ from density,
+      element tiles), recipes with ✓/✗ needs, parts fly onto the bench and are welded into the finished part
+- [x] Science data for every ore and product: `src/data/minerals_info.json`; drawing: `src/render/MineralArt.gd`
+- [x] Cargo lots now record `from` (body) and `site` (landing site) in `ShipState.add_cargo`
+- [x] Ship's Comms (`src/scenes/CommsPanel.gd`) is a console: sender portraits on a video feed, glowing unread
+      rows with JOB / PAID / LEAD tags, a reading screen, mission cards (target world via PlanetShade, reward,
+      a progress bar per need, WHERE mini-map of Sol orbits or the galaxy with a pin, COMPLETE stamp) and a main
+      quest card (nine clue lights, latest lead). Inbox / Quests / Archive logic unchanged
+- [x] Demo flags: `-- --door=trade --depotdemo`, `-- --commsdemo`. Clips: `docs/depot-refinery-workshop.mp4`,
+      `docs/ships-comms-console.mp4`. Gemini prompts for painted samples and frames: `docs/depot-comms-art-prompts.md`
+- 151 tests pass, smoke run 0 SCRIPT ERROR. Not checked: web/APK builds, touch input on the new rooms,
+  the planet shader thumbnails inside scroll lists on phones
+
 ## Next
 - Owner checks the HD-2D look (`docs/hd2d-close-combat.mp4`) and the animation tests (`docs/anim-test2-*.mp4`)
 - Rig for the Pyre (no painted body yet: Drive prompts written); front and back rigs (build plan step 7)

@@ -402,7 +402,15 @@ func add_cargo(id: String, tonnes: float, purity: float) -> float:
 	var added := minf(tonnes, cargo_cap_t() - cargo_mass_t())
 	if added <= 0.0:
 		return 0.0
-	cargo.append({"id": id, "tonnes": snappedf(added, 0.1), "purity": purity})
+	var lot := {"id": id, "tonnes": snappedf(added, 0.1), "purity": purity}
+	# where it came from, for the Trade Depot's mineral cards: the body, and the landing site if on the rover
+	if location != "":
+		lot["from"] = location
+		var ml := Engine.get_main_loop()
+		var gs: Node = (ml as SceneTree).root.get_node_or_null("GameState") if ml is SceneTree else null
+		if gs != null and gs.get("ctx") is Dictionary and gs.ctx.get("site") is Vector2:
+			lot["site"] = [snappedf(gs.ctx["site"].x, 0.001), snappedf(gs.ctx["site"].y, 0.001)]
+	cargo.append(lot)
 	return added
 
 func lot_value(lot: Dictionary) -> float:
