@@ -493,7 +493,7 @@ func _trail(f: Dictionary, A: FightAnim) -> void:
 		var b: Array = tr[i + 1]
 		var al := 0.55 * (1.0 - float(i) / tr.size())
 		if kind == "blade":
-			draw_colored_polygon(PackedVector2Array([a[0], a[1], b[1], b[0]]), Color(col, al * 0.6))
+			draw_primitive(PackedVector2Array([a[0], a[1], b[1], b[0]]), PackedColorArray([Color(col, al * 0.6), Color(col, al * 0.6), Color(col, al * 0.6), Color(col, al * 0.6)]), PackedVector2Array())
 			draw_line(a[1], b[1], Color(1, 1, 1, al), 2.0)
 		else:
 			draw_line(a[1], b[1], Color(col, al), 6.0 * (1.0 - float(i) / tr.size()) + 1.0)

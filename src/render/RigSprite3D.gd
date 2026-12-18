@@ -269,7 +269,7 @@ func _smear(glow: Color) -> void:
 		var b: Array = trail[i + 1]
 		var al := 0.55 * (1.0 - float(i) / trail.size())
 		if blade:
-			canvas.draw_colored_polygon(PackedVector2Array([a[0], a[1], b[1], b[0]]), Color(col, al * 0.6))
+			canvas.draw_primitive(PackedVector2Array([a[0], a[1], b[1], b[0]]), PackedColorArray([Color(col, al * 0.6), Color(col, al * 0.6), Color(col, al * 0.6), Color(col, al * 0.6)]), PackedVector2Array())
 			canvas.draw_line(a[1], b[1], Color(1, 1, 1, al), 2.0)
 		else:
 			canvas.draw_line(a[1], b[1], Color(col, al), 6.0 * (1.0 - float(i) / trail.size()) + 1.0)
