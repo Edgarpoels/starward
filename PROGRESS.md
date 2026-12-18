@@ -145,6 +145,10 @@ Branch `claude/continue-build`. Plan and details: `docs/boarding-animation-plan.
   breakthrough ending on day 155 with no script or engine errors (it lost the flagship once first)
 - [x] Owner's choice: a mix of hand-made and CC0 motion capture (Quaternius, via the asset session);
       `AnimTest -- --mocap` compares them (`docs/anim-test3-mocap.mp4`)
+- [x] Owner feedback: calmer, tactical close fights (real-time pace, slower walking, one or two blows then
+      the other side answers; click a foe to target them; order lines; health bars; holding a door in
+      guard stance) — `docs/tactical-before-after.mp4`. Teleport effect (dissolve, light column, build
+      from the feet up) — `docs/teleport.mp4`
 - 140 tests pass. Videos: `docs/anim-test2-*.mp4`, `docs/finisher-cam.mp4`, `docs/overnight-highlights.mp4`
 
 ## Next
