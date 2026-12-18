@@ -19,6 +19,7 @@ func _init() -> void:
 	_full_loop()
 	_upgrades()
 	_story()
+	_pixel_crew()
 	print("RESULT passes=%d fails=%d" % [passes, fails])
 	quit(1 if fails > 0 else 0)
 
@@ -402,3 +403,33 @@ func _story() -> void:
 			if ev == "hit":
 				hits += 1
 	check("krellid flurry lands four blows", hits == 4)
+
+
+## HD-2D crew sprites: the facing row follows the camera, sheets load, Gemini grids are cut right
+func _pixel_crew() -> void:
+	var PC = load("res://src/render/PixelCrew.gd")
+	var cam := Basis()                     # camera looking down -z
+	check("facing the camera picks row 0 (front)", PC.dir_row(Vector3(0, 0, 1), cam) == 0)
+	check("facing screen right picks row 2", PC.dir_row(Vector3(1, 0, 0), cam) == 2)
+	check("facing away picks row 4 (back)", PC.dir_row(Vector3(0, 0, -1), cam) == 4)
+	var turned := Basis(Vector3.UP, PI / 2.0)  # the camera turned 90°: the same heading shows another side
+	check("turning the camera turns the figure", PC.dir_row(Vector3(1, 0, 0), turned) == 0)
+	var all_ok := true
+	for race in ["human", "krellid", "sylvari", "vaurak", "aethel", "oort", "pyre"]:
+		var d: Dictionary = PC.sheet_for({"race": race, "sex": "f", "team": 0, "role": "Science"})
+		var tx: Texture2D = d["tex"]
+		if tx == null or (bool(d["indexed"]) and tx.get_width() != PC.CELL.x * PC.COLS):
+			all_ok = false
+	check("a sprite sheet for every race", all_ok)
+	# a Gemini-style sheet: magenta background, 12 x 8 grid of 100 x 120 cells, one block per cell
+	var src := Image.create(1200, 960, false, Image.FORMAT_RGBA8)
+	src.fill(Color(1, 0, 1))
+	for r in 8:
+		for c in 12:
+			src.fill_rect(Rect2i(c * 100 + 40, r * 120 + 30, 20, 70), Color(0.2, 0.4, 0.8))
+	var out: Image = PC.cut_sheet(src, 12, 8)
+	var cw: int = PC.GEM_CELL.x
+	var ch: int = PC.GEM_CELL.y
+	var centre := out.get_pixel(5 * cw + cw / 2, 3 * ch + ch / 2)
+	var corner := out.get_pixel(5 * cw + 2, 3 * ch + 2)
+	check("Gemini sheet: cut into the 12 x 8 grid, background keyed out", out.get_width() == cw * 12 and out.get_height() == ch * 8 and centre.a > 0.5 and corner.a < 0.5)

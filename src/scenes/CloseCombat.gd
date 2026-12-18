@@ -1195,7 +1195,9 @@ func _process(delta: float) -> void:
 	for sh in shots:
 		sh["life"] = float(sh["life"]) - delta
 	shots = shots.filter(func(x): return float(x["life"]) > 0.0)
-	if "--fightdemo" in OS.get_cmdline_user_args() or (enc and enc.autopilot):
+	if v3 and "--hd2ddemo" in OS.get_cmdline_user_args():
+		_demo_hd2d()
+	elif "--fightdemo" in OS.get_cmdline_user_args() or (enc and enc.autopilot):
 		_demo()
 	_camera(delta)
 	if v3:
@@ -1581,7 +1583,7 @@ func _shoot(side: int, rn: String, mj: float, missile: bool) -> void:
 	var who := "Your" if side == 0 else "Their"
 	Sound.play("missile" if missile else "laser", -3.0)
 	if rng.randf() < _dodge(o):
-		shots.append({"a": from_r.get_center(), "b": hit + Vector2(0, -40 if hit.y > 128 else 40), "life": 0.5, "mine": side == 0, "missile": missile})
+		shots.append({"a": from_r.get_center(), "b": hit + Vector2(0, -40 if hit.y > 128 else 40), "hit": hit, "life": 0.5, "mine": side == 0, "missile": missile})
 		_say("%s %s missed — %s." % [who, "missile" if missile else "shot", "they dodged" if side == 0 else "you dodged"])
 		return
 	shots.append({"a": from_r.get_center(), "b": hit, "life": 0.5, "mine": side == 0, "missile": missile})
@@ -1959,7 +1961,13 @@ func _draw_overlay3d(font: Font) -> void:
 				cv.draw_line(cpt + dv * 4.0, cpt + dv * 12.0, UI.DANGER, 1.0)
 		elif side == 0 and sel_room == rn:
 			cv.draw_polyline(poly + PackedVector2Array([corners[0]]), UI.GOLD, 1.5, true)
-		var mid: Vector2 = v3.world_to_screen(side, v3.w3(side, Vector2(ri.position) + Vector2(ri.size) * 0.5 - Vector2(0.5, 0.5)) + Vector3(0, 2.4, 0))
+		# the plate hangs on the room's far wall (whichever is far for this camera turn), clear of the heads
+		var rc := Vector2(ri.position) + Vector2(ri.size) * 0.5 - Vector2(0.5, 0.5)
+		var mid := Vector2(INF, INF)
+		for ev in [Vector2(0, -0.5), Vector2(0, 0.5), Vector2(-0.5, 0), Vector2(0.5, 0)]:
+			var ep: Vector2 = v3.world_to_screen(side, v3.w3(side, rc + Vector2(ri.size) * ev) + Vector3(0, 1.4, 0))
+			if ep.y < mid.y:
+				mid = ep
 		var nm: String = NAMES.get(rn, rn)
 		var hp := int(r["hp"])
 		var tw := font.get_string_size(nm, HORIZONTAL_ALIGNMENT_LEFT, -1, 6).x
@@ -2029,7 +2037,8 @@ func _draw_overlay3d(font: Font) -> void:
 			var hc: Color = UI.LOGO if int(m["team"]) == 0 else UI.DANGER
 			cv.draw_rect(Rect2(head + Vector2(-9, 1), Vector2(18, 4)), Color(0, 0, 0, 0.75))
 			cv.draw_rect(Rect2(head + Vector2(-8, 2), Vector2(16.0 * clampf(float(m["hp"]) / 100.0, 0.0, 1.0), 2)), hc if m["hp"] > 40.0 else Color(1.0, 0.55, 0.2))
-		if is_selected(i):
+		var close_up: bool = v3.zoom > 1.4
+		if is_selected(i) and close_up:
 			cv.draw_string(font, head + Vector2(-12, -4), m["name"], HORIZONTAL_ALIGNMENT_LEFT, -1, 7, UI.GOLD)
 		var tag := ""
 		for k in [["down", "DOWN"], ["glue", "GLUED"], ["stun", "STUN"], ["pin", "PINNED"]]:
@@ -2038,7 +2047,7 @@ func _draw_overlay3d(font: Font) -> void:
 				break
 		if tag == "" and m["act"] in ["fight", "grapple"] and m["stance"] != "attack":
 			tag = String(m["stance"]).to_upper()
-		if tag != "":
+		if tag != "" and (close_up or tag == "DOWN"):
 			cv.draw_string(font, head + Vector2(-10, 10), tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 6, UI.CREAM)
 		match String(m["act"]):
 			"fight", "sabotage":
@@ -2063,7 +2072,7 @@ func _draw_overlay3d(font: Font) -> void:
 			col = UI.CREAM
 		var f := 1.0 - float(sh["life"]) / 0.5
 		var a: Vector2 = _scr(sh["a"])
-		var b: Vector2 = _scr(sh["b"])
+		var b: Vector2 = _scr(sh["hit"]) + Vector2(0, -26) if sh.has("hit") else _scr(sh["b"])   # a miss flies just over
 		var head2: Vector2 = a.lerp(b, clampf(f * 1.6, 0.0, 1.0))
 		var tail: Vector2 = a.lerp(b, clampf(f * 1.6 - 0.25, 0.0, 1.0))
 		cv.draw_line(tail, head2, col, 3.0 if sh["missile"] else 2.0, true)
@@ -2634,6 +2643,80 @@ func _draw_hud(font: Font) -> void:
 	UI.strip().draw(cv.get_canvas_item(), Rect2(0, 284, 640, 50))
 
 # --- demo (recorded) -------------------------------------------------------
+
+## The HD-2D boarding demo (-- --fightdemo --closedemo --hd2ddemo): pick a squad with a box, march in
+## a wedge, board them, attack, turn the camera round the diorama, zoom in and back out.
+var hd_step := 0
+func _demo_hd2d() -> void:
+	var beats := [1.0, 2.5, 3.4, 4.2, 7.0, 9.0, 11.5, 15.0, 19.0, 23.0, 26.5, 30.0, 33.0]
+	if hd_step >= beats.size() or rt < float(beats[hd_step]):
+		if hd_step == 3 and box_from.x >= 0.0:
+			box_to = box_to.lerp(Vector2(get_meta("box_end", box_to)), 0.25)
+		return
+	var mine: Array = []
+	for i in _my_crew():
+		if String(crew[i]["room"]) != "BRIDGE" and float(crew[i]["hp"]) > 0.0 and int(crew[i]["ship"]) == 0:
+			mine.append(i)
+	match hd_step:
+		0:
+			_click_room(1, "WEAPONS")
+			_fire_missile()
+		1:
+			_say("Drag a box round the crew you want: they become a squad.")
+		2:
+			# draw the box round three of ours, as a player would
+			var pts: Array = []
+			for i in mine.slice(0, 3):
+				pts.append(v3.world_to_screen(0, v3.w3(0, Vector2(crew[i]["pos"])) + Vector3(0, 0.8, 0)))
+			if pts.size() > 0:
+				var r := Rect2(pts[0], Vector2.ZERO)
+				for q in pts:
+					r = r.expand(q)
+				r = r.grow(14.0)
+				box_from = r.position
+				box_to = r.position
+				set_meta("box_end", r.end)
+				set_meta("box_list", mine.slice(0, 3))
+		3:
+			box_from = Vector2(-1, -1)
+			_set_squad(get_meta("box_list", []))
+			formation = "wedge"
+			_say("Squad of %d. Formation: WEDGE. Right-click a spot to march." % squad.size())
+			_formation_move(_squad(), 0, lay[0]["console"]["BAY"])
+			_build_keys()
+		4:
+			v3.look(v3.w3(0, Vector2(13, 4)), 2.3)
+		5:
+			v3.look((v3.w3(0, Vector2(14, 4)) + v3.w3(1, Vector2(2, 4))) * 0.5, 1.6)
+			var tgt: Vector2i = lay[1]["console"]["WEAPONS"]
+			_formation_move(_squad(), 1, tgt)
+			_say("Right-click their WEAPONS room: the squad crosses the boarding tube.")
+		6:
+			v3.look(v3.w3(1, Vector2(lay[1]["console"]["WEAPONS"])), 2.6)
+		7:
+			var foe := -1
+			for i in crew.size():
+				if int(crew[i]["team"]) == 1 and float(crew[i]["hp"]) > 0.0 and int(crew[i]["ship"]) == 1:
+					foe = i
+					if String(crew[i]["room"]) == "WEAPONS":
+						break
+			if foe >= 0 and not _squad().is_empty():
+				_attack(_squad(), foe)
+		8:
+			v3.turn(-1)
+			_say("Q / E turn the diorama in 90° steps; every figure turns to match.")
+		9:
+			v3.turn(-1)
+		10:
+			v3.turn(2)
+			formation = "line"
+			_build_keys()
+		11:
+			v3.look(v3.w3(0, Vector2(8, 4)), 1.0)
+			v3.pan_to = Vector3.ZERO
+		12:
+			_say("Both ships, same scale, locked together by the tube.")
+	hd_step += 1
 
 func _demo() -> void:
 	if t > 7.5 and not has_meta("zoomed"):

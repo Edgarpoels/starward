@@ -114,6 +114,7 @@ func setup(combat, view_rect: Rect2, _unused: Rect2 = Rect2()) -> void:
 	_frame(0, Color(0.25, 0.85, 0.8))
 	_frame(1, Color(1.0, 0.22, 0.18))
 	_tube()
+	_door_marks()
 	cam = Camera3D.new()
 	cam.fov = 30.0
 	cam.far = 500.0
@@ -218,7 +219,7 @@ func _frame(side: int, col: Color) -> void:
 			_bar(root, Vector3(cx, 0.0, cz), Vector3(cx, 1.6, cz), 0.1, mat)      # corner posts
 	frames.append({"mat": mat, "col": col})
 
-func _bar(parent: Node3D, p0: Vector3, p1: Vector3, thick: float, mat: Material) -> MeshInstance3D:
+func _bar(parent: Node, p0: Vector3, p1: Vector3, thick: float, mat: Material) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
 	var bm := BoxMesh.new()
 	bm.size = Vector3(thick, thick, maxf(0.01, p0.distance_to(p1)))
@@ -283,6 +284,40 @@ func _tube() -> void:
 		claw.mesh = sm
 		claw.position = Vector3(x1 + 1.2, 0.4, z + dz * 0.8)
 		tube.add_child(claw)
+
+## doors made obvious: a glowing sill across every doorway, green when open, amber shut, red when sealed
+var door_marks: Array = []        # {side, a, b, mat}
+func _door_marks() -> void:
+	for side in 2:
+		for dr in cc.lay[side]["doors"]:
+			var a: Vector2i = dr[0]
+			var b: Vector2i = dr[1]
+			var mid := w3(side, (Vector2(a) + Vector2(b)) * 0.5)
+			var along_z := a.x != b.x                  # the wall runs along z, so the sill does too
+			var half := Vector3(0, 0, 0.55) if along_z else Vector3(0.55, 0, 0)
+			var mat := _glow_mat(Color(1.0, 0.75, 0.25), 1.2)
+			_bar(vp, mid - half + Vector3(0, 0.07, 0), mid + half + Vector3(0, 0.07, 0), 0.16, mat)
+			door_marks.append({"side": side, "a": a, "b": b, "mat": mat})
+
+func _step_doors() -> void:
+	for d in door_marks:
+		var side: int = d["side"]
+		var sealed := false
+		for tl in [d["a"], d["b"]]:
+			var rn: String = cc.lay[side]["walk"].get(tl, "")
+			if cc.sides[side]["rooms"].has(rn) and float(cc.sides[side]["rooms"][rn].get("seal", 0.0)) > 0.0:
+				sealed = true
+		var col := Color(1.0, 0.2, 0.15) if sealed else (Color(0.35, 1.0, 0.55) if cc._door_open(side, d["a"], d["b"]) else Color(1.0, 0.72, 0.22))
+		var m: StandardMaterial3D = d["mat"]
+		m.albedo_color = col
+		m.emission = col
+
+## slide and zoom the camera to a point (the recorded demo uses this)
+func look(w: Vector3, z: float) -> void:
+	var a := ship_box(0).merge(ship_box(1))
+	var c := a.get_center()
+	pan_to = Vector3(w.x - c.x, 0.0, w.z - c.z)
+	zoom_to = z
 
 ## the screen point over a ship's frame corner (for its name plate)
 func frame_label_at(side: int) -> Vector2:
@@ -757,4 +792,5 @@ func refresh(delta: float) -> void:
 			ship.set_door(dr[0], dr[1], cc._door_open(side, dr[0], dr[1]), delta)
 	if frames.size() > 1:
 		(frames[1]["mat"] as StandardMaterial3D).emission_energy_multiplier = 1.2 + 0.5 * sin(t * 3.0)
+	_step_doors()
 	_update_crew(delta)
