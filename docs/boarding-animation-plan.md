@@ -58,9 +58,9 @@ Rewritten 17–18 Dec 2026 (overnight) after the owner's decisions. Replaces the
 
 ### Free motion capture on our painted rig (18 Dec, 03:50)
 
-- The asset session's CC0 clips (Quaternius UAL1/UAL2, branch `claude/assets-cc0`) are converted to our pose keys by `tools/anim/mocap_to_poses.py` into `assets/anim/mocap_poses.json` (27 clips, 179 KB) and load as `mc_*` clips.
+- The asset session's CC0 clips (Quaternius UAL1/UAL2, branch `claude/assets-cc0`) are converted to our pose keys by `tools/anim/mocap_to_poses.py` into `assets/anim/mocap_poses.json` (43 clips, 267 KB) and load as `mc_*` clips.
 - `AnimTest -- --mocap` plays each hand-made move beside its mocap version: `docs/anim-test3-mocap.mp4`.
-- Seen: the mocap sword strokes, walk, crouch and death are more natural (real weight shift, lunges). The hand-made guard, punch combos and race variations read better for a fighting game. The mocap punches end at an arms-down rest.
+- Seen: the mocap sword strokes, walk, crouch and death are more natural (real weight shift, lunges). The hand-made guard, punch combos and race variations read better for a fighting game. The mocap punches and kicks return to a fists-up guard (added by the asset session at 03:56, with front kicks, stagger, roll, lunge, a two-handed rifle and a sword guard). There is no CC0 roundhouse or spinning kick, so those stay hand-made.
 - Not yet used in the game: the owner should choose per move. More clips (guard loop, kicks, dodge, rifle) have been asked for from the asset session.
 
 ## Next steps (proposed)

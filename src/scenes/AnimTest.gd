@@ -172,7 +172,9 @@ func _cap(a: String, b: String) -> void:
 
 # --- hand-made against CC0 motion capture (Quaternius), side by side -----------------------
 const PAIRS := [["Idle", "idle", "idle", ""], ["Walk (in place)", "walk", "walk", ""], ["Run (in place)", "run", "run", ""],
-	["Guard", "fists", "shield_idle", ""], ["Jab", "jab", "punch", ""], ["Cross", "cross", "punch_cross", ""], ["Hook", "hook", "hook", ""],
+	["Guard", "fists", "guard", ""], ["Jab", "jab", "punch", ""], ["Cross", "cross", "punch_cross", ""], ["Hook", "hook", "hook", ""],
+	["Front kick", "teep", "kick_front", ""], ["Stagger", "stagger", "stagger", ""], ["Dodge", "block", "roll", ""],
+	["Sword guard", "guard", "sword_guard", "blade"], ["Lunge", "thrust", "lunge", "blade"], ["Rifle", "burst", "rifle_shoot", "rifle"],
 	["Sword stroke", "slash_down", "melee", "blade"], ["Sword combo", "@sword", "melee_combo", "blade"], ["Heavy sword", "chop", "melee_heavy", "blade"],
 	["Block", "block", "block", "blade"], ["Pistol shot", "shoot", "shoot", "pistol"], ["Reload", "reload", "reload", "pistol"],
 	["Hit to the body", "hit_body", "flinch", ""], ["Hit to the head", "hit_head", "flinch_head", ""], ["Knocked down", "knockdown", "knockdown", ""],
@@ -209,7 +211,14 @@ func _build_compare() -> void:
 			else:
 				a["tread"] = 0.0
 				a["anim"].play(mine)
-			b["anim"].play(mc))
+			var back := ""                         # after a blow, back into that side's guard (not idle)
+			if mc in ["mc_punch", "mc_punch_cross", "mc_hook", "mc_kick_front", "mc_stagger"]:
+				back = "mc_guard"
+			elif wpn == "blade" and FightAnim._clips().has("mc_sword_guard"):
+				back = "mc_sword_guard"
+			elif wpn == "rifle" and FightAnim._clips().has("mc_rifle_aim"):
+				back = "mc_rifle_aim"
+			b["anim"].play(mc, back))
 		T += mlen + 0.5
 	at(T, func(): _cap("", ""))
 	T += 0.3
