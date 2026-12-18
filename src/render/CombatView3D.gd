@@ -36,10 +36,20 @@ var crew_spr := {}                # crew index -> Sprite3D
 var crew_ring := {}
 var crew_rig := {}                # crew index -> RigSprite3D (painted bone-rig fighters, HD-2D style)
 var t := 0.0
+# finisher cam (Black Flag, Sifu): when someone is knocked down the camera pushes in on them
+# and the fight drops to slow motion for a moment. Timed in unslowed game seconds so slow motion can't stretch it.
+const KILLCAM_S := 1.5
+var kc_side := -1
+var kc_at := Vector3.ZERO
+var kc_clock := 0.0              # game seconds, not slowed by the slow motion
+var kc_t0 := 0.0                 # kc_clock when it started
+var kc_next := 0.0               # not again before this real time
+var killcam_on := not "--nokillcam" in OS.get_cmdline_user_args()
 
 func setup(combat, my_rect: Rect2, their_rect: Rect2) -> void:
 	cc = combat
 	rects = [my_rect, their_rect]
+	kc_next = kc_clock + 4.0      # not for the crew stunned as a boarding starts
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	for side in 2:
@@ -128,6 +138,10 @@ func _place_cams(delta: float) -> void:
 			c = Vector3((fr.position.x + fr.size.x * 0.5) * Ship3D.TILE, 0.0, (fr.position.y + fr.size.y * 0.5) * Ship3D.TILE)
 		var span: float = maxf(float(cc.lay[side]["W"]) * Ship3D.TILE + 8.0, float(cc.lay[side]["H"]) * Ship3D.TILE * rects[side].size.x / rects[side].size.y)
 		var dist: float = span * 0.5 / tan(deg_to_rad(cam.fov * 0.5)) / (rects[side].size.x / rects[side].size.y) * 1.05 / zoom
+		var w := _killcam_w() if side == kc_side else 0.0
+		if w > 0.0:
+			c = c.lerp(kc_at + Vector3(0, 0.8, 0), w)
+			dist = lerpf(dist, minf(dist, 9.0), w)
 		var yw := yaw if side == 0 else -yaw
 		var dir := Vector3(cos(deg_to_rad(pitch)) * sin(deg_to_rad(yw)), -sin(deg_to_rad(pitch)), cos(deg_to_rad(pitch)) * cos(deg_to_rad(yw)))
 		cam.position = c + dir * dist
@@ -240,6 +254,10 @@ func _update_crew(delta: float) -> void:
 		var cam: Camera3D = cams[side]
 		if crew_rig.has(i):
 			(crew_rig[i] as RigSprite3D).step(m, delta, p, cam)
+			if (crew_rig[i] as RigSprite3D).felled:
+				(crew_rig[i] as RigSprite3D).felled = false
+				if float(m.get("hp", 0.0)) > -999.0 and float(m.get("fly", 0.0)) <= 0.0:
+					_killcam(side, p)
 			continue
 		var f3 := Vector3(fw.x, 0, fw.y)
 		var right := cam.global_transform.basis.x
@@ -287,8 +305,44 @@ func screen_to_logic(p: Vector2) -> Vector2:
 	var L: Dictionary = cc.lay[side]
 	return Vector2(L["o"]) + Vector2(hit.x, hit.z) / Ship3D.TILE * float(L["T"])
 
+## 0..1: how far the finisher cam is pushed in right now (eases in, holds, eases out).
+func _killcam_w() -> float:
+	if kc_side < 0:
+		return 0.0
+	var e := kc_clock - kc_t0
+	if e >= KILLCAM_S:
+		return 0.0
+	return smoothstep(0.0, 0.18, e) * (1.0 - smoothstep(KILLCAM_S - 0.45, KILLCAM_S, e))
+
+func _killcam(side: int, at: Vector3) -> void:
+	var now := kc_clock
+	if not killcam_on or now < kc_next:
+		return
+	kc_side = side
+	kc_at = at
+	kc_t0 = now
+	kc_next = now + 7.0            # rare enough to stay special
+	if OS.is_debug_build() and "--fightdemo" in OS.get_cmdline_user_args():
+		print("  finisher cam at %.1f s" % kc_clock)
+
+func _killcam_time() -> void:
+	# slow motion for the first part of the push-in, back to full speed as it pulls out
+	if kc_side < 0:
+		return
+	var e := kc_clock - kc_t0
+	if e >= KILLCAM_S:
+		kc_side = -1
+		Engine.time_scale = 1.0
+	else:
+		Engine.time_scale = lerpf(0.3, 1.0, smoothstep(0.35, KILLCAM_S - 0.2, e))
+
+func _exit_tree() -> void:
+	Engine.time_scale = 1.0
+
 func refresh(delta: float) -> void:
 	t += delta
+	kc_clock += delta / maxf(Engine.time_scale, 0.05)
+	_killcam_time()
 	_place_cams(delta)
 	for side in 2:
 		var ship = ships[side]

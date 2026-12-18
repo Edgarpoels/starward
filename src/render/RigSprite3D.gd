@@ -32,6 +32,7 @@ var was_down := false
 var race := "human"
 var team := 0
 var flash := 0.0                # hit flash: white for two frames, then a warm tint
+var felled := false             # set the frame this fighter is knocked down; the view clears it
 var fx: Array = []              # muzzle flashes and sparks in this fighter's picture: {kind, life}
 var pts: Dictionary = {}        # where the hand, muzzle and feet were last drawn
 var turn: Array = []            # painted turnaround stills (dir0 front .. dir4 back), if any
@@ -134,6 +135,7 @@ func step(m: Dictionary, delta: float, pos: Vector3, cam: Camera3D) -> void:
 	if down:
 		if not anim.clip in ["knockdown", "out", "die"]:
 			anim.play("knockdown")
+			felled = true                     # the view may cut to a short finisher cam
 		was_down = true
 		anim.move_to = 0.0
 	elif was_down:
