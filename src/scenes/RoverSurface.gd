@@ -16,12 +16,18 @@ const SurfaceLife = preload("res://src/scenes/SurfaceLife.gd")
 const UI = preload("res://src/scenes/ui_kit.gd")
 const Terrain = preload("res://src/sim/Terrain.gd")
 const RoverModel = preload("res://src/render/RoverModel.gd")
+const LaunchSequence = preload("res://src/scenes/LaunchSequence.gd")
 
 const K := 3.4                 # screen pixels per metre
 const SCR_C := Vector2(320, 150)
 const CD_A := 3.5              # drag coefficient × frontal area (m²)
 const CRR := 0.06              # rolling resistance on dust and rock
-const MINE_T := 2.4
+const DRILL_KW := 1500.0       # drill motor power: 1.5 MW
+# energy to break and lift one tonne (MJ/t): ices are soft, rock ores hard, liquids just pumped
+const DIG_MJ_T := {"water_ice": 0.5, "ammonia_ice": 0.45, "nitrogen_ice": 0.4, "hydrocarbons": 0.5, "sulfur": 0.6,
+	"sulfate_salts": 0.5, "diamond": 1.6, "platinum": 1.2, "nickel_iron": 1.2}
+const DIG_MJ_ROCK := 0.8
+const PUMP_MJ_T := 0.4
 
 var b: Dictionary
 var site := Vector2(0.5, 0.5)
@@ -80,7 +86,11 @@ var lander_pos := Vector2.ZERO
 var pulse_r := -1.0
 var pulse_cd := 0.0
 var mining := -1
-var mine_t := 0.0
+var mine_t := 0.0               # seconds drilling this deposit
+var dug_t := 0.0                # tonnes cut so far from this deposit
+var chunks: Array = []          # ore lumps flying from the drill bit into the bin: {f, col}
+var chunk_acc := 0.0
+var pops: Array = []            # "+0.4 t" numbers rising from the bin: {y, life, text}
 var arm := 0.0
 var drill_a := 0.0
 var hud: Label
@@ -100,6 +110,7 @@ var auto_stuck := 0.0
 var auto_back := 0.0
 var auto_turn := 0.0
 var input_on := true
+var launching: Control = null   # the launch sequence, once it is playing
 
 func _ready() -> void:
 	b = GameState.galaxy.body(GameState.ship.location)
@@ -834,10 +845,19 @@ func _scan_range() -> float:
 	return (60.0 + GameState.ship.scan_bonus_px() * 0.4) * (ev.scan_mult() if ev != null else 1.0)
 
 func _process(delta: float) -> void:
+	if launching != null:
+		position = Vector2.ZERO
+		return
 	delta = minf(delta, 0.05)
 	t += delta
 	var s = GameState.ship
-	if "--roverdemo" in OS.get_cmdline_user_args():
+	if "--launchdemo" in OS.get_cmdline_user_args():
+		if t > 1.0:
+			_launch()
+			return
+	elif "--minedemo" in OS.get_cmdline_user_args():
+		_mine_demo()
+	elif "--roverdemo" in OS.get_cmdline_user_args():
 		_demo()
 	for k in 2:
 		_physics(delta * 0.5)
@@ -846,6 +866,15 @@ func _process(delta: float) -> void:
 	fire_cd = maxf(0.0, fire_cd - delta)
 	_update_shots(delta)
 	_update_parts(delta)
+	for c in chunks:
+		c["f"] = float(c["f"]) + delta * 2.6
+	for c in chunks.filter(func(c): return float(c["f"]) >= 1.0):
+		pops.append({"y": 0.0, "life": 0.7, "text": "+0.1 t"})
+	chunks = chunks.filter(func(c): return float(c["f"]) < 1.0)
+	for pp in pops:
+		pp["y"] = float(pp["y"]) - delta * 22.0
+		pp["life"] = float(pp["life"]) - delta
+	pops = pops.filter(func(pp): return float(pp["life"]) > 0.0)
 	var lr: Dictionary = life.update(delta, rp)
 	if float(lr["hurt"]) > 0.0:
 		_hazard(float(lr["hurt"]))
@@ -865,17 +894,32 @@ func _process(delta: float) -> void:
 		if pulse_r > _scan_range():
 			pulse_r = -1.0
 	# the drill arm unfolds before the bit can bite
-	arm = move_toward(arm, 1.0 if mining >= 0 else 0.0, delta * 1.4)
+	arm = move_toward(arm, 1.0 if mining >= 0 else 0.0, delta * 4.5)
 	if mining >= 0:
-		vel = vel.move_toward(Vector2.ZERO, delta * 8.0)
+		vel = vel.move_toward(Vector2.ZERO, delta * 12.0)
 		if arm >= 1.0:
-			drill_a += delta * 18.0
-			mine_t += delta * (1.0 + 0.15 * (s.skill("Engineering") - 1)) * s.drill_speed()
-			if randf() < delta * 30.0:
+			var d: Dictionary = deposits[mining]
+			var rate := dig_rate(d)
+			var room: float = maxf(s.cargo_cap_t() - s.cargo_mass_t(), 0.0)
+			var want := minf(float(d["tonnes"]), room)
+			drill_a += delta * 42.0
+			mine_t += delta
+			var step := minf(rate * delta, want - dug_t)
+			dug_t += maxf(step, 0.0)
+			chunk_acc += maxf(step, 0.0)
+			var hard: bool = not d.get("pump", false) and _dig_mj(d) >= 0.7
+			var ore_col := _ore_col(d)
+			# sparks on hard rock, a spray of grit and crystals on soft ground or ice
+			for i in int(ceil(delta * (55.0 if hard else 35.0))):
 				var back := rp - Vector2.from_angle(heading) * 2.4 * model.S
-				parts.append({"p": back, "z": Terrain.surface(grid, back), "v": Vector2.from_angle(randf() * TAU) * randf_range(1, 4),
-					"vz": randf_range(2, 6), "life": 0.7, "col": Color(1.0, 0.85, 0.45) if randf() < 0.4 else ground_mod.lightened(0.1), "r": 1.3})
-			if mine_t >= MINE_T:
+				var spark := hard and randf() < 0.55
+				parts.append({"p": back, "z": Terrain.surface(grid, back) + 0.2, "v": Vector2.from_angle(randf() * TAU) * randf_range(2, 7 if spark else 4),
+					"vz": randf_range(3, 9 if spark else 6), "life": 0.35 if spark else 0.8, "col": Color(1.0, 0.9, 0.5) if spark else ore_col.lerp(ground_mod, 0.4), "r": 0.8 if spark else 1.4})
+			# a lump of ore pops up into the bin for every 0.1 t cut
+			while chunk_acc >= 0.1:
+				chunk_acc -= 0.1
+				chunks.append({"f": 0.0, "col": ore_col, "spin": randf() * TAU, "off": randf_range(-4.0, 4.0)})
+			if dug_t >= want - 0.001:
 				_finish_mine()
 	# the camera eases after the TV, looking a little ahead
 	var look := rp + vel * 0.8
@@ -898,6 +942,11 @@ func _hud() -> void:
 		int(s.hull), s.cargo_mass_t(), int(s.cargo_cap_t()), " DRILLING…" if mining >= 0 else (" WHEELSPIN" if wheelspin else ""),
 		ev.hud(), vel.length(), int(rad_to_deg(atan(Terrain.slope_vec(grid, rp).length()))), wpn.to_upper(),
 		("  range v²/g = %d m" % int(pow(_muzzle_v(wpn), 2) / g)) if wpn == "mortar" else ""]
+	if mining >= 0:
+		var d: Dictionary = deposits[mining]
+		hud2.text = "DRILL  rate = power ÷ energy per tonne = %.2f MW ÷ %.2f MJ/t = %.2f t/s   %s %.1f of %.1f t" % [
+			drill_kw() / 1000.0, _dig_mj(d), dig_rate(d), "pumped" if d.get("pump", false) else "cut", dug_t, float(d["tonnes"])]
+		return
 	hud2.text = "TV %.1f t (bin %.1f t)  weight %.1f kN  grip %.1f kN  motor %d kN  jets %d kN (%s) %d%%  g %.2f m/s²  %s" % [
 		m / 1000.0, load_t, m * g / 1000.0, _surface_mu() * m * g / 1000.0, int(s.rover_motor_kn()), int(s.rover_jet_kn()), lift, int(jet_fuel * 100.0), g, hud_hop]
 
@@ -989,6 +1038,25 @@ func _find() -> void:
 				else:
 					GameState.say("A Forebear aiming dial, set 0.3° off its mark. What does it aim? (Learn about the Forebears first.)")
 
+var demo_next := 0.6
+func _mine_demo() -> void:
+	# --roverdemo --minedemo: park beside a deposit and drill it, then the next one
+	if mining >= 0 or t < demo_next or deposits.is_empty():
+		if t > 13.0:
+			get_tree().quit()
+		return
+	var best := 0
+	for i in deposits.size():
+		if rp.distance_to(deposits[i]["pos"]) < rp.distance_to(deposits[best]["pos"]):
+			best = i
+	var d: Dictionary = deposits[best]
+	d["revealed"] = true
+	tv = Vector2(d["pos"]) + Vector2(2.5, 2.5)
+	heading = (Vector2(d["pos"]) - tv).angle() + PI
+	cam = rp
+	_interact()
+	demo_next = t + 0.3 + float(d["tonnes"]) / dig_rate(d) + 1.4
+
 func _interact() -> void:
 	if mining >= 0:
 		return
@@ -1009,6 +1077,7 @@ func _interact() -> void:
 		if d["revealed"] and rp.distance_to(d["pos"]) < 7.0:
 			mining = i
 			mine_t = 0.0
+			dug_t = 0.0
 			return
 	for i in deposits.size():
 		var d: Dictionary = deposits[i]
@@ -1017,6 +1086,7 @@ func _interact() -> void:
 			GameState.say("Digging blind… struck ore! A deposit your scanner %s." % ("missed" if d.get("buried", false) else "had not reached"))
 			mining = i
 			mine_t = 0.0
+			dug_t = 0.0
 			return
 	# at the edge of a lake: pump the liquid for the Spaceport to refine
 	var liq: Dictionary = grid["liquid"]
@@ -1026,6 +1096,7 @@ func _interact() -> void:
 			deposits.append({"id": liq["fuel"], "pos": rp, "tonnes": 2.0, "purity": 0.97, "revealed": true, "buried": false, "pump": true})
 			mining = deposits.size() - 1
 			mine_t = 0.0
+			dug_t = 0.0
 			GameState.say("Lowering the pump hose into the %s…" % liq["name"])
 			return
 	GameState.say("Test dig: only bare rock here. Scan first (Q).")
@@ -1059,11 +1130,28 @@ func _take_artefact() -> void:
 	GameState.say("Artefact found: %s. %s" % [a["name"], a["text"]])
 	GameState.show_history(String(a.get("history", "")))
 
+func _dig_mj(d: Dictionary) -> float:
+	if d.get("pump", false):
+		return PUMP_MJ_T
+	return float(DIG_MJ_T.get(String(d["id"]), DIG_MJ_ROCK))
+
+func drill_kw() -> float:
+	var s = GameState.ship
+	return DRILL_KW * s.drill_speed() * (1.0 + 0.15 * (s.skill("Engineering") - 1))
+
+func dig_rate(d: Dictionary) -> float:
+	# tonnes a second = power ÷ energy per tonne:  t/s = (kW ÷ 1000) MJ/s ÷ MJ/t
+	return drill_kw() / 1000.0 / _dig_mj(d)
+
+func _ore_col(d: Dictionary) -> Color:
+	var md: Dictionary = GameState.galaxy.minerals.get(String(d["id"]), {})
+	return Color(String(md.get("colour", "#b08a60")))
+
 func _finish_mine() -> void:
 	var s = GameState.ship
 	var d: Dictionary = deposits[mining]
 	var md: Dictionary = GameState.galaxy.minerals[d["id"]]
-	var got: float = s.add_cargo(d["id"], float(d["tonnes"]), float(d["purity"]))
+	var got: float = s.add_cargo(d["id"], dug_t, float(d["purity"]))
 	if got <= 0.0:
 		GameState.say("Cargo hold full. Sell or refine at the Spaceport.")
 	else:
@@ -1079,7 +1167,11 @@ func _finish_mine() -> void:
 			Sound.play("mine")
 			deposits.remove_at(mining)
 		s.xp_for("Engineering", 10.0)
+		if "--roverdemo" in OS.get_cmdline_user_args():
+			print("MINED %.2f t of %s in %.1f s (%.2f t/s)" % [got, d["id"], mine_t, got / maxf(mine_t, 0.01)])
 	mining = -1
+	dug_t = 0.0
+	chunk_acc = 0.0
 	GameState.notify()
 
 func _launch_dialog() -> void:
@@ -1089,10 +1181,7 @@ func _launch_dialog() -> void:
 	var need: float = s.ascent_fuel_t(float(b["g_ms2"]), float(b["radius_m"]))
 	dialog_box.add_child(UI.label("Launch back to orbit", UI.GOLD, 12))
 	dialog_box.add_child(UI.label("Ship mass %.1f t. Fuel needed %.1f t, fuel on board %.1f t." % [s.total_mass_t(), need, s.fuel_t]))
-	var go := UI.button("Launch", func():
-		s.fuel_t -= s.ascent_fuel_t(float(b["g_ms2"]), float(b["radius_m"]))
-		GameState.notify()
-		GameState.goto("OrbitalScan"), 120)
+	var go := UI.button("Launch", func(): _launch(), 120)
 	go.disabled = need > s.fuel_t
 	dialog_box.add_child(go)
 	if need > s.fuel_t and not s.cargo.is_empty():
@@ -1111,6 +1200,19 @@ func _launch_dialog() -> void:
 	dialog_box.add_child(UI.row([UI.button("Keep exploring", func(): dialog.visible = false),
 		UI.help(func(): TelemetryExplain.show_card("ascent", {"g_ms2": float(b["g_ms2"]), "radius_m": float(b["radius_m"]), "mass_t": s.total_mass_t()}))]))
 	dialog.visible = true
+
+func _launch() -> void:
+	# lift-off, gravity turn, orbit and docking, played as a short skippable sequence
+	var s = GameState.ship
+	var m0: float = s.total_mass_t() * 1000.0
+	s.fuel_t -= s.ascent_fuel_t(float(b["g_ms2"]), float(b["radius_m"]))
+	GameState.notify()
+	dialog.visible = false
+	input_on = false
+	var seq = LaunchSequence.new()
+	seq.setup(b, m0, s.retro_thrust_kn() * 1000.0, s.RETRO_VE, func(): GameState.goto("OrbitalScan"))
+	add_child(seq)
+	launching = seq
 
 # --- [?] cards for the TV's mechanics ------------------------------------------------------
 
@@ -1399,10 +1501,42 @@ func _draw_rover() -> void:
 			draw_colored_polygon(PackedVector2Array([q + Vector2(-3, 0), q + Vector2(3, 0), q + Vector2(0, fl)]), Color(1.0, 0.75, 0.3, 0.9))
 			draw_colored_polygon(PackedVector2Array([q + Vector2(-1.5, 0), q + Vector2(1.5, 0), q + Vector2(0, fl * 0.6)]), Color(1.0, 1.0, 0.85))
 	model.draw(self)
-	if mining >= 0:
-		var q := P(rp, rz) + Vector2(-16, -46)
-		draw_rect(Rect2(q, Vector2(32, 3)), Color(UI.INK, 0.7))
-		draw_rect(Rect2(q, Vector2(32 * clampf(mine_t / MINE_T, 0, 1), 3)), UI.GOLD)
+	if mining >= 0 or not chunks.is_empty() or not pops.is_empty():
+		_draw_mining()
+
+func _draw_mining() -> void:
+	var s = GameState.ship
+	var font := get_theme_default_font()
+	var bin := P3(model._w(Vector3(-0.85, 0, 1.5)))
+	var tip: Vector2 = model.tip_screen if mining >= 0 and arm >= 0.99 else bin + Vector2(-14, 14)
+	# lumps of ore arc from the bit up into the bin
+	for c in chunks:
+		var f := float(c["f"])
+		var q := tip.lerp(bin, f) + Vector2(float(c["off"]) * (1.0 - f), -sin(f * PI) * 34.0)
+		var r := 3.3
+		var a := float(c["spin"]) + f * 9.0
+		var pts := PackedVector2Array()
+		for k in 5:
+			pts.append(q + Vector2.from_angle(a + k * TAU / 5.0) * r * (0.75 + 0.35 * float(k % 2)))
+		draw_colored_polygon(pts, Color(c["col"]))
+		draw_polyline(pts, Color(0, 0, 0, 0.5), 1.0)
+	for pp in pops:
+		draw_string(font, bin + Vector2(-16, -10 + float(pp["y"])), String(pp["text"]), HORIZONTAL_ALIGNMENT_CENTER, 32, 7, Color(UI.GOLD, clampf(float(pp["life"]), 0.0, 1.0)))
+	if mining < 0:
+		return
+	# the cargo bar fills live, with the rate worked out from the drill's power
+	var d: Dictionary = deposits[mining]
+	var cap: float = s.cargo_cap_t()
+	var have: float = s.cargo_mass_t() + dug_t
+	var q := P(rp, rz) + Vector2(-46, -64)
+	draw_rect(Rect2(q - Vector2(3, 12), Vector2(98, 28)), Color(UI.INK, 0.75))
+	draw_rect(Rect2(q, Vector2(92, 6)), Color(UI.CREAM, 0.15))
+	draw_rect(Rect2(q, Vector2(92 * clampf(s.cargo_mass_t() / cap, 0, 1), 6)), Color(UI.GOLD, 0.55))
+	draw_rect(Rect2(q + Vector2(92 * clampf(s.cargo_mass_t() / cap, 0, 1), 0), Vector2(maxf(92 * clampf(dug_t / cap, 0, 1), 1.0), 6)), Color(1.0, 0.85, 0.35))
+	draw_rect(Rect2(q, Vector2(92, 6)), Color(UI.CREAM, 0.5), false, 1.0)
+	var rate := dig_rate(d) if arm >= 0.99 else 0.0
+	draw_string(font, q + Vector2(0, -3), "CARGO %.1f / %d t" % [have, int(cap)], HORIZONTAL_ALIGNMENT_LEFT, 92, 7, UI.CREAM)
+	draw_string(font, q + Vector2(0, 14), ("+%.2f t/s" % rate) if rate > 0.0 else "arm out…", HORIZONTAL_ALIGNMENT_LEFT, 92, 7, UI.GOLD)
 
 func _ore_name(d: Dictionary) -> String:
 	var s = GameState.ship
@@ -1472,4 +1606,16 @@ func smoke_test() -> void:
 	jets_hold = false
 	tv = lander_pos
 	_launch_dialog()
+	var seq = LaunchSequence.new()
+	seq.setup(b, 60000.0, 450000.0, 9000.0, func(): pass)
+	add_child(seq)
+	for i in 160:
+		seq._process(0.1)
+	seq.queue_free()
+	for id in ["moon", "mars", "mercury", "ceres", "europa", "titan", "enceladus"]:   # the climb flown on each world
+		var q = LaunchSequence.new()
+		q.setup(GameState.galaxy.body(id), 60000.0, 450000.0, 9000.0, func(): pass)
+		var last: Array = q.samples[q.samples.size() - 1]
+		print("SMOKE launch %-9s meco %4.0f s  h %3.0f km (target %3.0f)  up %4.0f m/s  across %4.0f (v_c %4.0f)%s" % [id, q.t_meco, float(last[2]) / 1000.0, q.h_t / 1000.0, float(last[4]), float(last[3]), q.v_c, " BOOSTED" if q.boosted else ""])
+		q.free()
 	print("SMOKE rover cargo t = ", GameState.ship.cargo_mass_t(), " grid ", grid["info"]["cls"])
