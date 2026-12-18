@@ -45,7 +45,6 @@ var has_planet := true          # deep-space fights have no world: no gravity, n
 const PLANET_R := 120.0         # metres
 const PLANET_G := 42.0          # m/s² at the planet's surface; falls off as 1/r²
 const TOP_SPEED := 190.0        # m/s; only a slingshot round the planet beats it
-const MIN_PUSH := 70.0          # m/s²: combat thrusters at least this strong
 const ENEMY_TURN_K := 2.4      # enemy turn rate scaled so they feel as nimble as the player
 const ENEMY_K := 2.2            # enemy push and top speed scaled to the same feel
 const AIM_CONE := 0.32          # radians either side of the nose the laser can reach
@@ -772,14 +771,13 @@ func _leave() -> void:
 
 func _my_acc() -> float:
 	# tactical thrusters: the landing engine's push spread over the whole ship
-	var s = GameState.ship
-	# (a floor keeps the fight lively; lighter ships push harder above it)
-	return (maxf(MIN_PUSH, s.retro_thrust_kn() * 1000.0 / (s.total_mass_t() * 1000.0) * 2.0) * float(POWER[power]["eng"]) + s.combat_acc_bonus()) * (1.0 if _sys_ok("engines") else 0.5)
+	# a = F ÷ m: the thrusters' force over everything on board (hull, armour, fuel, cargo)
+	return float(GameState.ship.combat_handling(float(POWER[power]["eng"]))["acc"]) * (1.0 if _sys_ok("engines") else 0.5)
 
 func _my_turn() -> float:
 	# a heavier ship has more moment of inertia, so the same thrusters spin it slower
 	# a skilled Navigator times the thruster pulses better: 6°/s per level above 1
-	return clampf(16000.0 / GameState.ship.total_mass_t(), 170.0, 320.0) + GameState.ship.combat_turn_bonus() + 6.0 * (GameState.ship.skill("Navigation") - 1)
+	return float(GameState.ship.combat_handling()["turn"])
 
 func _my_full_m() -> float:
 	# a skilled Science officer keeps the beam on one spot: 12 m more full-power range per level above 1

@@ -137,7 +137,7 @@ const HULLS := {
 	"scout": {"name": "Survey scout", "price": 0.0, "hull_mj": 200.0, "dry_t": 0.0, "fuel_t": 0.0, "cargo_t": 0.0,
 		"acc": 0.0, "turn": 0.0, "top": 0.0, "laser_x": 1.0, "missiles": 4, "size": 1.0, "sprite": "res://assets/map/ship.png"},
 	"vanguard": {"name": "Vanguard cruiser", "price": 60000.0, "hull_mj": 480.0, "dry_t": 18.0, "fuel_t": 30.0, "cargo_t": 20.0,
-		"acc": 45.0, "turn": 60.0, "top": 45.0, "laser_x": 1.5, "missiles": 8, "size": 1.3, "sprite": "res://assets/map/vanguard.png"},
+		"acc": 74.0, "turn": 160.0, "top": 45.0, "laser_x": 1.5, "missiles": 8, "size": 1.3, "sprite": "res://assets/map/vanguard.png"},
 }
 func hull_spec() -> Dictionary: return HULLS.get(hull_id, HULLS["scout"])
 func sprite_path() -> String: return String(hull_spec()["sprite"])
@@ -147,6 +147,28 @@ func missile_load() -> int: return int(hull_spec()["missiles"])
 func combat_acc_bonus() -> float: return float(hull_spec()["acc"]) + _mod_sum("combat_acc")
 func combat_turn_bonus() -> float: return float(hull_spec()["turn"]) + _mod_sum("turn_dps")
 func combat_top_bonus() -> float: return float(hull_spec()["top"]) + _mod_sum("top_ms")
+
+# --- handling in a fight: real a = F ÷ m (owner, 18 Dec) --------------------------------------
+# Every push upgrade is a thruster FORCE. Its "combat_acc" number is the push it gives a ship of the
+# reference mass (the stock scout, 60 t), so F = combat_acc × 60 t. Extra tonnes of armour, fuel or
+# cargo then cost acceleration, as they should. Turning works the same way with torque ÷ moment of
+# inertia; inertia grows with mass × size², so a bigger hull turns slower at the same mass.
+const REF_T := 60.0            # t: the stock scout, fully fuelled
+const BASE_PUSH := 70.0        # m/s² the stock scout's combat thrusters give it at REF_T
+const BASE_TURN := 267.0       # °/s the stock scout turns at REF_T
+const MIN_ACC := 15.0          # m/s²: even a badly overloaded ship can still move
+const MIN_TURN := 90.0         # °/s: a gentle floor so a heavy ship stays playable
+const COMBAT_TOP := 190.0      # m/s; only a slingshot round the planet beats it
+func combat_force_kn() -> float: return (BASE_PUSH + combat_acc_bonus()) * REF_T      # t·m/s² = kN
+func combat_torque() -> float: return (BASE_TURN + combat_turn_bonus()) * REF_T
+## mass_t, acc (m/s²), turn (°/s), top (m/s) and force_kn; eng = the engine power setting (1 = normal)
+func combat_handling(eng: float = 1.0) -> Dictionary:
+	var m := maxf(1.0, total_mass_t())
+	var size := float(hull_spec()["size"])
+	var acc := maxf(MIN_ACC, combat_force_kn() / m * eng)
+	var turn := maxf(MIN_TURN, combat_torque() / (m * size * size)) + 6.0 * (skill("Navigation") - 1)
+	var top := (COMBAT_TOP + combat_top_bonus()) * (1.0 + (eng - 1.0) * 0.5)
+	return {"mass_t": m, "acc": acc, "turn": turn, "top": top, "force_kn": combat_force_kn()}
 func laser_full_bonus_m() -> float: return _mod_sum("laser_full_m")
 func laser_cd_x() -> float: return 1.0 - _mod_sum("laser_cd_cut")
 ## buy the other ship: fittings, crew and cargo move across, the hull is new

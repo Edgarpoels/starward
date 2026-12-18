@@ -321,6 +321,26 @@ func _story() -> void:
 	var sb := ShipScript.new()
 	sb.credits = 1e6
 	check("buy a tier-4 rifle", sb.buy_gear(0, "rifle_t4") and String(sb.crew[0]["gear"]["gun"]) == "rifle_t4")
+	# handling is a = F ÷ m (owner, 18 Dec): mass and upgrades must be felt
+	var hs := ShipScript.new()
+	hs.credits = 1e7
+	var h0: Dictionary = hs.combat_handling()
+	check("stock scout pushes about 70 m/s²", near(float(h0["acc"]), 70.0, 0.5))
+	hs.install("armour_5")
+	var h1: Dictionary = hs.combat_handling()
+	check("heavy armour is clearly sluggish (a = F ÷ m)", float(h1["acc"]) < 0.75 * float(h0["acc"]) and float(h1["turn"]) < float(h0["turn"]))
+	var hs2 := ShipScript.new()
+	hs2.credits = 1e7
+	hs2.install("thruster_4")
+	check("class 4 thrusters are clearly quicker", float(hs2.combat_handling()["acc"]) > 2.0 * float(h0["acc"]))
+	var hs3 := ShipScript.new()
+	hs3.fuel_t = 5.0
+	check("an empty tank makes the ship lighter and quicker", float(hs3.combat_handling()["acc"]) > float(h0["acc"]))
+	var hs4 := ShipScript.new()
+	hs4.credits = 1e7
+	hs4.buy_hull("vanguard")
+	hs4.fuel_t = hs4.fuel_cap_t()
+	check("a full Vanguard turns slower than a scout but stays playable", float(hs4.combat_handling()["turn"]) < float(h0["turn"]) and float(hs4.combat_handling()["turn"]) >= 90.0)
 	# fight animation (18 Dec): race timing, a seamless run loop, a stable body spring, combos
 	var FA = load("res://src/render/FightAnim.gd")
 	var hu = FA.new("human")
