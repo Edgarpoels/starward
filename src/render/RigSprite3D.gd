@@ -32,6 +32,7 @@ var was_down := false
 var race := "human"
 var team := 0
 var flash := 0.0                # hit flash: white for two frames, then a warm tint
+var shots := 0                  # shots fired since the view last looked (it draws the bolts)
 var felled := false             # set the frame this fighter is knocked down; the view clears it
 var fx: Array = []              # muzzle flashes and sparks in this fighter's picture: {kind, life}
 var trail: Array = []           # swing smear: [root, tip] of the striking point over the last frames
@@ -169,6 +170,7 @@ func step(m: Dictionary, delta: float, pos: Vector3, cam: Camera3D) -> void:
 	for ev in anim.step(delta, moved_m * px_per_m, rig.cycle, rig.run_cycle()):
 		if ev == "fire":
 			fx.append({"kind": "flash", "life": 0.07})
+			shots += 1
 		elif ev == "hit":
 			fx.append({"kind": "spark", "life": 0.22, "p": _strike_point()})
 		elif ev == "parry" and pts.has("hand"):
@@ -182,7 +184,7 @@ func _act(m: Dictionary, act: String) -> void:
 	var st: Dictionary = m.get("st", {})
 	match act:
 		"fight", "sabotage":
-			var gun: bool = String(st.get("gun", "")) != "" and act == "fight" and randf() < 0.6
+			var gun: bool = bool(m["gun_on"]) if m.has("gun_on") and act == "fight" else (String(st.get("gun", "")) != "" and act == "fight" and randf() < 0.6)
 			if atk_t <= 0.0 and not anim.busy():
 				if gun:
 					weapon = _weapon_for(m, true)

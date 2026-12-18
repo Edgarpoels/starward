@@ -175,6 +175,41 @@ func _make_crew() -> void:
 		crew_spr[i] = sp
 		crew_ring[i] = _ring()
 
+## A gun bolt flying from shooter to target (X4 / Black Flag readability): a short glowing dash,
+## chest high, that travels at 40 m/s and fades out on arrival. Tier 1 is a yellow tracer.
+var bolts: Array = []           # {node, a, b, t, life}
+func _bolt(side: int, a: Vector3, b: Vector3, col: Color) -> void:
+	if bolts.size() > 24:
+		return
+	var up := Vector3(0, 1.1, 0)
+	var mi := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = Vector3(0.07, 0.07, 0.55)
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.albedo_color = col.lightened(0.3)
+	mat.emission_enabled = true
+	mat.emission = col
+	bm.material = mat
+	mi.mesh = bm
+	vps[side].add_child(mi)
+	var life := maxf(0.06, a.distance_to(b) / 40.0)
+	bolts.append({"node": mi, "a": a + up, "b": b + up, "t": 0.0, "life": life})
+
+func _step_bolts(delta: float) -> void:
+	for bo in bolts:
+		bo["t"] = float(bo["t"]) + delta
+		var k := clampf(float(bo["t"]) / float(bo["life"]), 0.0, 1.0)
+		var mi: MeshInstance3D = bo["node"]
+		var a: Vector3 = bo["a"]
+		var b: Vector3 = bo["b"]
+		mi.position = a.lerp(b, k)
+		if mi.position.distance_to(b) > 0.02:
+			mi.look_at(b, Vector3.UP if absf((b - a).normalized().y) < 0.99 else Vector3.RIGHT)
+		if k >= 1.0:
+			mi.queue_free()
+	bolts = bolts.filter(func(bo): return float(bo["t"]) < float(bo["life"]))
+
 func _ring() -> MeshInstance3D:
 	if true:
 		var ring := MeshInstance3D.new()
@@ -254,6 +289,11 @@ func _update_crew(delta: float) -> void:
 		var cam: Camera3D = cams[side]
 		if crew_rig.has(i):
 			(crew_rig[i] as RigSprite3D).step(m, delta, p, cam)
+			var rs: RigSprite3D = crew_rig[i]
+			if rs.shots > 0:
+				rs.shots = 0
+				if m.has("foe_at") and bool(m.get("gun_on", false)):
+					_bolt(side, p, ships[side].tile3(Vector2(m["foe_at"])), FightAnim.TIER_COL[clampi(rs.tier, 1, 8) - 1] if rs.tier > 1 else Color(1.0, 0.85, 0.4))
 			if (crew_rig[i] as RigSprite3D).felled:
 				(crew_rig[i] as RigSprite3D).felled = false
 				if float(m.get("hp", 0.0)) > -999.0 and float(m.get("fly", 0.0)) <= 0.0:
@@ -343,6 +383,7 @@ func refresh(delta: float) -> void:
 	t += delta
 	kc_clock += delta / maxf(Engine.time_scale, 0.05)
 	_killcam_time()
+	_step_bolts(delta)
 	_place_cams(delta)
 	for side in 2:
 		var ship = ships[side]
