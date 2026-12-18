@@ -159,6 +159,13 @@ static func _clips() -> Dictionary:
 	var bp: Dictionary = CLIPS["block"]["keys"][0][1]
 	CLIPS["parry"] = {"keys": [[0.0, bp, "s"], [0.05, _mix(bp, {"lean": -12.0, "head": -18.0, "sh_n": 52.0, "el_n": 132.0, "sh_f": 64.0, "el_f": 124.0, "kn_n": 38.0, "x": -0.02}), "s"],
 		[0.32, _mix(bp, {"x": -0.025}), "r"]], "ev": [[0.0, "parry"]]}
+	# kneeling to shoot (a guarding gunner makes a smaller target): the same arms on the weld kneel
+	var kneel := {"hip_n": 70.0, "kn_n": 110.0, "ank_n": 0.0, "hip_f": -5.0, "kn_f": 100.0, "ank_f": -60.0}
+	for k in ["aim", "shoot", "aim_rifle", "burst"]:
+		var c: Dictionary = CLIPS[k].duplicate(true)
+		for key in c["keys"]:
+			key[1] = _mix(key[1], kneel)
+		CLIPS[k + "_kneel"] = c
 	return CLIPS
 
 ## Hand-to-hand and sword moves, keyed from docs/combat-animation-research.md (sections 2

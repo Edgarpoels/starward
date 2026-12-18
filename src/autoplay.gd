@@ -291,8 +291,9 @@ func _map(cur) -> void:
 		var back: int = leg - 1
 		while back >= 0 and String(ROUTE[back]) != here:
 			back -= 1
-		if back >= 0 and not did.has("rewind%d_%d" % [leg, back]):
-			did["rewind%d_%d" % [leg, back]] = true
+		var rk := "rewind%d_%d" % [leg, back]
+		if back >= 0 and int(did.get(rk, 0)) < 3:        # towed home more than once: try again (up to 3 times)
+			did[rk] = int(did.get(rk, 0)) + 1
 			_status("rerouting: picking the plan up again at %s (leg %d → %d)" % [here, leg, back])
 			leg = back
 			return

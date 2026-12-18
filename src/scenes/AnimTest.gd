@@ -123,14 +123,20 @@ func _build_moves() -> void:
 	T += 1.5
 	at(T, func(): _rise(me, "fists"))
 	T += 1.4
-	at(T, func(): _cap("Sidearm", "recoil, hit-stop on impact"); me["weapon"] = "pistol"; me["anim"].play("aim"))
-	T += 0.7
+	at(T, func(): _cap("Sidearm", "back off to shooting range, recoil, hit-stop on impact"); _walk(me, float(foe["x"]) - 250.0, 1.0))
+	T += 1.5
+	at(T, func(): me["weapon"] = "pistol"; me["anim"].play("aim"))
+	T += 0.5
 	for i in 2:
 		at(T, func(): me["anim"].play("shoot"))
 		T += 0.5
 	at(T, func(): _cap("Rifle burst", ""); me["weapon"] = "rifle"; me["anim"].play("aim_rifle"))
 	T += 0.7
-	at(T, func(): me["anim"].play("burst"); foe["dying"] = true)
+	at(T, func(): me["anim"].play("burst", "aim_rifle"))
+	T += 0.8
+	at(T, func(): _cap("Kneeling burst", "a guarding gunner drops to one knee: a smaller target"); me["anim"].play("aim_rifle_kneel"))
+	T += 0.6
+	at(T, func(): me["anim"].play("burst_kneel", "aim_rifle_kneel"); foe["dying"] = true)
 	T += 2.4
 	at(T, func(): _cap("", ""))
 	T += 0.4

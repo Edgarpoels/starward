@@ -188,7 +188,9 @@ func _act(m: Dictionary, act: String) -> void:
 					weapon = _weapon_for(m, true)
 					if weapon == "":
 						weapon = "pistol"
-					anim.play("burst" if weapon in ["rifle", "heavy"] else "shoot")
+					var long_gun: bool = weapon in ["rifle", "heavy"]
+					var kn := "_kneel" if String(m.get("stance", "")) == "guard" else ""
+					anim.play(("burst" if long_gun else "shoot") + kn, ("aim_rifle" if long_gun else "aim") + kn)
 					atk_t = randf_range(0.5, 1.1) / float(anim.prof["tempo"])
 				else:
 					weapon = _weapon_for(m, false)
