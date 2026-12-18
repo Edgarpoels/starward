@@ -1202,6 +1202,7 @@ func _fight(m: Dictionary, f: Dictionary, foes: Array, r: Dictionary, delta: flo
 	var use_gun: bool = st["gun"] != "" and dist <= float(st["range"]) and (dist > 1.2 or float(st["gun_dmg"]) > float(st["melee"]) * float(st["strength"]))
 	m["gun_on"] = use_gun                 # the view shows a gun or a blow to match, and a bolt to the foe
 	m["foe_at"] = f["pos"]
+	m["foe_i"] = crew.find(f)
 	# hand-to-hand needs reach: close in first (the fighter steps towards the foe in the room)
 	if not use_gun and dist > 1.15:
 		var stepv: Vector2 = d.normalized() * WALK * 0.6 * delta

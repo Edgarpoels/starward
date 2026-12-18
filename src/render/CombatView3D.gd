@@ -299,6 +299,9 @@ func _update_crew(delta: float) -> void:
 		if crew_rig.has(i):
 			(crew_rig[i] as RigSprite3D).step(m, delta, p, cam)
 			var rs: RigSprite3D = crew_rig[i]
+			var fi: int = int(m.get("foe_i", -1))
+			if fi >= 0 and crew_rig.has(fi) and String(m.get("act", "")) == "fight":
+				(crew_rig[fi] as RigSprite3D).incoming = rs.anim.clip    # the victim reacts to the move that lands
 			if rs.shots > 0:
 				rs.shots = 0
 				if m.has("foe_at") and bool(m.get("gun_on", false)):

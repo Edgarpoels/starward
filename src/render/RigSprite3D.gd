@@ -26,6 +26,7 @@ var weapon := ""
 var tier := 1
 var tint := Color.WHITE
 var last_hp := 100.0
+var incoming := ""               # the move an attacker is throwing at this fighter (set by the view)
 var slide := 0.0                 # px: where a knock-back or lunge left the body, easing back to the spot
 var last_x := 0.0
 var last_clip := ""
@@ -177,9 +178,18 @@ func step(m: Dictionary, delta: float, pos: Vector3, cam: Camera3D) -> void:
 		if String(m.get("stance", "")) == "guard" and not big and not anim.busy():
 			anim.play("parry", "block")           # guarding: the forearms take it
 		elif not anim.busy() or big:
-			# no attacker clip here, so vary it: head snaps and body folds, stagger for a heavy blow
-			var small := "hit_head" if (int(Time.get_ticks_msec() / 97) % 2) == 0 else "hit_body"
-			anim.play(("stagger" if randf() < 0.5 else "hit_fold") if big else small, "guard")
+			# react to the move that landed (a jab snaps the head, a knee folds the body); guns and
+			# unknown blows: vary it, stagger or fold for a heavy one
+			var cd2: Dictionary = FightAnim._clips().get(incoming, {})
+			var re := ""
+			if cd2.has("pow"):
+				re = FightAnim.react_for(incoming, mini(int(cd2["pow"]) + (1 if big else 0), 2), false)
+			else:
+				var small := "hit_head" if (int(Time.get_ticks_msec() / 97) % 2) == 0 else "hit_body"
+				re = ("stagger" if randf() < 0.5 else "hit_fold") if big else small
+			if re == "knockdown":
+				re = "stagger"                       # they only fall when the fight rules put them down
+			anim.play(re, "guard")
 	last_hp = hp
 	var px_per_m := FIG_H / BODY_M
 	# a move that shifted the body (stagger, lunge) ends: keep it there and ease back, no snap
