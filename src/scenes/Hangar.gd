@@ -46,6 +46,7 @@ var group := ""            # the part picked on the right
 var preview := ""          # module id being tried on ("" = as fitted, "std" = the standard part)
 
 var view: SubViewport
+var _blob: MeshInstance3D
 var view_tex: TextureRect
 var world: Node3D
 var model_root: Node3D
@@ -94,35 +95,67 @@ func _build_world() -> void:
 	view = SubViewport.new()
 	view.size = Vector2i(int(VIEW_RECT.size.x) * 2, int(VIEW_RECT.size.y) * 2)   # drawn at twice the size, so it stays sharp
 	view.own_world_3d = true
-	view.msaa_3d = Viewport.MSAA_2X
+	view.msaa_3d = Viewport.MSAA_4X
 	view.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	add_child(view)
 	world = Node3D.new()
 	view.add_child(world)
+	var sky_mat := ProceduralSkyMaterial.new()      # never seen: it lights the bay and fills the reflections
+	sky_mat.sky_top_color = Color(0.16, 0.2, 0.26)
+	sky_mat.sky_horizon_color = Color(0.42, 0.45, 0.48)
+	sky_mat.ground_horizon_color = Color(0.3, 0.3, 0.3)
+	sky_mat.ground_bottom_color = Color(0.08, 0.09, 0.1)
+	var sky := Sky.new()
+	sky.sky_material = sky_mat
 	var env := Environment.new()
+	env.sky = sky
 	env.background_mode = Environment.BG_COLOR
-	env.background_color = Color(0.05, 0.07, 0.08)
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(0.55, 0.6, 0.62)
-	env.ambient_light_energy = 0.55
-	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env.background_color = Color(0.02, 0.025, 0.035)
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	env.ambient_light_energy = 0.45
+	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
+	env.tonemap_mode = Environment.TONE_MAPPER_ACES
+	env.tonemap_exposure = 1.15
+	env.tonemap_white = 6.0
 	env.glow_enabled = true
-	env.glow_intensity = 0.6
+	env.glow_intensity = 0.5
+	env.glow_bloom = 0.05
+	env.glow_hdr_threshold = 1.2
+	env.adjustment_enabled = true
+	env.adjustment_contrast = 1.08
+	env.adjustment_saturation = 1.08
 	var we := WorldEnvironment.new()
 	we.environment = env
 	world.add_child(we)
-	var sun := DirectionalLight3D.new()
-	sun.rotation = Vector3(-0.9, 0.6, 0)
-	sun.light_energy = 1.1
+	var sun := DirectionalLight3D.new()            # key light from the ceiling banks
+	sun.rotation = Vector3(-0.95, 0.75, 0)
+	sun.light_energy = 1.25
+	sun.light_color = Color(1.0, 0.96, 0.9)
 	sun.shadow_enabled = true
+	sun.shadow_blur = 1.6
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+	sun.directional_shadow_max_distance = 160.0
 	world.add_child(sun)
-	for p in [Vector3(-30, 26, 20), Vector3(30, 26, -20), Vector3(0, 6, 40)]:
-		var o := OmniLight3D.new()
-		o.position = p
-		o.omni_range = 80.0
-		o.light_energy = 0.9
-		o.light_color = Color(1.0, 0.95, 0.85)
-		world.add_child(o)
+	var fill := DirectionalLight3D.new()           # cool bounce from the far side
+	fill.rotation = Vector3(-0.35, -2.3, 0)
+	fill.light_energy = 0.35
+	fill.light_color = Color(0.6, 0.75, 1.0)
+	world.add_child(fill)
+	for p in [Vector3(-26, 30, 18), Vector3(26, 30, -18)]:   # pad spotlights
+		var sp := SpotLight3D.new()
+		sp.position = p
+		sp.look_at_from_position(p, Vector3(0, 3, 0), Vector3.UP)
+		sp.spot_range = 70.0
+		sp.spot_angle = 32.0
+		sp.light_energy = 1.6
+		sp.light_color = Color(1.0, 0.93, 0.8)
+		world.add_child(sp)
+	var rim := OmniLight3D.new()                   # Earthlight through the window
+	rim.position = Vector3(0, 18, -46)
+	rim.omni_range = 75.0
+	rim.light_energy = 1.4
+	rim.light_color = Color(0.55, 0.75, 1.0)
+	world.add_child(rim)
 	_build_hangar()
 	model_root = Node3D.new()
 	world.add_child(model_root)
@@ -136,44 +169,148 @@ func _build_world() -> void:
 	glow.albedo_color = Color(0.4, 1.0, 0.85, 0.3)
 	glow.cull_mode = BaseMaterial3D.CULL_BACK
 
-## floor with a grid, the landing pad, back walls, a gantry and light strips
+## polished floor plates, the landing pad, a window wall with Earth outside, ribbed
+## side wall, ceiling lamp banks, a gantry, crates and drums
 func _build_hangar() -> void:
-	var img := Image.create(64, 64, false, Image.FORMAT_RGB8)
-	img.fill(Color(0.16, 0.18, 0.19))
-	for i in 64:
-		for k in [0, 1]:
-			img.set_pixel(i, k, Color(0.24, 0.27, 0.28))
-			img.set_pixel(k, i, Color(0.24, 0.27, 0.28))
+	models.parts.clear()
 	var fm := StandardMaterial3D.new()
-	fm.albedo_texture = ImageTexture.create_from_image(img)
-	fm.uv1_scale = Vector3(40, 40, 1)
-	fm.roughness = 0.85
-	fm.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	fm.albedo_color = Color(0.24, 0.25, 0.26)
+	fm.metallic = 0.2
+	fm.roughness = 0.5
+	Models.panelled(fm, 0.035)
+	fm.normal_scale = 0.4
 	var floor_mesh := PlaneMesh.new()
 	floor_mesh.size = Vector2(200, 200)
 	var fl := MeshInstance3D.new()
 	fl.mesh = floor_mesh
 	fl.material_override = fm
 	world.add_child(fl)
-	models.parts.clear()
-	models.cyl(world, Vector3(0, 0.02, 0), 31.0, 31.0, 0.04, Models.GOLD, Vector3.ZERO, 0.3, 64)
-	models.cyl(world, Vector3(0, 0.04, 0), 29.5, 29.5, 0.04, Color(0.22, 0.25, 0.26), Vector3.ZERO, 0.0, 64)
-	for k in 8:               # hazard chevrons round the pad
-		var a := TAU * k / 8.0
-		models.box(world, Vector3(cos(a) * 30.2, 0.07, sin(a) * 30.2), Vector3(1.6, 0.03, 3.0), Color(0.12, 0.12, 0.12), Vector3(0, -a, 0))
-	models.box(world, Vector3(0, 22, -55), Vector3(200, 44, 1), Color(0.2, 0.23, 0.25))
-	models.box(world, Vector3(-60, 22, 0), Vector3(1, 44, 200), Color(0.19, 0.21, 0.23))
-	models.box(world, Vector3(0, 2.0, -54.4), Vector3(200, 1.2, 0.2), Models.GOLD, Vector3.ZERO, 0.4)
-	for x in [-40.0, -20.0, 0.0, 20.0, 40.0]:
-		models.box(world, Vector3(x, 22, -53.5), Vector3(2.4, 44, 2.4), Color(0.3, 0.33, 0.35))
-		models.box(world, Vector3(x, 40, 0), Vector3(1.2, 0.5, 110), Color(1.0, 0.97, 0.9), Vector3.ZERO, 1.8)
-	models.box(world, Vector3(0, 34, 0), Vector3(90, 1.5, 2.0), Color(0.35, 0.37, 0.4))     # gantry crane
-	cradle = Node3D.new()                                                                  # lifting cradle for the lander bay
+	Models.plating = 0.0
+	models.cyl(world, Vector3(0, 0.02, 0), 31.0, 31.0, 0.04, Models.GOLD, Vector3.ZERO, 0.0, 96)
+	for d in [[0.04, 29.5, Color(0.16, 0.18, 0.2)], [0.05, 18.0, Color(0.24, 0.26, 0.28)]]:   # matte pad, no glare
+		var pad := models.cyl(world, Vector3(0, d[0], 0), d[1], d[1], 0.04, d[2], Vector3.ZERO, 0.0, 96)
+		pad.material_override = Models.mat(d[2], 0.05, 0.85)
+	for k in 24:               # hazard stripes and pad lights round the rim
+		var a := TAU * k / 24.0
+		models.box(world, Vector3(cos(a) * 30.25, 0.07, sin(a) * 30.25), Vector3(1.2, 0.03, 2.6), Color(0.1, 0.1, 0.1), Vector3(0, -a + 0.5, 0))
+		if k % 3 == 0:
+			models.cyl(world, Vector3(cos(a) * 31.6, 0.1, sin(a) * 31.6), 0.35, 0.35, 0.12, Color(0.4, 1.0, 0.8), Vector3.ZERO, 3.0, 12)
+	for x in [-70.0, 70.0]:     # taxi lines
+		models.box(world, Vector3(x * 0.72, 0.03, 0), Vector3(0.5, 0.02, 200), Models.GOLD)
+	Models.plating = 0.06
+	# --- back wall, with a window onto space ---
+	var wall := Color(0.3, 0.33, 0.36)
+	models.box(world, Vector3(0, 3.5, -55), Vector3(200, 7, 1.5), wall)
+	models.box(world, Vector3(0, 38, -55), Vector3(200, 12, 1.5), wall)
+	models.box(world, Vector3(-66, 20, -55), Vector3(68, 24, 1.5), wall)
+	models.box(world, Vector3(66, 20, -55), Vector3(68, 24, 1.5), wall)
+	for x in [-32.0, -16.0, 0.0, 16.0, 32.0]:
+		models.box(world, Vector3(x, 20, -54.6), Vector3(1.4 if absf(x) < 30 else 2.6, 26, 1.8), Color(0.38, 0.4, 0.43))
+	for y in [7.0, 32.0]:
+		models.box(world, Vector3(0, y, -54.6), Vector3(66, 1.6, 2.0), Color(0.38, 0.4, 0.43))
+	models.box(world, Vector3(0, 6.0, -53.8), Vector3(200, 0.4, 0.3), Color(0.5, 0.85, 1.0), Vector3.ZERO, 2.5)
+	_space_view()
+	# --- side wall: ribs, lamp strips, a gallery walkway ---
+	models.box(world, Vector3(-60, 22, 0), Vector3(1.5, 44, 200), Color(0.27, 0.3, 0.32))
+	for z in range(-45, 100, 15):
+		models.box(world, Vector3(-58.8, 22, z), Vector3(2.2, 44, 1.6), Color(0.36, 0.38, 0.41))
+		models.box(world, Vector3(-57.6, 26, z + 7.5), Vector3(0.3, 6.0, 0.6), Color(1.0, 0.92, 0.75), Vector3.ZERO, 2.2)
+	models.box(world, Vector3(-55, 16, 20), Vector3(8, 0.6, 150), Color(0.34, 0.36, 0.39))    # gallery
+	models.box(world, Vector3(-51.2, 17.2, 20), Vector3(0.2, 1.8, 150), Models.GOLD)
+	# --- ceiling: lamp banks and a gantry crane ---
+	for x in [-36.0, -12.0, 12.0, 36.0]:
+		models.box(world, Vector3(x, 42, -2), Vector3(3.0, 1.0, 100), Color(0.22, 0.24, 0.26))
+		models.box(world, Vector3(x, 41.4, -2), Vector3(2.2, 0.2, 98), Color(1.0, 0.97, 0.9), Vector3.ZERO, 3.0)
+	models.box(world, Vector3(0, 34, -6), Vector3(110, 2.0, 2.4), Color(0.85, 0.62, 0.2))       # crane beam
+	models.box(world, Vector3(8, 32.4, -6), Vector3(4, 1.6, 3.4), Color(0.25, 0.27, 0.3))       # trolley
+	models.cyl(world, Vector3(8, 27, -6), 0.12, 0.12, 10.0, Color(0.15, 0.15, 0.15))
+	models.box(world, Vector3(8, 21.6, -6), Vector3(1.6, 1.0, 1.6), Color(0.85, 0.62, 0.2))     # hook block
+	# --- props along the walls ---
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 3
+	for i in 9:
+		var p := Vector3(-50 + (i % 3) * 3.4, 1.5 + (i / 3) * 3.0, -46 + (i % 2) * 0.6)
+		if i / 3 == 2 and i % 3 != 1:
+			continue
+		models.box(world, p, Vector3(3.2, 3.0, 3.2), [Color(0.3, 0.42, 0.34), Color(0.5, 0.45, 0.32), Color(0.34, 0.38, 0.45)][i % 3], Vector3(0, rng.randf_range(-0.1, 0.1), 0))
+	for i in 6:
+		var p := Vector3(-52 + (i % 3) * 2.2, 1.6, 30 + (i / 3) * 2.2)
+		models.cyl(world, p, 1.0, 1.0, 3.2, Color(0.75, 0.3, 0.15) if i % 2 == 0 else Color(0.2, 0.4, 0.6), Vector3.ZERO, 0.0, 20)
+		models.cyl(world, p + Vector3(0, 0.6, 0), 1.03, 1.03, 0.2, Color(0.2, 0.2, 0.2), Vector3.ZERO, 0.0, 20)
+	for z in [-30.0, 40.0]:     # tool carts and a fuel bowser
+		models.box(world, Vector3(44, 1.6, z), Vector3(4, 1.6, 2.4), Color(0.7, 0.18, 0.15))
+		models.box(world, Vector3(44, 2.9, z), Vector3(4, 1.0, 2.4), Color(0.25, 0.27, 0.3))
+	models.cyl(world, Vector3(-40, 3.0, 10), 2.6, 2.6, 12.0, Color(0.8, 0.8, 0.78), Vector3(PI / 2, 0, 0), 0.0, 32)
+	models.box(world, Vector3(-40, 1.2, 10), Vector3(5.5, 1.8, 13), Color(0.25, 0.27, 0.3))
+	# --- the lifting cradle for the lander bay ---
+	cradle = Node3D.new()
 	world.add_child(cradle)
 	for z in [-12.0, 12.0]:
 		models.box(cradle, Vector3(0, 23, z), Vector3(1.0, 22, 1.0), Color(0.35, 0.37, 0.4))
 		models.box(cradle, Vector3(0, 12.4, z), Vector3(30, 0.8, 1.4), Models.GOLD)
 	models.parts.clear()
+	Models.plating = 0.13
+	_blob = MeshInstance3D.new()                  # soft contact shadow under the craft
+	var q := PlaneMesh.new()
+	q.size = Vector2(1, 1)
+	_blob.mesh = q
+	var bm := StandardMaterial3D.new()
+	bm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	bm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	var g := Gradient.new()
+	g.set_color(0, Color(0, 0, 0, 0.55))
+	g.set_color(1, Color(0, 0, 0, 0))
+	var gt := GradientTexture2D.new()
+	gt.gradient = g
+	gt.fill = GradientTexture2D.FILL_RADIAL
+	gt.fill_from = Vector2(0.5, 0.5)
+	gt.fill_to = Vector2(1.0, 0.5)
+	bm.albedo_texture = gt
+	_blob.material_override = bm
+	_blob.position.y = 0.09
+	world.add_child(_blob)
+
+## stars and Earth beyond the window: Earth is drawn by PlanetShade in a small 2D view
+func _space_view() -> void:
+	var img := Image.create(1024, 512, false, Image.FORMAT_RGB8)
+	img.fill(Color(0.005, 0.008, 0.015))
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 11
+	for i in 1400:
+		var b := pow(rng.randf(), 3.0)
+		var c := Color(0.6 + b * 0.4, 0.65 + b * 0.35, 0.8 + b * 0.2) * (0.25 + b * 0.9)
+		img.set_pixel(rng.randi_range(0, 1023), rng.randi_range(0, 511), c)
+	var sm := StandardMaterial3D.new()
+	sm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	sm.albedo_texture = ImageTexture.create_from_image(img)
+	var stars := MeshInstance3D.new()
+	var sq := QuadMesh.new()
+	sq.size = Vector2(320, 160)
+	stars.mesh = sq
+	stars.material_override = sm
+	stars.position = Vector3(0, 20, -140)
+	world.add_child(stars)
+	var pv := SubViewport.new()
+	pv.size = Vector2i(512, 512)
+	pv.transparent_bg = true
+	pv.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	add_child(pv)
+	var holder := Node2D.new()
+	pv.add_child(holder)
+	var tex: Texture2D = load("res://assets/map/earth.png")
+	var sp := PlanetShade.sprite(holder, tex, "earth", Vector2(-0.9, -0.35))
+	PlanetShade.place(sp, Rect2(16, 16, 480, 480))
+	var em := StandardMaterial3D.new()
+	em.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	em.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	em.albedo_texture = pv.get_texture()
+	var earth := MeshInstance3D.new()
+	var eq := QuadMesh.new()
+	eq.size = Vector2(110, 110)
+	earth.mesh = eq
+	earth.material_override = em
+	earth.position = Vector3(14, -18, -120)
+	world.add_child(earth)
 
 func _rebuild_model() -> void:
 	for c in model_root.get_children():
@@ -187,6 +324,9 @@ func _rebuild_model() -> void:
 		if bay == "lander":
 			h.position.y += 9.0          # up on the cradle, so you can see underneath
 	cradle.visible = bay == "lander"
+	var foot: Vector2 = {"ship": Vector2(62, 48), "lander": Vector2(70, 56), "rover": Vector2(6.5, 5.0)}[bay]
+	_blob.scale = Vector3(foot.x, 1, foot.y)
+	_blob.material_override.albedo_color = Color(1, 1, 1, 0.5 if bay == "lander" else 1.0)
 	for mi in models.parts.get(group, []):
 		(mi as MeshInstance3D).material_overlay = glow
 
