@@ -1766,7 +1766,7 @@ func _demo() -> void:
 				var want_v: Vector2 = them["v"] + _rel(me["p"], them["p"]).normalized() * clampf((r - (45.0 if board else 80.0)) * 0.3, -10.0, 35.0)
 				var dvv: Vector2 = want_v - me["v"]
 				demo_dir = dvv if dvv.length() > 1.5 else Vector2.ZERO
-				if r < 300.0 and not board and not dead and not want_board: _fire_laser()
+				if r < 300.0 and not board and not want_board: _fire_laser()      # a dead ship we will not board: scuttle her
 			if outcome != "": demo_step = 6
 		6:
 			if t > 60.0 or outcome != "":
