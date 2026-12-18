@@ -65,9 +65,14 @@ func _process(delta: float) -> void:
 	last_px = px
 	walk_amp = move_toward(walk_amp, 1.0 if moved > 0.01 else 0.0, delta * (5.0 if moved > 0.01 else 7.0))
 	var crig: CutoutRig = captain_body.get("rig", null)
+	if crig != null:
+		if cap_anim == null:
+			cap_anim = FightAnim.new("human", 2.0)
+		cap_anim.move_to = (2.0 if running else 1.0) if moved > 0.01 else 0.0
+		cap_anim.step(delta, moved, crig.cycle, crig.run_cycle())
 	if crig != null and moved > 0.01:
 		# a soft footfall as each heel lands (phase 0.25 and 0.75)
-		var si := int(floor(walk_dist / crig.cycle * 2.0 + 0.5))
+		var si := int(floor(walk_dist / (crig.run_cycle() if running else crig.cycle) * 2.0 + 0.5))
 		if si != step_i:
 			if step_i >= 0:
 				Sound.play("step" if si % 2 == 0 else "step2", -2.0)     # left, right: two slightly different boots
@@ -78,10 +83,11 @@ func _process(delta: float) -> void:
 			dir -= 1.0
 		if Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT):
 			dir += 1.0
+		running = Input.is_key_pressed(KEY_SHIFT) and dir != 0.0
 		if dir != 0.0:
 			face = dir
 			walk_t += delta
-		px = clampf(px + dir * WALK_SPEED * delta, 20.0, DECK_W - 20.0)
+		px = clampf(px + dir * WALK_SPEED * (RUN_MULT if running else 1.0) * delta, 20.0, DECK_W - 20.0)
 	else:
 		if Input.is_key_pressed(KEY_ESCAPE):
 			_close()
@@ -139,6 +145,9 @@ var captain_body: Dictionary = {}
 var frame_cache := {}
 var walk_cache := {}
 var rig_cache := {}               # key -> CutoutRig (bone-rigged walk) or null
+var cap_anim: FightAnim = null    # the captain's walk and run, from the fight animator
+var running := false
+const RUN_MULT := 2.1             # Shift: run (the run cycle has a flight phase)
 const WALK_SPEED := 115.0         # px a second on the deck (a brisk walk for a 92 px figure)
 var walk_dist := 0.0              # px walked: drives the rig's step so the feet never slide
 var last_px := -1.0
@@ -212,7 +221,10 @@ func _draw_body(b: Dictionary, x: float, dir: int, walk: float) -> void:
 		draw_set_transform(Vector2(x, FLOOR_Y + 1), 0.0, Vector2(1.0, 0.28))
 		draw_circle(Vector2.ZERO, BODY_H * 0.2, Color(0, 0, 0, 0.22))
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-		rig.draw(self, Vector2(x, FLOOR_Y), -1.0 if dir == 2 else 1.0, fposmod(walk_dist / rig.cycle, 1.0), walk_amp if b == captain_body else 1.0)
+		if b == captain_body and cap_anim != null:
+			rig.draw_pose(self, Vector2(x, FLOOR_Y), -1.0 if dir == 2 else 1.0, cap_anim.pose)
+		else:
+			rig.draw(self, Vector2(x, FLOOR_Y), -1.0 if dir == 2 else 1.0, fposmod(walk_dist / rig.cycle, 1.0), walk_amp if b == captain_body else 1.0)
 		return
 	if walk >= 0.0 and wk.size() > 0 and (dir == 2 or dir == 6):
 		# painted walk cycle (drawn walking left; mirrored for right)
@@ -291,7 +303,7 @@ func _draw() -> void:
 
 func _finish_draw(font: Font) -> void:
 	UI.strip().draw(get_canvas_item(), Rect2(0, 304, 640, 30))
-	draw_string(font, Vector2(14, 323), "A/D or arrows to walk  ·  E at a door  ·  or click a door", HORIZONTAL_ALIGNMENT_LEFT, -1, 9, UI.PALE)
+	draw_string(font, Vector2(14, 323), "A/D or arrows to walk (Shift to run)  ·  E at a door  ·  or click a door", HORIZONTAL_ALIGNMENT_LEFT, -1, 9, UI.PALE)
 	if _near_door() != "" and open_door == "":
 		draw_string(font, Vector2(420, 323), "Press E to enter", HORIZONTAL_ALIGNMENT_RIGHT, 206, 10, UI.GOLD)
 
@@ -776,7 +788,8 @@ func _demo(delta: float) -> void:
 		_close()
 	elif t > 10.5:
 		face = -1.0; demo_walking = true; walk_t += delta
-		px = maxf(px - WALK_SPEED * delta, 30.0)
+		running = "--rundemo" in OS.get_cmdline_user_args()
+		px = maxf(px - WALK_SPEED * (RUN_MULT if running else 1.0) * delta, 30.0)
 	if t > 14.0:
 		get_tree().quit()
 
