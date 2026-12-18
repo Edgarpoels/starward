@@ -1188,6 +1188,12 @@ func _fight(m: Dictionary, f: Dictionary, foes: Array, r: Dictionary, delta: flo
 	var dist := d.length()
 	var vacuum := float(r["o2"]) < 15.0
 	var use_gun: bool = st["gun"] != "" and dist <= float(st["range"]) and (dist > 1.2 or float(st["gun_dmg"]) > float(st["melee"]) * float(st["strength"]))
+	# hand-to-hand needs reach: close in first (the fighter steps towards the foe in the room)
+	if not use_gun and dist > 1.15:
+		var stepv: Vector2 = d.normalized() * WALK * 0.6 * delta
+		m["pos"] = _clamp_room(int(m["ship"]), m["room"], Vector2(m["pos"]) + stepv)
+		m["act"] = "close_in"
+		return
 	if m["stance"] == "grapple":
 		f["pin"] = maxf(float(f["pin"]), 0.3)        # pinned: cannot reach a console or hit back hard
 		m["act"] = "grapple"

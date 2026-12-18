@@ -128,7 +128,7 @@ func step(m: Dictionary, delta: float, pos: Vector3, cam: Camera3D) -> void:
 		view = "back" if sz > 0.0 else "front"
 	var hp: float = m["hp"]
 	var act: String = m.get("act", "")
-	var walking := not (m.get("path", []) as Array).is_empty() or float(m.get("fly", 0.0)) > 0.0
+	var walking := not (m.get("path", []) as Array).is_empty() or float(m.get("fly", 0.0)) > 0.0 or String(m.get("act", "")) == "close_in"
 	# down: fall, lie still, get up when back on their feet
 	var down := hp <= 0.0 or float(m.get("down", 0.0)) > 0.0
 	if down:
@@ -140,8 +140,9 @@ func step(m: Dictionary, delta: float, pos: Vector3, cam: Camera3D) -> void:
 		was_down = false
 		anim.play("getup", "guard")
 	elif walking:
-		anim.move_to = 2.0                  # crew cross rooms at 3 tiles a second: a run
-		weapon = ""
+		anim.move_to = 1.0 if String(m.get("act", "")) == "close_in" else 2.0    # crew cross rooms at a run; close in at a walk
+		if String(m.get("act", "")) != "close_in":
+			weapon = ""
 		if anim.busy():
 			anim.play("guard")
 	else:
