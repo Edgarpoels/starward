@@ -108,9 +108,9 @@
  },
  "hook": {
   "file": "hook.json",
-  "source": "UAL2_Standard.glb:Melee_Hook",
-  "frames": 15,
-  "length_s": 0.4667,
+  "source": "UAL2_Standard.glb:Melee_Hook+Melee_Hook_Rec",
+  "frames": 33,
+  "length_s": 1.0667,
   "loop": false,
   "hold": false
  },
@@ -215,6 +215,135 @@
   "source": "UAL1_Standard.gltf:Interact",
   "frames": 61,
   "length_s": 2.0,
+  "loop": false,
+  "hold": false
+ },
+ "guard": {
+  "file": "guard.json",
+  "source": "UAL1_Standard.gltf:Idle_Loop",
+  "frames": 75,
+  "length_s": 2.5,
+  "loop": true,
+  "hold": false
+ },
+ "guard_enter": {
+  "file": "guard_enter.json",
+  "source": "UAL1_Standard.gltf:Punch_Enter",
+  "frames": 26,
+  "length_s": 0.8333,
+  "loop": false,
+  "hold": false
+ },
+ "kick_front": {
+  "file": "kick_front.json",
+  "source": "UMM_SWAT.glb:CharacterArmature|Kick_Right",
+  "frames": 29,
+  "length_s": 0.9167,
+  "loop": false,
+  "hold": false
+ },
+ "kick_front_l": {
+  "file": "kick_front_l.json",
+  "source": "UMM_SWAT.glb:CharacterArmature|Kick_Left",
+  "frames": 29,
+  "length_s": 0.9167,
+  "loop": false,
+  "hold": false
+ },
+ "stagger": {
+  "file": "stagger.json",
+  "source": "UMM_SWAT.glb:CharacterArmature|HitRecieve_2",
+  "frames": 17,
+  "length_s": 0.5417,
+  "loop": false,
+  "hold": false
+ },
+ "flinch_light": {
+  "file": "flinch_light.json",
+  "source": "UMM_SWAT.glb:CharacterArmature|HitRecieve",
+  "frames": 17,
+  "length_s": 0.5417,
+  "loop": false,
+  "hold": false
+ },
+ "sidestep_l": {
+  "file": "sidestep_l.json",
+  "source": "UMM_SWAT.glb:CharacterArmature|Run_Left",
+  "frames": 24,
+  "length_s": 0.7917,
+  "loop": true,
+  "hold": false
+ },
+ "sidestep_r": {
+  "file": "sidestep_r.json",
+  "source": "UMM_SWAT.glb:CharacterArmature|Run_Right",
+  "frames": 24,
+  "length_s": 0.7917,
+  "loop": true,
+  "hold": false
+ },
+ "backpedal": {
+  "file": "backpedal.json",
+  "source": "UMM_SWAT.glb:CharacterArmature|Run_Back",
+  "frames": 25,
+  "length_s": 0.8333,
+  "loop": true,
+  "hold": false,
+  "speed_h_per_s": -1.5062
+ },
+ "lunge": {
+  "file": "lunge.json",
+  "source": "UAL2_Standard.glb:Sword_Dash",
+  "frames": 48,
+  "length_s": 1.5667,
+  "loop": false,
+  "hold": false
+ },
+ "sword_guard": {
+  "file": "sword_guard.json",
+  "source": "UAL1_Standard.gltf:Sword_Idle",
+  "frames": 50,
+  "length_s": 1.6667,
+  "loop": true,
+  "hold": false
+ },
+ "sword_idle_low": {
+  "file": "sword_idle_low.json",
+  "source": "UMM_SWAT.glb:CharacterArmature|Idle_Sword",
+  "frames": 50,
+  "length_s": 1.6667,
+  "loop": true,
+  "hold": false
+ },
+ "pistol_aim_1h": {
+  "file": "pistol_aim_1h.json",
+  "source": "UMM_SWAT.glb:CharacterArmature|Idle_Gun_Pointing",
+  "frames": 50,
+  "length_s": 1.6667,
+  "loop": true,
+  "hold": false
+ },
+ "pistol_shoot_1h": {
+  "file": "pistol_shoot_1h.json",
+  "source": "UMM_SWAT.glb:CharacterArmature|Gun_Shoot",
+  "frames": 18,
+  "length_s": 0.5833,
+  "loop": false,
+  "hold": false
+ },
+ "rifle_aim": {
+  "file": "rifle_aim.json",
+  "source": "UMM_SWAT.glb:CharacterArmature|Idle_Gun_Pointing",
+  "frames": 50,
+  "length_s": 1.6667,
+  "loop": true,
+  "hold": false
+ },
+ "rifle_shoot": {
+  "file": "rifle_shoot.json",
+  "source": "UMM_SWAT.glb:CharacterArmature|Gun_Shoot",
+  "frames": 18,
+  "length_s": 0.5833,
   "loop": false,
   "hold": false
  }

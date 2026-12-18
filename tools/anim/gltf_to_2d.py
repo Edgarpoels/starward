@@ -32,10 +32,17 @@ from pathlib import Path
 import numpy as np
 import pygltflib
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import compose  # noqa: E402
+
 ROOT = Path(__file__).resolve().parents[2]
 SRC = ROOT / "art/ref/anim/quaternius"
 UAL1 = SRC / "UAL1_Standard.gltf"
 UAL2 = SRC / "UAL2_Standard.glb"
+UMM = SRC / "UMM_SWAT.glb"        # Ultimate Modular Men pack, SWAT character (kicks, rifle)
+
+# files whose rest pose is not a straight front-facing stance: take facing from this clip
+REF_ANIM = {UMM: "CharacterArmature|Idle_Neutral"}
 OUT = ROOT / "art/ref/anim/json"
 PREVIEW = ROOT / "art/ref/anim/preview"
 
@@ -47,25 +54,29 @@ FORMAT_VERSION = 1
 # _l / _r are the FIGURE's left and right.
 BONE_MAP = {
     "hips":   ["DEF-hips", "pelvis", "Hips", "mixamorig:Hips"],
-    "spine":  ["DEF-spine.001", "spine_01", "Spine"],
-    "chest":  ["DEF-spine.003", "spine_03", "Spine2"],
+    "spine":  ["DEF-spine.001", "spine_01", "Abdomen", "Spine"],
+    "chest":  ["DEF-spine.003", "spine_03", "Chest", "Spine2"],
     "neck":   ["DEF-neck", "neck_01", "Neck"],
     "head":   ["DEF-head", "Head", "head"],
-    "shoulder_l": ["DEF-upper_arm.L", "upperarm_l", "LeftArm"],
-    "elbow_l":    ["DEF-forearm.L", "lowerarm_l", "LeftForeArm"],
-    "wrist_l":    ["DEF-hand.L", "hand_l", "LeftHand"],
-    "shoulder_r": ["DEF-upper_arm.R", "upperarm_r", "RightArm"],
-    "elbow_r":    ["DEF-forearm.R", "lowerarm_r", "RightForeArm"],
-    "wrist_r":    ["DEF-hand.R", "hand_r", "RightHand"],
-    "hip_l":   ["DEF-thigh.L", "thigh_l", "LeftUpLeg"],
-    "knee_l":  ["DEF-shin.L", "calf_l", "LeftLeg"],
-    "ankle_l": ["DEF-foot.L", "foot_l", "LeftFoot"],
-    "toe_l":   ["DEF-toe.L", "ball_l", "LeftToeBase"],
-    "hip_r":   ["DEF-thigh.R", "thigh_r", "RightUpLeg"],
-    "knee_r":  ["DEF-shin.R", "calf_r", "RightLeg"],
-    "ankle_r": ["DEF-foot.R", "foot_r", "RightFoot"],
-    "toe_r":   ["DEF-toe.R", "ball_r", "RightToeBase"],
+    "shoulder_l": ["DEF-upper_arm.L", "upperarm_l", "UpperArm.L", "LeftArm"],
+    "elbow_l":    ["DEF-forearm.L", "lowerarm_l", "LowerArm.L", "LeftForeArm"],
+    "wrist_l":    ["DEF-hand.L", "hand_l", "Wrist.L", "Hand.L", "LeftHand"],
+    "shoulder_r": ["DEF-upper_arm.R", "upperarm_r", "UpperArm.R", "RightArm"],
+    "elbow_r":    ["DEF-forearm.R", "lowerarm_r", "LowerArm.R", "RightForeArm"],
+    "wrist_r":    ["DEF-hand.R", "hand_r", "Wrist.R", "Hand.R", "RightHand"],
+    "hip_l":   ["DEF-thigh.L", "thigh_l", "UpperLeg.L", "LeftUpLeg"],
+    "knee_l":  ["DEF-shin.L", "calf_l", "LowerLeg.L", "LeftLeg"],
+    "ankle_l": ["DEF-foot.L", "foot_l", "Foot.L", "LeftFoot"],
+    "toe_l":   ["DEF-toe.L", "ball_l", "Foot.L_end", "LeftToeBase"],
+    "hip_r":   ["DEF-thigh.R", "thigh_r", "UpperLeg.R", "RightUpLeg"],
+    "knee_r":  ["DEF-shin.R", "calf_r", "LowerLeg.R", "RightLeg"],
+    "ankle_r": ["DEF-foot.R", "foot_r", "Foot.R", "RightFoot"],
+    "toe_r":   ["DEF-toe.R", "ball_r", "Foot.R_end", "RightToeBase"],
 }
+
+# optional: a bone at the top of the head (FBX-style "_end" leaf). Without it the head tip is
+# the head bone's local +Y axis times an estimated length.
+HEAD_END = ["Head_end", "headfront", "mixamorig:HeadTop_End"]
 
 # part -> (from joint, to joint or None, standing direction)
 PARTS = {
@@ -103,7 +114,7 @@ CLIPS = {
     "melee_heavy": (UAL2, "Sword_Heavy_Combo", {}),
     "punch":     (UAL1, "Punch_Jab", {}),
     "punch_cross": (UAL1, "Punch_Cross", {}),
-    "hook":      (UAL2, "Melee_Hook", {}),
+    "hook":      (UAL2, "Melee_Hook+Melee_Hook_Rec", {}),   # swing, then back to guard
     "block":     (UAL2, "Sword_Block", {}),
     "shield_idle": (UAL2, "Idle_Shield_Loop", {"loop": True}),
     "flinch":    (UAL1, "Hit_Chest", {}),
@@ -117,11 +128,34 @@ CLIPS = {
     "crouch":    (UAL1, "Crouch_Idle_Loop", {"loop": True}),
     "roll":      (UAL1, "Roll", {}),
     "interact":  (UAL1, "Interact", {}),
+    # --- fighting set (second batch) ---
+    # guard: the fists-up pose that Punch_Jab/Punch_Cross start and end on, kept alive by
+    # layering Idle_Loop's breathing on top (arms and legs damped)
+    "guard":     (UAL1, "Idle_Loop", {"loop": True, "layer": (UAL1, "Punch_Jab", 0),
+                                      "scale": {"uarm": 0.4, "farm": 0.4, "thigh": 0.6,
+                                                "shin": 0.6, "boot": 0.6}}),
+    "guard_enter": (UAL1, "Punch_Enter", {}),                       # rest -> guard
+    "kick_front":   (UMM, "CharacterArmature|Kick_Right", {}),      # chambered front kick, right leg
+    "kick_front_l": (UMM, "CharacterArmature|Kick_Left", {}),
+    "stagger":   (UMM, "CharacterArmature|HitRecieve_2", {}),       # rocked back, recovers
+    "flinch_light": (UMM, "CharacterArmature|HitRecieve", {}),
+    "sidestep_l": (UMM, "CharacterArmature|Run_Left", {"loop": True}),   # strafe; reads in front/back view
+    "sidestep_r": (UMM, "CharacterArmature|Run_Right", {"loop": True}),
+    "backpedal": (UMM, "CharacterArmature|Run_Back", {"loop": True, "locomotion": True}),
+    "lunge":     (UAL2, "Sword_Dash", {}),
+    "sword_guard": (UAL1, "Sword_Idle", {"loop": True}),
+    "sword_idle_low": (UMM, "CharacterArmature|Idle_Sword", {"loop": True}),
+    "pistol_aim_1h": (UMM, "CharacterArmature|Idle_Gun_Pointing", {"loop": True}),
+    "pistol_shoot_1h": (UMM, "CharacterArmature|Gun_Shoot", {}),
+    # two-handed rifle: body from the one-handed gun clips, arms re-solved onto a rifle (side only)
+    "rifle_aim":   (UMM, "CharacterArmature|Idle_Gun_Pointing", {"loop": True, "rifle": True}),
+    "rifle_shoot": (UMM, "CharacterArmature|Gun_Shoot", {"rifle": True}),
 }
 
 SOURCE_CREDIT = {
     UAL1.name: "Universal Animation Library (Standard) by Quaternius, CC0 1.0",
     UAL2.name: "Universal Animation Library 2 (Standard) by Quaternius, CC0 1.0",
+    UMM.name: "Ultimate Modular Men Pack (SWAT character) by Quaternius, CC0 1.0",
 }
 
 
@@ -300,10 +334,13 @@ def bone_tail_len(gl: Gltf, bone: str, Wrest):
 
 # ---------------------------------------------------------------- conversion ------------
 class Converter:
-    def __init__(self, gl: Gltf):
+    def __init__(self, gl: Gltf, ref_anim: str | None = None):
+        """ref_anim: a neutral standing clip to take the facing, height and flat-foot zero from,
+        for files whose rest pose is not a straight, front-facing stance (frame 0 is used)."""
         self.gl = gl
         self.bones = resolve_bones(gl)
-        W = gl.world()
+        self.ref = gl.channels(ref_anim) if ref_anim else None
+        W = gl.world(self.ref, 0.0)
         P = {j: W[gl.index[b]][:3, 3] for j, b in self.bones.items()}
         self.up = np.array([0.0, 1.0, 0.0])
         right = P["hip_r"] - P["hip_l"]                    # towards the figure's right
@@ -315,11 +352,13 @@ class Converter:
             fwd = -fwd
         self.fwd = fwd / np.linalg.norm(fwd)
         # head tip: the head bone's own +Y axis; length = 1.6 x neck length if the bone is a leaf
-        hb = gl.index[self.bones["head"]]
+        self.head_end = next((gl.index[b] for b in HEAD_END if b in gl.index), None)
         hl = bone_tail_len(gl, self.bones["head"], W)
         neck_len = float(np.linalg.norm(P["head"] - P["neck"]))
         self.head_len = hl or max(neck_len * 2.2, 0.18 * self._height_from(P))
-        self.height = self._height_from(P, W, hb)
+        R = self.joints3d(W)
+        foot = min(float(np.dot(R[k], self.up)) for k in ("toe_l", "toe_r", "ankle_l", "ankle_r"))
+        self.height = float(np.dot(R["head_top"], self.up)) - foot
         self.rest_P = P
         # the foot bone runs from the ankle down to the ball of the foot, so a flat foot is not
         # at 0: measure the rest-pose (standing, flat) boot angle per view and subtract it
@@ -339,9 +378,12 @@ class Converter:
 
     def joints3d(self, W):
         P = {j: W[self.gl.index[b]][:3, 3].copy() for j, b in self.bones.items()}
-        hb = W[self.gl.index[self.bones["head"]]]
-        ax = hb[:3, 1] / np.linalg.norm(hb[:3, 1])
-        P["head_top"] = P["head"] + ax * self.head_len
+        if self.head_end is not None:
+            P["head_top"] = W[self.head_end][:3, 3].copy()
+        else:
+            hb = W[self.gl.index[self.bones["head"]]]
+            ax = hb[:3, 1] / np.linalg.norm(hb[:3, 1])
+            P["head_top"] = P["head"] + ax * self.head_len
         return P
 
     def project(self, p, view):
@@ -397,7 +439,7 @@ class Converter:
                 "hips": hips}, P
 
     def true_lengths(self):
-        W = self.gl.world()
+        W = self.gl.world(self.ref, 0.0)
         P = self.joints3d(W)
         out = {}
         for part, (a, b, _k) in PARTS.items():
@@ -407,16 +449,24 @@ class Converter:
 
     def convert(self, anim_name, fps=30.0, hold=None, loop=False, locomotion=False):
         gl = self.gl
-        chans = gl.channels(anim_name)
-        t_end = max(float(c[0][-1]) for nd in chans.values() for c in nd.values())
-        n = max(1, int(round(t_end * fps)) + (0 if loop else 1))
-        times = [min(i / fps, t_end) for i in range(n)]
+        # "A+B" plays A then B (B's first frame is dropped, it repeats A's last)
+        samples, t_end = [], 0.0
+        parts = anim_name.split("+")
+        for k, part in enumerate(parts):
+            chans = gl.channels(part)
+            te = max(float(c[0][-1]) for nd in chans.values() for c in nd.values())
+            last = k == len(parts) - 1
+            n = max(1, int(round(te * fps)) + (0 if (loop and last) else 1))
+            for i in range(1 if k > 0 else 0, n):
+                samples.append((chans, min(i / fps, te)))
+            t_end += te
         if hold is not None:
-            times = [times[hold]]
+            samples = [samples[hold]]
+        times = samples
         tl = self.true_lengths()
         views = {v: [] for v in ("side", "front", "back")}
         raw3 = []
-        for t in times:
+        for chans, t in times:
             W = gl.world(chans, t)
             for v in views:
                 fr, P = self.frame(W, v, tl)
@@ -471,7 +521,7 @@ BONES_2D = [("hips", "neck"), ("neck", "head_top"), ("shoulder_l", "elbow_l"),
 
 def preview(name, data, path, n=10, cell=110):
     from PIL import Image, ImageDraw
-    views = ("side", "front", "back")
+    views = tuple(v for v in ("side", "front", "back") if v in data["views"])
     frames = data["views"]["side"]
     idx = sorted(set(int(round(i * (len(frames) - 1) / max(1, n - 1))) for i in range(n)))
     W = cell * len(idx) + 120
@@ -496,6 +546,10 @@ def preview(name, data, path, n=10, cell=110):
                 side_r = a.endswith("_r") or b.endswith("_r")
                 col = (200, 60, 40) if side_l else (40, 90, 200) if side_r else (30, 30, 30)
                 d.line([J[a], J[b]], fill=col, width=3)
+            if "prop" in fr and "rifle" in fr["prop"]:
+                rb = fr["prop"]["rifle"]
+                d.line([(hx + rb["butt"][0] * s, hy + rb["butt"][1] * s),
+                        (hx + rb["muzzle"][0] * s, hy + rb["muzzle"][1] * s)], fill=(20, 140, 60), width=4)
             hr = 0.06 * s
             hc = J["head_top"]
             d.ellipse([hc[0] - hr, hc[1] - hr, hc[0] + hr, hc[1] + hr], outline=(30, 30, 30), width=2)
@@ -532,13 +586,26 @@ def main(argv=None):
         src, anim, opt = CLIPS[nm]
         if src not in cache:
             gl = Gltf(src)
-            cache[src] = Converter(gl)
+            cache[src] = Converter(gl, REF_ANIM.get(src))
         conv = cache[src]
-        if anim not in conv.gl.anims:
+        if any(x not in conv.gl.anims for x in anim.split("+")):
             print(f"skip {nm}: {anim} not in {src.name}", file=sys.stderr)
             continue
         info, views, tl = conv.convert(anim, a.fps, opt.get("hold"), opt.get("loop", False),
                                        opt.get("locomotion", False))
+        made = None
+        if "layer" in opt:
+            bsrc, banim, bframe = opt["layer"]
+            if bsrc not in cache:
+                cache[bsrc] = Converter(Gltf(bsrc), REF_ANIM.get(bsrc))
+            _i, bviews, _t = cache[bsrc].convert(banim, a.fps, bframe)
+            views = compose.layer(bviews, views, opt.get("scale"))
+            made = f"pose {bsrc.name}:{banim} frame {bframe}, with {anim} layered on top as angle changes"
+        if opt.get("rifle"):
+            views = compose.rifle(views, tl)
+            made = (f"body from {anim}; arms re-solved by 2-bone IK onto a two-handed rifle "
+                    "(stock at the right shoulder, aimed along the source's right arm); side view only; "
+                    "per-frame prop.rifle gives butt, muzzle and aim angle")
         data = {
             "format": FORMAT_VERSION,
             "clip": nm,
@@ -555,6 +622,8 @@ def main(argv=None):
                        "bones": bone_table(conv)},
             "views": views,
         }
+        if made:
+            data["made"] = made
         p = a.out / f"{nm}.json"
         p.write_text(json.dumps(data, separators=(",", ":")))
         index[nm] = {"file": p.name, "source": f"{src.name}:{anim}", "frames": data["frames"],

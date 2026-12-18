@@ -30,7 +30,7 @@ To add a clip, add a line to `CLIPS` in the script (our name, source file, sourc
 | melee_heavy | UAL2 `Sword_Heavy_Combo` | |
 | punch | UAL1 `Punch_Jab` | |
 | punch_cross | UAL1 `Punch_Cross` | |
-| hook | UAL2 `Melee_Hook` | |
+| hook | UAL2 `Melee_Hook` + `Melee_Hook_Rec` | swing, then back to guard |
 | block | UAL2 `Sword_Block` | raise, hold, lower |
 | shield_idle | UAL2 `Idle_Shield_Loop` | guard up, loop |
 | flinch | UAL1 `Hit_Chest` | |
@@ -44,10 +44,47 @@ To add a clip, add a line to `CLIPS` in the script (our name, source file, sourc
 | crouch | UAL1 `Crouch_Idle_Loop` | loop |
 | roll | UAL1 `Roll` | |
 | interact | UAL1 `Interact` | press a panel |
+| guard | UAL1 `Punch_Jab` frame 0 + `Idle_Loop` layered | **made**: fists-up guard that breathes, loop |
+| guard_enter | UAL1 `Punch_Enter` | rest → guard |
+| kick_front | UMM `Kick_Right` | chambered front kick, right leg |
+| kick_front_l | UMM `Kick_Left` | same, left leg |
+| stagger | UMM `HitRecieve_2` | rocked back, recovers |
+| flinch_light | UMM `HitRecieve` | |
+| sidestep_l / _r | UMM `Run_Left` / `Run_Right` | strafe loops; read best in front/back view |
+| backpedal | UMM `Run_Back` | loop, in place, has `speed_h_per_s` (negative = backwards) |
+| lunge | UAL2 `Sword_Dash` | low lunge and back |
+| sword_guard | UAL1 `Sword_Idle` | sword stance, loop |
+| sword_idle_low | UMM `Idle_Sword` | relaxed, loop |
+| pistol_aim_1h | UMM `Idle_Gun_Pointing` | one-handed aim, loop |
+| pistol_shoot_1h | UMM `Gun_Shoot` | |
+| rifle_aim | UMM `Idle_Gun_Pointing`, arms re-solved | **made**: two-handed rifle, loop, **side view only** |
+| rifle_shoot | UMM `Gun_Shoot`, arms re-solved | **made**: recoil from the source halved, **side view only** |
+
+UMM = Quaternius *Ultimate Modular Men* pack, SWAT character (`quaternius/UMM_SWAT.glb`). Its rest
+pose is a turned stance, so facing is taken from its `Idle_Neutral` clip (`REF_ANIM`).
+
+Punches: `punch` and `punch_cross` already **start and end in the guard** (their first and last
+frames are the same fists-up pose as `guard`), so jab → guard → cross chains without a blend.
+
+Not in any CC0 source reachable from here: roundhouse and spinning kicks, a sidestep that reads
+in the side view, and a mocap two-handed rifle (the rifle clips are built, see below).
 
 `knockdown` ends on the back; `out_cold`/`get_up` start on the back with the head the same way,
 so knockdown → out_cold → get_up chains. (The knockdown's last pose and get-up's first pose are
 close but not identical: blend over 4–6 frames.)
+
+## Made clips (`tools/anim/compose.py`)
+
+Clips marked **made** have a `"made"` field saying how they were built:
+
+- **layer**: hold one pose and add another clip's motion as angle changes about its average
+  (arms and legs damped). `guard` = the jab's guard pose + idle breathing.
+- **rifle**: keep the body of a gun clip and re-solve both arms with two-bone IK so the hands sit
+  on a two-handed rifle: stock at the right shoulder, trigger hand at 40% of the arm's reach along
+  it, support hand at 82%, aimed along the source's right arm. Each frame then also has
+  `prop.rifle = {butt: [x,y], muzzle: [x,y], aim_deg}` (hip-relative, figure heights;
+  `aim_deg` uses the limb convention, so +90 = level, pointing forward; more = muzzle up, less = muzzle down). Draw the rifle sprite from
+  butt to muzzle. Side view only (`views` has just `side`).
 
 ## File format (`format: 1`)
 

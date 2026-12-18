@@ -37,10 +37,23 @@ today, the mirrored copies were published under CC0 before that date, and the QA
 not apply retroactively. So these two files are kept as CC0. The owner decided on
 17 December 2026 to keep them in the repo, so the JSON can be rebuilt or extended at any time.
 
+### Ultimate Modular Men Pack (SWAT character), Quaternius: CC0 1.0
+
+- File: `anim/quaternius/UMM_SWAT.glb` (24 clips: kicks, one-handed gun, strafes, hits;
+  sha256 a835107b…)
+- Source page: https://quaternius.com/packs/ultimatemodularcharacters.html ("License: CC0",
+  linking https://creativecommons.org/publicdomain/zero/1.0/)
+- Official download is on Google Drive (blocked here). Fetched from
+  https://github.com/ripxenith/RISE (`models/SWAT.glb`). An identical file (same sha256) is in
+  https://github.com/vickyfunk/NotQuiteWonderland, so it is very likely the unmodified pack file.
+- Author: Quaternius
+- Credit line: "Ultimate Modular Men Pack by Quaternius (quaternius.com), CC0"
+
 ### Derived files
 
 - `anim/json/*.json` and `anim/preview/*.png`: made by `tools/anim/gltf_to_2d.py` from the two
-  libraries above. Same credit (CC0).
+  libraries above (and the SWAT file). Same credit (CC0). Clips marked "made" in the
+  README are built by `tools/anim/compose.py` from these; still CC0.
 
 ## Effects: `art/ref/fx/`
 
