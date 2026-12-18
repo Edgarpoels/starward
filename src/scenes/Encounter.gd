@@ -1657,8 +1657,15 @@ func _draw() -> void:
 		var kp := clampf(float(pd["t"]) / float(pd["total"]), 0.0, 1.0)
 		if kp > 0.0:
 			var pp: Vector2 = mp.lerp(tp2, kp) + (tp2 - mp).orthogonal().normalized() * sin(kp * PI) * 10.0 * (1.0 + float(pd["total"]) * 0.0)
-			draw_circle(pp, 2.5, Color(0.9, 0.95, 1.0))
-			draw_texture_rect(glow_tex, Rect2(pp - Vector2(5, 5), Vector2(10, 10)), false, Color(0.5, 0.8, 1.0, 0.7))
+			# a small capsule nose-first, with its engine flame behind
+			var dirp: Vector2 = (tp2 - mp).normalized()
+			var side_v: Vector2 = dirp.orthogonal()
+			var nose: Vector2 = pp + dirp * 4.0
+			var tailp: Vector2 = pp - dirp * 3.0
+			draw_colored_polygon(PackedVector2Array([nose, pp + side_v * 2.2, tailp + side_v * 1.8, tailp - side_v * 1.8, pp - side_v * 2.2]), Color(0.85, 0.88, 0.9))
+			draw_line(pp - side_v * 1.6, pp + side_v * 1.6, Color(0.95, 0.75, 0.25), 1.0)
+			var fl := 4.0 + 2.0 * sin(t * 40.0 + float(pd["total"]))
+			draw_texture_rect(glow_tex, Rect2(tailp - dirp * fl * 0.6 - Vector2(fl, fl) * 0.5, Vector2(fl, fl)), false, Color(0.5, 0.8, 1.0, 0.9))
 	if grab_t >= 0.0:
 		var kg := clampf(grab_t / grab_secs(), 0.0, 1.0)
 		draw_arc(mp, 22.0, -PI * 0.5, -PI * 0.5 + TAU * kg, 40, UI.DANGER, 2.0, true)
