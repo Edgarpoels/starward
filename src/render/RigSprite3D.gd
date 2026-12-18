@@ -265,7 +265,7 @@ func _act(m: Dictionary, act: String) -> void:
 ## which combo strings each race likes (research: never repeat the same string twice)
 func _string_for(w: String) -> String:
 	if w in ["blade", "baton"]:
-		return ["sword", "sword_rise", "sword_spin"][randi() % 3]
+		return ["sword", "sword", "sword_rise", "sword_spin", "sword_heavy"][randi() % 5]
 	match race:
 		"krellid": return ["krellid", "clinch", "krellid"][randi() % 3]
 		"vaurak": return ["vaurak", "kicker", "clinch"][randi() % 3]

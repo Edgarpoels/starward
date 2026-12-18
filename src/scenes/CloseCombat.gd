@@ -1204,7 +1204,7 @@ func _fight(m: Dictionary, f: Dictionary, foes: Array, r: Dictionary, delta: flo
 	m["foe_at"] = f["pos"]
 	m["foe_i"] = crew.find(f)
 	# hand-to-hand needs reach: close in first (the fighter steps towards the foe in the room)
-	if not use_gun and dist > 1.15:
+	if not use_gun and dist > 1.15 + float(st.get("reach", 0.0)):
 		var stepv: Vector2 = d.normalized() * WALK * 0.6 * delta
 		m["pos"] = _clamp_room(int(m["ship"]), m["room"], Vector2(m["pos"]) + stepv)
 		m["act"] = "close_in"

@@ -165,6 +165,7 @@ static func _clips() -> Dictionary:
 	CLIPS["surrender"] = {"loop": true, "keys": [[0.0, sur, "r"], [0.18, _mix(sur, {"sh_n": 171.0, "sh_f": 157.0, "head": 8.0}), "r"],
 		[0.36, _mix(sur, {"sh_n": 166.0, "sh_f": 162.0}), "r"], [0.54, sur, "r"]]}
 	_load_mocap()
+	_mix_in()
 	# kneeling to shoot (a guarding gunner makes a smaller target): the same arms on the weld kneel
 	var kneel := {"hip_n": 70.0, "kn_n": 110.0, "ank_n": 0.0, "hip_f": -5.0, "kn_f": 100.0, "ank_f": -60.0}
 	for k in ["aim", "shoot", "aim_rifle", "burst"]:
@@ -289,7 +290,9 @@ const COMBOS := {
 	"kicker": ["jab", "cross", "roundhouse"],
 	"spinner": ["teep", "roundhouse", "spin_kick"],
 	"clinch": ["knee", "elbow", "uppercut"],
-	"sword": ["slash_down", "slash_back", "chop"],
+	"sword": ["mc_melee_combo"],                     # motion capture: three cuts in one flowing string
+	"sword_heavy": ["mc_melee_heavy"],
+	"sword_hand": ["slash_down", "slash_back", "chop"],
 	"sword_rise": ["slash_rise", "slash_back", "thrust"],
 	"sword_spin": ["slash_down", "spin_slash", "chop"],
 	"vaurak": ["cross", "hook", "tail_whip"],
@@ -304,7 +307,27 @@ const COMBOS := {
 ## hand-made clip (AnimTest --mocap) or used in their place. Strikes get a "hit" at the moment the
 ## blow lands (a share of the clip), and a power for the hit-stop.
 const MC_HIT := {"punch": [[0.33], 1], "punch_cross": [[0.35], 2], "hook": [[0.4], 2], "melee": [[0.42], 2],
-	"melee_combo": [[0.2, 0.47, 0.75], 2], "melee_heavy": [[0.3, 0.7], 3], "throw": [[0.45], 1], "shoot": [[0.05], 1]}
+	"melee_combo": [[0.2, 0.47, 0.75], 2], "melee_heavy": [[0.3, 0.7], 3], "throw": [[0.45], 1], "shoot": [[0.05], 1],
+	"kick_front": [[0.5], 2], "lunge": [[0.2], 2]}
+
+## The owner's mix (18 Dec): moves where the motion capture looked better replace the hand-made
+## ones; the hand-made clip stays as "hm_<name>". Roundhouse, spinning kick, sweep, clinch, the race
+## moves, walk and run, the falls, work, parry and surrender stay hand-made.
+const MIX := {"fists": "mc_guard", "jab": "mc_punch", "cross": "mc_punch_cross", "hook": "mc_hook", "teep": "mc_kick_front",
+	"slash_down": "mc_melee", "thrust": "mc_lunge", "stagger": "mc_stagger", "aim_rifle": "mc_rifle_aim", "burst": "mc_rifle_shoot"}
+static func _mix_in() -> void:
+	for k in MIX:
+		var mc: String = MIX[k]
+		if not CLIPS.has(mc) or not CLIPS.has(k):
+			continue
+		var hm: Dictionary = CLIPS[k]
+		CLIPS["hm_" + k] = hm
+		var c: Dictionary = CLIPS[mc].duplicate(true)
+		if hm.has("pow") and not c.has("pow"):
+			c["pow"] = hm["pow"]
+		if k == "burst":                          # three rounds, as the fight rules expect
+			c["ev"] = [[0.0, "fire"], [0.11, "fire"], [0.22, "fire"]]
+		CLIPS[k] = c
 static func _load_mocap() -> void:
 	var path := "res://assets/anim/mocap_poses.json"
 	if not FileAccess.file_exists(path):
@@ -330,8 +353,12 @@ static func _load_mocap() -> void:
 		if MC_HIT.has(name):
 			var length: float = float(keys.back()[0])
 			var evs: Array = []
-			for share in MC_HIT[name][0]:
-				evs.append([float(share) * length, "fire" if name == "shoot" else ("throw" if name == "throw" else "hit")])
+			if c.has("hits"):                        # the frames where the fist, foot or blade is furthest forward
+				for ht in c["hits"]:
+					evs.append([float(ht), "hit"])
+			else:
+				for share in MC_HIT[name][0]:
+					evs.append([float(share) * length, "fire" if name == "shoot" else ("throw" if name == "throw" else "hit")])
 			clip["ev"] = evs
 			if name != "shoot" and name != "throw":
 				clip["pow"] = MC_HIT[name][1]

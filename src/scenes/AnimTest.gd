@@ -101,12 +101,12 @@ func _build_moves() -> void:
 	T += 2.0
 	at(T, func(): _rise(foe, "guard"); foe["weapon"] = "baton")
 	T += 1.4
-	at(T, func(): _cap("Sword combo", "diagonal down, backhand, overhead CHOP: alternate directions, heavy last"); me["weapon"] = "blade"; me["anim"].play("guard"))
-	T += 0.7
+	at(T, func(): _cap("Sword combo", "three flowing cuts with real weight shift (CC0 motion capture), from blade range"); me["weapon"] = "blade"; me["anim"].play("guard"); _walk(me, float(foe["x"]) - 140.0, 1.0))
+	T += 0.9
 	at(T, func(): foe["anim"].play("block"); me["anim"].play_chain(FightAnim.COMBOS["sword"]))
 	T += 0.75
 	at(T, func(): foe["anim"].play("guard"))
-	T += 1.9
+	T += 2.6
 	at(T, func(): _cap("Rising combo", "rising cut, backhand, THRUST with a lunge"); _rise(foe, "guard"))
 	T += 1.3
 	at(T, func(): _walk(me, float(foe["x"]) - 110.0, 1.0))
@@ -207,10 +207,11 @@ func _build_compare() -> void:
 				a["tread"] = 1.0 if mine == "walk" else 2.0
 			elif mine.begins_with("@"):
 				a["tread"] = 0.0
-				a["anim"].play_chain(FightAnim.COMBOS[mine.substr(1)])
+				var chn: Array = FightAnim.COMBOS["sword_hand" if mine == "@sword" else mine.substr(1)]
+				a["anim"].play_chain(chn.map(func(x): return "hm_" + x if FightAnim._clips().has("hm_" + x) else x))
 			else:
 				a["tread"] = 0.0
-				a["anim"].play(mine)
+				a["anim"].play("hm_" + mine if FightAnim._clips().has("hm_" + mine) else mine)
 			var back := ""                         # after a blow, back into that side's guard (not idle)
 			if mc in ["mc_punch", "mc_punch_cross", "mc_hook", "mc_kick_front", "mc_stagger"]:
 				back = "mc_guard"

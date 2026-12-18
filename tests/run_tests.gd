@@ -337,6 +337,8 @@ func _story() -> void:
 	check("swing knee folds past 100°", float(FA.run_leg(0.55)[1]) > 100.0)
 	check("a jab snaps the head, a knee folds the body", FA.react_for("jab", 1, false) == "hit_head" and FA.react_for("knee", 2, false) == "hit_fold")
 	check("a sweep takes the legs; a finisher knocks down", FA.react_for("sweep", 2, false) == "knockdown" and FA.react_for("uppercut", 3, false) == "knockdown")
+	check("a blade reaches further than bare hands", float(GearT.stats({"hand": "blade_t3"}, "human")["reach"]) > float(GearT.stats({"hand": "none"}, "human")["reach"]))
+	check("the owner's mix: the jab is motion capture, the roundhouse hand-made", FA._clips()["jab"].get("mocap", false) and not FA._clips()["roundhouse"].get("mocap", false))
 	var pa = FA.new("human")
 	pa.play("parry", "block")
 	check("parry is a short one-shot that sends a spark", pa.busy() and float(pa.evs[0][0]) == 0.0)

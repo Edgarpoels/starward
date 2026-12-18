@@ -143,7 +143,9 @@ Branch `claude/continue-build`. Plan and details: `docs/boarding-animation-plan.
       move in lockstep; starport officers breathe
 - Checked: 138 tests, smoke run, five Battle Practice fights (all won), and a full career run to the
   breakthrough ending on day 155 with no script or engine errors (it lost the flagship once first)
-- 138 tests pass. Videos: `docs/anim-test2-*.mp4`, `docs/finisher-cam.mp4`, `docs/overnight-highlights.mp4`
+- [x] Owner's choice: a mix of hand-made and CC0 motion capture (Quaternius, via the asset session);
+      `AnimTest -- --mocap` compares them (`docs/anim-test3-mocap.mp4`)
+- 140 tests pass. Videos: `docs/anim-test2-*.mp4`, `docs/finisher-cam.mp4`, `docs/overnight-highlights.mp4`
 
 ## Next
 - Owner checks the HD-2D look (`docs/hd2d-close-combat.mp4`) and the animation tests (`docs/anim-test2-*.mp4`)

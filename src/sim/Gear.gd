@@ -125,6 +125,8 @@ static func price(id: String) -> float:
 ## everything the fight rules need about one person
 static func stats(g: Dictionary, race: String) -> Dictionary:
 	var hand := item(String(g.get("hand", "stun_baton")))
+	var hf := family_of(String(g.get("hand", "stun_baton")))
+	var hand_fam: String = String(hf[0]) if not hf.is_empty() else ""
 	var gun := item(String(g.get("gun", "")))
 	var suit := item(String(g.get("suit", "")))
 	var arm := item(String(g.get("armour", "")))
@@ -148,6 +150,8 @@ static func stats(g: Dictionary, race: String) -> Dictionary:
 		"helmet": bool(g.get("helmet", false)),
 		"slow": float(hand.get("slow", 1.0)) * float(arm.get("slow", 1.0)),
 		"cuts": bool(hand.get("cuts", false)),
+		# a sword or baton reaches further than a fist (m): sword fighters engage from further out
+		"reach": 0.35 if hand_fam in ["blade", "baton"] else 0.0,
 	}
 	return st
 
