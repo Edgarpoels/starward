@@ -1820,6 +1820,9 @@ func _auto(delta: float) -> void:
 		if auto_t > 2.0 and not has_meta("left"):
 			set_meta("left", true)
 			print("AUTO encounter %s %s after %d s: %s  hull %d" % [c["id"], outcome, int(t), log_lines.back() if log_lines.size() else "", int(GameState.ship.hull)])
+			if "--fightlog" in OS.get_cmdline_user_args():
+				for ln in log_lines:
+					print("  log: ", ln)
 			if " ".join(OS.get_cmdline_user_args()).contains("--practicetime="):
 				get_tree().quit()                  # a timed practice fight: done
 				return
