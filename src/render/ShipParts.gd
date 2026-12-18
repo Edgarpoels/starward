@@ -80,24 +80,34 @@ static func draw(ci: CanvasItem, modules: Array, table: Dictionary, w: float, h:
 			var p := Vector2(cos(a) * w * 0.4, sin(a) * h * 0.4)
 			ci.draw_circle(p, u * 2.4, DARK)
 			ci.draw_circle(p, u * 1.4, Color(BLUE, 0.6 + 0.4 * sin(t * 3.0 + k)))
-	# missile racks: tubes on both cheeks of the nose, one more per class
-	var ms: int = c.get("missile", 0)
-	if ms >= 1:
-		for sx in [-1.0, 1.0]:
-			for k in ms:
-				var p := Vector2(sx * (w * 0.22 + k * u * 3.2), -h * 0.36 + k * u * 1.5)
-				ci.draw_rect(Rect2(p - Vector2(u * 1.3, u * 5.0), Vector2(u * 2.6, u * 10.0)), DARK)
-				ci.draw_circle(p - Vector2(0, u * 5.0), u * 1.3, Color(0.85, 0.25, 0.2))
-	# laser turret: on the dorsal centre, barrel grows with class
-	var lz: int = c.get("laser", 0)
-	if lz >= 1:
-		var base := Vector2(0, -h * 0.3)
-		var bl := u * (8.0 + lz * 4.0)
-		for sx in ([0.0] if lz < 3 else [-1.0, 1.0]):
-			ci.draw_line(base + Vector2(sx * u * 2.0, 0), base + Vector2(sx * u * 2.0, -bl), DARK, u * 2.2)
-			ci.draw_line(base + Vector2(sx * u * 2.0, -bl * 0.6), base + Vector2(sx * u * 2.0, -bl), GOLD, u * 1.2)
-		ci.draw_circle(base, u * (4.0 + lz * 0.6), DARK)
-		ci.draw_circle(base, u * 2.6, GOLD)
+	# two weapon hardpoints (owner, 18 Dec): 1 on the dorsal nose, 2 amidships; each draws what it holds
+	var hp: Array = []
+	for id in modules:
+		if table.has(id) and String(table[id].get("group", "")) in ["laser", "missile"] and hp.size() < 2:
+			hp.append(id)
+	for k in hp.size():
+		var g: String = table[hp[k]]["group"]
+		var cl: int = int(table[hp[k]].get("class", 1))
+		var base := Vector2(0, -h * 0.3) if k == 0 else Vector2(0, h * 0.02)
+		if g == "laser":
+			# laser turret: barrel grows with class, twin barrels from class 3
+			var bl := u * (8.0 + cl * 4.0)
+			for sx in ([0.0] if cl < 3 else [-1.0, 1.0]):
+				ci.draw_line(base + Vector2(sx * u * 2.0, 0), base + Vector2(sx * u * 2.0, -bl), DARK, u * 2.2)
+				ci.draw_line(base + Vector2(sx * u * 2.0, -bl * 0.6), base + Vector2(sx * u * 2.0, -bl), GOLD, u * 1.2)
+			ci.draw_circle(base, u * (4.0 + cl * 0.6), DARK)
+			ci.draw_circle(base, u * 2.6, GOLD)
+		else:
+			# missile pod: a block of tubes, one more pair per class
+			var n := 1 + cl
+			for j in n:
+				for sx in [-1.0, 1.0]:
+					var p := base + Vector2(sx * (u * 2.0 + j * u * 2.8), u * 1.0)
+					ci.draw_rect(Rect2(p - Vector2(u * 1.2, u * 5.0), Vector2(u * 2.4, u * 9.0)), DARK)
+					ci.draw_circle(p - Vector2(0, u * 5.0), u * 1.2, Color(0.85, 0.25, 0.2))
+		# a small number plate so the player can tell the hardpoints apart
+		ci.draw_circle(base + Vector2(u * 7.0, u * 4.0), u * 2.0, Color(DARK, 0.85))
+		ci.draw_string(ThemeDB.fallback_font, base + Vector2(u * 6.0, u * 5.2), str(k + 1), HORIZONTAL_ALIGNMENT_LEFT, -1, maxi(6, int(u * 3.0)), GOLD)
 	# scanners and radar: dishes and masts on the nose
 	var sc: int = c.get("scanner", 0)
 	if sc >= 2:

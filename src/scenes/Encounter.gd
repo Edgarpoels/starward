@@ -283,8 +283,8 @@ func _keys() -> void:
 		_key("SCAN", scanned, _scan, 50, not done),
 		_key("BOARD (B)", true, _board_plan, 62, true) if (not done and board_ready()) else _key("HAIL", false, _hail_menu, 46, not done and talk == null and (not hostile or c.get("race", "") == "pyre")),
 		_key("SHIELDS (F) " + ("UP" if me["up"] else "DOWN"), me["up"], _toggle_shields, 100, not done and s.shield_mj() > 0.0),
-		_key("FIRE (Space)", false, _fire_laser, 78, not done and s.laser_mw() > 0.0),
-		_key("MISSILE (Q) ×%d" % s.missiles, false, _fire_missile, 96, not done and s.missiles > 0),
+		_key("FIRE 1 (Space)%s" % ((" ×%d" % s.missiles) if s.slot_group(0) == "missile" else ""), false, func(): _fire_slot(0), 76, not done and s.slot_group(0) != ""),
+		_key("FIRE 2 (E)%s" % ((" ×%d" % s.missiles) if s.slot_group(1) == "missile" else ""), false, func(): _fire_slot(1), 76, not done and s.slot_group(1) != ""),
 		_key("WARP OUT (G)", warp_t > 0.0, _flee_tip, 84, not done),
 		_key("CONTINUE", done, _leave, 104, done and outcome != "prize") if done else _key("POWER (R) " + String(POWER[power]["name"]), power != "balanced", _cycle_power, 104, true),
 	])
@@ -472,18 +472,43 @@ func _laser_hit_mj(mw: float, r: float) -> float:
 	# energy that lands in one pulse: power × time × fraction of the beam that hits
 	return PE.laser_hit_mj(mw, r, PULSE_S)
 
-func _fire_laser() -> void:
+## Two hardpoints (owner, 18 Dec): Space fires hardpoint 1, E hardpoint 2; each has its own cooldown.
+## With no slot given (buttons, test pilots) every laser fires / the first ready launcher fires.
+const SLOT_CD := ["cd", "cd2"]
+const MISSILE_CD_S := 0.6
+func _fire_slot(i: int) -> void:
+	match GameState.ship.slot_group(i):
+		"laser": _fire_laser(i)
+		"missile": _fire_missile(i)
+		_: _say("Hardpoint %d is empty — fit a weapon at the Ship & TV Yard." % (i + 1))
+
+func _fire_laser(slot: int = -1) -> void:
+	var s = GameState.ship
+	if slot < 0:
+		var any := false
+		for k in s.HARDPOINTS:
+			if s.slot_group(k) == "laser":
+				any = true
+				_fire_one_laser(k)
+		if not any:
+			if my_dead_t <= 0.0 and outcome == "":
+				_say("No laser fitted — buy one at the Ship & TV Yard. For now: warp out (G) or HAIL.")
+		return
+	_fire_one_laser(slot)
+
+func _fire_one_laser(slot: int) -> void:
 	if my_dead_t > 0.0:
 		return
 	var s = GameState.ship
-	if me["cd"] > 0.0 or outcome != "":
+	var cdk: String = SLOT_CD[slot]
+	if float(me.get(cdk, 0.0)) > 0.0 or outcome != "":
+		return
+	var mw: float = s.slot_laser_mw(slot)
+	if mw <= 0.0:
 		return
 	coach_fired = true
 	st_shots += 1
-	if s.laser_mw() <= 0.0:
-		_say("No laser fitted — buy one at the Ship & TV Yard. For now: warp out (G) or HAIL.")
-		return
-	me["cd"] = LASER_CD * s.laser_cd_x() * float(POWER[power]["cd"]) * (1.0 if _sys_ok("weapons") else 1.8)
+	me[cdk] = LASER_CD * s.laser_cd_x() * float(POWER[power]["cd"]) * (1.0 if _sys_ok("weapons") else 1.8)
 	if not me["armed"]:
 		_toggle_arm()
 	var rel := _rel(me["p"], them["p"])
@@ -494,24 +519,35 @@ func _fire_laser() -> void:
 		beams.append({"a": me["p"], "b": me["p"] + Vector2.from_angle(float(me["head"])) * LASER_MAX_M, "life": PULSE_S, "mine": true})
 		_say("Missed — turn your nose towards them (the laser fires straight ahead).")
 		return
-	var mj := PE.laser_hit_mj(s.laser_mw(), r, PULSE_S, _my_full_m())
-	beams.append({"a": me["p"], "b": me["p"] + rel, "life": PULSE_S, "mine": true})
+	var mj := PE.laser_hit_mj(mw, r, PULSE_S, _my_full_m())
+	var side := Vector2.from_angle(float(me["head"]) + PI * 0.5) * (6.0 if slot == 1 else 0.0)   # the second mount sits a little aft
+	beams.append({"a": me["p"] + side, "b": me["p"] + rel, "life": PULSE_S, "mine": true})
 	if mj <= 0.0:
 		_say("Laser: out of range (%d m). Get closer." % int(r))
 		return
 	st_hits += 1
 	st_out += mj
-	_hit_them(mj, "Laser hit at %d m: %.1f MJ" % [int(r), mj])
+	_hit_them(mj, "Laser %d hit at %d m: %.1f MJ" % [slot + 1, int(r), mj])
 
-func _fire_missile() -> void:
+func _fire_missile(slot: int = -1) -> void:
 	var s = GameState.ship
 	if s.missiles <= 0 or outcome != "":
 		return
+	if slot < 0:
+		for k in s.HARDPOINTS:
+			if s.slot_group(k) == "missile" and float(me.get("m" + SLOT_CD[k], 0.0)) <= 0.0:
+				slot = k
+				break
+		if slot < 0:
+			return
+	if s.slot_group(slot) != "missile" or float(me.get("m" + SLOT_CD[slot], 0.0)) > 0.0:
+		return
+	me["m" + SLOT_CD[slot]] = MISSILE_CD_S
 	s.missiles -= 1
 	if not me["armed"]:
 		_toggle_arm()
 	var dir: Vector2 = Vector2.from_angle(float(me["head"]))
-	missiles.append({"p": me["p"], "v": me["v"] + dir * 60.0, "dv": s.missile_dv(), "mine": true, "mj": s.missile_mj()})
+	missiles.append({"p": me["p"], "v": me["v"] + dir * 60.0, "dv": s.slot_missile(slot, "missile_dv"), "mine": true, "mj": s.slot_missile(slot, "missile_mj")})
 	_first_shot("me")
 	_keys()
 
@@ -905,6 +941,12 @@ func _input(event: InputEvent) -> void:
 				get_viewport().set_input_as_handled()
 		KEY_Q:
 			_fire_missile()
+		KEY_SPACE:
+			if GameState.ship.slot_group(0) == "missile":
+				_fire_missile(0)
+		KEY_E:
+			if GameState.ship.slot_group(1) == "missile":
+				_fire_missile(1)
 		KEY_B:
 			_board_plan()
 		KEY_R:
@@ -994,8 +1036,10 @@ func _process(delta: float) -> void:
 			me["v"] -= fwd * _my_acc() * 0.4 * delta
 		if Input.is_key_pressed(KEY_X) and me["v"].length() > 1.0:
 			me["v"] -= me["v"].normalized() * minf(me["v"].length(), _my_acc() * 0.6 * delta)
-		if Input.is_key_pressed(KEY_SPACE) and s.laser_mw() > 0.0:
-			_fire_laser()
+		if Input.is_key_pressed(KEY_SPACE) and s.slot_group(0) == "laser":
+			_fire_laser(0)                                   # hold Space: hardpoint 1
+		if Input.is_key_pressed(KEY_E) and s.slot_group(1) == "laser":
+			_fire_laser(1)                                   # hold E: hardpoint 2
 		# hold G to warp out
 		if Input.is_key_pressed(KEY_G):
 			if warp_t <= 0.0:
@@ -1023,7 +1067,8 @@ func _process(delta: float) -> void:
 		me["v"] = (me["v"] as Vector2).limit_length(maxf(top, sp - (60.0 if thrusting else 20.0) * delta))
 	me["p"] = _wrap(me["p"] + me["v"] * delta)
 	_bumps(delta)
-	me["cd"] = maxf(0.0, float(me["cd"]) - delta)
+	for ck in ["cd", "cd2", "mcd", "mcd2"]:
+		me[ck] = maxf(0.0, float(me.get(ck, 0.0)) - delta)
 	if me["up"]:
 		me["shield"] = minf(s.shield_mj(), float(me["shield"]) + s.shield_mw() * float(POWER[power]["shd"]) * (1.0 if _sys_ok("shields") else 0.0) * delta)
 	if them["up"]:
@@ -1593,12 +1638,16 @@ func _readout(r: float) -> String:
 	lines.append("Shields %s %d / %d MJ" % ["UP" if me["up"] else "down", int(me["shield"]), int(s.shield_mj())])
 	lines.append("")
 	lines.append("WEAPONS")
-	if s.laser_mw() > 0.0:
-		lines.append("Space: laser %d MW, fires ahead" % int(s.laser_mw()))
-		lines.append("  %.1f MJ a hit here (reach %d m)" % [PE.laser_hit_mj(s.laser_mw(), r, PULSE_S, _my_full_m()), int(LASER_MAX_M)])
-	else:
-		lines.append("No laser yet (Ship & TV Yard)")
-	lines.append("Q: missiles ×%d" % s.missiles if s.missiles > 0 else "No missiles")
+	for k in s.HARDPOINTS:                                   # two hardpoints: what each holds
+		var key: String = ["Space", "E"][k]
+		match s.slot_group(k):
+			"laser":
+				lines.append("%d (%s): laser %d MW, fires ahead" % [k + 1, key, int(s.slot_laser_mw(k))])
+				lines.append("  %.1f MJ a hit here (reach %d m)" % [PE.laser_hit_mj(s.slot_laser_mw(k), r, PULSE_S, _my_full_m()), int(LASER_MAX_M)])
+			"missile":
+				lines.append("%d (%s): missiles %d MJ ×%d" % [k + 1, key, int(s.slot_missile(k, "missile_mj")), s.missiles])
+			_:
+				lines.append("%d (%s): empty (Ship & TV Yard)" % [k + 1, key])
 	lines.append("F: shields %s" % ("fitted" if s.shield_mj() > 0.0 else "none fitted"))
 	lines.append("R: power to %s" % String(POWER[power]["name"]).to_lower())
 	if s.laser_mw() <= 0.0 and s.missiles <= 0:
@@ -1751,7 +1800,7 @@ func _draw() -> void:
 		draw_string(font, wr.position + Vector2(0, 15), txt, HORIZONTAL_ALIGNMENT_CENTER, 220, 9, UI.GOLD)
 		draw_rect(Rect2(wr.position + Vector2(20, 22), Vector2(180.0 * (1.0 - wait_t / WAIT_S), 4)), UI.LOGO)
 		draw_string(font, wr.position + Vector2(0, 34), "(the game waits)", HORIZONTAL_ALIGNMENT_CENTER, 220, 6, UI.PALE)
-	draw_string(font, Vector2(6, 12), "← → turn   ↑ thrust   ↓ reverse   X brake   Space fire   Q missile   F shields   R power   G warp   P pause", HORIZONTAL_ALIGNMENT_LEFT, 446, 7, Color(UI.PALE, 0.85))
+	draw_string(font, Vector2(6, 12), "← → turn   ↑ thrust   ↓ reverse   X brake   Space fire 1   E fire 2   Q missile   F shields   R power   G warp   P pause", HORIZONTAL_ALIGNMENT_LEFT, 446, 7, Color(UI.PALE, 0.85))
 	if outcome != "" and GameState.ctx.get("practice", false) and cc == null:
 		var sr := Rect2(66, 60, 320, 62)
 		draw_rect(sr, Color(UI.INK, 0.9))
