@@ -19,6 +19,7 @@ var fx: Array = []            # {kind, p, q, life, max}
 var caption := ""
 var sub := ""
 var races_mode := false
+var compare_mode := false        # --mocap: hand-made clip on the left, CC0 motion capture on the right
 var tiers_mode := false
 ## weapon tiers 1-8 (chemical, magnetic, light, microwave, plasma, particle, fusion, gravity):
 ## the same moves, with effects that escalate (research section 4.5)
@@ -33,7 +34,10 @@ func _ready() -> void:
 	races_mode = "--races" in args
 	tiers_mode = "--tiers" in args
 	quit_after = "--quit-after-show" in args
-	if tiers_mode:
+	compare_mode = "--mocap" in args
+	if compare_mode:
+		_build_compare()
+	elif tiers_mode:
 		_build_tiers()
 	elif races_mode:
 		_build_races()
@@ -166,6 +170,52 @@ func _cap(a: String, b: String) -> void:
 	caption = a
 	sub = b
 
+# --- hand-made against CC0 motion capture (Quaternius), side by side -----------------------
+const PAIRS := [["Idle", "idle", "idle", ""], ["Walk (in place)", "walk", "walk", ""], ["Run (in place)", "run", "run", ""],
+	["Guard", "fists", "shield_idle", ""], ["Jab", "jab", "punch", ""], ["Cross", "cross", "punch_cross", ""], ["Hook", "hook", "hook", ""],
+	["Sword stroke", "slash_down", "melee", "blade"], ["Sword combo", "@sword", "melee_combo", "blade"], ["Heavy sword", "chop", "melee_heavy", "blade"],
+	["Block", "block", "block", "blade"], ["Pistol shot", "shoot", "shoot", "pistol"], ["Reload", "reload", "reload", "pistol"],
+	["Hit to the body", "hit_body", "flinch", ""], ["Hit to the head", "hit_head", "flinch_head", ""], ["Knocked down", "knockdown", "knockdown", ""],
+	["Get up", "getup", "get_up", ""], ["Throw", "throw", "throw", "grenade"], ["Crouch", "weld", "crouch", ""], ["Work a panel", "console", "interact", ""],
+	["Death", "die", "die", ""]]
+
+func _build_compare() -> void:
+	var a := _fig("human_aurel_m", "human", 190.0, 1.0, 170.0)
+	var b := _fig("human_aurel_m", "human", 470.0, 1.0, 170.0)
+	a["label"] = "HAND-MADE (FightAnim)"
+	b["label"] = "MOTION CAPTURE (Quaternius, CC0)"
+	var T := 0.4
+	for pr in PAIRS:
+		var title: String = pr[0]
+		var mine: String = pr[1]
+		var mc: String = "mc_" + String(pr[2])
+		var wpn: String = pr[3]
+		var mlen: float = 1.6
+		if FightAnim._clips().has(mc):
+			mlen = clampf(float(FightAnim._clips()[mc]["keys"].back()[0]), 1.2, 4.0)
+		at(T, func():
+			_cap(title, "same painted rig, same timing rules; left is keyed by hand, right is converted from mocap")
+			for f in [a, b]:
+				f["weapon"] = wpn
+				f["x"] = 190.0 if f == a else 470.0
+				f["goal"] = f["x"]
+				f["face"] = 1.0
+			if mine == "walk" or mine == "run":
+				a["anim"].play("idle")
+				a["tread"] = 1.0 if mine == "walk" else 2.0
+			elif mine.begins_with("@"):
+				a["tread"] = 0.0
+				a["anim"].play_chain(FightAnim.COMBOS[mine.substr(1)])
+			else:
+				a["tread"] = 0.0
+				a["anim"].play(mine)
+			b["anim"].play(mc))
+		T += mlen + 0.5
+	at(T, func(): _cap("", ""))
+	T += 0.3
+	if quit_after:
+		at(T, func(): get_tree().quit())
+
 # --- six races, same programme -------------------------------------------------------
 const RACE_KEYS := [["human", "human_aurel_m"], ["vaurak", "vaurak_m"], ["krellid", "krellid_m"], ["sylvari", "sylvari_f"], ["aethel", "aethel_x"], ["oort", "oort_m"]]
 
@@ -284,6 +334,12 @@ func _process(delta: float) -> void:
 			f["x"] = float(f["x"]) + dp * float(f["face"])
 			f["goal"] = float(f["goal"]) + dp * float(f["face"])
 			f["press"] = press - dp
+		if float(f.get("tread", 0.0)) > 0.0:          # walking or running on the spot (compare mode)
+			var tg: float = float(f["tread"])
+			A.move_to = tg
+			if not f.has("rc"):
+				f["rc"] = rig.run_cycle()
+			moved = (rig.cycle * float(A.prof["stride"]) * float(A.prof["walk"]) if tg < 1.5 else float(f["rc"]) * 1.4 * float(A.prof["run"])) * delta
 		var evs: Array = A.step(delta, moved, rig.cycle, float(f.get("rc", rig.run_cycle())))
 		# when a move that shifted the body ends (lunge, knock-back, getting up), keep the body
 		# where it ended up instead of snapping back
@@ -461,6 +517,8 @@ func _draw_fig(f: Dictionary) -> void:
 	if tiers_mode:
 		draw_string(font, Vector2(float(f["cell"]) * 160.0 + 6.0, fy - 112.0), String(f["label"]), HORIZONTAL_ALIGNMENT_LEFT, 150, 9, TIER_COL[int(f["tier"]) - 1].lightened(0.3))
 		draw_string(font, Vector2(float(f["cell"]) * 160.0 + 6.0, fy - 101.0), String(f["note"]), HORIZONTAL_ALIGNMENT_LEFT, 150, 8, Color(0.85, 0.9, 0.95, 0.8))
+	if compare_mode:
+		draw_string(font, Vector2(float(f["x"]) - 130.0, 72.0), String(f["label"]), HORIZONTAL_ALIGNMENT_CENTER, 260, 10, Color(1.0, 0.85, 0.4))
 	if races_mode:
 		var note: String = FightAnim.RACE[A.race]["note"]
 		draw_string(font, Vector2(float(f["cell"]) * 213.0 + 8.0, fy - 112.0), String(f["label"]).to_upper(), HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(1.0, 0.85, 0.4))
