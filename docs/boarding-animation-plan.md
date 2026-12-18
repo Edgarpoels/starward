@@ -64,7 +64,7 @@ Rewritten 17–18 Dec 2026 (overnight) after the owner's decisions. Replaces the
 - **The owner chose a mix (18 Dec).** Motion capture now drives: fists-up guard, jab, cross, hook, front kick, sword stroke, the three-cut sword combo, a heavy sword string, the lunge, the stagger and the two-handed rifle (`FightAnim.MIX`). Hand-made stays for: roundhouse, spinning kick, sweep, clinch, uppercut, the race moves, walk and run, the falls and get-up, work, parry and surrender. The hand-made versions are kept as `hm_*` clips.
 - Weapon clips swap left and right so the weapon is in the near hand; contact frames come from the joints (fist, foot or blade furthest forward).
 - Swords and batons reach 0.35 m further than fists in the fight rules, so swordsmen engage from blade range.
-- Not checked: how the mix feels by eye on the owner's PC; some mocap sword cuts land low.
+- Sword cuts (fixed 18 Dec): the mocap cuts swing across the body and read low from the side, so the converter lays a hand-keyed sword arm over the mocap body around each contact (wind-up, strike at chest height, follow-through, one continuous track), adds a wrist so the blade is not a spear, and times contact by the blade tip. Not checked: how the mix feels on the owner's PC.
 
 ## Next steps (proposed)
 
