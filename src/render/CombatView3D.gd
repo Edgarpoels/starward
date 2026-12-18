@@ -292,6 +292,7 @@ func refresh(delta: float) -> void:
 	_place_cams(delta)
 	for side in 2:
 		var ship = ships[side]
+		ship.emergency = (side == 1 and bool(cc.enc.dead)) or (side == 0 and float(cc.enc.my_dead_t) > 0.0)
 		for rn in cc.sides[side]["rooms"]:
 			var r: Dictionary = cc.sides[side]["rooms"][rn]
 			var lit: bool = not (rn in cc.SYS and cc._eff(side, rn) <= 0)

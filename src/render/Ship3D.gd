@@ -17,6 +17,7 @@ static var _fit := {}
 
 var L: Dictionary
 var key := "S"
+var emergency := false     # dead in space: red emergency lighting
 var race := ""             # enemy race: use art/3d/ships/hull_<race>.obj (built from the owner's paintings) when there is one
 var flip := false
 var doors := {}            # "ax,ay|bx,by" -> [panel_a, panel_b, axis]
@@ -245,6 +246,10 @@ func show_room(rn: String, hp: int, hp_max: int, fire: float, breach: bool, vent
 	var e := (1.4 if lit else 0.45) * (0.5 if painted.has(rn) else 1.0)
 	if hp <= 0:
 		e *= 0.5 + 0.5 * absf(sin(t * 9.0 + rn.length()))       # flickering when wrecked
+	if emergency:
+		# dead in space: the reactor is down, only the red emergency lamps glow (a slow pulse)
+		col = Color(1.0, 0.18, 0.12)
+		e = 0.55 + 0.15 * sin(t * 2.2 + rn.length())
 	if fire > 0.0:
 		col = col.lerp(Color(1.0, 0.55, 0.2), 0.6)
 		e += fire * (1.0 + 0.4 * sin(t * 17.0))
