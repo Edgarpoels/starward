@@ -376,8 +376,13 @@ func play(name: String, then: String = "") -> void:
 			dt *= lerpf(1.0, 1.0 / tempo, 0.5)        # strikes stay fast for everyone
 		else:
 			dt /= tempo
+		if bool(c.get("loop", false)):
+			dt *= 1.0 + 0.06 * sin(sd * 7.0)          # each person breathes and sways at their own pace
 		acc += dt
 		times.append(acc)
+	# loops start part-way through, different for each person, so a crowd is never in step
+	if bool(c.get("loop", false)) and acc > 0.0:
+		t = fposmod(sd * 0.37, acc)
 	# events sit at the same place between their keys
 	evs = []
 	for e in c.get("ev", []):
