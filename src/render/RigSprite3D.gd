@@ -26,6 +26,9 @@ var weapon := ""
 var tier := 1
 var tint := Color.WHITE
 var last_hp := 100.0
+var slide := 0.0                 # px: where a knock-back or lunge left the body, easing back to the spot
+var last_x := 0.0
+var last_clip := ""
 var last_pos := Vector3.ZERO
 var atk_t := 0.0
 var was_down := false
@@ -179,6 +182,13 @@ func step(m: Dictionary, delta: float, pos: Vector3, cam: Camera3D) -> void:
 			anim.play(("stagger" if randf() < 0.5 else "hit_fold") if big else small, "guard")
 	last_hp = hp
 	var px_per_m := FIG_H / BODY_M
+	# a move that shifted the body (stagger, lunge) ends: keep it there and ease back, no snap
+	if anim.clip != last_clip:
+		slide += last_x * rig.stand * rig.scale * face
+		anim.pose["x"] = 0.0
+		last_clip = anim.clip
+	slide *= exp(-delta * 3.0)
+	last_x = float(anim.pose.get("x", 0.0))
 	for ev in anim.step(delta, moved_m * px_per_m, rig.cycle, rig.run_cycle()):
 		if ev == "fire":
 			fx.append({"kind": "flash", "life": 0.07})
@@ -297,7 +307,7 @@ func _smear(glow: Color) -> void:
 func _paint() -> void:
 	if rig == null:
 		return
-	var at := Vector2(VP_W * 0.5, VP_H - FEET_Y)
+	var at := Vector2(VP_W * 0.5 + clampf(slide, -VP_W * 0.3, VP_W * 0.3), VP_H - FEET_Y)
 	canvas.draw_set_transform(at + Vector2(0, 1), 0.0, Vector2(1.0, 0.25))
 	canvas.draw_circle(Vector2.ZERO, FIG_H * 0.2, Color(0, 0, 0, 0.35))
 	canvas.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
