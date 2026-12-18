@@ -321,3 +321,40 @@ func _story() -> void:
 	var sb := ShipScript.new()
 	sb.credits = 1e6
 	check("buy a tier-4 rifle", sb.buy_gear(0, "rifle_t4") and String(sb.crew[0]["gear"]["gun"]) == "rifle_t4")
+	# fight animation (18 Dec): race timing, a seamless run loop, a stable body spring, combos
+	var FA = load("res://src/render/FightAnim.gd")
+	var hu = FA.new("human")
+	var va = FA.new("vaurak")
+	var kr = FA.new("krellid")
+	hu.play("roundhouse")
+	va.play("roundhouse")
+	kr.play("roundhouse")
+	check("vaurak wind-ups are longer than human", float(va.evs[0][0]) > float(hu.evs[0][0]))
+	check("krellid wind-ups are shorter than human", float(kr.evs[0][0]) < float(hu.evs[0][0]))
+	var r0: Array = FA.run_leg(0.0)
+	var r1: Array = FA.run_leg(0.9999)
+	check("run cycle loops seamlessly", near(float(r0[0]), float(r1[0]), 0.5) and near(float(r0[1]), float(r1[1]), 0.5))
+	check("swing knee folds past 100°", float(FA.run_leg(0.55)[1]) > 100.0)
+	var sp = FA.new("krellid")
+	sp.play("flurry")
+	sp.step(0.9)                      # one long frame (loading)
+	var finite := true
+	for k in sp.pose:
+		if is_nan(float(sp.pose[k])) or absf(float(sp.pose[k])) > 1000.0:
+			finite = false
+	check("body spring survives a long frame", finite)
+	var chn = FA.new("human")
+	chn.play_chain(["jab", "cross", "hook"])
+	var seen := {}
+	for k in 120:
+		chn.step(1.0 / 60.0)
+		seen[chn.clip] = true
+	check("combo chains jab → cross → hook", seen.has("cross") and seen.has("hook"))
+	var hits := 0
+	var hb = FA.new("human")
+	hb.play("flurry")
+	for k in 90:
+		for ev in hb.step(1.0 / 60.0):
+			if ev == "hit":
+				hits += 1
+	check("krellid flurry lands four blows", hits == 4)
