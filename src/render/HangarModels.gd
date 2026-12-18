@@ -10,8 +10,6 @@ extends RefCounted
 ## Rover frame: the same layout as RoverModel.gd (x forward, y left, z up, metres),
 ## turned into Godot's y-up space by rv().
 
-const ShipParts = preload("res://src/render/ShipParts.gd")
-
 const HULL_C := Vector3(18.0, 0.0, 8.0)   # middle of the hull in hull space
 const X0 := -5.0                           # stern
 const X1 := 41.0                           # nose
@@ -31,6 +29,27 @@ const ORANGE := Color(0.95, 0.5, 0.15)
 const TAN := Color(0.62, 0.58, 0.48)
 
 static var _mats := {}
+
+## the class fitted in each module group
+static func classes(modules: Array, table: Dictionary) -> Dictionary:
+	var out := {}
+	for id in modules:
+		var m: Dictionary = table.get(id, {})
+		var g: String = m.get("group", "")
+		if g != "":
+			out[g] = maxi(int(out.get(g, 0)), int(m.get("class", 1)))
+	return out
+
+## Fight handling: the same sums as Encounter (_my_acc, _my_turn, top speed) with power
+## shared evenly and nothing damaged. If the ship has combat_handling(), that is used instead.
+static func handling(s) -> Dictionary:
+	if s.has_method("combat_handling"):
+		return s.combat_handling()
+	var m: float = s.total_mass_t()
+	var acc: float = maxf(70.0, s.retro_thrust_kn() / m * 2.0) + s.combat_acc_bonus()
+	var turn: float = clampf(16000.0 / m, 170.0, 320.0) + s.combat_turn_bonus() + 6.0 * (s.skill("Navigation") - 1)
+	var top: float = 190.0 + s.combat_top_bonus()
+	return {"mass_t": m, "acc": acc, "turn": turn, "top": top}
 
 var parts := {}          # group -> Array of MeshInstance3D
 var _group := ""         # the group the next mesh belongs to
@@ -109,7 +128,7 @@ static func rim(a: float, grow: float = 0.0) -> Vector3:
 ## The ship stands on its legs with the keel LEG_H above the floor (y = 0).
 func build_ship(root: Node3D, modules: Array, table: Dictionary, hull_id: String = "scout") -> Node3D:
 	parts.clear()
-	var c: Dictionary = ShipParts.classes(modules, table)
+	var c: Dictionary = classes(modules, table)
 	var holder := Node3D.new()
 	root.add_child(holder)
 	if hull_id == "vanguard":
@@ -242,7 +261,7 @@ func _deflector(p: Node3D, cls: int) -> void:
 		var at := rim(a, -1.0) + Vector3(0, 3.2, 0)
 		cyl(p, at, 0.45, 0.6, 0.6, DARK)
 		ball(p, at + Vector3(0, 0.45, 0), 0.38, BLUE, 2.5)
-	ball(p, HULL_C + Vector3(0, 1.0, 0), 1.0, Color(BLUE, 0.05 + 0.025 * cls), 0.4 + 0.15 * cls, Vector3(RX + 3.5, 8.0, RZ + 3.5))
+	ball(p, HULL_C + Vector3(0, 1.0, 0), 1.0, Color(BLUE, 0.025 + 0.012 * cls), 0.12 + 0.05 * cls, Vector3(RX + 3.5, 8.0, RZ + 3.5))
 
 ## laser turret on the back: longer barrel per class, twin barrels from class 3 (and on the cruiser);
 ## the focusing mirror is a gold ring on the muzzle, the capacitor bank sits behind the turret
@@ -320,7 +339,7 @@ func rwheel(p: Node3D, at: Vector3, r: float, w: float, col: Color) -> MeshInsta
 ## Builds the TV with these modules into `root`, standing on the floor. Returns the holder.
 func build_rover(root: Node3D, modules: Array, table: Dictionary) -> Node3D:
 	parts.clear()
-	var c: Dictionary = ShipParts.classes(modules, table)
+	var c: Dictionary = classes(modules, table)
 	var weapons := []
 	for id in modules:
 		var w := String(table.get(id, {}).get("rv_weapon", ""))

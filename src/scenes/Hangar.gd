@@ -39,7 +39,7 @@ const STANDARD := {
 const MOON_G := 1.62
 const MARS_G := 3.72
 const EARTH_G := 9.81
-const VIEW_RECT := Rect2(8, 28, 376, 228)
+const VIEW_RECT := Rect2(8, 24, 376, 194)
 
 var bay := "ship"
 var group := ""            # the part picked on the right
@@ -66,14 +66,14 @@ var target := Vector3.ZERO
 var dragging := false
 var idle_t := 0.0
 var t := 0.0
+var cycle_t := -1.0         # --hangarcycle: step through the classes of the picked part, for recordings
 
 func _ready() -> void:
-	set_anchors_preset(Control.PRESET_FULL_RECT)
-	size = Vector2(640, 360)
+	size = Vector2(640, 334)          # the stage under the HUD (Main.STAGE_RECT)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	var bg := ColorRect.new()
 	bg.color = Color(UI.SPACE, 0.98)
-	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	bg.size = size
 	add_child(bg)
 	_build_world()
 	_build_ui()
@@ -85,6 +85,8 @@ func _ready() -> void:
 				group = String(GameState.ship.module_table[id]["group"])
 				preview = id
 	_set_bay(bay, group == "")
+	if "--hangarcycle" in args:
+		cycle_t = 0.0
 
 # --- the 3D bay ----------------------------------------------------------------
 
@@ -196,17 +198,17 @@ func _place_camera() -> void:
 # --- the screen around it ------------------------------------------------------------
 
 func _build_ui() -> void:
-	add_child(_at(UI.label("HANGAR · Earth orbital spaceport", UI.GOLD, 12), Vector2(10, 6)))
+	add_child(_at(UI.label("HANGAR · Earth orbital spaceport", UI.GOLD, 12), Vector2(10, 3)))
 	var x := 238.0
 	for b in ["ship", "lander", "rover"]:
 		var key := "%d" % (["ship", "lander", "rover"].find(b) + 1)
 		var tb := UI.button("%s  [%s]" % [BAYS[b]["tab"], key], func(): _set_bay(b, true), 72)
-		add_child(_at(tb, Vector2(x, 3)))
+		add_child(_at(tb, Vector2(x, 1)))
 		tabs[b] = tb
 		x += 78.0
 	credits_lbl = UI.label("", UI.CREAM, 10)
-	add_child(_at(credits_lbl, Vector2(476, 8)))
-	add_child(_at(UI.button("Back (Esc)", _leave, 62), Vector2(570, 3)))
+	add_child(_at(credits_lbl, Vector2(476, 5)))
+	add_child(_at(UI.button("Back (Esc)", _leave, 62), Vector2(570, 1)))
 	view_tex = TextureRect.new()
 	view_tex.texture = view.get_texture()
 	view_tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
@@ -216,32 +218,32 @@ func _build_ui() -> void:
 	view_tex.mouse_filter = Control.MOUSE_FILTER_STOP
 	view_tex.gui_input.connect(_view_input)
 	add_child(view_tex)
-	add_child(_at(UI.label("Drag to turn · wheel to zoom · Q / E", UI.PALE, 8), Vector2(14, 242)))
+	add_child(_at(UI.label("Drag to turn · wheel to zoom · Q / E", UI.PALE, 8), Vector2(14, 205)))
 	var sb := ColorRect.new()
 	sb.color = Color(UI.DEEP, 0.85)
-	sb.position = Vector2(8, 260)
-	sb.size = Vector2(376, 96)
+	sb.position = Vector2(8, 222)
+	sb.size = Vector2(376, 108)
 	add_child(sb)
 	stats_grid = GridContainer.new()
-	stats_grid.columns = 2
-	stats_grid.position = Vector2(14, 263)
-	stats_grid.size = Vector2(364, 90)
-	stats_grid.add_theme_constant_override("h_separation", 14)
+	stats_grid.columns = 3
+	stats_grid.position = Vector2(13, 224)
+	stats_grid.size = Vector2(366, 104)
+	stats_grid.add_theme_constant_override("h_separation", 8)
 	stats_grid.add_theme_constant_override("v_separation", 0)
 	add_child(stats_grid)
 	var rb := ColorRect.new()
 	rb.color = Color(UI.DEEP, 0.85)
-	rb.position = Vector2(390, 28)
-	rb.size = Vector2(244, 328)
+	rb.position = Vector2(390, 24)
+	rb.size = Vector2(244, 306)
 	add_child(rb)
 	detail = VBoxContainer.new()
-	detail.position = Vector2(396, 31)
+	detail.position = Vector2(396, 26)
 	detail.size = Vector2(232, 150)
 	detail.add_theme_constant_override("separation", 2)
 	add_child(detail)
 	var sc := ScrollContainer.new()
-	sc.position = Vector2(394, 186)
-	sc.size = Vector2(238, 168)
+	sc.position = Vector2(394, 180)
+	sc.size = Vector2(238, 148)
 	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	add_child(sc)
 	list = VBoxContainer.new()
@@ -416,16 +418,8 @@ func _stats_for(mods: Array) -> Array:
 	s.modules = keep
 	return out
 
-## Fight handling: the same sums as Encounter (_my_acc, _my_turn, top speed) with power
-## shared evenly and nothing damaged. When the fight uses a new handling model, call it here.
 static func handling(s) -> Dictionary:
-	if s.has_method("combat_handling"):
-		return s.combat_handling()
-	var m: float = s.total_mass_t()
-	var acc: float = maxf(70.0, s.retro_thrust_kn() / m * 2.0) + s.combat_acc_bonus()
-	var turn: float = clampf(16000.0 / m, 170.0, 320.0) + s.combat_turn_bonus() + 6.0 * (s.skill("Navigation") - 1)
-	var top: float = 190.0 + s.combat_top_bonus()
-	return {"mass_t": m, "acc": acc, "turn": turn, "top": top}
+	return Models.handling(s)
 
 func _ship_rows(s) -> Array:
 	var h := handling(s)
@@ -448,11 +442,11 @@ func _lander_rows(s) -> Array:
 	var m: float = s.dry_mass_t() + s.fuel_cap_t() + s.cargo_mass_t()     # tank full, as you set off
 	var f: float = s.retro_thrust_kn()
 	return [
-		["Mass, tank full", m, "t", 1, false],
-		["Landing thrust", f, "kN", 0, true],
-		["Spare push, Moon", f / m - MOON_G, "m/s²", 1, true],
-		["Spare push, Mars", f / m - MARS_G, "m/s²", 1, true],
-		["Spare push, Earth", f / m - EARTH_G, "m/s²", 1, true],
+		["Mass (full tank)", m, "t", 1, false],
+		["Thrust", f, "kN", 0, true],
+		["Moon spare push", f / m - MOON_G, "m/s²", 1, true],
+		["Mars spare push", f / m - MARS_G, "m/s²", 1, true],
+		["Earth spare push", f / m - EARTH_G, "m/s²", 1, true],
 		["Heat shield", s.heat_limit_kw(), "kW/m²", 0, true],
 		["Radar sees", s.radar_m(), "m", 0, true],
 		["Parachute", s.chute_cda(), "m²", 0, true],
@@ -471,7 +465,7 @@ func _rover_rows(s) -> Array:
 		["Top speed", s.rover_vmax(), "m/s", 0, true],
 		["Lands from", s.rover_tol(), "m/s", 0, true],
 		["Jets", s.rover_jet_kn(), "kN", 0, true],
-		["Jet lift, Moon", s.rover_jet_kn() / (m * MOON_G), "× weight", 1, true],
+		["Moon jet lift", s.rover_jet_kn() / (m * MOON_G), "× weight", 1, true],
 		["Drill speed", s.drill_speed(), "×", 1, true],
 		["Weapons", float(w.size()), "", 0, true],
 	]
@@ -494,7 +488,7 @@ func _fill_stats() -> void:
 			var better: bool = (a > b) == bool(r[4])
 			col = Color(0.5, 0.95, 0.55) if better else Color(1.0, 0.5, 0.45)
 		txt += " " + String(r[2])
-		stats_grid.add_child(UI.label(txt, col, 9))
+		stats_grid.add_child(UI.label(txt, col, 8))
 	var card_btn := UI.button("[?] the physics", _explain, 0)
 	card_btn.add_theme_font_size_override("font_size", 8)
 	stats_grid.add_child(card_btn)
@@ -560,6 +554,16 @@ func _process(delta: float) -> void:
 	elif idle_t > 3.0 and not dragging:
 		yaw += 0.18 * delta          # a slow turntable when nobody is touching it
 	glow.albedo_color.a = 0.18 + 0.14 * sin(t * 4.0)
+	if cycle_t >= 0.0:
+		cycle_t += delta
+		if cycle_t > 1.6:
+			cycle_t = 0.0
+			var ids: Array = ["std"]
+			for m in _group_modules(group):
+				ids.append(String(m["id"]))
+			var i := ids.find(preview if preview != "" else "std")
+			preview = String(ids[(i + 1) % ids.size()])
+			_refresh()
 	_place_camera()
 
 func _leave() -> void:

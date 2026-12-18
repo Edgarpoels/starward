@@ -5,7 +5,6 @@ extends SceneTree
 
 const ShipScript = preload("res://src/sim/ShipState.gd")
 const Models = preload("res://src/render/HangarModels.gd")
-const Hangar = preload("res://src/scenes/Hangar.gd")
 
 var passes := 0
 var fails := 0
@@ -50,7 +49,8 @@ func _parts_show() -> void:
 		var rover: bool = g in rover_groups
 		var base := _count(g, [], s.module_table, rover)
 		for m in by_group[g]:
-			var n := _count(g, [m["id"]], s.module_table, rover)
+			var with: Array = [m["id"]] if g != "lens" else [m["id"], "laser_1"]     # the mirror sits on the laser's muzzle
+			var n := _count(g, with, s.module_table, rover)
 			check("hangar shows %s" % m["id"], n > 0 and (n != base or g in ["wheels", "rv_motor", "rv_susp", "rv_jets", "drill", "scanner", "engine", "shield", "radar", "thruster"]), "%d parts, %d standard" % [n, base])
 	# a few that must grow with class
 	check("more armour rings per class", _count("armour", ["armour_5"], s.module_table, false) > _count("armour", ["armour_2"], s.module_table, false))
@@ -61,11 +61,11 @@ func _parts_show() -> void:
 ## upgrades must change the numbers the hangar shows, in the right direction
 func _handling_moves() -> void:
 	var s = ShipScript.new()
-	var stock: Dictionary = Hangar.handling(s)
+	var stock: Dictionary = Models.handling(s)
 	s.modules = ["thruster_4"]
-	var quick: Dictionary = Hangar.handling(s)
+	var quick: Dictionary = Models.handling(s)
 	s.modules = ["armour_5"]
-	var heavy: Dictionary = Hangar.handling(s)
+	var heavy: Dictionary = Models.handling(s)
 	check("thrusters add push", quick["acc"] > stock["acc"], "%s → %s" % [stock["acc"], quick["acc"]])
 	check("thrusters turn quicker", quick["turn"] > stock["turn"])
 	check("thrusters raise top speed", quick["top"] > stock["top"])
