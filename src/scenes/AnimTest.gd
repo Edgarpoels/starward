@@ -188,7 +188,7 @@ func _build_races() -> void:
 	T += 1.8
 	at(T, func(): _cap("Blade combo", "Vaurak wind up longest; Krellid hardly at all"); _all(func(f): f["weapon"] = "blade"; f["anim"].play("swing")))
 	T += 2.4
-	at(T, func(): _cap("Shoot", "same gun, different recoil and settle"); _all(func(f): f["weapon"] = "pistol"; f["label"] = "T%d %s" % [int(f["tier"]), Gear.data()["families"]["pistol"]["names"][int(f["tier"]) - 1]]; f["anim"].play("aim")))
+	at(T, func(): _cap("Shoot", "same gun, different recoil and settle"); _all(func(f): f["weapon"] = "pistol"; f["anim"].play("aim")))
 	T += 0.8
 	for i in 3:
 		at(T, func(): _all(func(f): f["anim"].play("shoot")))

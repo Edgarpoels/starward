@@ -388,10 +388,13 @@ func _killcam_time() -> void:
 func _exit_tree() -> void:
 	Engine.time_scale = 1.0
 
-func refresh(delta: float) -> void:
-	t += delta
+func _process(delta: float) -> void:
+	# the finisher cam keeps its own clock, so slow motion always ends even if the fight stops refreshing
 	kc_clock += delta / maxf(Engine.time_scale, 0.05)
 	_killcam_time()
+
+func refresh(delta: float) -> void:
+	t += delta
 	_step_bolts(delta)
 	_place_cams(delta)
 	for side in 2:
