@@ -185,6 +185,12 @@ func _build_races() -> void:
 	T += 0.6
 	at(T, func(): _all(func(f): f["anim"].play_chain(FightAnim.COMBOS.get(f["race"], FightAnim.COMBOS["kicker"]))))
 	T += 2.6
+	at(T, func(): _cap("Work", "at a console"); _all(func(f): f["weapon"] = ""; f["anim"].play("console")))
+	T += 1.4
+	at(T, func(): _cap("Work", "kneeling to weld a panel"); _all(func(f): f["anim"].play("weld")))
+	T += 1.4
+	at(T, func(): _cap("Work", "sweeping an extinguisher over a fire"); _all(func(f): f["anim"].play("spray")))
+	T += 1.4
 	at(T, func(): _cap("Hit", "flinch and stagger"); _all(func(f): f["anim"].play("stagger")))
 	T += 1.6
 	at(T, func(): _cap("Knocked down", ""); _all(func(f): f["anim"].play("knockdown")))

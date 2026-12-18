@@ -194,6 +194,18 @@ static func _moves() -> Dictionary:
 		"sweep": {"pow": 2, "keys": [[0.0, F, "r"], [0.14, _mix(F, {"hip_n": 70.0, "kn_n": 125.0, "lean": 30.0, "hip_f": -60.0, "kn_f": 8.0, "sh_n": 60.0, "sh_f": 50.0}), "a"],
 			[0.24, _mix(F, {"hip_n": 72.0, "kn_n": 128.0, "lean": 32.0, "hip_f": 80.0, "kn_f": 6.0, "ank_f": 15.0, "leg_f_front": 1.0, "sh_n": 70.0, "sh_f": 40.0}), "s"],
 			[0.36, _mix(F, {"hip_n": 60.0, "kn_n": 110.0, "lean": 26.0, "hip_f": 40.0, "kn_f": 60.0, "leg_f_front": 1.0}), "r"], [0.7, F, "r"]], "ev": [[0.22, "hit"]]},
+		# --- work: consoles, repairs, fire-fighting (crew look busy, not frozen) ---
+		"console": {"loop": true, "keys": [[0.0, {"lean": 8.0, "head": 6.0, "sh_n": 34.0, "el_n": 62.0, "sh_f": 30.0, "el_f": 66.0}, "r"],
+			[0.25, {"lean": 8.0, "head": 6.0, "sh_n": 37.0, "el_n": 58.0, "sh_f": 29.0, "el_f": 68.0}, "r"],
+			[0.5, {"lean": 8.5, "head": 5.0, "sh_n": 33.0, "el_n": 64.0, "sh_f": 33.0, "el_f": 62.0}, "r"],
+			[0.75, {"lean": 8.0, "head": 7.0, "sh_n": 35.0, "el_n": 60.0, "sh_f": 30.0, "el_f": 66.0}, "r"],
+			[1.0, {"lean": 8.0, "head": 6.0, "sh_n": 34.0, "el_n": 62.0, "sh_f": 30.0, "el_f": 66.0}, "r"]]},
+		"weld": {"loop": true, "keys": [[0.0, {"lean": 20.0, "head": 10.0, "hip_n": 70.0, "kn_n": 110.0, "ank_n": 0.0, "hip_f": -5.0, "kn_f": 100.0, "ank_f": -60.0, "sh_n": 62.0, "el_n": 30.0, "sh_f": 40.0, "el_f": 50.0}, "r"],
+			[0.4, {"lean": 22.0, "head": 12.0, "hip_n": 70.0, "kn_n": 110.0, "ank_n": 0.0, "hip_f": -5.0, "kn_f": 100.0, "ank_f": -60.0, "sh_n": 66.0, "el_n": 26.0, "sh_f": 42.0, "el_f": 48.0}, "r"],
+			[0.8, {"lean": 20.0, "head": 10.0, "hip_n": 70.0, "kn_n": 110.0, "ank_n": 0.0, "hip_f": -5.0, "kn_f": 100.0, "ank_f": -60.0, "sh_n": 62.0, "el_n": 30.0, "sh_f": 40.0, "el_f": 50.0}, "r"]]},
+		"spray": {"loop": true, "keys": [[0.0, {"lean": 4.0, "sh_n": 70.0, "el_n": 10.0, "sh_f": 60.0, "el_f": 30.0, "hip_n": 16.0, "kn_n": 18.0, "hip_f": -12.0, "kn_f": 14.0}, "r"],
+			[0.5, {"lean": 6.0, "sh_n": 58.0, "el_n": 14.0, "sh_f": 52.0, "el_f": 34.0, "hip_n": 16.0, "kn_n": 18.0, "hip_f": -12.0, "kn_f": 14.0}, "r"],
+			[1.0, {"lean": 4.0, "sh_n": 70.0, "el_n": 10.0, "sh_f": 60.0, "el_f": 30.0, "hip_n": 16.0, "kn_n": 18.0, "hip_f": -12.0, "kn_f": 14.0}, "r"]]},
 		# --- race signature moves (so races do not just differ in speed) ---
 		# Vaurak: spin and whip the tail across (the body turns away for a moment)
 		"tail_whip": {"pow": 3, "keys": [[0.0, F, "r"], [0.16, _mix(F, {"lean": 12.0, "tail": -40.0, "kn_n": 34.0, "kn_f": 34.0}), "a"],

@@ -195,12 +195,20 @@ func _act(m: Dictionary, act: String) -> void:
 				anim.play("block")
 		"fire":
 			weapon = ""
-			if anim.clip != "aim":
-				anim.play("aim")                 # spraying the extinguisher
+			if anim.clip != "spray":
+				anim.play("spray")               # sweeping the extinguisher over the flames
+			if randf() < 0.5:
+				fx.append({"kind": "mist", "life": 0.35})
 		"fix":
 			weapon = ""
-			if not anim.busy():
-				anim.play("reload")              # hands busy at the panel
+			if anim.clip != "weld":
+				anim.play("weld")                # kneeling at the panel with a welder
+			if randf() < 0.25:
+				fx.append({"kind": "weld", "life": 0.12})
+		"station", "heal":
+			weapon = ""
+			if act == "station" and anim.clip != "console" and not anim.busy():
+				anim.play("console")
 		_:
 			if not anim.busy() and not anim.clip in ["idle", "guard", "fists"]:
 				anim.play("idle")
@@ -267,6 +275,18 @@ func _paint() -> void:
 			var mz: Vector2 = pts["muzzle"]
 			canvas.draw_circle(mz, 10.0 * k / 0.07 + 3.0, Color(glow.lerp(Color(1.0, 0.9, 0.5), 0.5), 0.85))
 			canvas.draw_circle(mz, 4.0, Color.WHITE)
+		elif e["kind"] == "weld" and pts.has("hand"):
+			var wp: Vector2 = pts["hand"] + Vector2(face * 6.0, 4.0)
+			canvas.draw_circle(wp, 3.0, Color(1.0, 1.0, 0.85))
+			for j in 5:
+				var a2 := randf() * TAU
+				canvas.draw_line(wp, wp + Vector2(cos(a2), sin(a2) + 0.6) * randf_range(5.0, 12.0), Color(1.0, 0.8, 0.3, 0.9), 1.2)
+		elif e["kind"] == "mist" and pts.has("hand"):
+			var mp: Vector2 = pts["hand"]
+			var k2: float = float(e["life"]) / 0.35
+			for j in 4:
+				var off := Vector2(face * (14.0 + (1.0 - k2) * 40.0 + j * 6.0), (j - 1.5) * 5.0 * (1.2 - k2))
+				canvas.draw_circle(mp + off, 4.0 + (1.0 - k2) * 8.0, Color(0.92, 0.95, 1.0, 0.35 * k2))
 		elif e["kind"] == "spark":
 			var sp: Vector2 = e["p"]
 			for j in 8:
