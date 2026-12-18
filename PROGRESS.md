@@ -157,6 +157,27 @@ Branch `claude/continue-build`. Plan and details: `docs/boarding-animation-plan.
       upgraded. `--foelevel=N` forces a level for testing
 - 151 tests pass. Videos: `docs/anim-test2-*.mp4`, `docs/finisher-cam.mp4`, `docs/overnight-highlights.mp4`
 
+## 18 Dec 2026 (evening) — flight, orbit, landing, launch, mining (Claude, branch `claude/flight-landing`)
+Owner feedback: Mars had no gravity; mining, orbit and lander felt slow with no launch animation.
+- [x] Sol flight gravity: a = GM ÷ r² for every world (patched conics: inside a world's faint well ring
+      only it pulls; outside them all, the Sun at its true AU distance). Predicted path curves, pull arrow
+      with its value, a HUD line with the sum. Ships leave in a parking orbit. `docs/gravity-mars-flyby.mp4`
+- [x] Orbit insertion cut-in (`OrbitInsertion.gd`): fall in on a hyperbola, braking burn, e falls until the
+      ellipse closes into a circle, ship circles, then the scan screen. Real v, √(GM ÷ r), Δv, fuel. Skippable.
+      `docs/orbit-insertion-mars.mp4`
+- [x] Descent: time warp ×8 / ×4 / ×2, real time for the last 60 m (Moon 18 s, Mars 30 s, Titan 30 s; was
+      ~50 s). Deorbit-burn cut-in (Δv by vis-viva), plasma glow only where there is air, dust from the
+      engine and touchdown, legs squash on a spring. `docs/landing-mars.mp4`
+- [x] Launch (`LaunchSequence.gd`): countdown, lift-off, guided gravity turn with throttle (reaches
+      v = √(GM ÷ r) with no climb left on every world tested), the curve of the world, docking. Skippable.
+      `docs/launch-to-orbit-mars.mp4`
+- [x] Mining: rate = drill power ÷ energy per tonne (1.5 MW ÷ 0.8 MJ/t = 1.9 t/s rock, 3 t/s ice), arm out
+      in 0.25 s, sparks or grit, lumps arc into the bin, live cargo bar with t/s. `docs/mining-drill-moon.mp4`
+- Demo flags: `--mapdemo --at=mars --flyby`, `--mapdemo --at=mars --orbitdemo`, `--surfdemo --mars --quickland`,
+  `--roverdemo --body=mars --launchdemo`, `--roverdemo --minedemo`
+- Owed checks (owner's PC): feel with keyboard and touch; skipping the cut-ins by touch; escaping Jupiter's
+  well in a heavy ship; frame rate of the launch globe on phones; web and APK builds
+
 ## Next
 - Owner checks the HD-2D look (`docs/hd2d-close-combat.mp4`) and the animation tests (`docs/anim-test2-*.mp4`)
 - Rig for the Pyre (no painted body yet: Drive prompts written); front and back rigs (build plan step 7)

@@ -839,9 +839,10 @@ func dust_colour() -> Color:
 
 func _dust_puff(x: float, strength: float) -> void:
 	var side := -1.0 if randf() < 0.5 else 1.0
-	var sp := randf_range(15.0, 45.0) * (0.5 + strength)
-	dust.append({"x": x + side * randf_range(5.0, 40.0), "alt": _ground_at(x) + randf_range(0.0, 4.0),
-		"vx": side * sp, "vy": randf_range(2.0, 14.0) * (0.5 + strength), "life": randf_range(0.8, 1.8), "r": randf_range(1.5, 3.5) * (1.0 + strength)})
+	# the blast throws dust out fast (Apollo saw ejecta at hundreds of m/s); this view is 5 m per pixel
+	var sp := randf_range(110.0, 320.0) * (0.4 + strength)
+	dust.append({"x": x + side * randf_range(10.0, 60.0), "alt": _ground_at(x) + randf_range(0.0, 10.0),
+		"vx": side * sp, "vy": randf_range(10.0, 60.0) * (0.4 + strength), "life": randf_range(0.8, 1.8), "r": randf_range(1.2, 2.6) * (1.0 + 0.6 * strength)})
 	if dust.size() > 260:
 		dust.pop_front()
 
@@ -852,8 +853,8 @@ func _update_dust(delta: float) -> void:
 	for d in dust:
 		d["life"] = float(d["life"]) - delta
 		if air:
-			d["vx"] = float(d["vx"]) * exp(-delta * 1.8) + wind * delta * 0.6
-			d["vy"] = float(d["vy"]) * exp(-delta * 1.8) - gv * 0.1 * delta
+			d["vx"] = float(d["vx"]) * exp(-delta * 1.3) + wind * delta * 0.6
+			d["vy"] = float(d["vy"]) * exp(-delta * 1.3) - gv * 0.1 * delta
 			d["r"] = float(d["r"]) + delta * 4.0
 		else:
 			d["vy"] = float(d["vy"]) - gv * delta * 4.0
@@ -1191,8 +1192,8 @@ func _draw_descent(ci: RID) -> void:
 	# dust from the engine blast and the landing
 	var dcol := dust_colour()
 	for d in dust:
-		var q := _w2s(float(d["x"]), float(d["alt"]))
-		draw_circle(q, float(d["r"]), Color(dcol, clampf(float(d["life"]), 0.0, 1.0) * 0.55))
+		var q := _w2s(float(d["x"]), float(d["alt"])) - Vector2(0, float(d["r"]))   # sits on the ground, not in it
+		draw_circle(q, float(d["r"]), Color(dcol, clampf(float(d["life"]), 0.0, 1.0) * 0.32))
 	if warp > 1:
 		draw_string(get_theme_default_font(), Vector2(0, 58), "TIME ×%d  ▸▸" % warp, HORIZONTAL_ALIGNMENT_CENTER, 470, 16, Color(UI.GOLD, 0.9))
 		draw_string(get_theme_default_font(), Vector2(0, 72), "speeded up — real time for the last 60 m", HORIZONTAL_ALIGNMENT_CENTER, 470, 7, UI.PALE)
