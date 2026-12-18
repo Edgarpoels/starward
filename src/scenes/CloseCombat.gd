@@ -22,8 +22,8 @@ const SYS := ["SHIELDS", "WEAPONS", "ENGINES", "O2"]       # systems that take p
 const MW_PER_BAR := 5.0
 const ROOM_HP := 3
 const MY_BARS := 8
-const WALK := 3.0                                          # tiles per second (of fight time)
-const PACE := 1.8                                          # fight time runs faster than real time
+const WALK := 2.0                                          # tiles per second (of fight time): a steady walk
+const PACE := 1.0                                          # fight time runs at real time: calm and readable (was 1.8)
 const RACE_COL := {"sol": Color(0.9, 0.5, 0.35), "terran": Color(0.75, 0.85, 1.0), "krellid": Color(1.0, 0.7, 0.2),
 	"sylvari": Color(0.5, 1.0, 0.45), "vaurak": Color(0.9, 0.35, 0.3), "aethel": Color(0.7, 0.6, 1.0),
 	"oort": Color(0.7, 0.9, 1.0), "pyre": Color(1.0, 0.5, 0.1)}
@@ -682,6 +682,17 @@ func _gui_input(event: InputEvent) -> void:
 				return
 	if not VIEW.has_point(p):
 		return
+	if v3 and sel >= 0:                             # with one of ours picked, click a foe: target them
+		for i in crew.size():
+			var e: Dictionary = crew[i]
+			if int(e["team"]) == 0 or float(e["hp"]) <= 0.0 or float(e["fly"]) > 0.0:
+				continue
+			var esd: int = e["ship"]
+			var efoot: Vector2 = v3.logic_to_screen(esd, _crew_pos(i))
+			var ehead: Vector2 = v3.world_to_screen(esd, v3.ships[esd].tile3(Vector2(e["pos"])) + Vector3(0, 1.9, 0))
+			if Geometry2D.get_closest_point_to_segment(p, efoot, ehead).distance_to(p) < 7.0:
+				_target(sel, i)
+				return
 	if v3:                                          # crew stand up in 3D: pick them on screen
 		for i in _my_crew():
 			var sd: int = crew[i]["ship"]
@@ -702,6 +713,16 @@ func _gui_input(event: InputEvent) -> void:
 				_click_room(side, rn)
 				return
 
+## Target order (FTL): the picked crew member goes after one foe, following them room to room.
+func _target(i: int, foe: int) -> void:
+	var m: Dictionary = crew[i]
+	var e: Dictionary = crew[foe]
+	m["focus"] = foe
+	_move(i, int(e["ship"]), String(e["room"]))
+	_say("%s: target %s." % [m["name"], e["name"]])
+	sel = -1
+	_build_keys()
+
 func _click_room(side: int, rn: String) -> void:
 	if sel >= 0 and crew[sel]["hp"] > 0.0:
 		_move(sel, side, rn)
@@ -716,6 +737,8 @@ func _click_room(side: int, rn: String) -> void:
 
 func _move(i: int, side: int, rn: String) -> void:
 	var m: Dictionary = crew[i]
+	if int(m.get("focus", -1)) >= 0 and (int(crew[int(m["focus"])]["ship"]) != side or String(crew[int(m["focus"])]["room"]) != rn):
+		m["focus"] = -1                             # sent somewhere else: the target order ends
 	if float(m["fly"]) > 0.0 and int(m["to_ship"]) == side:
 		m["to_room"] = rn                           # already crossing: just land somewhere else
 		m["dest"] = _pick_tile(side, rn, i)
@@ -1081,6 +1104,8 @@ func _walk(m: Dictionary, delta: float) -> void:
 			m["face"] = d / L
 			step = 0.0
 	if path.is_empty():
+		if String(m["room"]) != String(m["to_room"]) or float(m["move"]) > 0.0:
+			m["entered_t"] = t                     # just came through the door (see _fight: holding a door)
 		m["room"] = m["to_room"]
 		m["move"] = 0.0
 
@@ -1148,6 +1173,9 @@ func _crew_step(delta: float) -> void:
 			for o in foes:
 				if Vector2(o["pos"]).distance_to(Vector2(m["pos"])) < Vector2(f["pos"]).distance_to(Vector2(m["pos"])):
 					f = o
+			var fc: int = int(m.get("focus", -1))      # the player's target order wins over the nearest foe
+			if fc >= 0 and fc < crew.size() and foes.has(crew[fc]):
+				f = crew[fc]
 			_fight(m, f, foes, r, delta)
 		elif m["ship"] == m["team"]:
 			# on your own ship: put out fires, then mend the room, else work the console
@@ -1212,6 +1240,14 @@ func _fight(m: Dictionary, f: Dictionary, foes: Array, r: Dictionary, delta: flo
 	if m["stance"] == "grapple":
 		f["pin"] = maxf(float(f["pin"]), 0.3)        # pinned: cannot reach a console or hit back hard
 		m["act"] = "grapple"
+		return
+	# holding a door (FTL chokepoints): stepping into a room held by a defender on guard, you need
+	# a moment to find your feet; you can be hit but you cannot hit back yet
+	if not use_gun and t - float(m.get("entered_t", -99.0)) < 1.2 and String(f["stance"]) == "guard" and int(f["ship"]) == int(f["team"]):
+		m["act"] = "fight"
+		if t - float(m.get("door_hint_t", -99.0)) > 20.0 and int(f["team"]) == 0:
+			m["door_hint_t"] = t
+			_hint("door", "%s holds the door: boarders coming through get no blow in for a moment. Guard stance (G) on a doorway is strong." % f["name"])
 		return
 	var dmg: float = Gear.dps(st, fst, use_gun, vacuum) * DEAL[m["stance"]] * TAKE[f["stance"]]
 	if m["team"] == 1:
@@ -1647,6 +1683,27 @@ func _draw_overlay3d(font: Font) -> void:
 				cv.draw_rect(Rect2(bx + k * 4.5, lp.y - 4.5, 3.0, 3.0), UI.LOGO if k < hp else UI.DANGER)
 			if float(r["o2"]) < 75.0:
 				cv.draw_string(font, lp + Vector2(0, 8), "air %d%%" % int(r["o2"]), HORIZONTAL_ALIGNMENT_LEFT, -1, 6, UI.DANGER if float(r["o2"]) < 30.0 else UI.PALE)
+	# order lines (FTL): where each of ours is walking to, and who they are told to fight
+	for i in _my_crew():
+		var m: Dictionary = crew[i]
+		if m["hp"] <= 0.0 or float(m["fly"]) > 0.0:
+			continue
+		var sd: int = m["ship"]
+		var feet: Vector2 = v3.world_to_screen(sd, v3.ships[sd].tile3(Vector2(m["pos"])))
+		if not (m.get("path", []) as Array).is_empty():
+			var to: Vector2 = v3.world_to_screen(sd, v3.ships[sd].tile3(Vector2(m["dest"])))
+			var seg := to - feet
+			var n := int(seg.length() / 6.0)
+			for k in n:
+				if k % 2 == 0:
+					cv.draw_line(feet + seg * (float(k) / n), feet + seg * (float(k + 1) / n), Color(UI.GOLD, 0.8), 1.0)
+			cv.draw_arc(to, 4.0, 0, TAU, 14, UI.GOLD, 1.0, true)
+		var fc: int = int(m.get("focus", -1))
+		if fc >= 0 and fc < crew.size() and float(crew[fc]["hp"]) > 0.0 and int(crew[fc]["ship"]) == sd:
+			var fh: Vector2 = v3.world_to_screen(sd, v3.ships[sd].tile3(Vector2(crew[fc]["pos"])) + Vector3(0, 1.2, 0))
+			var mh: Vector2 = v3.world_to_screen(sd, v3.ships[sd].tile3(Vector2(m["pos"])) + Vector3(0, 1.2, 0))
+			cv.draw_line(mh, fh, Color(UI.DANGER, 0.75), 1.0, true)
+			cv.draw_arc(fh, 5.0 + sin(t * 6.0), 0, TAU, 16, UI.DANGER, 1.2, true)
 	for i in crew.size():
 		var m: Dictionary = crew[i]
 		if m["hp"] <= 0.0 or float(m["fly"]) > 0.0:
@@ -1654,9 +1711,11 @@ func _draw_overlay3d(font: Font) -> void:
 		var sd: int = m["ship"]
 		var head: Vector2 = v3.world_to_screen(sd, v3.ships[sd].tile3(Vector2(m["pos"])) + Vector3(0, 2.4, 0))
 		cv.draw_circle(head + Vector2(0, -1), 1.6, UI.LOGO if m["team"] == 0 else UI.DANGER)
-		if float(m["hp"]) < 99.0 or i == sel:
-			cv.draw_rect(Rect2(head + Vector2(-7, 2), Vector2(14, 2)), Color(0, 0, 0, 0.7))
-			cv.draw_rect(Rect2(head + Vector2(-7, 2), Vector2(14.0 * float(m["hp"]) / 100.0, 2)), UI.LOGO if m["hp"] > 40.0 else UI.DANGER)
+		# health over every head that is fighting, hurt, picked, or a boarder
+		if float(m["hp"]) < 99.0 or i == sel or int(m["team"]) == 1 or String(m["act"]) in ["fight", "grapple", "close_in", "sabotage"]:
+			var hc: Color = UI.LOGO if int(m["team"]) == 0 else UI.DANGER
+			cv.draw_rect(Rect2(head + Vector2(-9, 1), Vector2(18, 4)), Color(0, 0, 0, 0.75))
+			cv.draw_rect(Rect2(head + Vector2(-8, 2), Vector2(16.0 * clampf(float(m["hp"]) / 100.0, 0.0, 1.0), 2)), hc if m["hp"] > 40.0 else Color(1.0, 0.55, 0.2))
 		if i == sel:
 			cv.draw_string(font, head + Vector2(-12, -4), m["name"], HORIZONTAL_ALIGNMENT_LEFT, -1, 7, UI.GOLD)
 		var tag := ""

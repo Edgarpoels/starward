@@ -27,6 +27,8 @@ var tier := 1
 var tint := Color.WHITE
 var last_hp := 100.0
 var incoming := ""               # the move an attacker is throwing at this fighter (set by the view)
+var struck := false              # started a blow this frame (the view makes the foe wait their turn)
+var foe_hurt := false            # the foe is under 40 health: finishers allowed (set by the view)
 var slide := 0.0                 # px: where a knock-back or lunge left the body, easing back to the spot
 var last_x := 0.0
 var last_clip := ""
@@ -229,11 +231,17 @@ func _act(m: Dictionary, act: String) -> void:
 					var long_gun: bool = weapon in ["rifle", "heavy"]
 					var kn := "_kneel" if String(m.get("stance", "")) == "guard" else ""
 					anim.play(("burst" if long_gun else "shoot") + kn, ("aim_rifle" if long_gun else "aim") + kn)
-					atk_t = randf_range(0.5, 1.1) / float(anim.prof["tempo"])
+					atk_t = randf_range(1.2, 2.0) / float(anim.prof["tempo"])
 				else:
+					# a readable exchange, not a flurry (FTL): one or two blows, then the other side answers.
+					# The full string (with its finisher) only when the foe is already hurt.
 					weapon = _weapon_for(m, false)
-					anim.play_chain(FightAnim.COMBOS[_string_for(weapon)])
-					atk_t = randf_range(1.4, 2.4) / float(anim.prof["tempo"])
+					var chn: Array = FightAnim.COMBOS[_string_for(weapon)]
+					if not foe_hurt:
+						chn = chn.slice(0, 1 if randf() < 0.6 else mini(2, chn.size()))
+					anim.play_chain(chn)
+					struck = true
+					atk_t = randf_range(2.2, 3.4) / float(anim.prof["tempo"])
 		"grapple":
 			if atk_t <= 0.0 and not anim.busy():
 				weapon = ""

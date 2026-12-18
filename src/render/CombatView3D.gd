@@ -301,7 +301,13 @@ func _update_crew(delta: float) -> void:
 			var rs: RigSprite3D = crew_rig[i]
 			var fi: int = int(m.get("foe_i", -1))
 			if fi >= 0 and crew_rig.has(fi) and String(m.get("act", "")) == "fight":
-				(crew_rig[fi] as RigSprite3D).incoming = rs.anim.clip    # the victim reacts to the move that lands
+				var vr: RigSprite3D = crew_rig[fi]
+				vr.incoming = rs.anim.clip            # the victim reacts to the move that lands
+				rs.foe_hurt = float(cc.crew[fi]["hp"]) < 40.0
+				if rs.struck:
+					# take turns: the foe answers only after this exchange has played out
+					vr.atk_t = maxf(vr.atk_t, rs.anim.length() * (1 + rs.anim.chain.size()) * 0.8 + 0.5)
+			rs.struck = false
 			if rs.shots > 0:
 				rs.shots = 0
 				if m.has("foe_at") and bool(m.get("gun_on", false)):
