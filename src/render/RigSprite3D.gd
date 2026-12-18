@@ -301,6 +301,7 @@ func _paint() -> void:
 	var steel := Color(0.72, 0.76, 0.8).lerp(Color(0.92, 0.95, 1.0), clampf((tier - 1) / 3.0, 0.0, 1.0))
 	if tier >= 5:
 		steel = steel.lerp(glow, 0.45)
+	rig.tier = tier
 	pts = rig.draw_pose(canvas, at, face, anim.pose, tn, weapon, steel, glow)
 	_smear(glow)
 	# telegraph (research: readable auto-fights): a heavy blow shows a red "!" while it winds up

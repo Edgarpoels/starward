@@ -184,7 +184,7 @@ func _build_races() -> void:
 	T += 1.8
 	at(T, func(): _cap("Blade combo", "Vaurak wind up longest; Krellid hardly at all"); _all(func(f): f["weapon"] = "blade"; f["anim"].play("swing")))
 	T += 2.4
-	at(T, func(): _cap("Shoot", "same gun, different recoil and settle"); _all(func(f): f["weapon"] = "pistol"; f["anim"].play("aim")))
+	at(T, func(): _cap("Shoot", "same gun, different recoil and settle"); _all(func(f): f["weapon"] = "pistol"; f["label"] = "T%d %s" % [int(f["tier"]), Gear.data()["families"]["pistol"]["names"][int(f["tier"]) - 1]]; f["anim"].play("aim")))
 	T += 0.8
 	for i in 3:
 		at(T, func(): _all(func(f): f["anim"].play("shoot")))
@@ -231,7 +231,7 @@ func _build_tiers() -> void:
 	T += 2.6
 	at(T, func(): _cap("Spin slash combo", ""); _all(func(f): f["anim"].play_chain(FightAnim.COMBOS["sword_spin"])))
 	T += 2.8
-	at(T, func(): _cap("Pistols, tiers 1 to 8", "chemical round, coil slug, laser, maser, plasma, ion, fusion, gravity"); _all(func(f): f["weapon"] = "pistol"; f["anim"].play("aim")))
+	at(T, func(): _cap("Pistols, tiers 1 to 8", "chemical round, coil slug, laser, maser, plasma, ion, fusion, gravity"); _all(func(f): f["weapon"] = "pistol"; f["label"] = "T%d %s" % [int(f["tier"]), Gear.data()["families"]["pistol"]["names"][int(f["tier"]) - 1]]; f["anim"].play("aim")))
 	T += 0.8
 	for k in 3:
 		at(T, func(): _all(func(f): f["anim"].play("shoot")))
@@ -446,6 +446,7 @@ func _draw_fig(f: Dictionary) -> void:
 		var ghost: Dictionary = f.get("ghost", A.pose)
 		rig.draw_pose(self, Vector2(x, fy), f["face"], ghost, Color(TIER_COL[tier - 1], 0.25), f["weapon"], steel, glow)
 	f["ghost"] = A.pose.duplicate()
+	rig.tier = tier
 	f["pts"] = rig.draw_pose(self, Vector2(x, fy), f["face"], A.pose, tint, f["weapon"], steel, glow)
 	_trail(f, A)
 	draw_set_transform(sh, 0.0, Vector2.ONE)

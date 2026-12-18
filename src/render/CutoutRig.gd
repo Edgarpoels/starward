@@ -18,6 +18,7 @@ var girth := 1.0          # this figure's width against the base figure
 var tail_at := Vector2.ZERO   # where a tail joins, from the hip (part px)
 var neck := Vector2.ZERO   # torso px where the head sits
 var stand := 1.0           # standing height in texture px (sole to the top of the head)
+var tier := 1              # weapon tier 1-8: the weapon is drawn cruder or more advanced (Buck Rogers style)
 
 static func load_for(key: String, height: float) -> CutoutRig:
 	var r := CutoutRig.new()
@@ -319,31 +320,105 @@ func _weapon(ci: CanvasItem, base: Transform2D, hand: Vector2, a: float, kind: S
 	var u := stand / 100.0           # 1 unit = 1 % of standing height
 	var dk := col.darkened(0.45)
 	var tip := Vector2.ZERO
+	var tr := clampi(tier, 1, 8)
+	var now := Time.get_ticks_msec() / 1000.0
 	match kind:
 		"pistol":
-			ci.draw_rect(Rect2(-1.6 * u, -1.0 * u, 3.2 * u, 10.0 * u), dk)            # body along the forearm
-			ci.draw_rect(Rect2(-1.0 * u, 9.0 * u, 2.0 * u, 3.0 * u), col)
+			# 1 chemical revolver · 2 coil gun · 3 laser lens · 4 maser horn · 5+ energy pistol with a power cell
+			var L := 10.0 + 0.5 * tr
+			ci.draw_rect(Rect2(-1.6 * u, -1.0 * u, 3.2 * u, L * u), dk)              # body along the forearm
 			ci.draw_rect(Rect2(1.2 * u, 1.0 * u, 3.5 * u, 2.4 * u), dk)               # grip
-			ci.draw_circle(Vector2(0, 12.0 * u), 0.9 * u, glow)
-			tip = Vector2(0, 12.5 * u)
+			if tr == 1:
+				ci.draw_circle(Vector2(0, 2.5 * u), 2.2 * u, col.darkened(0.2))         # the cylinder
+				ci.draw_rect(Rect2(-0.8 * u, (L - 1.0) * u, 1.6 * u, 3.0 * u), col)
+			else:
+				ci.draw_rect(Rect2(-1.0 * u, (L - 1.0) * u, 2.0 * u, 3.0 * u), col)
+			if tr == 2:
+				for i in 3:                                                                # magnetic coils
+					ci.draw_rect(Rect2(-2.0 * u, (4.0 + 2.2 * i) * u, 4.0 * u, 0.9 * u), glow)
+			if tr == 4:
+				ci.draw_colored_polygon(PackedVector2Array([Vector2(-1.0 * u, (L + 1.0) * u), Vector2(1.0 * u, (L + 1.0) * u), Vector2(2.6 * u, (L + 3.2) * u), Vector2(-2.6 * u, (L + 3.2) * u)]), col)
+			if tr >= 5:
+				ci.draw_rect(Rect2(-2.2 * u, 3.0 * u, 4.4 * u, 3.4 * u), Color(glow, 0.9))  # power cell
+				ci.draw_rect(Rect2(-1.2 * u, 3.6 * u, 2.4 * u, 2.2 * u), Color(1, 1, 1, 0.8))
+			if tr >= 3:
+				ci.draw_circle(Vector2(0, (L + 2.0) * u), (0.9 + 0.12 * tr) * u, glow)
+			if tr >= 7:
+				ci.draw_circle(Vector2(0, (L + 2.0) * u), (1.6 + 0.4 * sin(now * 9.0)) * u, Color(glow, 0.35))
+			tip = Vector2(0, (L + 2.5) * u)
 		"rifle", "heavy":
-			var L := 30.0 if kind == "rifle" else 34.0
+			var L := (30.0 if kind == "rifle" else 34.0) + 0.6 * (tr - 1)
 			var w := 1.8 if kind == "rifle" else 3.0
 			ci.draw_rect(Rect2(-w * u, -9.0 * u, 2.0 * w * u, (L + 9.0) * u), dk)     # stock to muzzle
 			ci.draw_rect(Rect2(-w * 0.6 * u, (L - 2.0) * u, w * 1.2 * u, 4.0 * u), col)
 			ci.draw_rect(Rect2(w * u, 2.0 * u, 3.0 * u, 2.6 * u), dk)                 # grip
 			ci.draw_rect(Rect2(-w * u - 2.0 * u, 8.0 * u, 2.0 * u, 7.0 * u), col)     # sight rail
-			ci.draw_line(Vector2(0, 10.0 * u), Vector2(0, (L - 3.0) * u), glow, 0.7 * u)
+			if tr == 1:
+				ci.draw_rect(Rect2(w * u, 6.0 * u, 2.4 * u, 5.0 * u), dk.darkened(0.2))   # box magazine
+			if tr == 2:
+				for i in 5:
+					ci.draw_rect(Rect2(-(w + 0.6) * u, (12.0 + 3.0 * i) * u, (2.0 * w + 1.2) * u, 1.0 * u), glow)
+			if tr >= 3:
+				ci.draw_line(Vector2(0, 10.0 * u), Vector2(0, (L - 3.0) * u), glow, (0.5 + 0.12 * tr) * u)
+			if tr >= 5:
+				ci.draw_rect(Rect2(w * u, 5.0 * u, 3.0 * u, 6.0 * u), Color(glow, 0.9))       # power cell
+				ci.draw_line(Vector2(0, 10.0 * u), Vector2(0, (L - 3.0) * u), Color(glow, 0.3), (2.0 + 0.3 * tr) * u)
+			if tr >= 7:
+				ci.draw_circle(Vector2(0, (L + 1.0) * u), (1.8 + 0.5 * sin(now * 8.0)) * u, Color(glow, 0.5))
 			tip = Vector2(0, (L + 2.0) * u)
 		"blade":
+			# 1 steel knife · 2 vibro (buzzing ghost) · 3 mono-edge · 4 hot edge · 5 plasma sheath
+			# 6 ion arcs · 7 fusion core · 8 gravity: dark core, ring and motes
+			var L := 26.0 + 1.3 * (tr - 1)
+			var gw := 3.2 + 0.25 * tr
 			ci.draw_rect(Rect2(-1.2 * u, -5.0 * u, 2.4 * u, 7.0 * u), dk)             # hilt
-			ci.draw_rect(Rect2(-3.2 * u, 1.6 * u, 6.4 * u, 1.4 * u), col)              # guard
-			ci.draw_colored_polygon(PackedVector2Array([Vector2(-1.4 * u, 3.0 * u), Vector2(1.4 * u, 3.0 * u), Vector2(0.9 * u, 30.0 * u), Vector2(0, 34.0 * u), Vector2(-0.9 * u, 30.0 * u)]), col.lightened(0.25))
-			ci.draw_line(Vector2(0.6 * u, 4.0 * u), Vector2(0.4 * u, 31.0 * u), glow, 0.6 * u)
-			tip = Vector2(0, 34.0 * u)
+			ci.draw_rect(Rect2(-gw * u, 1.6 * u, 2.0 * gw * u, 1.4 * u), col)           # guard
+			if tr >= 5:
+				ci.draw_circle(Vector2(0, 2.4 * u), 1.6 * u, glow)                        # emitter
+			var bl := PackedVector2Array([Vector2(-1.4 * u, 3.0 * u), Vector2(1.4 * u, 3.0 * u), Vector2(0.9 * u, (L - 4.0) * u), Vector2(0, L * u), Vector2(-0.9 * u, (L - 4.0) * u)])
+			if tr >= 5:
+				var sh := PackedVector2Array([Vector2(-2.6 * u, 3.0 * u), Vector2(2.6 * u, 3.0 * u), Vector2(2.0 * u, (L - 3.0) * u), Vector2(0, (L + 2.0) * u), Vector2(-2.0 * u, (L - 3.0) * u)])
+				ci.draw_colored_polygon(sh, Color(glow, 0.28 + 0.05 * sin(now * 12.0)))    # energy sheath
+			if tr == 2:
+				var j := 0.5 * u * sin(now * 90.0)
+				ci.draw_set_transform_matrix(base * Transform2D(a, hand + Vector2(j, 0).rotated(a)))
+				ci.draw_colored_polygon(bl, Color(col, 0.35))                              # buzzing ghost
+				ci.draw_set_transform_matrix(base * Transform2D(a, hand))
+			var bcol := col.lightened(0.25)
+			if tr == 1:
+				bcol = col.darkened(0.1)
+			elif tr == 8:
+				bcol = Color(0.12, 0.08, 0.2)
+			elif tr >= 7:
+				bcol = col.lerp(Color.WHITE, 0.6)
+			ci.draw_colored_polygon(bl, bcol)
+			if tr >= 2:
+				ci.draw_line(Vector2(0.6 * u, 4.0 * u), Vector2(0.4 * u, (L - 3.0) * u), glow, (0.4 + 0.1 * tr) * u)
+			if tr == 4:
+				ci.draw_line(Vector2(1.0 * u, 4.0 * u), Vector2(0.6 * u, (L - 3.0) * u), Color(1.0, 0.55, 0.2, 0.8), 0.6 * u)
+			if tr == 6:
+				for i in 3:                                                                 # ion arcs crawl along it
+					var y0 := (6.0 + fposmod(now * 40.0 + i * 8.0, L - 8.0)) * u
+					ci.draw_line(Vector2(-2.2 * u, y0), Vector2(2.2 * u, y0 + 1.5 * u), Color(glow.lightened(0.4), 0.9), 0.5 * u)
+			if tr == 8:
+				ci.draw_line(Vector2(0, 4.0 * u), Vector2(0, (L - 2.0) * u), glow, 0.8 * u)
+				ci.draw_arc(Vector2(0, L * 0.55 * u), (4.0 + 0.6 * sin(now * 5.0)) * u, 0.0, TAU, 20, Color(glow, 0.6), 0.6 * u)
+				for i in 3:
+					var an := now * 4.0 + i * TAU / 3.0
+					ci.draw_circle(Vector2(cos(an) * 3.5 * u, L * 0.55 * u + sin(an) * 6.0 * u), 0.6 * u, glow)
+			tip = Vector2(0, L * u)
 		"baton":
 			ci.draw_rect(Rect2(-1.3 * u, -4.0 * u, 2.6 * u, 26.0 * u), dk)
-			ci.draw_rect(Rect2(-1.5 * u, 19.0 * u, 3.0 * u, 4.0 * u), glow)
+			if tr == 1:
+				ci.draw_rect(Rect2(-1.5 * u, 19.0 * u, 3.0 * u, 4.0 * u), col)          # plain steel cap
+			else:
+				ci.draw_rect(Rect2(-1.5 * u, 19.0 * u, 3.0 * u, 4.0 * u), glow)
+			if tr >= 5:
+				ci.draw_circle(Vector2(0, 22.0 * u), (2.4 + 0.2 * tr) * u, Color(glow, 0.35))
+			if tr >= 6:
+				for i in 2:
+					var an := now * 30.0 + i * PI
+					ci.draw_line(Vector2(0, 22.0 * u), Vector2(cos(an) * 4.0 * u, 22.0 * u + sin(an) * 4.0 * u), glow.lightened(0.4), 0.5 * u)
 			tip = Vector2(0, 23.0 * u)
 		"grenade":
 			ci.draw_circle(Vector2(0, 2.0 * u), 2.6 * u, dk)
