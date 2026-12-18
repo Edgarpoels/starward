@@ -71,7 +71,7 @@ func _build_moves() -> void:
 	T += 1.9
 	at(T, func(): _cap("Run, half speed", "contact, down, push-off, flight"); Engine.time_scale = 0.5; _walk(me, 300.0, 2.0))
 	T += 2.4
-	at(T, func(): Engine.time_scale = 1.0; _cap("Guard up", "lead hand forward, rear fist at the jaw"); me["anim"].play("fists"))
+	at(T, func(): Engine.time_scale = 1.0; _cap("Guard up", "lead hand forward, rear fist at the jaw, step into range"); me["anim"].play("fists"); _walk(me, float(foe["x"]) - 96.0, 1.0))
 	T += 1.0
 	at(T, func(): _cap("Boxing combo", "jab, cross, hook, uppercut: each starts as the last one lands"); me["anim"].play_chain(FightAnim.COMBOS["boxer"]))
 	T += 2.3
@@ -89,7 +89,9 @@ func _build_moves() -> void:
 	T += 2.8
 	at(T, func(): _rise(foe, "fists"))
 	T += 1.4
-	at(T, func(): _cap("Clinch", "knee, elbow, uppercut"); me["anim"].play_chain(FightAnim.COMBOS["clinch"]))
+	at(T, func(): _cap("Clinch", "step in close: knee, elbow, uppercut"); _walk(me, float(foe["x"]) - 74.0, 1.0))
+	T += 0.6
+	at(T, func(): me["anim"].play_chain(FightAnim.COMBOS["clinch"]))
 	T += 2.4
 	at(T, func(): _cap("Sweep", ""); foe["anim"].play("fists"); me["anim"].play("sweep"))
 	T += 2.0
@@ -265,6 +267,13 @@ func _process(delta: float) -> void:
 			A.move_to = 0.0
 			if f.has("foe") and f["foe"] != null:
 				f["face"] = signf(float(f["foe"]["x"]) - float(f["x"]))
+		# pressing a combo: the attacker shuffles after a knocked-back opponent so the next blow still lands
+		var press: float = float(f.get("press", 0.0))
+		if press > 0.0 and A.hold <= 0.0:
+			var dp := minf(press, 160.0 * delta)
+			f["x"] = float(f["x"]) + dp * float(f["face"])
+			f["goal"] = float(f["goal"]) + dp * float(f["face"])
+			f["press"] = press - dp
 		var evs: Array = A.step(delta, moved, rig.cycle, float(f.get("rc", rig.run_cycle())))
 		# when a move that shifted the body ends (lunge, knock-back, getting up), keep the body
 		# where it ended up instead of snapping back
@@ -321,11 +330,13 @@ func _event(f: Dictionary, ev: String) -> void:
 					foe["x"] = float(foe["x"]) - signf(float(foe["face"])) * -3.0
 				else:
 					var last: bool = f["anim"].chain.is_empty()
-					var react := "flinch" if pw == 1 else ("stagger" if pw == 2 and not last else ("knockdown" if pw == 3 or last else "stagger"))
-					if pw == 2 and last:
+					var react := FightAnim.react_for(f["anim"].clip, pw, false)
+					if last and react in ["hit_head", "hit_body"]:
 						react = "stagger"
 					_hit(foe, stop, [0.12, 0.3, 0.75][pw - 1], react)
 					foe["x"] = float(foe["x"]) + signf(float(foe["x"]) - float(f["x"])) * [3.0, 7.0, 14.0][pw - 1]
+					if not last:
+						f["press"] = float(f.get("press", 0.0)) + [3.0, 7.0, 14.0][pw - 1]
 				f["anim"].freeze(stop)
 		"throw":
 			f["weapon"] = ""

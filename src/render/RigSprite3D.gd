@@ -156,7 +156,9 @@ func step(m: Dictionary, delta: float, pos: Vector3, cam: Camera3D) -> void:
 		var big := last_hp - hp > 12.0
 		anim.freeze(0.09 if big else 0.05)          # hit-stop
 		if not anim.busy() or big:
-			anim.play("stagger" if big else "flinch", "guard")
+			# no attacker clip here, so vary it: head snaps and body folds, stagger for a heavy blow
+			var small := "hit_head" if (int(Time.get_ticks_msec() / 97) % 2) == 0 else "hit_body"
+			anim.play(("stagger" if randf() < 0.5 else "hit_fold") if big else small, "guard")
 	last_hp = hp
 	var px_per_m := FIG_H / BODY_M
 	for ev in anim.step(delta, moved_m * px_per_m, rig.cycle, rig.run_cycle()):

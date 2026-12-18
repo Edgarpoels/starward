@@ -120,6 +120,14 @@ static func _clips() -> Dictionary:
 			[1.6, {"lean": -4.0, "head": -12.0, "sh_n": 62.0, "el_n": 118.0, "sh_f": 74.0, "el_f": 108.0, "hip_n": 16.0, "kn_n": 30.0, "hip_f": -18.0, "kn_f": 26.0, "wr": 120.0}, "r"]]},
 		"flinch": {"keys": [[0.0, {}, "s"], [0.06, {"lean": -16.0, "head": -22.0, "sh_n": -20.0, "el_n": 40.0, "sh_f": 40.0, "el_f": 30.0, "x": -0.025, "hip_f": -10.0, "kn_n": 14.0}, "s"],
 			[0.18, {"lean": -8.0, "head": -10.0, "sh_n": 0.0, "el_n": 20.0, "sh_f": 20.0, "el_f": 20.0, "x": -0.03}, "r"], [0.4, {"x": -0.03}, "r"]]},
+		# where a blow lands decides the reaction (Sifu, Arkham): the head snaps, the body folds, the legs go
+		"hit_head": {"keys": [[0.0, {}, "s"], [0.05, {"head": -36.0, "lean": -12.0, "sh_n": -14.0, "el_n": 50.0, "sh_f": 34.0, "el_f": 40.0, "kn_n": 10.0, "x": -0.02}, "s"],
+			[0.15, {"head": -16.0, "lean": -7.0, "sh_n": 4.0, "el_n": 30.0, "sh_f": 20.0, "x": -0.035}, "r"], [0.36, {"x": -0.035}, "r"]]},
+		"hit_body": {"keys": [[0.0, {}, "s"], [0.06, {"lean": 26.0, "head": 16.0, "sh_n": 24.0, "el_n": 120.0, "sh_f": 34.0, "el_f": 118.0, "hip_n": 22.0, "kn_n": 34.0, "hip_f": 12.0, "kn_f": 28.0, "x": -0.03}, "s"],
+			[0.22, {"lean": 14.0, "head": 8.0, "sh_n": 14.0, "el_n": 90.0, "sh_f": 24.0, "el_f": 90.0, "kn_n": 20.0, "kn_f": 18.0, "x": -0.045}, "r"], [0.46, {"x": -0.045}, "r"]]},
+		"hit_fold": {"keys": [[0.0, {}, "s"], [0.07, {"lean": 38.0, "head": 22.0, "sh_n": 30.0, "el_n": 130.0, "sh_f": 40.0, "el_f": 128.0, "hip_n": 34.0, "kn_n": 52.0, "hip_f": 20.0, "kn_f": 44.0, "x": -0.05}, "s"],
+			[0.3, {"lean": 30.0, "head": 14.0, "el_n": 120.0, "el_f": 118.0, "hip_n": -10.0, "kn_n": 40.0, "hip_f": 30.0, "kn_f": 40.0, "x": -0.12}, "r"],
+			[0.55, {"lean": 12.0, "head": 4.0, "el_n": 70.0, "el_f": 70.0, "hip_n": 14.0, "kn_n": 30.0, "hip_f": -12.0, "kn_f": 24.0, "x": -0.15}, "r"], [0.85, {"x": -0.15}, "r"]]},
 		"stagger": {"keys": [[0.0, {}, "s"], [0.07, {"lean": -22.0, "head": -20.0, "sh_n": -30.0, "sh_f": 50.0, "el_f": 30.0, "x": -0.04}, "s"],
 			[0.3, {"lean": -12.0, "x": -0.12, "hip_n": -18.0, "kn_n": 26.0, "hip_f": 14.0, "kn_f": 10.0, "sh_n": -10.0, "sh_f": 30.0}, "r"],
 			[0.55, {"lean": 4.0, "x": -0.17, "hip_n": 10.0, "kn_n": 30.0, "hip_f": -16.0, "kn_f": 30.0}, "r"], [0.85, {"x": -0.17}, "r"]]},
@@ -290,6 +298,23 @@ var evs: Array = []             # [time, name] stretched
 var fired := {}                 # event index -> true once sent this play
 var queue: Array = []           # [clip, ...] to play after a one-shot ends
 var chain: Array = []           # combo: the next moves, each starting in the cancel window
+## Where each move lands: "head", "body" or "legs".
+const ZONE := {"jab": "head", "cross": "head", "hook": "head", "uppercut": "head", "elbow": "head", "roundhouse": "head",
+	"spin_kick": "head", "chop": "head", "tail_whip": "head", "blink_strike": "head", "slash_rise": "head",
+	"knee": "body", "teep": "body", "punch": "body", "kick": "body", "flurry": "body", "lash": "body", "slam": "body",
+	"swing": "body", "slash_down": "body", "slash_back": "body", "thrust": "body", "spin_slash": "body", "sweep": "legs"}
+
+## The reaction to a blow from `clip` with power `pw` (1 light, 2 heavy, 3 finisher); `last` is the combo's last hit.
+static func react_for(clip_name: String, pw: int, last: bool) -> String:
+	var z: String = ZONE.get(clip_name, "body")
+	if z == "legs" or pw >= 3:
+		return "knockdown"
+	if pw == 1:
+		return "hit_head" if z == "head" else "hit_body"
+	if z == "body":
+		return "hit_fold"
+	return "stagger"
+
 const UNARMED := ["jab", "cross", "hook", "uppercut", "elbow", "knee", "teep", "roundhouse", "spin_kick", "sweep", "punch", "kick",
 	"tail_whip", "flurry", "blink_strike", "lash", "slam"]
 var pose := {}                  # shown pose (after the spring)
