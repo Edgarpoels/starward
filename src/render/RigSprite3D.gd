@@ -27,6 +27,11 @@ var tier := 1
 var tint := Color.WHITE
 var last_hp := 100.0
 var incoming := ""               # the move an attacker is throwing at this fighter (set by the view)
+var beam := 1.0                  # teleport: 1 whole, 0 gone; the figure shows from the feet up to this share
+var beam_k := 1.0                # the viewport scale (0.7 on phones), for the mask
+var beam_mat: ShaderMaterial     # hides the figure above the build line while it beams
+const BEAM_CUT := preload("res://src/render/beam_cut.gdshader")
+var edge: Node2D                 # the glowing build line and sparks over the figure
 var struck := false              # started a blow this frame (the view makes the foe wait their turn)
 var foe_hurt := false            # the foe is under 40 health: finishers allowed (set by the view)
 var slide := 0.0                 # px: where a knock-back or lunge left the body, easing back to the spot
@@ -88,7 +93,15 @@ func setup(m: Dictionary, key: String) -> void:
 	canvas.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	canvas.draw.connect(_paint)
 	canvas.scale = Vector2(k, k)
+	# teleport: a small shader hides the part of the figure not yet built (feet up)
+	beam_k = k
+	beam_mat = ShaderMaterial.new()
+	beam_mat.shader = BEAM_CUT
+	canvas.material = beam_mat
 	vp.add_child(canvas)
+	edge = Node2D.new()
+	edge.draw.connect(_paint_edge)
+	vp.add_child(edge)
 	spr = Sprite3D.new()
 	spr.texture = vp.get_texture()
 	spr.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
@@ -217,6 +230,9 @@ func step(m: Dictionary, delta: float, pos: Vector3, cam: Camera3D) -> void:
 		e["life"] = float(e["life"]) - delta
 	fx = fx.filter(func(e): return float(e["life"]) > 0.0)
 	canvas.queue_redraw()
+	var feet_v := (VP_H - FEET_Y) / float(VP_H)
+	beam_mat.set_shader_parameter("cut_v", -1.0 if beam >= 0.999 else feet_v - (FIG_H * 1.2 / float(VP_H)) * clampf(beam, 0.0, 1.0))
+	edge.queue_redraw()
 
 func _act(m: Dictionary, act: String) -> void:
 	var st: Dictionary = m.get("st", {})
@@ -291,6 +307,24 @@ func _strike_point() -> Vector2:
 	if anim.clip in ["roundhouse", "teep", "spin_kick", "sweep", "knee"]:
 		return pts["foot_f"]
 	return pts["hand_f"] if anim.clip in ["cross", "uppercut"] else pts["hand"]
+
+## the build line: a bright scan line where the figure is being made, with sparks around it
+func _paint_edge() -> void:
+	if beam >= 0.999 or beam <= 0.001:
+		return
+	var feet := (VP_H - FEET_Y) * beam_k
+	var y := feet - FIG_H * 1.2 * beam_k * beam
+	var cx := VP_W * 0.5 * beam_k
+	var w := 34.0 * beam_k
+	var col := Color(0.55, 0.95, 1.0)
+	edge.draw_rect(Rect2(cx - w, y - 1.5, w * 2.0, 3.0), Color(col, 0.9))
+	edge.draw_rect(Rect2(cx - w * 1.2, y - 5.0, w * 2.4, 10.0), Color(col, 0.25))
+	for j in 3:                                            # faint lines below: the figure still settling
+		edge.draw_line(Vector2(cx - w * 0.8, y + 6.0 + j * 7.0), Vector2(cx + w * 0.8, y + 6.0 + j * 7.0), Color(col, 0.25 - j * 0.07), 1.0)
+	for j in 10:
+		var a := randf() * TAU
+		var r := randf_range(4.0, w * 1.1)
+		edge.draw_circle(Vector2(cx + cos(a) * r, y + sin(a) * 6.0 - randf() * 10.0), randf_range(0.8, 1.8), Color(0.85, 1.0, 1.0, randf_range(0.4, 0.9)))
 
 ## Swing smears (as in the test bench): the striking point's last few positions as a fading fan
 ## while it moves fast. Blades draw a full fan from the hand; fists and feet a tapering streak.

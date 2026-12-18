@@ -181,6 +181,75 @@ func _make_crew() -> void:
 		crew_spr[i] = sp
 		crew_ring[i] = _ring()
 
+## Teleport (owner, 18 Dec): a light column where they stand, a scan ring riding up with the build
+## line, sparks rising, and a sound as each half starts. fly: 2 → 1 leaving, 1 → 0 arriving.
+var beams := {}                  # crew index -> {node, col_mat, ring, ring_mat, sparks, phase}
+func _beam_fx(i: int, side: int, p: Vector3, fly: float) -> void:
+	if fly <= 0.0:
+		if beams.has(i):
+			(beams[i]["node"] as Node3D).queue_free()
+			beams.erase(i)
+		return
+	var phase := 0 if fly > 1.0 else 1
+	if not beams.has(i) or int(beams[i]["phase"]) != phase:
+		if beams.has(i):
+			(beams[i]["node"] as Node3D).queue_free()
+		var root := Node3D.new()
+		var col := MeshInstance3D.new()
+		var cm := CylinderMesh.new()
+		cm.top_radius = 0.42
+		cm.bottom_radius = 0.55
+		cm.height = 3.2
+		var mat := StandardMaterial3D.new()
+		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+		mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+		mat.albedo_color = Color(0.45, 0.9, 1.0, 0.0)
+		cm.material = mat
+		col.mesh = cm
+		col.position = Vector3(0, 1.6, 0)
+		root.add_child(col)
+		var ring := MeshInstance3D.new()
+		var tm := TorusMesh.new()
+		tm.inner_radius = 0.5
+		tm.outer_radius = 0.62
+		var rm := mat.duplicate()
+		rm.albedo_color = Color(0.8, 1.0, 1.0, 0.9)
+		tm.material = rm
+		ring.mesh = tm
+		root.add_child(ring)
+		var sparks: Array = []
+		for k in 10:
+			var sp3 := MeshInstance3D.new()
+			var sm := SphereMesh.new()
+			sm.radius = 0.04
+			sm.height = 0.08
+			sm.material = rm
+			sp3.mesh = sm
+			root.add_child(sp3)
+			sparks.append([sp3, randf() * TAU, randf_range(0.25, 0.6), randf()])
+		vps[side].add_child(root)
+		beams[i] = {"node": root, "col_mat": mat, "ring": ring, "sparks": sparks, "phase": phase}
+		Sound.play("scan", -8.0)
+	var b: Dictionary = beams[i]
+	var root2: Node3D = b["node"]
+	if root2.get_parent() != vps[side]:
+		root2.get_parent().remove_child(root2)
+		vps[side].add_child(root2)
+	root2.position = p
+	var u := fly - 1.0 if phase == 0 else fly          # 1 → 0 within this half
+	var build := u if phase == 0 else 1.0 - u          # how much of the figure is there
+	var glow := sin(PI * clampf(1.0 - u, 0.0, 1.0))    # the column flares up and fades within the half
+	(b["col_mat"] as StandardMaterial3D).albedo_color = Color(0.45, 0.9, 1.0, 0.3 * glow + 0.04)
+	(b["ring"] as MeshInstance3D).position = Vector3(0, 2.2 * build, 0)
+	for sk in b["sparks"]:
+		var sp4: MeshInstance3D = sk[0]
+		var h := fposmod(float(sk[3]) + t * 0.9, 1.0) * 2.8
+		var an := float(sk[1]) + t * 3.0
+		sp4.position = Vector3(cos(an) * float(sk[2]), h, sin(an) * float(sk[2]))
+		sp4.visible = glow > 0.15
+
 ## A gun bolt flying from shooter to target (X4 / Black Flag readability): a short glowing dash,
 ## chest high, that travels at 40 m/s and fades out on arrival. Tier 1 is a yellow tracer.
 var bolts: Array = []           # {node, a, b, t, life}
@@ -271,7 +340,10 @@ func _update_crew(delta: float) -> void:
 		m["yield"] = gave_up and int(m["team"]) == 1
 		var sp: Node3D = crew_spr[i]
 		var ring: MeshInstance3D = crew_ring[i]
-		var side: int = m["to_ship"] if float(m["fly"]) > 0.0 else m["ship"]
+		# beaming across takes 2 s: the first second dissolves them where they stand, the second builds them at the far end
+		var fly: float = float(m["fly"])
+		var arriving: bool = fly > 0.0 and fly <= 1.0
+		var side: int = m["to_ship"] if arriving else m["ship"]
 		var vp: SubViewport = vps[side]
 		if sp.get_parent() != vp:
 			if sp.get_parent():
@@ -280,10 +352,18 @@ func _update_crew(delta: float) -> void:
 			vp.add_child(sp)
 			vp.add_child(ring)
 		sp.visible = m["hp"] > 0.0 or crew_rig.has(i)       # painted fighters stay, lying down
-		var tp: Vector2 = Vector2(m["pos"]) if float(m["fly"]) <= 0.0 else Vector2(m["dest"])
+		var tp: Vector2 = Vector2(m["dest"]) if arriving else Vector2(m["pos"])
 		var p: Vector3 = ships[side].tile3(tp)
-		if float(m["fly"]) > 0.0:                   # beaming across: rise out of the floor
-			p.y = -2.0 * clampf(float(m["fly"]) / 2.0, 0.0, 1.0)
+		var bm := 1.0
+		if fly > 1.0:
+			bm = clampf(fly - 1.0, 0.0, 1.0)          # leaving: 1 → 0
+		elif fly > 0.0:
+			bm = clampf(1.0 - fly, 0.0, 1.0)          # arriving: 0 → 1
+		if crew_rig.has(i):
+			(crew_rig[i] as RigSprite3D).beam = bm
+		elif fly > 0.0:
+			p.y = -2.0 * (1.0 - bm)                   # old sheets: sink and rise
+		_beam_fx(i, side, p, fly)
 		sp.position = p
 		ring.position = p + Vector3(0, 0.03, 0)
 		ring.visible = sp.visible and i == cc.sel
