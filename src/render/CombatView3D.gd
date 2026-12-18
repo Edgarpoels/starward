@@ -102,6 +102,7 @@ func setup(combat, my_rect: Rect2, their_rect: Rect2) -> void:
 		if not "--notilt" in OS.get_cmdline_user_args():
 			var sm := ShaderMaterial.new()          # HD-2D tilt-shift and vignette
 			sm.shader = TILT
+			sm.set_shader_parameter("hq", not (OS.has_feature("mobile") or OS.has_feature("web")))
 			show.material = sm
 		add_child(show)
 		shows.append(show)

@@ -5,6 +5,7 @@ shader_type canvas_item;
 uniform float strength = 2.0;     // blur radius at the edges, in source pixels
 uniform float band = 0.3;         // half-height of the sharp band (0..0.5 of the picture)
 uniform float vignette = 0.18;
+uniform bool hq = true;           // false on phones and the web: one ring of taps instead of two
 
 void fragment() {
 	float d = abs(UV.y - 0.5);
@@ -16,7 +17,11 @@ void fragment() {
 		for (int i = 0; i < 8; i++) {
 			float a = float(i) * 0.785398;
 			vec2 o = vec2(cos(a), sin(a)) * px;
-			acc += texture(TEXTURE, UV + o) * 0.06 + texture(TEXTURE, UV + o * 2.0) * 0.04;
+			if (hq) {
+				acc += texture(TEXTURE, UV + o) * 0.06 + texture(TEXTURE, UV + o * 2.0) * 0.04;
+			} else {
+				acc += texture(TEXTURE, UV + o * 1.5) * 0.1;
+			}
 		}
 		c = acc;
 	}
