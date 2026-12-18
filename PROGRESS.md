@@ -149,7 +149,13 @@ Branch `claude/continue-build`. Plan and details: `docs/boarding-animation-plan.
       the other side answers; click a foe to target them; order lines; health bars; holding a door in
       guard stance) — `docs/tactical-before-after.mp4`. Teleport effect (dissolve, light column, build
       from the feet up) — `docs/teleport.mp4`
-- 140 tests pass. Videos: `docs/anim-test2-*.mp4`, `docs/finisher-cam.mp4`, `docs/overnight-highlights.mp4`
+- [x] Ship handling obeys a = F ÷ m (`ShipState.combat_handling()`): thrusters are forces, so armour, fuel
+      and cargo cost push; turning is torque ÷ (mass × size²) — `docs/handling-compare.mp4`
+- [x] Enemy ships obey F ÷ m too and fit upgrades as the game goes on (`src/sim/FoeFit.gd`): threat 0–5
+      from days and clues (Support −1, Stretch +1). At threat 5 a mid-game kit still beats raiders, Krellid
+      and Pyre cutters but loses to the Vaurak toll cruiser. Battle Practice and the Pyre flagship are not
+      upgraded. `--foelevel=N` forces a level for testing
+- 151 tests pass. Videos: `docs/anim-test2-*.mp4`, `docs/finisher-cam.mp4`, `docs/overnight-highlights.mp4`
 
 ## Next
 - Owner checks the HD-2D look (`docs/hd2d-close-combat.mp4`) and the animation tests (`docs/anim-test2-*.mp4`)
