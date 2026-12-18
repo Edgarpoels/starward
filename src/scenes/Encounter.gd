@@ -51,6 +51,7 @@ const AIM_CONE := 0.32          # radians either side of the nose the laser can 
 const WARP_S := 3.0             # hold G this long to warp out
 const VIEW := Rect2(0, 0, 452, 282)
 const CloseCombat = preload("res://src/scenes/CloseCombat.gd")
+const FoeFit = preload("res://src/sim/FoeFit.gd")
 const Gear = preload("res://src/sim/Gear.gd")
 const TalkPanel = preload("res://src/scenes/TalkPanel.gd")
 
@@ -168,6 +169,13 @@ func _ready() -> void:
 	for d in Data.load_json("res://src/data/contacts.json"):
 		if d["id"] == id:
 			c = d
+	# enemies fit upgrades as the game goes on (FoeFit): not in Battle Practice (fixed fair fights)
+	# and not for the Pyre flagship (its fight is tuned by hand)
+	var foe_lv := 0 if (GameState.ctx.get("practice", false) or GameState.ctx.get("ending", "") != "") else FoeFit.level(GameState.story)
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--foelevel="):
+			foe_lv = int(a.substr(11))
+	c = FoeFit.fit(c, foe_lv)
 	them_tex = load(c.get("sprite", "res://assets/map/ship.png"))
 	them_h = clampf(8.0 * pow(float(c["mass_t"]), 0.3), 18.0, 70.0)
 	them["hull"] = float(c["hull_mj"])
@@ -427,6 +435,7 @@ func _scan_result() -> void:
 		"laser": wt = "laser %d MW" % int(w["mw"])
 		"bolt": wt = "%s%s %d MJ at %d m/s" % [w["name"], (" ×%d" % int(w["n"])) if int(w.get("n", 1)) > 1 else "", int(w["mj"]), int(w["speed"])]
 	_say("Science: %s; shields %d MJ; cruise %d m/s; turns %d°/s; crew %d." % [wt, int(c["shield_mj"]), int(c["top_speed"]), int(c["turn_dps"]), int(c["crew"])])
+	_say("Science: %s Push %.1f m/s² = %d kN ÷ %d t." % [FoeFit.describe(c), float(c["accel"]), int(c["thrust_kn"]), int(c["mass_t"])])
 	var trick: String = TRICKS.get(String(c.get("special", "")), "")
 	if trick != "":
 		_say("Science: watch for this — " + trick)

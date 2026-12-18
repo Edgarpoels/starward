@@ -341,6 +341,23 @@ func _story() -> void:
 	hs4.buy_hull("vanguard")
 	hs4.fuel_t = hs4.fuel_cap_t()
 	check("a full Vanguard turns slower than a scout but stays playable", float(hs4.combat_handling()["turn"]) < float(h0["turn"]) and float(hs4.combat_handling()["turn"]) >= 90.0)
+	# enemies obey a = F ÷ m and fit upgrades as the game goes on (FoeFit)
+	var FF = load("res://src/sim/FoeFit.gd")
+	var raid := {"id": "raiders", "mass_t": 55.0, "accel": 4.5, "turn_dps": 110.0, "top_speed": 55.0, "hull_mj": 120.0, "shield_mj": 40.0, "shield_mw": 4.0,
+		"weapon": {"kind": "laser", "mw": 8.0}, "laser_mw": 8.0, "missiles": 2, "missile_mj": 20.0}
+	var f0: Dictionary = FF.fit(raid, 0)
+	var f5: Dictionary = FF.fit(raid, 5)
+	check("threat 0 leaves a ship as it was", near(float(f0["accel"]), 4.5, 0.01) and near(float(f0["hull_mj"]), 120.0, 0.01))
+	check("an upgraded foe still obeys a = F ÷ m", near(float(f5["accel"]), float(f5["thrust_kn"]) / float(f5["mass_t"]), 0.001))
+	check("late foes are tougher and better armed", float(f5["hull_mj"]) > 1.5 * 120.0 and float(f5["weapon"]["mw"]) > 8.0 and int(f5["missiles"]) > 2)
+	var fst = StoryScript.new()
+	fst.day = 0.0
+	check("threat starts at 0 on Core", FF.level(fst) == 0)
+	fst.day = 130.0
+	fst.clues = ["a", "b", "c"]
+	check("threat rises with days and clues", FF.level(fst) == 3)
+	fst.difficulty = "stretch"
+	check("Stretch is one threat level harder", FF.level(fst) == 4)
 	# fight animation (18 Dec): race timing, a seamless run loop, a stable body spring, combos
 	var FA = load("res://src/render/FightAnim.gd")
 	var hu = FA.new("human")
