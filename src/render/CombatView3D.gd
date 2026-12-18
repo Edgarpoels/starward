@@ -44,7 +44,7 @@ var kc_at := Vector3.ZERO
 var kc_clock := 0.0              # game seconds, not slowed by the slow motion
 var kc_t0 := 0.0                 # kc_clock when it started
 var kc_next := 0.0               # not again before this real time
-var killcam_on := not "--nokillcam" in OS.get_cmdline_user_args()
+var killcam_on := GameState.finisher_cam and not "--nokillcam" in OS.get_cmdline_user_args()
 
 func setup(combat, my_rect: Rect2, their_rect: Rect2) -> void:
 	cc = combat
@@ -316,7 +316,7 @@ func _killcam_w() -> float:
 
 func _killcam(side: int, at: Vector3) -> void:
 	var now := kc_clock
-	if not killcam_on or now < kc_next:
+	if not killcam_on or not GameState.finisher_cam or now < kc_next:
 		return
 	kc_side = side
 	kc_at = at

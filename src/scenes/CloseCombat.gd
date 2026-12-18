@@ -196,7 +196,7 @@ func _ready() -> void:
 		_say("LAST STAND: our reactor is down. Hold the ship: put them down or drive them out.")
 	_say("Locked together, %d m apart: neither ship can flee. Click one of their rooms to aim." % int(enc.me["p"].distance_to(enc.them["p"])))
 	_say("Click a crew member (or press 1–5), then a room. Mouse wheel or Z zooms in. Space pauses.")
-	_say("Orders: H to the medbay · A all repel boarders · B board · X recall · G stance.")
+	_say("Orders: H to the medbay · A all repel boarders · B board · X recall · G stance · K finisher cam.")
 	if "--iso" in OS.get_cmdline_user_args():
 		iso = true
 	if not "--2d" in OS.get_cmdline_user_args():
@@ -637,6 +637,9 @@ func _input(event: InputEvent) -> void:
 			_board()
 		elif event.keycode == KEY_X and done == "":
 			_recall()
+		elif event.keycode == KEY_K:
+			GameState.set_finisher_cam(not GameState.finisher_cam)
+			_say("Finisher cam %s (K)." % ("on" if GameState.finisher_cam else "off"))
 		elif event.keycode == KEY_Z:
 			if zoom_to > 1.01:
 				set_zoom(1.0, VIEW.get_center())
