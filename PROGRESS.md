@@ -144,7 +144,6 @@ Branch `claude/continue-build`. Plan and details: `docs/boarding-animation-plan.
 - Owner checks the HD-2D look (`docs/hd2d-close-combat.mp4`) and the animation tests (`docs/anim-test2-*.mp4`)
 - Rig for the Pyre (no painted body yet: Drive prompts written); front and back rigs (build plan step 7)
 - The other seven enemy hulls (owner paints with the Drive prompts; Claude builds the 3D hulls)
-- Enemy turn rate check (build plan step 1)
 - Design questions for the owner: is early money too easy? (test pilots: 16–27k MU by day 35–38, mostly
   clue bounties; tier-5 gear costs about 64k); can enemy boarders be killed or only knocked out?
   is the prisoner penalty (cargo + 25% of money) right? how fast should weapon tiers unlock?
