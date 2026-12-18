@@ -306,7 +306,7 @@ func _event(f: Dictionary, ev: String) -> void:
 	var p: Dictionary = f["pts"]
 	match ev:
 		"fire":
-			Sound.play("gun" if int(f.get("tier", 1)) < 3 else "laser", -6.0)
+			Sound.play("gun_t%d" % clampi(int(f.get("tier", 1)), 1, 8), -6.0)
 			var m: Vector2 = p.get("muzzle", Vector2(f["x"], FLOOR - 100))
 			fx.append({"kind": "flash", "p": m, "life": 0.06, "max": 0.06})
 			if tiers_mode:
@@ -330,6 +330,10 @@ func _event(f: Dictionary, ev: String) -> void:
 				var tgt2: Vector2 = foe["pts"].get("chest", Vector2(foe["x"], FLOOR - 90))
 				fx.append({"kind": "sparks", "p": tgt2, "life": 0.25 + 0.08 * pw, "max": 0.25 + 0.08 * pw, "dir": -signf(float(foe["face"])), "big": pw >= 2 and not blocked})
 				Sound.play("punch" if f["weapon"] == "" else "hit", -8.0 + 2.0 * pw)
+				if f["weapon"] in ["blade", "baton"]:
+					Sound.play("swish", -12.0)
+				if blocked:
+					Sound.play("clang", -10.0)
 				var stop: float = [0.05, 0.085, 0.15][pw - 1]
 				if blocked:
 					_hit(foe, stop * 0.8, 0.1 * pw, "")

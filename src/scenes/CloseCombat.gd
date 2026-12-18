@@ -1235,7 +1235,8 @@ func _fight(m: Dictionary, f: Dictionary, foes: Array, r: Dictionary, delta: flo
 		_blow(int(m["ship"]), m["room"], "A stray %s round holed the hull!" % Gear.item(st["gun"]).get("name", "gun"))
 	# zero g: every blow pushes both apart, equal and opposite momentum
 	if rng.randf() < 1.2 * delta and dmg > 0.0:
-		Sound.play("gun" if use_gun else "punch", -8.0)
+		if not (use_gun and v3 != null and not v3.crew_rig.is_empty()):   # the painted fighters play their own gun sounds
+			Sound.play("gun" if use_gun else "punch", -8.0)
 	if _zero_g(int(m["ship"])) and float(m["hit_t"]) <= 0.0 and dmg > 0.0:
 		m["hit_t"] = 1.0
 		var p: float = (30.0 + 40.0 * float(st["recoil"])) if use_gun else 30.0     # kg·m/s in one blow

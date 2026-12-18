@@ -171,9 +171,13 @@ func step(m: Dictionary, delta: float, pos: Vector3, cam: Camera3D) -> void:
 		if ev == "fire":
 			fx.append({"kind": "flash", "life": 0.07})
 			shots += 1
+			Sound.play("gun_t%d" % clampi(tier, 1, 8), -14.0)
 		elif ev == "hit":
 			fx.append({"kind": "spark", "life": 0.22, "p": _strike_point()})
+			if weapon in ["blade", "baton"]:
+				Sound.play("swish", -16.0)
 		elif ev == "parry" and pts.has("hand"):
+			Sound.play("clang", -14.0)
 			fx.append({"kind": "spark", "life": 0.22, "p": (pts["hand"] + pts.get("hand_f", pts["hand"])) * 0.5 + Vector2(face * 8.0, 0)})
 	for e in fx:
 		e["life"] = float(e["life"]) - delta
