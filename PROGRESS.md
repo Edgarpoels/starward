@@ -130,19 +130,30 @@ Branch `claude/continue-build`. Plan and details: `docs/boarding-animation-plan.
       unlock with clues; enemy crews better in later eras
 - [x] Fixes from full career runs: the stunned flagship can be boarded with pods; last stands end
 - [x] Vaurak hull painted by the owner in Gemini (`art/gemini/hulls`); prompts for the other seven on Drive
-- 128 tests pass
+- [x] Crew look busy: console work, kneeling to weld, sweeping an extinguisher (sparks and mist)
+- [x] Hit reactions by where the blow lands (Sifu / Arkham): jabs snap the head back, knees fold the
+      body, sweeps take the legs, finishers knock down. Fighters step into range and press forward
+      through a combo, so every blow connects
+- [x] Finisher cam (Black Flag / Sifu): a knockdown pushes the camera in with a moment of slow motion;
+      K turns it off (saved), for players who get motion sick
+- [x] Swing smears on the in-game fighters; fighters in guard stance visibly block (parry spark)
+- [x] Human rigs for all 15 uniforms; footfall sounds on the starport deck
+- 138 tests pass. Videos: `docs/anim-test2-*.mp4`, `docs/finisher-cam.mp4`, `docs/overnight-highlights.mp4`
 
 ## Next
 - Owner checks the HD-2D look (`docs/hd2d-close-combat.mp4`) and the animation tests (`docs/anim-test2-*.mp4`)
-- Rigs for the other human uniforms and the Pyre; front and back rigs (build plan step 7)
+- Rig for the Pyre (no painted body yet: Drive prompts written); front and back rigs (build plan step 7)
 - The other seven enemy hulls (owner paints with the Drive prompts; Claude builds the 3D hulls)
-- Footfall sound on walks; enemy turn rate check (build plan step 1)
-- Design question: is early money too easy for a human who mines and trades?
+- Enemy turn rate check (build plan step 1)
+- Design questions for the owner: is early money too easy? (test pilots: 16–27k MU by day 35–38, mostly
+  clue bounties; tier-5 gear costs about 64k); can enemy boarders be killed or only knocked out?
+  is the prisoner penalty (cargo + 25% of money) right? how fast should weapon tiers unlock?
 
 ## Owed checks (owner's PC)
 - Battle Practice dark panel and return to title
 - 16 of the 17 new rigs on the deck; the orbital-scan globe; shaders in the web build
 - The Vanguard yard row and buy button; system damage on screen
 - New: the boarding plan panel and prize panel on screen; HD-2D fighters in the web build
-  (one small viewport per fighter: check the frame rate on phones)
+  (one small viewport per fighter: check the frame rate on phones); the finisher cam's slow motion
+  on a phone
 - Web and APK builds are behind: nothing after commit 980e373a is live
