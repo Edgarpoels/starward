@@ -36,6 +36,7 @@ var crew_spr := {}                # crew index -> Sprite3D
 var crew_ring := {}
 var crew_rig := {}                # crew index -> RigSprite3D (painted bone-rig fighters, HD-2D style)
 var t := 0.0
+const TILT := preload("res://src/render/tiltshift.gdshader")
 # finisher cam (Black Flag, Sifu): when someone is knocked down the camera pushes in on them
 # and the fight drops to slow motion for a moment. Timed in unslowed game seconds so slow motion can't stretch it.
 const KILLCAM_S := 1.5
@@ -98,6 +99,10 @@ func setup(combat, my_rect: Rect2, their_rect: Rect2) -> void:
 		show.size = rects[side].size
 		show.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		show.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+		if not "--notilt" in OS.get_cmdline_user_args():
+			var sm := ShaderMaterial.new()          # HD-2D tilt-shift and vignette
+			sm.shader = TILT
+			show.material = sm
 		add_child(show)
 		shows.append(show)
 	_make_crew()
