@@ -123,6 +123,10 @@ func _build_moves() -> void:
 	T += 1.5
 	at(T, func(): _rise(me, "fists"))
 	T += 1.4
+	at(T, func(): _cap("Surrender", "morale breaks: down on one knee, hands up (Black Flag)"); foe["anim"].play("surrender"))
+	T += 1.8
+	at(T, func(): _rise(foe, "fists"))
+	T += 1.0
 	at(T, func(): _cap("Sidearm", "back off to shooting range, recoil, hit-stop on impact"); _walk(me, float(foe["x"]) - 250.0, 1.0))
 	T += 1.5
 	at(T, func(): me["weapon"] = "pistol"; me["anim"].play("aim"))

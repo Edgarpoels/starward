@@ -159,6 +159,11 @@ static func _clips() -> Dictionary:
 	var bp: Dictionary = CLIPS["block"]["keys"][0][1]
 	CLIPS["parry"] = {"keys": [[0.0, bp, "s"], [0.05, _mix(bp, {"lean": -12.0, "head": -18.0, "sh_n": 52.0, "el_n": 132.0, "sh_f": 64.0, "el_f": 124.0, "kn_n": 38.0, "x": -0.02}), "s"],
 		[0.32, _mix(bp, {"x": -0.025}), "r"]], "ev": [[0.0, "parry"]]}
+	# surrender (Black Flag): down on one knee, hands up, a small tremble
+	var sur := {"lean": -4.0, "head": 6.0, "sh_n": 168.0, "el_n": 24.0, "sh_f": 160.0, "el_f": 30.0, "wr": 0.0,
+		"hip_n": 70.0, "kn_n": 110.0, "ank_n": 0.0, "hip_f": -5.0, "kn_f": 100.0, "ank_f": -60.0}
+	CLIPS["surrender"] = {"loop": true, "keys": [[0.0, sur, "r"], [0.18, _mix(sur, {"sh_n": 171.0, "sh_f": 157.0, "head": 8.0}), "r"],
+		[0.36, _mix(sur, {"sh_n": 166.0, "sh_f": 162.0}), "r"], [0.54, sur, "r"]]}
 	# kneeling to shoot (a guarding gunner makes a smaller target): the same arms on the weld kneel
 	var kneel := {"hip_n": 70.0, "kn_n": 110.0, "ank_n": 0.0, "hip_f": -5.0, "kn_f": 100.0, "ank_f": -60.0}
 	for k in ["aim", "shoot", "aim_rifle", "burst"]:

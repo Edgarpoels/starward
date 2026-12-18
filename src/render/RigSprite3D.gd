@@ -134,6 +134,18 @@ func step(m: Dictionary, delta: float, pos: Vector3, cam: Camera3D) -> void:
 	var walking := not (m.get("path", []) as Array).is_empty() or float(m.get("fly", 0.0)) > 0.0 or String(m.get("act", "")) == "close_in"
 	# down: fall, lie still, get up when back on their feet
 	var down := hp <= 0.0 or float(m.get("down", 0.0)) > 0.0
+	# given up: kneel with hands up and do nothing else
+	if bool(m.get("yield", false)) and not down:
+		view = ""
+		if anim.clip != "surrender":
+			weapon = ""
+			anim.play("surrender")
+		anim.move_to = 0.0
+		for ev in anim.step(delta, 0.0, rig.cycle, rig.run_cycle()):
+			pass
+		last_hp = hp
+		canvas.queue_redraw()
+		return
 	if down:
 		if not anim.clip in ["knockdown", "out", "die"]:
 			anim.play("knockdown")

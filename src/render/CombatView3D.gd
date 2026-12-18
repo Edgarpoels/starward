@@ -263,8 +263,11 @@ func _crew_tex(m: Dictionary) -> Texture2D:
 	return ImageTexture.create_from_image(out)
 
 func _update_crew(delta: float) -> void:
+	# their crew give up when morale breaks, they offer terms or the ship is taken
+	var gave_up: bool = cc.offer or String(cc.done) in ["surrendered", "captured"] or float(cc.morale) < 35.0
 	for i in cc.crew.size():
 		var m: Dictionary = cc.crew[i]
+		m["yield"] = gave_up and int(m["team"]) == 1
 		var sp: Node3D = crew_spr[i]
 		var ring: MeshInstance3D = crew_ring[i]
 		var side: int = m["to_ship"] if float(m["fly"]) > 0.0 else m["ship"]
