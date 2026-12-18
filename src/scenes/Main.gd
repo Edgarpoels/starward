@@ -250,6 +250,14 @@ func _ready() -> void:
 		_goto("StarMap")
 		current.event = current.EVENTS[2]
 		current._build()
+	for arg in OS.get_cmdline_user_args():      # recordings: open a starport door, show an ending
+		if arg.begins_with("--door="):
+			current._open.call_deferred(arg.substr(7))
+		if arg.begins_with("--endingdemo="):
+			GameState.ctx = {"ending": arg.substr(13)}
+			_goto("Ending")
+	if "--commsdemo" in OS.get_cmdline_user_args():
+		_toggle_comms.call_deferred()
 	for arg in OS.get_cmdline_user_args():      # recorded history scene: --hist=<id>
 		if arg.begins_with("--hist="):
 			_goto("StarMap")
