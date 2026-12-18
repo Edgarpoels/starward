@@ -30,6 +30,7 @@ const TAN := Color(0.62, 0.58, 0.48)
 const VIOLET := Color(0.72, 0.5, 1.0)
 
 static var _mats := {}
+static var plating := 0.13     # plate texture repeats per metre for new materials (0 = plain)
 
 ## the class fitted in each module group
 static func classes(modules: Array, table: Dictionary) -> Dictionary:
@@ -58,21 +59,92 @@ var _group := ""         # the group the next mesh belongs to
 # --- small helpers -------------------------------------------------------------
 
 static func mat(col: Color, metal: float = 0.25, rough: float = 0.6, glow: float = 0.0) -> StandardMaterial3D:
-	var k := "%s|%.2f|%.2f|%.2f" % [col.to_html(), metal, rough, glow]
+	var k := "%s|%.2f|%.2f|%.2f|%.2f" % [col.to_html(), metal, rough, glow, plating]
 	if not _mats.has(k):
 		var m := StandardMaterial3D.new()
 		m.albedo_color = col
 		m.metallic = metal
 		m.roughness = rough
+		m.metallic_specular = 0.6
 		if col.a < 1.0:
 			m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 			m.cull_mode = BaseMaterial3D.CULL_DISABLED
+		elif glow <= 0.0 and plating > 0.0:
+			panelled(m, plating)
 		if glow > 0.0:
 			m.emission_enabled = true
 			m.emission = Color(col.r, col.g, col.b)
 			m.emission_energy_multiplier = glow
 		_mats[k] = m
 	return _mats[k]
+
+static var _panel_tex: Array = []
+
+## Plate seams, rivets and a little wear, laid on by triplanar mapping so the primitive
+## parts and the hull need no UVs. scale = texture repeats per metre (4 plates per repeat).
+static func panelled(m: StandardMaterial3D, scale: float) -> void:
+	if _panel_tex.is_empty():
+		_panel_tex = _make_panels()
+	m.albedo_texture = _panel_tex[0]
+	m.normal_enabled = true
+	m.normal_texture = _panel_tex[1]
+	m.normal_scale = 0.8
+	m.uv1_triplanar = true
+	m.uv1_triplanar_sharpness = 4.0
+	m.uv1_scale = Vector3.ONE * scale
+	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+
+static func _make_panels() -> Array:
+	const N := 256
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7
+	var col := Image.create(N, N, false, Image.FORMAT_RGB8)
+	var hgt := Image.create(N, N, false, Image.FORMAT_RGB8)
+	var shade := PackedFloat32Array()
+	shade.resize(16)
+	for i in 16:
+		shade[i] = rng.randf_range(0.9, 1.0)         # each plate a slightly different grey
+	for y in N:
+		for x in N:
+			var px := x % 64
+			var py := y % 64
+			var plate := (x / 64) + (y / 64) * 4
+			var v := shade[plate] - rng.randf() * 0.025
+			var h := 1.0
+			if px < 2 or py < 2:                    # seam between plates
+				v *= 0.7
+				h = 0.0
+			elif (px < 4 or py < 4):
+				v *= 0.9
+				h = 0.5
+			elif plate % 5 == 2 and py > 30 and py < 33 and px > 10 and px < 54:
+				v *= 0.8                             # a hatch line inside some plates
+				h = 0.3
+			for c in [Vector2i(7, 7), Vector2i(57, 7), Vector2i(7, 57), Vector2i(57, 57)]:
+				if Vector2i(px, py).distance_squared_to(c) <= 2:
+					v *= 0.75                        # rivets
+					h = 1.0
+			col.set_pixel(x, y, Color(v, v, v))
+			hgt.set_pixel(x, y, Color(h, h, h))
+	hgt.bump_map_to_normal_map(3.0)
+	col.generate_mipmaps()
+	hgt.generate_mipmaps()
+	return [ImageTexture.create_from_image(col), ImageTexture.create_from_image(hgt)]
+
+## Gives the hull and roof from the glb files the same plating as the parts.
+static func plate_glb(n: Node) -> void:
+	if n is MeshInstance3D:
+		var mi := n as MeshInstance3D
+		for i in mi.mesh.get_surface_count():
+			var src := mi.get_active_material(i)
+			if src is StandardMaterial3D and (src as StandardMaterial3D).albedo_texture == null:
+				var m := (src as StandardMaterial3D).duplicate() as StandardMaterial3D
+				m.metallic = maxf(m.metallic, 0.3)
+				m.roughness = 0.45
+				panelled(m, 0.13)
+				mi.set_surface_override_material(i, m)
+	for c in n.get_children():
+		plate_glb(c)
 
 func _add(parent: Node3D, mesh: Mesh, pos: Vector3, m: Material, rot: Vector3 = Vector3.ZERO, scl: Vector3 = Vector3.ONE) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
@@ -94,7 +166,7 @@ func box(parent: Node3D, pos: Vector3, size: Vector3, col: Color, rot: Vector3 =
 	return _add(parent, bm, pos, mat(col, 0.25, 0.6, glow), rot)
 
 ## a cylinder along y; rot turns it (Vector3(0, 0, PI / 2) lays it along x)
-func cyl(parent: Node3D, pos: Vector3, r_top: float, r_bot: float, h: float, col: Color, rot: Vector3 = Vector3.ZERO, glow: float = 0.0, sides: int = 16) -> MeshInstance3D:
+func cyl(parent: Node3D, pos: Vector3, r_top: float, r_bot: float, h: float, col: Color, rot: Vector3 = Vector3.ZERO, glow: float = 0.0, sides: int = 32) -> MeshInstance3D:
 	var cm := CylinderMesh.new()
 	cm.top_radius = r_top
 	cm.bottom_radius = r_bot
@@ -107,8 +179,8 @@ func ball(parent: Node3D, pos: Vector3, r: float, col: Color, glow: float = 0.0,
 	var sm := SphereMesh.new()
 	sm.radius = r
 	sm.height = r * 2.0
-	sm.radial_segments = 24
-	sm.rings = 12
+	sm.radial_segments = 32
+	sm.rings = 16
 	return _add(parent, sm, pos, mat(col, 0.2, 0.4, glow), Vector3.ZERO, scl)
 
 ## turn a part so its own y axis (a cylinder's length) points along d, in its parent's space
@@ -142,7 +214,9 @@ func build_ship(root: Node3D, modules: Array, table: Dictionary, hull_id: String
 	for part in ["hull", "roof"]:
 		var p := "res://art/3d/ships/%s_S.glb" % part
 		if ResourceLoader.exists(p):
-			ship.add_child((load(p) as PackedScene).instantiate())
+			var g := (load(p) as PackedScene).instantiate()
+			ship.add_child(g)
+			plate_glb(g)
 	if hull_id == "vanguard":                 # the cruiser: gold command stripe and a second dorsal fin
 		box(ship, HULL_C + Vector3(4.0, TOP + 0.1, 0.0), Vector3(30.0, 0.15, 1.2), GOLD)
 		box(ship, HULL_C + Vector3(-8.0, TOP + 1.4, 0.0), Vector3(6.0, 2.8, 0.4), WHITE)
@@ -356,6 +430,8 @@ func rwheel(p: Node3D, at: Vector3, r: float, w: float, col: Color) -> MeshInsta
 ## Builds the TV with these modules into `root`, standing on the floor. Returns the holder.
 func build_rover(root: Node3D, modules: Array, table: Dictionary) -> Node3D:
 	parts.clear()
+	var keep := plating
+	plating = 0.5             # a small machine: small plates
 	var c: Dictionary = classes(modules, table)
 	var weapons := []
 	for id in modules:
@@ -451,6 +527,7 @@ func build_rover(root: Node3D, modules: Array, table: Dictionary) -> Node3D:
 	var bit := cyl(body, rv(piv + Vector3(-0.95, 0, -1.05)), 0.2 + 0.04 * dr, 0.02, 0.45 + 0.12 * dr, bit_col, Vector3.ZERO, 0.0 if dr < 3 else 0.8)
 	bit.rotation = Vector3.ZERO
 	_group = ""
+	plating = keep
 	return holder
 
 func _rover_weapon(p: Node3D, at: Vector3, w: String) -> void:
