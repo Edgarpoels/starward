@@ -306,6 +306,73 @@ func _make_deposits() -> void:
 
 # --- the ground as one textured mesh -----------------------------------------------
 
+# --- the landing overview: the whole site from above, so the landform can be seen ------------
+const OVERVIEW_Z := 0.3
+var overview_t := 3.5            # seconds of overview left after touchdown
+var overview_on := false         # Z toggles it
+
+func _ov_zoom() -> float:
+	if overview_on:
+		return OVERVIEW_Z
+	return lerpf(1.0, OVERVIEW_Z, clampf(overview_t / 0.8, 0.0, 1.0))
+
+func _ov_pt(p: Vector2, z: float, zoom: float) -> Vector2:
+	var centre := lander_pos.lerp(cam, (zoom - OVERVIEW_Z) / (1.0 - OVERVIEW_Z))
+	var cz := Terrain.ground(grid, centre)
+	return SCR_C + Vector2(0, 30) * (1.0 - (zoom - OVERVIEW_Z) / (1.0 - OVERVIEW_Z)) + (_iso_raw(p.x, p.y, z) - _iso_raw(centre.x, centre.y, cz)) * zoom
+
+func _draw_caldera(proj: Callable, zoom: float) -> void:
+	# molten rock glowing in the caldera floor (lava worlds only)
+	if not grid.get("lava_pool", false):
+		return
+	var cp: Vector2 = grid["caldera"]
+	var q: Vector2 = proj.call(cp)
+	var r := 4.0 * float(grid["tile"]) * K * zoom
+	var glow := 0.85 + 0.15 * sin(t * 3.0)
+	draw_set_transform(q, 0.0, Vector2(1.0, 0.5))
+	draw_circle(Vector2.ZERO, r, Color(1.0, 0.45 * glow, 0.1, 0.85))
+	draw_circle(Vector2.ZERO, r * 0.6, Color(1.0, 0.75 * glow, 0.3, 0.9))
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+func _draw_overview() -> void:
+	var zoom := _ov_zoom()
+	var o0 := _ov_pt(Vector2.ZERO, 0.0, zoom) - _iso_raw(0, 0, 0) * zoom
+	draw_mesh(mesh, atlas, Transform2D(0.0, Vector2(zoom, zoom), 0.0, o0))
+	_draw_caldera(func(p): return _ov_pt(p, Terrain.ground(grid, p), zoom), zoom)
+	var font := get_theme_default_font()
+	# trees as dots, so forests and groves show as patches
+	for bo in grid["boulders"]:
+		if bo.has("plant"):
+			draw_circle(_ov_pt(bo["p"], Terrain.ground(grid, bo["p"]) + 3.0, zoom), maxf(1.0, float(bo["r"]) * K * zoom), Color(0.2, 0.42, 0.22, 0.9))
+	for c in life.critters:
+		if not SurfaceLife.species(c["sp"]).get("pit", false):
+			draw_circle(_ov_pt(c["p"], Terrain.ground(grid, c["p"]), zoom), 1.6, Color(1.0, 0.85, 0.4))
+	draw_rect(Rect2(_ov_pt(lander_pos, Terrain.ground(grid, lander_pos), zoom) - Vector2(3, 3), Vector2(6, 6)), UI.GOLD)
+	draw_circle(_ov_pt(rp, rz, zoom), 2.0, Color(0.5, 0.8, 1.0))
+	# callouts for the landform, worked out from the same shapes local_grid made
+	var info: Dictionary = grid["info"]
+	var tile := float(grid["tile"])
+	var c0 := Vector2(W, W) * 0.5
+	var dir: Vector2 = grid.get("dir", Vector2.RIGHT)
+	var notes := []
+	match String(info["cls"]):
+		"plateau": notes.append([c0 + dir * 12.0 * tile, "cliff edge: 40 m drop"])
+		"canyon":
+			notes.append([c0 + dir.orthogonal() * 9.0 * tile, "canyon wall"])
+			notes.append([c0 - dir.orthogonal() * 9.0 * tile, "canyon wall"])
+		"volcano": notes.append([c0 + dir * 15.0 * tile, "caldera"])
+		"lake": notes.append([c0 + dir.rotated(1.2) * 10.0 * tile, "lake"])
+		"delta": notes.append([c0 - dir * 12.0 * tile, "channels to the sea"])
+		"dunes": notes.append([c0 + dir * 14.0 * tile, "ridges across the wind →"])
+		"glacier": notes.append([c0 + dir * 14.0 * tile, "crevasses"])
+	for nt in notes:
+		var q := _ov_pt(nt[0], Terrain.ground(grid, nt[0]), zoom)
+		draw_line(q, q + Vector2(14, -18), Color(1, 1, 1, 0.8), 1.0)
+		draw_string(font, q + Vector2(16, -20), nt[1], HORIZONTAL_ALIGNMENT_LEFT, -1, 8, Color.WHITE)
+	draw_rect(Rect2(150, 40, 340, 16), Color(0, 0, 0, 0.6))
+	draw_string(font, Vector2(150, 52), "SITE OVERVIEW — %s, %d m across   (Z: %s)" % [String(info["name"]).to_lower(), int(W), "close view" if overview_on else "keep this view"],
+		HORIZONTAL_ALIGNMENT_CENTER, 340, 8, UI.GOLD)
+
 func _iso_raw(x: float, y: float, z: float) -> Vector2:
 	return Vector2((x - y) * K, (x + y) * 0.5 * K - z * K)
 
@@ -392,26 +459,43 @@ func _build_mesh(gtex: Texture2D) -> void:
 			var qc := []
 			for k in 4:
 				var g: Vector2 = ij[k]
-				var hh := maxf(hg[idx[k]], sea) if wet else hg[idx[k]]
-				q.append(_iso_raw(g.x * tile, g.y * tile, hh))
-				var u := g.x / n
-				var vv := g.y / n
-				if wet:
-					quv.append(Vector2(0.5 + u * 0.5, vv))
-					var depth := clampf((sea - hg[idx[k]]) / 6.0, 0.0, 1.0)
-					qc.append(Color(1, 1, 1).darkened(depth * 0.25))
-				else:
-					quv.append(Vector2(u * 0.5, vv))
-					var sh := shade[idx[k]]
-					var tn := Terrain.tint(grid, hg[idx[k]])
-					var c := Color(ground_mod.r * sh, ground_mod.g * sh, ground_mod.b * sh)
-					if tn.a > 0.0:
-						c = c.lerp(Color(tn.r * sh, tn.g * sh, tn.b * sh), tn.a)
-					if hg[idx[k]] < sea + 1.0:    # damp ground near the shore
-						c = c.darkened(0.18)
-					qc.append(c)
+				q.append(_iso_raw(g.x * tile, g.y * tile, hg[idx[k]]))
+				quv.append(Vector2(g.x / n * 0.5, g.y / n))
+				var sh := shade[idx[k]]
+				var tn := Terrain.tint(grid, hg[idx[k]])
+				var c := Color(ground_mod.r * sh, ground_mod.g * sh, ground_mod.b * sh)
+				if tn.a > 0.0:
+					c = c.lerp(Color(tn.r * sh, tn.g * sh, tn.b * sh), tn.a)
+				c = c.darkened(_relief_dark(int(g.x), int(g.y), hg, n))
+				if hg[idx[k]] < sea + 1.0:    # damp ground near the shore
+					c = c.darkened(0.18)
+				qc.append(c)
 			for k in [0, 1, 2, 0, 2, 3]:
 				verts.append(q[k]); uvs.append(quv[k]); cols.append(qc[k])
+			if wet:
+				# the water: the part of this tile below the liquid's surface, cut at the exact
+				# waterline (marching squares), so the shore follows the ground smoothly
+				var wp := []
+				var wuv := []
+				var wc := []
+				for k in 4:
+					var ga: Vector2 = ij[k]
+					var gb: Vector2 = ij[(k + 1) % 4]
+					var ha := hg[idx[k]]
+					var hb := hg[idx[(k + 1) % 4]]
+					if ha < sea:
+						wp.append(_iso_raw(ga.x * tile, ga.y * tile, sea))
+						wuv.append(Vector2(0.5 + ga.x / n * 0.5, ga.y / n))
+						wc.append(Color(1, 1, 1).darkened(clampf((sea - ha) / 6.0, 0.0, 1.0) * 0.25))
+					if (ha < sea) != (hb < sea):
+						var f := (sea - ha) / (hb - ha)
+						var gm := ga.lerp(gb, f)
+						wp.append(_iso_raw(gm.x * tile, gm.y * tile, sea))
+						wuv.append(Vector2(0.5 + gm.x / n * 0.5, gm.y / n))
+						wc.append(Color(1.0, 1.0, 1.0).lerp(Color(0.92, 0.96, 1.0), 0.5))   # pale edge: foam or crust
+				for k in range(1, wp.size() - 1):
+					for kk in [0, k, k + 1]:
+						verts.append(wp[kk]); uvs.append(wuv[kk]); cols.append(wc[kk])
 	# the cut edge of the diorama, facing the camera
 	var bottom := hmin - 25.0
 	for e in 2:
@@ -441,6 +525,32 @@ func _build_mesh(gtex: Texture2D) -> void:
 			for i in n:
 				if hg[j * (n + 1) + i] < sea - 0.5:
 					liquid_spots.append(Vector2(i + 0.5, j + 0.5) * tile)
+
+func _relief_dark(i: int, j: int, hg: PackedFloat32Array, n: int) -> float:
+	# extra shading that makes the landform readable: steep cliff faces fall into shadow,
+	# dune slip faces (the steep lee side) are darker than the gentle windward side,
+	# crevasses are dark cracks in the ice
+	i = clampi(i, 0, n)
+	j = clampi(j, 0, n)
+	var tile := float(grid["tile"])
+	var h0 := hg[j * (n + 1) + i]
+	var hx := hg[j * (n + 1) + mini(i + 1, n)] - hg[j * (n + 1) + maxi(i - 1, 0)]
+	var hy := hg[mini(j + 1, n) * (n + 1) + i] - hg[maxi(j - 1, 0) * (n + 1) + i]
+	var steep := Vector2(hx, hy).length() / (2.0 * tile)
+	var out := clampf((steep - 0.7) * 0.4, 0.0, 0.3)
+	match String(grid["info"]["cls"]):
+		"dunes":
+			var dir: Vector2 = grid.get("dir", Vector2.RIGHT)
+			var along := Vector2(hx, hy).dot(dir) / (2.0 * tile)
+			if along < -0.4:
+				out += 0.22                    # the slip face
+			elif along > 0.0 and along < 0.25:
+				out -= 0.0
+		"glacier":
+			var avg := (hg[j * (n + 1) + mini(i + 1, n)] + hg[j * (n + 1) + maxi(i - 1, 0)] + hg[mini(j + 1, n) * (n + 1) + i] + hg[maxi(j - 1, 0) * (n + 1) + i]) * 0.25
+			if h0 < avg - 1.5:
+				out += 0.35                    # a crevasse
+	return clampf(out, 0.0, 0.5)
 
 # --- physics ---------------------------------------------------------------------
 
@@ -927,6 +1037,7 @@ func _process(delta: float) -> void:
 		position = Vector2.ZERO
 		return
 	delta = minf(delta, 0.05)
+	overview_t = maxf(0.0, overview_t - delta)
 	t += delta
 	var s = GameState.ship
 	if "--launchdemo" in OS.get_cmdline_user_args():
@@ -1151,6 +1262,11 @@ func _demo() -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if not event is InputEventKey or dialog.visible:
+		return
+	if event.pressed and not event.echo and event.keycode == KEY_Z:
+		overview_on = not overview_on
+		overview_t = 0.0
+		queue_redraw()
 		return
 	if event.pressed and not event.echo and event.keycode == KEY_G and launching == null:
 		open_field_guide()
@@ -1459,9 +1575,13 @@ func _draw() -> void:
 	if _rho() < 0.05:
 		for st in stars:
 			draw_circle(st, 0.8, Color(1, 1, 1, 0.5))
+	if overview_t > 0.0 or overview_on:
+		_draw_overview()
+		return
 	var off := SCR_C - _iso_raw(cam.x, cam.y, cam_z)
 	draw_mesh(mesh, atlas, Transform2D(0.0, off))
 	_draw_tufts()
+	_draw_caldera(PG, 1.0)
 	var font := get_theme_default_font()
 	var liq: Dictionary = grid["liquid"]
 	if not liquid_spots.is_empty():               # liquid shimmer
@@ -1505,6 +1625,9 @@ func _draw() -> void:
 	# things that stand up, back to front
 	var objs := []
 	for bo in grid["boulders"]:
+		# only what is near the camera: a forest of hundreds of trees stays cheap to sort and draw
+		if Vector2(bo["p"]).distance_squared_to(cam) > 150.0 * 150.0:
+			continue
 		objs.append([Vector2(bo["p"]).x + Vector2(bo["p"]).y, 0, bo])
 	for d in deposits:
 		if d["revealed"]:
@@ -1658,6 +1781,17 @@ func _draw_tufts() -> void:
 					draw_line(q + Vector2(dx, 0), q + Vector2(dx * 1.6, -sc * 1.4), leaf.lightened(0.08 * k), 1.0)
 			"moss":
 				draw_circle(q, sc * 0.6, leaf.darkened(0.1))
+			"ripple":
+				# wind ripples: short wavy crests across the wind
+				var d2: Vector2 = Vector2(grid.get("dir", Vector2.RIGHT)).orthogonal()
+				var a := PG(p - d2 * 2.0 * float(tu["s"]))
+				var c2 := PG(p + d2 * 2.0 * float(tu["s"]))
+				draw_line(a, (a + c2) * 0.5 + Vector2(0, -1.0), Color(0.45, 0.3, 0.18, 0.35), 1.0)
+				draw_line((a + c2) * 0.5 + Vector2(0, -1.0), c2, Color(0.45, 0.3, 0.18, 0.35), 1.0)
+			"sastrugi":
+				# wind-carved ridges in the snow, lined up with the wind
+				var d3: Vector2 = grid.get("dir", Vector2.RIGHT)
+				draw_line(PG(p - d3 * 3.0 * float(tu["s"])), PG(p + d3 * 3.0 * float(tu["s"])), Color(0.55, 0.65, 0.8, 0.45), 1.0)
 			"reed":
 				for k in 3:
 					draw_line(q + Vector2((k - 1) * sc * 0.4, 0), q + Vector2((k - 1) * sc * 0.5, -sc * 2.2), leaf.darkened(0.15), 1.0)

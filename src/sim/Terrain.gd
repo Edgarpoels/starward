@@ -333,9 +333,7 @@ static func local_grid(b: Dictionary, site: Vector2, n: int = 64, tile: float = 
 		sea = minf(arr[int(arr.size() * (0.38 if cls == "shore" else 0.46))], pad - (3.0 if cls == "shore" else 1.2))
 	elif not l.is_empty() and cls == "lake":
 		sea = pad - 2.5
-	elif cls == "volcano" and not l.is_empty():
-		var top := _h(hgt, n, feature.x, feature.y)
-		sea = top + 6.0                       # molten rock pooled in the caldera
+
 	elif not l.is_empty() and river:
 		sea = pad - 7.0
 	elif w == "volcanic" and river:
@@ -362,7 +360,8 @@ static func local_grid(b: Dictionary, site: Vector2, n: int = 64, tile: float = 
 		grove.frequency = 0.08
 		for k in int(bio["n"]) * 2:
 			var p := Vector2(rng.randf_range(1, n - 1), rng.randf_range(1, n - 1))
-			if grove.get_noise_2d(p.x, p.y) < (-0.05 if solid else -0.3):
+			# closed canopy inside the groves, open clearings between them
+			if grove.get_noise_2d(p.x, p.y) < (0.0 if solid else -0.3):
 				continue
 			if p.distance_to(c) < 7.5 or _h(hgt, n, p.x, p.y) < sea + 0.3:
 				continue
@@ -370,8 +369,14 @@ static func local_grid(b: Dictionary, site: Vector2, n: int = 64, tile: float = 
 				boulders.append({"p": p * tile, "r": rng.randf_range(2.0, 3.2) * (1.3 if kind == "jungle" else (0.7 if kind == "cactus" else 1.0)), "hp": 4.0, "seed": rng.randi(), "plant": kind})
 			else:
 				tufts.append({"p": p * tile, "kind": kind, "s": rng.randf_range(0.7, 1.3)})
+	if cls in ["dunes", "glacier"]:
+		for k in 260:
+			var p := Vector2(rng.randf_range(1, n - 1), rng.randf_range(1, n - 1))
+			if p.distance_to(c) > 6.5:
+				tufts.append({"p": p * tile, "kind": "ripple" if cls == "dunes" else "sastrugi", "s": rng.randf_range(0.7, 1.4)})
 	return {"n": n, "tile": tile, "h": hgt, "sea": sea, "liquid": l, "info": info, "boulders": boulders,
-		"size": n * tile, "pad": pad, "dir": dir, "biome": bio, "tufts": tufts}
+		"size": n * tile, "pad": pad, "dir": dir, "biome": bio, "tufts": tufts,
+		"caldera": feature * tile if cls == "volcano" else Vector2(-1, -1), "lava_pool": cls == "volcano" and not l.is_empty()}
 
 # --- colour and science of the ground --------------------------------------------
 
@@ -445,16 +450,16 @@ static func slope_vec(g: Dictionary, p: Vector2) -> Vector2:
 
 const BIOMES := {
 	"ice": {"name": "Ice sheet", "col": "#e8f0f8", "plant": "", "n": 0, "wash": "#e8f0ff", "wa": 0.0},
-	"tundra": {"name": "Tundra", "col": "#9aa58a", "plant": "moss", "n": 300, "wash": "#a4ad8a", "wa": 0.3},
-	"taiga": {"name": "Boreal forest (taiga)", "col": "#2f5a3e", "plant": "conifer", "n": 300, "wash": "#4c6b46", "wa": 0.4},
-	"cold_desert": {"name": "Cold desert", "col": "#b8a888", "plant": "shrub", "n": 90, "wash": "#c0ae88", "wa": 0.25},
-	"grassland": {"name": "Temperate grassland", "col": "#9cb35a", "plant": "grass", "n": 520, "wash": "#93ad55", "wa": 0.4},
-	"shrubland": {"name": "Shrubland", "col": "#8f9a58", "plant": "shrub", "n": 220, "wash": "#9a9a62", "wa": 0.35},
-	"forest": {"name": "Temperate forest", "col": "#3f7a3a", "plant": "broadleaf", "n": 380, "wash": "#557f45", "wa": 0.45},
-	"temperate_rain": {"name": "Temperate rainforest", "col": "#2d6a4a", "plant": "conifer", "n": 360, "wash": "#3f6f4c", "wa": 0.5},
-	"hot_desert": {"name": "Hot desert", "col": "#dcc08a", "plant": "cactus", "n": 45, "wash": "#e0c48c", "wa": 0.35},
-	"savanna": {"name": "Savanna", "col": "#b9b45a", "plant": "acacia", "n": 70, "wash": "#b8ad60", "wa": 0.4},
-	"rainforest": {"name": "Tropical rainforest", "col": "#1f6b32", "plant": "jungle", "n": 420, "wash": "#2f6a38", "wa": 0.55},
+	"tundra": {"name": "Tundra", "col": "#9aa58a", "plant": "moss", "n": 300, "wash": "#a4ad8a", "wa": 0.4},
+	"taiga": {"name": "Boreal forest (taiga)", "col": "#2f5a3e", "plant": "conifer", "n": 560, "wash": "#4c6b46", "wa": 0.4},
+	"cold_desert": {"name": "Cold desert", "col": "#b8a888", "plant": "shrub", "n": 90, "wash": "#c0ae88", "wa": 0.55},
+	"grassland": {"name": "Temperate grassland", "col": "#9cb35a", "plant": "grass", "n": 520, "wash": "#93ad55", "wa": 0.45},
+	"shrubland": {"name": "Shrubland", "col": "#8f9a58", "plant": "shrub", "n": 220, "wash": "#9a9a62", "wa": 0.45},
+	"forest": {"name": "Temperate forest", "col": "#3f7a3a", "plant": "broadleaf", "n": 700, "wash": "#557f45", "wa": 0.45},
+	"temperate_rain": {"name": "Temperate rainforest", "col": "#2d6a4a", "plant": "conifer", "n": 760, "wash": "#3f6f4c", "wa": 0.5},
+	"hot_desert": {"name": "Hot desert", "col": "#dcc08a", "plant": "cactus", "n": 45, "wash": "#e0c48c", "wa": 0.65},
+	"savanna": {"name": "Savanna", "col": "#b9b45a", "plant": "acacia", "n": 70, "wash": "#b8ad60", "wa": 0.5},
+	"rainforest": {"name": "Tropical rainforest", "col": "#1f6b32", "plant": "jungle", "n": 800, "wash": "#2f6a38", "wa": 0.55},
 	"wetland": {"name": "Wetland", "col": "#4f7f6a", "plant": "reed", "n": 320, "wash": "#55705a", "wa": 0.45},
 }
 

@@ -410,15 +410,51 @@ func _flow_km(i0: int, i1: int) -> float:
 		km += Vector2(dx * cos(lat), absi(c.y - a.y)).length() * px_km
 	return km
 
+func _draw_flow_inset(pts: Array, col: Color) -> void:
+	# a ×4 magnifier round the river: on the map each pixel is tens of kilometres
+	var lo := Vector2(1e9, 1e9)
+	var hi := Vector2(-1e9, -1e9)
+	for p in pts:
+		lo = lo.min(Vector2(p))
+		hi = hi.max(Vector2(p))
+	if hi.x - lo.x > MAP_W / 2:
+		return                                # the river wraps round the map's edge: skip the inset
+	var mid := (lo + hi) * 0.5
+	var half := maxf(maxf(hi.x - lo.x, hi.y - lo.y) * 0.5 + 4.0, 10.0)
+	var src := Rect2(mid - Vector2(half, half), Vector2(half, half) * 2.0)
+	var dst := Rect2(MAP_RECT.end.x - 104.0, MAP_RECT.position.y + 16.0, 96.0, 96.0)
+	draw_rect(dst.grow(2.0), Color(0, 0, 0, 0.8))
+	draw_texture_rect_region(map_tex, dst, src)
+	if con_tex and show_contours:
+		draw_texture_rect_region(con_tex, dst, src)
+	var k := dst.size.x / src.size.x
+	for i in range(1, pts.size()):
+		var a := dst.position + (Vector2(pts[i - 1]) + Vector2(0.5, 0.5) - src.position) * k
+		var c := dst.position + (Vector2(pts[i]) + Vector2(0.5, 0.5) - src.position) * k
+		draw_line(a, c, Color(0, 0, 0, 0.6), 4.0, true)
+		draw_line(a, c, col, 2.0, true)
+		if i % 3 == 0:
+			var d := (c - a).normalized()
+			draw_colored_polygon(PackedVector2Array([c + d * 5.0, c - d * 2.0 + d.orthogonal() * 3.5, c - d * 2.0 - d.orthogonal() * 3.5]), col)
+	var pl := int(flow["placer"])
+	if pl >= 0 and not _hide_placer():
+		draw_arc(dst.position + (Vector2(pts[pl]) + Vector2(0.5, 0.5) - src.position) * k, 5.0, 0, TAU, 16, UI.GOLD, 1.5, true)
+	draw_rect(dst, Color(col, 0.8), false, 1.0)
+	draw_string(get_theme_default_font(), dst.position + Vector2(3, 9), "river ×%d" % int(round(k)), HORIZONTAL_ALIGNMENT_LEFT, -1, 6, col)
+
 func _draw_flow(font: Font) -> void:
 	var pts: Array = flow["pts"]
-	var col := Color(0.45, 0.75, 1.0, 0.95)
+	var col := Color(0.2, 1.0, 1.0)
 	for i in range(1, pts.size()):
 		var a := _flow_screen(pts[i - 1])
 		var c := _flow_screen(pts[i])
 		if a.distance_to(c) < 20.0:       # skip the jump where the river wraps round the map's edge
-			draw_line(a, c, Color(col, 0.35), 4.0, true)
+			draw_line(a, c, Color(0, 0, 0, 0.6), 4.0, true)
 			draw_line(a, c, col, 2.0, true)
+			if i % 6 == 0:                 # arrowheads show which way the water runs
+				var d := (c - a).normalized()
+				draw_colored_polygon(PackedVector2Array([c + d * 4.0, c - d * 2.0 + d.orthogonal() * 3.0, c - d * 2.0 - d.orthogonal() * 3.0]), col)
+	_draw_flow_inset(pts, col)
 	var end_p := _flow_screen(pts[pts.size() - 1])
 	var drop := Terrain.alt_m(heights[pts[0].y * MAP_W + pts[0].x]) - Terrain.alt_m(heights[pts[pts.size() - 1].y * MAP_W + pts[pts.size() - 1].x])
 	var wet := not Terrain.liquid(b).is_empty() and String(Terrain.liquid(b)["kind"]) != "lava"
