@@ -81,6 +81,11 @@ func _ready() -> void:
 	_build_ui()
 	var args := OS.get_cmdline_user_args()
 	for a in args:
+		if a.begins_with("--hangarview="):             # --hangarview=yaw,pitch,dist: a fixed camera for stills
+			var f := a.substr(13).split(",")
+			yaw = float(f[0])
+			pitch = float(f[1]) if f.size() > 1 else pitch
+			dist = float(f[2]) if f.size() > 2 else dist
 		if a.begins_with("--hangarpreview="):
 			var id := a.substr(16)
 			if GameState.ship.module_table.has(id):
