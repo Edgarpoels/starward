@@ -24,7 +24,7 @@ const K := 3.4                 # screen pixels per metre
 const SCR_C := Vector2(320, 150)
 const CD_A := 3.5              # drag coefficient × frontal area (m²)
 const CRR := 0.06              # rolling resistance on dust and rock
-const DRILL_KW := 1500.0       # drill motor power: 1.5 MW
+const DRILL_KW := 2000.0       # drill motor power: 2 MW
 # energy to break and lift one tonne (MJ/t): ices are soft, rock ores hard, liquids just pumped
 const DIG_MJ_T := {"water_ice": 0.5, "ammonia_ice": 0.45, "nitrogen_ice": 0.4, "hydrocarbons": 0.5, "sulfur": 0.6,
 	"sulfate_salts": 0.5, "diamond": 1.6, "platinum": 1.2, "nickel_iron": 1.2}
@@ -165,10 +165,11 @@ func _ready() -> void:
 		for v in grid["h"]:
 			if v < float(grid["sea"]): wet += 1
 		print("rover grid: ", info_name(), " sea ", grid["sea"], " pad ", grid["pad"], " wet ", wet, " of ", (grid["h"] as PackedFloat32Array).size(), " liquid ", grid["liquid"].get("kind", "none"))
-		ev.quake_cd = minf(ev.quake_cd, 6.0)
-		ev.target = 0.9
-		for v in ev.vents:
-			v["cd"] = 1.0
+		if "--tricks" in OS.get_cmdline_user_args():   # the old showcase: a quake, a storm, vents
+			ev.quake_cd = minf(ev.quake_cd, 6.0)
+			ev.target = 0.9
+			for v in ev.vents:
+				v["cd"] = 1.0
 	if b.has("ruin"):
 		find_kind = "ruin"
 	elif b.get("life", false):
@@ -616,11 +617,18 @@ func _autopilot() -> Vector3:
 			var side := signf(Vector2.from_angle(want).cross(od))
 			want -= side * 0.9 * clampf((float(ob[1]) + 10.0 - od.length()) / 10.0, 0.0, 1.0)
 	var diff := wrapf(want - heading, -PI, PI)
-	var thr := 1.0 if absf(diff) < 1.0 else 0.35
-	if to.length() < 20.0:
-		thr = clampf(to.length() / 20.0, 0.25, 1.0)
-		if fv > 5.0:
-			thr = -1.0
+	var thr := 1.0 if absf(diff) < 1.0 else 0.6
+	# brake only when the stopping distance v² ÷ 2a (a = μ g, the most the tyres can give) reaches the goal
+	var a_brake := maxf(_surface_mu() * _g() * 0.6, 0.3)   # margin: on bumps in low g the wheels leave the ground
+	var stop_d := fv * fv / (2.0 * a_brake) + 3.0
+	if to.length() < stop_d:
+		thr = -1.0 if fv > 1.5 else 0.3
+	elif to.length() < stop_d + 6.0:
+		thr = minf(thr, 0.5)
+	if to.length() < 12.0 and absf(diff) > 1.0:
+		thr = -0.5 if fv > 1.0 else 0.2        # facing away and close: slow down and turn, do not circle
+	if fv > 2.0 + 2.5 * _g():
+		thr = minf(thr, 0.0)                   # low gravity: the TV leaves the ground on bumps, so cruise slower
 	if auto_back > 0.0:
 		return Vector3(-1.0, -signf(diff), 0.0)
 	var jet := 1.0 if auto_stuck > 1.5 else 0.0
@@ -677,7 +685,7 @@ func _physics(delta: float) -> void:
 		var lat := _surface_mu() * g * cos_t * delta * (0.3 if floating else 1.0)
 		vel -= side * clampf(vs, -lat, lat)
 		# skid steering: turns on the spot slowly, faster when rolling
-		var rate := 1.7 * clampf(0.35 + absf(fv) / 5.0, 0.35, 1.0) * (1.0 if fv >= -0.3 else -1.0)
+		var rate := 2.4 * clampf(0.6 + absf(fv) / 6.0, 0.6, 1.0) * (1.0 if fv >= -0.3 else -1.0)
 		heading += c.y * rate * delta
 	else:
 		heading += c.y * 0.6 * delta           # a little twist from the jets in the air
@@ -1276,21 +1284,45 @@ func _hud() -> void:
 		m / 1000.0, load_t, m * g / 1000.0, _surface_mu() * m * g / 1000.0, int(s.rover_motor_kn()), int(s.rover_jet_kn()), lift, int(jet_fuel * 100.0), g, hud_hop]
 
 func _demo() -> void:
-	# --roverdemo: scan, drive to ore, drill, lob a seismic shell, hop with the jets
+	# --roverdemo: scan, drive briskly to ore, drill, drive back to the lander (about 12 s).
+	# Add --tricks for the old showcase: a seismic shell and a hop with the jets.
 	if t < 0.2 and pulse_r < 0.0:
 		pulse_r = 0.0
 		pulse_cd = 1.2
-	if t > 1.0 and t < 16.0 and auto_goal.x < 0.0 and mining < 0 and not said.has("demo_mined"):
+		overview_t = minf(overview_t, 1.0)
+	if t > 0.9 and auto_goal.x < 0.0 and mining < 0 and not said.has("demo_mined"):
 		var best := -1
 		for i in deposits.size():
-			if deposits[i]["revealed"] and (best < 0 or rp.distance_to(deposits[i]["pos"]) < rp.distance_to(deposits[best]["pos"])):
+			var dd := rp.distance_to(deposits[i]["pos"])
+			# ore about 25 m away: far enough to see the TV get up to speed, near enough for a quick loop
+			if dd > 12.0 and (best < 0 or absf(dd - 25.0) < absf(rp.distance_to(deposits[best]["pos"]) - 25.0)):
 				best = i
+		if best < 0:
+			for i in deposits.size():
+				if deposits[i]["revealed"] and (best < 0 or rp.distance_to(deposits[i]["pos"]) < rp.distance_to(deposits[best]["pos"])):
+					best = i
+		if best >= 0:
+			deposits[best]["revealed"] = true
 		auto_goal = deposits[best]["pos"] if best >= 0 else rp + Vector2(-60, -40)
-	if auto_goal.x >= 0.0 and rp.distance_to(auto_goal) < 5.0 and mining < 0 and not said.has("demo_mined"):
+	if auto_goal.x >= 0.0 and rp.distance_to(auto_goal) < 6.5 and mining < 0 and not said.has("demo_mined"):
 		auto_goal = Vector2(-1, -1)
 		vel = Vector2.ZERO
 		said["demo_mined"] = t
 		_interact()
+	if "--aptrace" in OS.get_cmdline_user_args() and int(t * 30.0) % 30 == 0:
+		print("RV t=%.1f v=%.1f goal=%.0f m mining=%d grounded=%s thr=%s dialog=%s back=%.1f stuck=%.1f" % [t, vel.length(), rp.distance_to(auto_goal) if auto_goal.x >= 0.0 else -1.0, mining, str(grounded), str(_controls()), str(dialog.visible), auto_back, auto_stuck])
+	if not "--tricks" in OS.get_cmdline_user_args():
+		# drill done: drive back to the lander and stop
+		if said.has("demo_mined") and mining < 0 and arm < 0.3 and not said.has("demo_home"):
+			said["demo_home"] = t
+			auto_goal = lander_pos + Vector2(12, 12)
+		if said.has("demo_home") and rp.distance_to(lander_pos + Vector2(12, 12)) < 6.0 and not said.has("demo_back"):
+			said["demo_back"] = t
+			auto_goal = Vector2(-1, -1)
+			print("ROVERDEMO back at the lander at t = %.1f s" % t)
+		if (said.has("demo_back") and t > float(said["demo_back"]) + 1.0) or t > 20.0:
+			get_tree().quit()
+		return
 	if (said.has("demo_mined") or t > 16.0) and mining < 0 and arm < 0.05 and t > 3.0 and not said.has("demo_shot"):
 		said["demo_shot"] = t
 		auto_goal = Vector2(-1, -1)
@@ -1393,7 +1425,12 @@ func _mine_demo() -> void:
 func _interact() -> void:
 	if mining >= 0:
 		return
-	if rp.distance_to(lander_pos) < 14.0:
+	# ore right under the drill comes first, even beside the lander
+	var ore_near := false
+	for d in deposits:
+		if d["revealed"] and rp.distance_to(d["pos"]) < 7.0 and rp.distance_to(d["pos"]) < rp.distance_to(lander_pos):
+			ore_near = true
+	if rp.distance_to(lander_pos) < 14.0 and not ore_near:
 		if load_t > 0.0:
 			_msg("Unloaded %.1f t of ore from the TV's bin into the lander's hold." % load_t)
 			load_t = 0.0

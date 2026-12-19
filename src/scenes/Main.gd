@@ -113,7 +113,7 @@ func _ready() -> void:
 		for arg in OS.get_cmdline_user_args():
 			if arg.begins_with("--body="):
 				GameState.ship.location = arg.substr(7)
-		GameState.ctx = {"site": Vector2(0.42, 0.08)}
+		GameState.ctx = {"site": Vector2(0.42, 0.4)}    # mid-latitudes: the poles are ice caps now
 		for arg in OS.get_cmdline_user_args():
 			if arg.begins_with("--findsite="):     # first map point of that ground type (shore, valley, mountains...)
 				var want := arg.substr(11)
