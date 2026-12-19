@@ -919,6 +919,12 @@ func _leave() -> void:
 		GameState.ctx = {}
 		GameState.goto("Title")
 		return
+	if outcome == "lost" and prisoner:
+		s.location = "earth"
+		s.star = "sol"
+		GameState.say("The Federation has given you a skiff: small tank, small hold, no guns. Land, mine and trade close to home. Ransom for your %s: %s (at the Ship Yard)." % [String(s.HULLS[String(s.impound.get("hull_id", "scout"))]["name"]), TelemetryExplain.mu(float(s.impound.get("ransom", 0.0)))])
+		GameState.goto("StarportDeck")
+		return
 	if outcome == "lost":
 		s.rescue_tow()
 		s.hull = 20.0
@@ -1232,6 +1238,7 @@ func _process(delta: float) -> void:
 # --- boarding, the Black Flag / X4 way -------------------------------------------------
 
 var last_stand := false         # our ship went dead in space and they are boarding us
+var prisoner := false            # taken prisoner: the captors keep the ship (ShipState.take_prisoner)
 var my_dead_t := 0.0            # our reactor is down this long
 
 ## A ship whose hull runs out goes DEAD IN SPACE instead of exploding (unless the blow
@@ -1474,8 +1481,9 @@ func _taken_prisoner() -> void:
 	var s = GameState.ship
 	var fine := roundf(s.credits * 0.25)
 	s.credits -= fine
-	s.cargo.clear()
-	_say("They strip your hold and take %s from the ship's account, then cast you adrift." % TelemetryExplain.mu(fine))
+	s.take_prisoner()
+	prisoner = true
+	_say("They strip your hold, take %s from the ship's account and keep your ship. A Federation patrol picks your crew up." % TelemetryExplain.mu(fine))
 
 ## Black Flag idea: a captured ship gives you a choice of prize.
 func _prize_menu() -> void:

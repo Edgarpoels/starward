@@ -104,6 +104,10 @@ func _process(delta: float) -> void:
 		if "--rich" in OS.get_cmdline_user_args():     # show the cruiser offer and affordable upgrades
 			GameState.ship.credits = 90000.0
 			GameState.story.add_clue("toll_way")
+		if "--skiff" in OS.get_cmdline_user_args():     # after being taken prisoner: the skiff, ransom and a new scout
+			GameState.ship.install("laser_2")
+			GameState.ship.take_prisoner()
+			GameState.ship.credits = 4000.0
 		_open("yard")
 	if not hangar_demo_done:
 		for a in OS.get_cmdline_user_args():
@@ -632,6 +636,34 @@ func _yard() -> void:
 		pv.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE))
 	panel_box.add_child(pv)
 	panel_box.add_child(UI.row([UI.label("Mass, thrust and fuel"), UI.help(func(): TelemetryExplain.show_card("rocketry", {"mass_t": s.total_mass_t(), "fuel_t": s.fuel_t, "thrust_kn": s.CRUISE_THRUST_KN, "ve": s.CRUISE_VE}))]))
+	# taken prisoner: you fly the Federation skiff until you buy your ship back or buy a new one
+	if s.hull_id == "skiff":
+		var sk: Dictionary = s.HULLS["skiff"]
+		_text("You are flying the %s: hull %d MJ, fuel %d t, hold %d t, no missiles. It cannot go far: land and work near home." % [sk["name"], int(sk["hull_mj"]), int(s.fuel_cap_t()), int(s.cargo_cap_t())], UI.DANGER)
+		if not s.impound.is_empty():
+			var ransom := float(s.impound["ransom"])
+			var old_name := String(s.HULLS.get(String(s.impound["hull_id"]), s.HULLS["scout"])["name"])
+			var bb := UI.button("Pay the ransom: %s" % TelemetryExplain.mu(ransom), func():
+				if s.buy_back():
+					GameState.say("Your %s is back, with every fitting." % old_name)
+				else:
+					GameState.say("Not enough MU.")
+				GameState.notify()
+				_refresh())
+			bb.disabled = ransom > s.credits
+			var bl := UI.label("Get your %s back with its %d fittings. Ransom = ⅓ of the hull's price + ½ of what the fittings cost." % [old_name, (s.impound["modules"] as Array).size()], UI.CREAM, 10)
+			bl.custom_minimum_size = Vector2(250, 0)
+			bl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			panel_box.add_child(UI.row([bl, bb]))
+		var nb := UI.button("Buy a bare survey scout: %s" % TelemetryExplain.mu(s.NEW_SCOUT_PRICE), func():
+			if s.buy_hull("scout"):
+				GameState.say("A new survey scout. No fittings yet: the Yard can fit them.")
+			else:
+				GameState.say("Not enough MU.")
+			GameState.notify()
+			_refresh())
+		nb.disabled = s.NEW_SCOUT_PRICE > s.credits
+		panel_box.add_child(nb)
 	# the endgame ship: offered once the road to the Core is known
 	var vg: Dictionary = s.HULLS["vanguard"]
 	if s.hull_id == "vanguard":

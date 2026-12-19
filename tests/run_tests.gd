@@ -359,6 +359,37 @@ func _story() -> void:
 	check("threat rises with days and clues", FF.level(fst) == 3)
 	fst.difficulty = "stretch"
 	check("Stretch is one threat level harder", FF.level(fst) == 4)
+	# taken prisoner: the Federation skiff (owner, 19 Dec)
+	var pz := ShipScript.new()
+	pz.credits = 1e7
+	pz.install("laser_3"); pz.install("thruster_3")
+	pz.cargo = [{"id": "platinum", "tonnes": 5.0, "purity": 0.9}]
+	var pz_mods: Array = pz.modules.duplicate()
+	var cap0: float = pz.fuel_cap_t()
+	pz.credits = 0.0
+	pz.take_prisoner()
+	check("prisoner: you fly the skiff, fittings and cargo gone", pz.hull_id == "skiff" and pz.modules.is_empty() and pz.cargo.is_empty())
+	check("the skiff has a smaller tank and hold", pz.fuel_cap_t() < cap0 * 0.5 and pz.cargo_cap_t() < 10.0 and pz.fuel_t <= pz.fuel_cap_t())
+	check("the skiff is lighter, so it is nimble (a = F ÷ m)", pz.total_mass_t() < 40.0)
+	var ransom: float = pz.impound["ransom"]
+	check("ransom = ⅓ hull price + ½ fittings, at least 2,500 MU", ransom >= 2500.0)
+	check("no ransom money, no ship back", not pz.buy_back() and pz.hull_id == "skiff")
+	check("a scout is not free from a skiff", not pz.buy_hull("scout"))
+	pz.credits = ransom
+	check("pay the ransom: the old ship and all its fittings come back", pz.buy_back() and pz.hull_id == "scout" and pz.modules == pz_mods and pz.impound.is_empty() and pz.credits == 0.0)
+	var pz2 := ShipScript.new()
+	pz2.take_prisoner()
+	pz2.credits = pz2.NEW_SCOUT_PRICE
+	check("or buy a bare scout instead", pz2.buy_hull("scout") and pz2.hull_id == "scout" and pz2.credits == 0.0)
+	var pz3 := ShipScript.new()
+	pz3.take_prisoner()
+	var d3: Dictionary = pz3.to_dict()
+	var pz4 := ShipScript.new()
+	pz4.from_dict(d3)
+	check("the skiff and the impounded ship are saved", pz4.hull_id == "skiff" and not pz4.impound.is_empty())
+	var old_save := ShipScript.new()
+	old_save.from_dict({"credits": 10.0})
+	check("old saves load with nothing impounded", old_save.impound.is_empty())
 	# two weapon hardpoints (owner, 18 Dec)
 	var w1 := ShipScript.new()
 	w1.credits = 1e7
