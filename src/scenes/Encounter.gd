@@ -521,6 +521,7 @@ func _fire_one_laser(slot: int) -> void:
 		return
 	var mj := PE.laser_hit_mj(mw, r, PULSE_S, _my_full_m())
 	var side := Vector2.from_angle(float(me["head"]) + PI * 0.5) * (6.0 if slot == 1 else 0.0)   # the second mount sits a little aft
+	_fx_muzzle(me["p"] + side, float(me["head"]), Color(0.6, 1.0, 0.7))
 	beams.append({"a": me["p"] + side, "b": me["p"] + rel, "life": PULSE_S, "mine": true})
 	if mj <= 0.0:
 		_say("Laser: out of range (%d m). Get closer." % int(r))
@@ -565,6 +566,7 @@ func _hit_them(mj: float, text: String) -> void:
 		them["shield"] = float(them["shield"]) - soak
 	them["hull"] = float(them["hull"]) - (mj - soak)
 	_say("%s%s" % [text, (" (shields took %.1f)" % soak) if soak > 0.0 else ""])
+	_fx_impact(them, me["p"], soak, mj - soak, them_h / PX_PER_M * 0.5)
 	if float(them["hull"]) <= 0.0 and outcome == "":
 		_hull_zero()
 	elif c["special"] == "blink" and spec_cd <= 0.0:
@@ -583,6 +585,8 @@ func _hit_me(mj: float, text: String) -> void:
 		me["shield"] = float(me["shield"]) - soak
 	s.damage_mj(mj - soak)
 	_system_hit(mj - soak)
+	_fx_impact(me, them["p"], soak, mj - soak, 30.0 / PX_PER_M * 0.5)
+	shake = maxf(shake, clampf((mj - soak) / 12.0, 0.15, 1.0))
 	_say("%s%s" % [text, (" — shields took %.1f MJ" % soak) if soak > 0.0 else " — no shields!"])
 	GameState.notify()
 	if s.hull <= 0.0 and outcome == "":
@@ -590,6 +594,130 @@ func _hit_me(mj: float, text: String) -> void:
 			s.hull = 1.0                       # they mean to take her, not wreck her
 		elif not _my_hull_zero():
 			_lose()
+
+# --- Space-fight action (owner, 19 Dec: "nothing happened") ----------------------------------
+# Enemies fly tactics (orbit, strafing runs, flanking) and lead their shots, so you have to dodge.
+# Every shot, hit and kill is seen: muzzle flashes, tracers, shield flares, hull sparks, debris,
+# missile smoke, camera shake, and a slow-motion moment with a banner for a kill or a disable.
+var fx: Array = []               # {kind, p (world), v, life, max, col, size, a}
+var shake := 0.0                 # camera shake, 0..1, decays
+var tactic := "orbit"
+var tactic_t := 0.0
+var tactic_side := 1.0
+var kill_t := 0.0                # the kill or disable moment (real seconds left)
+var kill_text := ""
+var kill_slow_until := 0          # ms (real time) when the slow motion ends
+
+## What the enemy wants to do now: orbit at its range, a strafing run across your bow, or a flank.
+func _tactic_want(to: Vector2, r: float, top: float, far: float, delta: float) -> Vector2:
+	tactic_t -= delta
+	var rng_m := float(c["range_m"])
+	if tactic_t <= 0.0 and far < 0.5:
+		var pick := ["orbit", "strafe", "flank"]
+		pick.erase(tactic)
+		tactic = pick[rng.randi() % pick.size()]
+		tactic_t = rng.randf_range(4.0, 7.0)
+		tactic_side = -1.0 if rng.randf() < 0.5 else 1.0
+		if tactic == "strafe":
+			_say("They break into a strafing run!")
+		elif tactic == "flank":
+			_say("They are swinging round behind you!")
+	match tactic:
+		"strafe":
+			# a fast pass that crosses your bow: aim at a point beside you and keep going
+			var aimp: Vector2 = to + to.normalized().orthogonal() * tactic_side * 140.0
+			return aimp.normalized() * top + Vector2(me["v"]) * 0.3
+		"flank":
+			# get behind your nose, at its favourite range
+			var behind: Vector2 = _rel(them["p"], me["p"] - Vector2.from_angle(float(me["head"])) * rng_m * 0.8)
+			return behind.normalized() * clampf(behind.length() * 0.6, 20.0, top) + Vector2(me["v"]) * 0.6
+	# orbit: hold range and circle, quicker than before
+	var side := to.normalized().orthogonal() * 45.0 * tactic_side
+	return to.normalized() * clampf((r - rng_m) * 0.4, -12.0, 50.0 + 170.0 * far) + side + Vector2(me["v"]) * 0.5
+
+func _fx_muzzle(p: Vector2, ang: float, col: Color) -> void:
+	fx.append({"kind": "muzzle", "p": p, "a": ang, "life": 0.09, "max": 0.09, "col": col, "size": 1.0, "v": Vector2.ZERO})
+
+## a hit on ship `who` from the direction of `from`: a shield flare for what the shields took,
+## sparks for hull damage, flying debris for a heavy blow
+func _fx_impact(who: Dictionary, from: Vector2, soak: float, hull_mj: float, rad: float) -> void:
+	var dir: Vector2 = _rel(who["p"], from).normalized()
+	if soak > 0.0:
+		fx.append({"kind": "shield", "p": who["p"], "a": dir.angle(), "life": 0.35, "max": 0.35, "col": Color(0.5, 0.85, 1.0), "size": rad * 1.15, "v": who["v"]})
+	if hull_mj > 0.0:
+		var hitp: Vector2 = who["p"] + dir * rad * 0.7
+		for k in mini(12, 4 + int(hull_mj)):
+			var sv := dir.rotated(rng.randf_range(-1.2, 1.2)) * rng.randf_range(20.0, 90.0)
+			fx.append({"kind": "spark", "p": hitp, "v": Vector2(who["v"]) + sv, "life": rng.randf_range(0.25, 0.6), "max": 0.6, "col": Color(1.0, 0.85, 0.4), "size": 1.0, "a": 0.0})
+		if hull_mj > 6.0:
+			_fx_debris(hitp, Vector2(who["v"]), mini(8, int(hull_mj / 3.0)), 40.0)
+			shake = maxf(shake, 0.3)
+
+func _fx_debris(p: Vector2, v: Vector2, n: int, speed: float) -> void:
+	for k in n:
+		var dv := Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(speed * 0.3, speed)
+		fx.append({"kind": "debris", "p": p, "v": v + dv, "life": rng.randf_range(1.2, 2.4), "max": 2.4, "col": Color(0.6, 0.6, 0.62),
+			"size": rng.randf_range(1.5, 3.5), "a": rng.randf() * TAU, "spin": rng.randf_range(-6.0, 6.0)})
+
+## the moment a ship is destroyed or disabled: a chain of explosions, debris, shake and a beat of slow motion
+func _fx_kill(destroyed: bool) -> void:
+	var p: Vector2 = them["p"]
+	for k in 5:
+		booms.append({"p": p + Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(5.0, 30.0), "life": 0.6 + k * 0.25, "size": 30.0 + k * 12.0})
+	_fx_debris(p, Vector2(them["v"]), 26 if destroyed else 12, 90.0 if destroyed else 45.0)
+	for k in 24:
+		fx.append({"kind": "spark", "p": p, "v": Vector2(them["v"]) + Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(40.0, 160.0), "life": rng.randf_range(0.4, 1.0), "max": 1.0, "col": Color(1.0, 0.7, 0.3), "size": 1.4, "a": 0.0})
+	shake = 1.0
+	kill_t = 2.6
+	kill_text = ("%s DESTROYED" if destroyed else "%s DISABLED — DEAD IN SPACE") % String(c.get("name", "TARGET")).to_upper()
+	if not autopilot and not "--smoke" in OS.get_cmdline_user_args():
+		Engine.time_scale = 0.35
+		kill_slow_until = Time.get_ticks_msec() + 900
+
+func _fx_step(delta: float) -> void:
+	shake = maxf(0.0, shake - delta * 2.2)
+	if kill_slow_until > 0 and Time.get_ticks_msec() >= kill_slow_until:
+		Engine.time_scale = 1.0
+		kill_slow_until = 0
+	kill_t = maxf(0.0, kill_t - delta / maxf(Engine.time_scale, 0.05))
+	for f in fx:
+		f["life"] = float(f["life"]) - delta
+		f["p"] = Vector2(f["p"]) + Vector2(f["v"]) * delta
+		if f["kind"] == "debris":
+			f["a"] = float(f["a"]) + float(f.get("spin", 0.0)) * delta
+	fx = fx.filter(func(x): return float(x["life"]) > 0.0)
+
+func _exit_tree() -> void:
+	Engine.time_scale = 1.0
+
+func _fx_draw(cam: Vector2, font: Font) -> void:
+	for f in fx:
+		var q := _w2s(f["p"], cam)
+		var k := clampf(float(f["life"]) / float(f["max"]), 0.0, 1.0)
+		var col: Color = f["col"]
+		match String(f["kind"]):
+			"muzzle":
+				var d := Vector2.from_angle(float(f["a"]))
+				var sz := 10.0 * k + 4.0
+				draw_texture_rect(glow_tex, Rect2(q + d * 6.0 - Vector2(sz, sz) * 0.5, Vector2(sz, sz)), false, col)
+				draw_line(q, q + d * (10.0 + 8.0 * k), Color(1, 1, 0.9, k), 2.0, true)
+			"shield":
+				var rr := float(f["size"]) * zoom
+				draw_arc(q, maxf(rr, 10.0), float(f["a"]) - 0.9, float(f["a"]) + 0.9, 16, Color(col, 0.9 * k), 3.0 * k + 1.0, true)
+				draw_arc(q, maxf(rr, 10.0) + 3.0, float(f["a"]) - 0.6, float(f["a"]) + 0.6, 12, Color(col, 0.4 * k), 2.0, true)
+			"spark":
+				draw_line(q, q - Vector2(f["v"]).normalized() * 4.0 * k, Color(col, k), 1.5, true)
+			"debris":
+				var dsz := float(f["size"]) * maxf(zoom * 6.0, 1.0)
+				var rot := float(f["a"])
+				var pts := PackedVector2Array([q + Vector2(dsz, 0).rotated(rot), q + Vector2(-dsz * 0.6, dsz * 0.7).rotated(rot), q + Vector2(-dsz * 0.4, -dsz * 0.8).rotated(rot)])
+				draw_colored_polygon(pts, Color(col, minf(1.0, k * 1.5)))
+	if kill_t > 0.0 and kill_text != "":
+		var a := clampf(kill_t / 0.6, 0.0, 1.0) * clampf((2.6 - kill_t) / 0.2, 0.0, 1.0)
+		var br := Rect2(VIEW.get_center() - Vector2(170, 16), Vector2(340, 30))
+		draw_rect(br, Color(UI.INK, 0.8 * a))
+		draw_rect(br, Color(UI.GOLD, a), false, 1.5)
+		draw_string(font, br.position + Vector2(0, 20), kill_text, HORIZONTAL_ALIGNMENT_CENTER, 340, 12, Color(UI.GOLD, a))
 
 ## Ally escort: a race you have made firm friends with (standing 60+) sends a small ship
 ## that fights beside you. It follows you until shooting starts, then harries the enemy.
@@ -671,8 +799,9 @@ func _sys_ok(k: String) -> bool:
 
 func _win(mult: float = 1.0, how: String = "destroyed") -> void:
 	outcome = "won"
-	if how == "destroyed":
+	if how in ["destroyed", "scuttled"]:
 		booms.append({"p": them["p"], "life": 1.6, "size": 70.0})
+		_fx_kill(true)
 	var s = GameState.ship
 	var money := float(c["salvage_mu"]) * mult
 	s.credits += money
@@ -1087,6 +1216,7 @@ func _process(delta: float) -> void:
 	for bo in booms:
 		bo["life"] = float(bo["life"]) - delta
 	booms = booms.filter(func(x): return float(x["life"]) > 0.0)
+	_fx_step(delta)
 	var r: float = _rel(me["p"], them["p"]).length()
 	if outcome == "" and not hostile and r > FLEE_M:
 		outcome = "parted"
@@ -1123,6 +1253,7 @@ func _go_dead() -> void:
 	them["cd"] = DEAD_S
 	them["mcd"] = DEAD_S
 	burn_t = 0.0
+	_fx_kill(false)
 	booms.append({"p": them["p"], "life": 0.9, "size": 40.0})
 	Sound.play("explosion", -6.0)
 	_say("%s is DEAD IN SPACE: reactor down, lights out, crew shaken. Board her (B) for double the loot, or fire again to scuttle her. Her engineer restarts the reactor in %d s." % [c["name"], int(DEAD_S)])
@@ -1487,12 +1618,11 @@ func _their_ai(delta: float) -> void:
 	elif outcome in ["left", "parted", "fled"]:
 		want = -to.normalized() * 60.0
 	elif hostile and bool(c["boarders"]):
-		# boarders match your speed and come alongside to grapple
+		# boarders match your speed and come alongside to grapple, jinking so they are hard to hit
 		want = to.normalized() * clampf((r - 40.0) * 0.5, -15.0, top) + me["v"] * (1.0 - far)
+		want += to.normalized().orthogonal() * sin(t * 1.3) * 28.0 * (1.0 - far)
 	elif hostile:
-		# hold its favourite range and circle you
-		var side := to.normalized().orthogonal() * 18.0
-		want = to.normalized() * clampf((r - float(c["range_m"])) * 0.4, -12.0, 50.0 + 170.0 * far) + side + me["v"] * 0.5
+		want = _tactic_want(to, r, top, far, delta)
 	else:
 		want = to.normalized() * clampf((r - 300.0) * 0.2, -20.0, 20.0 + 150.0 * far) + me["v"]
 	# on the run-in, go round the world, not through it: drop the inward part of the course near the planet
@@ -1537,13 +1667,18 @@ func _their_ai(delta: float) -> void:
 			fired_first = "them"
 		if w["kind"] == "laser":
 			beams.append({"a": them["p"], "b": me["p"], "life": PULSE_S, "mine": false})
+			_fx_muzzle(them["p"], aim, Color(1.0, 0.4, 0.35))
 			var mj := _laser_hit_mj(float(w["mw"]), r)
 			if mj > 0.0:
 				_hit_me(mj, "Their laser at %d m: %.1f MJ" % [int(r), mj])
 		else:
 			var n := int(w.get("n", 1))
+			# lead the target: aim where you will be when the bolt arrives, so you have to dodge
+			var tt := r / maxf(60.0, float(w["speed"]))
+			var lead: Vector2 = to + (Vector2(me["v"]) - Vector2(them["v"])) * tt
+			_fx_muzzle(them["p"], lead.angle(), Color(1.0, 0.6, 0.3))
 			for i in n:
-				var d := Vector2.from_angle(float(them["head"]) + (i - (n - 1) / 2.0) * 0.12)
+				var d := Vector2.from_angle(lead.angle() + (i - (n - 1) / 2.0) * 0.12)
 				bolts.append({"p": them["p"] + d * them_h * 0.5 / PX_PER_M, "v": them["v"] + d * float(w["speed"]), "mj": float(w["mj"]), "mine": false, "life": float(w["range_m"]) / float(w["speed"]) * 1.6})
 	them["mcd"] = float(them["mcd"]) - delta
 	if int(them["missiles"]) > 0 and float(them["mcd"]) <= 0.0 and r > 200.0 and my_dead_t <= 0.0:
@@ -1583,6 +1718,11 @@ func _missiles_step(delta: float) -> void:
 			m["dv"] = float(m["dv"]) - MISSILE_ACC * delta
 		m["v"] += _gravity(m["p"]) * delta
 		m["p"] = _wrap(m["p"] + m["v"] * delta)
+		var tr: Array = m.get("trail", [])                 # a smoke trail: where it has been
+		tr.push_front(m["p"])
+		if tr.size() > 26:
+			tr.pop_back()
+		m["trail"] = tr
 		if m["mine"] and rel.length() < 150.0 and not m.get("checked", false):
 			m["checked"] = true
 			if c["special"] == "point_defence" and rng.randf() < 0.5:
@@ -1674,6 +1814,8 @@ func _draw() -> void:
 	# camera halfway between the ships (across the wrap), zoomed so both fit (Star Control style)
 	var gap := _rel(me["p"], them["p"])
 	var cam: Vector2 = _wrap(me["p"] + gap * 0.5)
+	if shake > 0.01:                                         # a little camera shake on heavy hits and kills
+		cam += Vector2(rng.randf_range(-1.0, 1.0), rng.randf_range(-1.0, 1.0)) * shake * 5.0 / maxf(zoom, 0.05)
 	var want := clampf(minf(VIEW.size.x / (absf(gap.x) + 320.0), VIEW.size.y / (absf(gap.y) + 240.0)), 0.07, 1.0)
 	zoom = lerpf(zoom, want, 0.08)
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
@@ -1720,6 +1862,11 @@ func _draw() -> void:
 		var a := _w2s(bm["a"], cam)
 		draw_line(a, a + _rel(bm["a"], bm["b"]) * zoom, Color(col, clampf(float(bm["life"]) / PULSE_S, 0.0, 1.0)), 2.0, true)
 	for m in missiles:
+		var trl: Array = m.get("trail", [])
+		for k in range(1, trl.size()):                       # smoke: puffs that widen and fade
+			var sa := _w2s(trl[k], cam)
+			var fk := float(k) / trl.size()
+			draw_circle(sa, 1.0 + fk * 4.0, Color(0.75, 0.75, 0.78, 0.35 * (1.0 - fk)))
 		var q := _w2s(m["p"], cam)
 		draw_circle(q, 2.0, UI.CREAM if m["mine"] else UI.DANGER)
 		if float(m["dv"]) > 0.0:
@@ -1746,6 +1893,8 @@ func _draw() -> void:
 	for b in bolts:
 		var bq := _w2s(b["p"], cam)
 		var bc: Color = CloseCombat.RACE_COL.get(c["race"], Color(1, 0.6, 0.3))
+		var tail: Vector2 = -Vector2(b["v"]).normalized() * clampf(Vector2(b["v"]).length() * 0.06, 6.0, 18.0)
+		draw_line(bq, bq + tail, Color(bc, 0.55), 3.0, true)          # a tracer streak behind each bolt
 		draw_texture_rect(glow_tex, Rect2(bq - Vector2(5, 5), Vector2(10, 10)), false, bc)
 		draw_circle(bq, 1.5, Color(1, 1, 0.9))
 	if outcome != "lost":
@@ -1785,6 +1934,7 @@ func _draw() -> void:
 	for bo in booms:
 		var sz := float(bo["size"]) * zoom * 2.0 * (1.2 - float(bo["life"]) * 0.3)
 		draw_texture_rect(glow_tex, Rect2(_w2s(bo["p"], cam) - Vector2(sz, sz) * 0.5, Vector2(sz, sz)), false, Color(1, 1, 1, clampf(float(bo["life"]), 0.0, 1.0)))
+	_fx_draw(cam, font)
 	_banner(font)
 	# an arrow at the edge if they are off screen
 	var tq := _w2s(them["p"], cam)
