@@ -1180,23 +1180,9 @@ func _launch_dialog() -> void:
 		c.queue_free()
 	var need: float = s.ascent_fuel_t(float(b["g_ms2"]), float(b["radius_m"]))
 	dialog_box.add_child(UI.label("Launch back to orbit", UI.GOLD, 12))
-	dialog_box.add_child(UI.label("Ship mass %.1f t. Fuel needed %.1f t, fuel on board %.1f t." % [s.total_mass_t(), need, s.fuel_t]))
-	var go := UI.button("Launch", func(): _launch(), 120)
-	go.disabled = need > s.fuel_t
-	dialog_box.add_child(go)
-	if need > s.fuel_t and not s.cargo.is_empty():
-		dialog_box.add_child(UI.button("Dump the heaviest cargo lot", func():
-			var idx := 0
-			for i in s.cargo.size():
-				if float(s.cargo[i]["tonnes"]) > float(s.cargo[idx]["tonnes"]):
-					idx = i
-			s.cargo.remove_at(idx)
-			GameState.notify()
-			_launch_dialog()))
-	if need > s.fuel_t:
-		dialog_box.add_child(UI.button("Call a rescue tow (900 MU)", func():
-			s.rescue_tow()
-			GameState.goto("StarportDeck")))
+	dialog_box.add_child(UI.label("Ship mass %.1f t. Reaching orbit would burn %.1f t of fuel (Δv = √(g r))." % [s.total_mass_t(), need]))
+	dialog_box.add_child(UI.label("A booster stage covers the climb: free, no fuel or MU from you.", UI.PALE, 8))
+	dialog_box.add_child(UI.button("Launch", func(): _launch(), 120))
 	dialog_box.add_child(UI.row([UI.button("Keep exploring", func(): dialog.visible = false),
 		UI.help(func(): TelemetryExplain.show_card("ascent", {"g_ms2": float(b["g_ms2"]), "radius_m": float(b["radius_m"]), "mass_t": s.total_mass_t()}))]))
 	dialog.visible = true
@@ -1205,9 +1191,7 @@ func _launch() -> void:
 	# lift-off, gravity turn, orbit and docking, played as a short skippable sequence
 	var s = GameState.ship
 	var m0: float = s.total_mass_t() * 1000.0
-	s.fuel_t -= s.ascent_fuel_t(float(b["g_ms2"]), float(b["radius_m"]))
-	GameState.notify()
-	dialog.visible = false
+	dialog.visible = false     # the climb is free: the booster's fuel, not yours
 	input_on = false
 	var seq = LaunchSequence.new()
 	seq.setup(b, m0, s.retro_thrust_kn() * 1000.0, s.RETRO_VE, func(): GameState.goto("OrbitalScan"))

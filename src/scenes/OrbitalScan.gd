@@ -486,10 +486,6 @@ func _entry_verdicts() -> Array:
 		out.append(["Arrives fast (%d m/s) — hard to stop" % int(sp), UI.GOLD])
 	else:
 		out.append(["Arrival speed %d m/s — good" % int(sp), UI.LOGO])
-	var after: float = s.fuel_t - float(plan["fuel_used_kg"]) / 1000.0
-	var up: float = s.ascent_fuel_t(float(b["g_ms2"]), float(b["radius_m"]))
-	if after < up:
-		out.append(["Not enough fuel left to take off again (need %.1f t)" % up, UI.GOLD])
 	return out
 
 func _entry_text() -> String:
