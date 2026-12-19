@@ -114,7 +114,8 @@ func _process(delta: float) -> void:
 		for a in OS.get_cmdline_user_args():
 			if a.begins_with("--hangardemo"):          # --hangardemo=ship|lander|rover  (add --hangarpreview=<module id>)
 				hangar_demo_done = true
-				GameState.ship.unlock_all()
+				if not "--hangarlocked" in OS.get_cmdline_user_args():   # --hangarlocked: a new captain's tiers
+					GameState.ship.unlock_all()
 				GameState.ship.credits = 90000.0
 				for id in ["thruster_2", "laser_2", "missile_1", "deflector_1", "fuel_tank", "chute_1", "wheels_2", "drill_2"]:
 					GameState.ship.install(id)
