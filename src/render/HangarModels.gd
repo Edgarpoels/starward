@@ -515,19 +515,22 @@ func _heat_shield(p: Node3D, cls: int) -> void:
 		var rim_ring := cyl(p, HULL_C + Vector3(0, BOT - th, 0), 1.0, 1.0, 0.06, ORANGE, Vector3.ZERO, 0.8, 40)
 		rim_ring.scale = Vector3(RX * 0.83, 1.0, RZ * 0.83)
 
-## fuel tanks: long cylinders down both flanks, longer and fatter per class
+## fuel tanks: capsules in a row across the rear top deck, beside the parachute drum
+## (where BP-SCOUT shows them): two for class 2, four for class 3, six for class 4
 func _tanks(p: Node3D, cls: int) -> void:
 	_group = "tank"
 	if cls < 2:
 		return
-	var ln := 14.0 + 8.0 * (cls - 2)
-	var r := 1.6 + 0.35 * (cls - 2)
-	for side in [-1.0, 1.0]:
-		var z: float = HULL_C.z + side * (RZ * 0.78 + r)
-		var at := Vector3(HULL_C.x - 2.0, -1.3, z)
-		cyl(p, at, r, r, ln, WHITE, Vector3(0, 0, PI * 0.5))
-		for b in 3:
-			cyl(p, at + Vector3(-ln * 0.3 + b * ln * 0.3, 0, 0), r * 1.03, r * 1.03, 0.4, GREEN, Vector3(0, 0, PI * 0.5))
+	var r := 0.75
+	var ln := 2.8
+	for k in cls - 1:
+		for side in [-1.0, 1.0]:
+			var at := HULL_C + Vector3(-15.0, TOP + r, side * (2.6 + 1.7 * k))
+			cyl(p, at, r, r, ln, WHITE, Vector3(0, 0, PI * 0.5), 0.0, 24)
+			for e in [-1.0, 1.0]:
+				ball(p, at + Vector3(e * ln * 0.5, 0, 0), r, WHITE)
+			cyl(p, at, r * 1.04, r * 1.04, 0.35, GREEN, Vector3(0, 0, PI * 0.5), 0.0, 24)
+			box(p, at + Vector3(0, -r * 0.8, 0), Vector3(ln * 0.8, 0.3, r * 1.2), DARK)     # cradle
 
 ## cargo pods: boxes at the stern corners (2 for class 2, 4 for class 3)
 func _cargo(p: Node3D, cls: int) -> void:
