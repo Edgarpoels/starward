@@ -577,3 +577,22 @@ func _ecology() -> void:
 		if not (f.has("mass_kg") and f.has("biomes") and f.has("landforms") and int(f["trophic"]) >= 1 and int(f["trophic"]) <= 4):
 			ok = false
 	check("every creature has a mass, biomes, landforms and a food level 1-4", ok)
+	# temperaments in Earth-like shares: mostly timid, few dangerous (addendum, 19 Dec)
+	var cnt := {"timid": 0, "indifferent": 0, "defensive": 0, "predatory": 0}
+	var all_have := true
+	for f in d["fauna"]:
+		var tm := String(f.get("temperament", ""))
+		if not cnt.has(tm) or not f.has("warn") or not f.has("flight_m"):
+			all_have = false
+		else:
+			cnt[tm] += 1
+	var n := float(d["fauna"].size())
+	check("every creature has a temperament, a warning sign and a flight distance", all_have)
+	check("about 60% timid (at least half)", cnt["timid"] / n >= 0.5, str(cnt))
+	check("defensive about 12% (5-20%)", cnt["defensive"] / n >= 0.05 and cnt["defensive"] / n <= 0.2, str(cnt))
+	check("predatory rare (under 10%)", cnt["predatory"] / n < 0.1, str(cnt))
+	var hyp := 0
+	for f in d["fauna"]:
+		if f.get("hypothetical", false):
+			hyp += 1
+	check("at least ten hypothetical-science creatures, flagged", hyp >= 10, str(hyp))

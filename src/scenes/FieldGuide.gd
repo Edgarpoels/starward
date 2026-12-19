@@ -15,11 +15,14 @@ const BASE := Vector2(196, 262)       # middle of the bottom bar
 const BAR_H := 46.0
 
 var life: SurfaceLife
+var tab_btn: Button
 var site_lines: Array = []
 var note := ""
 var note_ok := true
 var worked := false
 var picked := ""
+var page := "web"              # "web" (energy pyramid) or "temper" (temperaments and warning signs)
+const TEMPERS := ["timid", "indifferent", "defensive", "predatory"]
 
 func setup(l: SurfaceLife, shape_lines: Array) -> void:
 	life = l
@@ -29,6 +32,10 @@ func _ready() -> void:
 	position = Vector2.ZERO
 	size = Vector2(640, 334)
 	mouse_filter = Control.MOUSE_FILTER_STOP
+	var tab := UI.button("TEMPERAMENTS", func(): page = "temper" if page == "web" else "web"; tab_btn.text = "FOOD WEB" if page == "temper" else "TEMPERAMENTS"; queue_redraw(), 100)
+	tab.position = Vector2(330, 304)
+	add_child(tab)
+	tab_btn = tab
 	var close := UI.button("CLOSE (G)", func(): queue_free(), 80)
 	close.position = Vector2(548, 304)
 	add_child(close)
@@ -68,6 +75,9 @@ func _bar_rect(lv: int) -> Rect2:
 
 func _gui_input(event: InputEvent) -> void:
 	if not (event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT):
+		return
+	if page == "temper":
+		_temper_click(event.position)
 		return
 	var unplaced := _unplaced()
 	for i in unplaced.size():
@@ -114,9 +124,80 @@ static func _sci(x: float) -> String:
 		sup += d[int(ch)]
 	return "%.1f×10%s" % [x / pow(10.0, e), sup]
 
+func _site_seen() -> Array:
+	# every creature scanned on this site (all temperaments)
+	var out := []
+	for c in life.critters:
+		if c["done"] and not c["sp"] in out:
+			out.append(c["sp"])
+	return out
+
+func _guesses() -> Dictionary:
+	if not GameState.story.flags.has("temper_guess"):
+		GameState.story.flags["temper_guess"] = {}
+	return GameState.story.flags["temper_guess"]
+
+static func _why(f: Dictionary) -> String:
+	# the rule of thumb behind each temperament, from diet and size
+	var m := float(f.get("mass_kg", 50.0))
+	match String(f.get("temperament", "")):
+		"timid": return "%s of %s kg: small or fast animals survive by running." % [String(f["diet"]).capitalize(), _sci(m)]
+		"indifferent": return "Rooted, slow or armoured (%s kg): running does not help it, so it ignores you." % _sci(m)
+		"defensive": return "A big %s (%s kg) can stand its ground: it warns, and charges only if you come too close." % [f["diet"], _sci(m)]
+		"predatory": return "An ambush hunter: it eats animals your size. Rare, because only about 1%% of the plants' energy reaches it."
+	return ""
+
+func _temper_click(pos: Vector2) -> void:
+	if _tier() != "stretch":
+		return
+	var y := 64.0
+	for id in _site_seen():
+		if not _guesses().has(id):
+			for k in 4:
+				if Rect2(300 + k * 80, y - 9, 76, 12).has_point(pos):
+					_guesses()[id] = TEMPERS[k]
+					queue_redraw()
+					return
+		y += 34.0
+
+func _draw_temper(font: Font) -> void:
+	draw_string(font, Vector2(14, 34), "Reading the signs: bright and slow means poison or spines; stamping, puffing up and staring come before a charge.", HORIZONTAL_ALIGNMENT_LEFT, 620, 8, UI.CREAM)
+	draw_string(font, Vector2(14, 46), "On Earth most wild animals are timid; only a few are dangerous, and most attacks are defensive.", HORIZONTAL_ALIGNMENT_LEFT, 620, 7, UI.PALE)
+	var y := 64.0
+	var seen := _site_seen()
+	if seen.is_empty():
+		draw_string(font, Vector2(14, y), "Scan creatures (drive close) to learn how they behave.", HORIZONTAL_ALIGNMENT_LEFT, 600, 8, UI.PALE)
+	for id in seen:
+		var f := SurfaceLife.species(id)
+		var tm := String(f.get("temperament", ""))
+		var col: Color = {"timid": Color(0.6, 1.0, 0.7), "indifferent": UI.CREAM, "defensive": Color(1.0, 0.75, 0.3), "predatory": Color(1.0, 0.4, 0.35)}.get(tm, UI.CREAM)
+		draw_string(font, Vector2(14, y), "%s%s" % [f["name"], "  (hypothetical)" if f.get("hypothetical", false) else ""], HORIZONTAL_ALIGNMENT_LEFT, 280, 8, Color.WHITE)
+		draw_string(font, Vector2(14, y + 11), "Sign: " + String(f.get("warn", "")), HORIZONTAL_ALIGNMENT_LEFT, 600, 7, UI.CREAM)
+		if _tier() == "stretch" and not _guesses().has(id):
+			draw_string(font, Vector2(230, y), "Predict:", HORIZONTAL_ALIGNMENT_LEFT, -1, 7, UI.GOLD)
+			for k in 4:
+				var r := Rect2(300 + k * 80, y - 9, 76, 12)
+				draw_rect(r, Color(1, 1, 1, 0.08))
+				draw_string(font, r.position + Vector2(4, 9), TEMPERS[k].capitalize(), HORIZONTAL_ALIGNMENT_LEFT, 70, 7, UI.CREAM)
+		else:
+			var g := String(_guesses().get(id, ""))
+			var verdict := ""
+			if g != "":
+				verdict = "  (you said %s: %s)" % [g, "right" if g == tm else "not quite"]
+			var keep := "ignores you" if tm == "indifferent" else ("keeps %d m away" % int(f.get("flight_m", 0)) if tm == "timid" else "keep %d m from it" % int(f.get("flight_m", 0)))
+			draw_string(font, Vector2(300, y), "%s, %s%s" % [tm.capitalize(), keep, verdict], HORIZONTAL_ALIGNMENT_LEFT, 330, 8, col)
+			draw_string(font, Vector2(14, y + 21), _why(f), HORIZONTAL_ALIGNMENT_LEFT, 600, 7, UI.PALE)
+		y += 34.0
+		if y > 280.0:
+			break
+
 func _draw() -> void:
 	var font := get_theme_default_font()
 	draw_rect(Rect2(Vector2.ZERO, size), Color(0.02, 0.03, 0.05, 0.93))
+	if page == "temper":
+		draw_string(font, Vector2(14, 18), "FIELD GUIDE — temperaments and warning signs", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, UI.GOLD)
+		_draw_temper(font)
+		return
 	var web: Dictionary = life.web
 	var bio := String(web.get("biome", ""))
 	draw_string(font, Vector2(14, 18), "FIELD GUIDE — this site's food web", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, UI.GOLD)

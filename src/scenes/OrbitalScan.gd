@@ -8,6 +8,7 @@ const ART = preload("res://src/render/PixelArtGen.gd")
 const PE = preload("res://src/sim/PhysicsEconomy.gd")
 const PlanetArt = preload("res://src/render/PlanetArt.gd")
 const Terrain = preload("res://src/sim/Terrain.gd")
+const SurfaceLife = preload("res://src/scenes/SurfaceLife.gd")
 
 const MAP_W := 384
 const MAP_H := 192
@@ -102,6 +103,7 @@ func _place(node: Control, p: Vector2) -> Control:
 # --- Orbit console (Starflight-style: sit in orbit, choose what to do) --------
 
 var page := "scan"
+var cloud_life: Array = []      # hypothetical cloud creatures for gas giants and Venus-like worlds
 
 func _key(text: String, lit: bool, cb: Callable, w: float = 0.0, enabled: bool = true) -> Button:
 	var k := UI.button(text, cb, w)
@@ -183,7 +185,16 @@ func _scan_mode() -> void:
 		_difficulty_text(),
 	]
 	lines.append_array(_world_lines())
-	info = UI.label("\n".join(lines), UI.CREAM, 9)
+	cloud_life = SurfaceLife.orbit_life(b)
+	if not cloud_life.is_empty():
+		var names := []
+		for f in cloud_life:
+			names.append(String(f["name"]))
+			if not f["id"] in GameState.story.bestiary:
+				GameState.story.bestiary.append(f["id"])
+		lines.append("HYPOTHETICAL LIFE in the clouds (%s): %s. Not found; logged in the bestiary as ideas to test." % [
+			"Sagan and Salpeter, 1976" if String(b.get("world", "")) == "gas" else "a hypothesis debated today", ", ".join(names)])
+	info = UI.label("\n".join(lines), UI.CREAM, 8 if not cloud_life.is_empty() else 9)
 	info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	info.custom_minimum_size = Vector2(430, 0)
 	_place(info, Vector2(190, 16))
@@ -1182,6 +1193,7 @@ func _draw() -> void:
 		"scan":
 			_draw_globe(true)
 			UI.screen().draw(ci, Rect2(176, 4, 458, 268))
+			_draw_cloud_life()
 			UI.strip().draw(ci, Rect2(0, 284, 640, 50))
 		"map":
 			UI.strip().draw(ci, Rect2(0, 284, 640, 50))
@@ -1243,6 +1255,20 @@ func _draw() -> void:
 				draw_line(p + Vector2(0, 4), p + Vector2(0, 12), UI.GOLD, 1.5)
 		"descent":
 			_draw_descent(ci)
+
+func _draw_cloud_life() -> void:
+	# little drawings of the hypothetical cloud creatures under the globe
+	var font := get_theme_default_font()
+	var x := 18.0
+	for f in cloud_life:
+		draw_set_transform(Vector2(x + 23.0, 214.0), 0.0, Vector2.ONE)
+		SurfaceLife.draw_cloud_life(self, String(f["draw"]), 12.0, t)
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		draw_string(font, Vector2(x, 240), String(f["name"]), HORIZONTAL_ALIGNMENT_CENTER, 48, 6, UI.CREAM)
+		draw_string(font, Vector2(x, 248), String(f.get("temperament", "")), HORIZONTAL_ALIGNMENT_CENTER, 48, 6, UI.PALE)
+		x += 50.0
+	if not cloud_life.is_empty():
+		draw_string(font, Vector2(14, 196), "HYPOTHETICAL", HORIZONTAL_ALIGNMENT_LEFT, -1, 7, UI.GOLD)
 
 func _orbit_pos(a: float, c: Vector2, rad: float) -> Vector2:
 	return c + Vector2(cos(a) * (rad + 22.0), sin(a) * (rad * 0.32 + 6.0)).rotated(-0.35)

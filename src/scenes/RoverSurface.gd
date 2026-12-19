@@ -149,9 +149,13 @@ func _ready() -> void:
 	var bio: Dictionary = grid.get("biome", {})
 	life = SurfaceLife.new(b, key, GameState.story.artefacts, Vector2(W, W), 0.4, 0.22, {
 		"biome": String(bio.get("id", "")), "biome_name": String(bio.get("name", "")), "cls": String(grid["info"]["cls"]),
-		"temp_c": float(grid["info"].get("temp_c", 15.0)), "g_rel": float(b.get("g", 1.0)), "area_m2": W * W})
+		"temp_c": float(grid["info"].get("temp_c", 15.0)), "g_rel": float(b.get("g", 1.0)), "area_m2": W * W,
+		"lon": site.x * 360.0 - 180.0})
 	for c in life.critters:
 		c["p"] = _dry_spot(c["p"])
+		if SurfaceLife.species(c["sp"]).get("draw", "") == "rockeater" and not deposits.is_empty():
+			# a silicon rock-eater sits on ore for years: a living ore marker
+			c["p"] = Vector2(deposits[randi() % deposits.size()]["pos"]) + Vector2(3, 3)
 	if not life.artefact.is_empty():
 		life.artefact["p"] = _dry_spot(life.artefact["p"])
 	if not life.critters.is_empty():
@@ -932,18 +936,42 @@ func _process(delta: float) -> void:
 	elif "--minedemo" in OS.get_cmdline_user_args():
 		_mine_demo()
 	elif "--fieldguide" in OS.get_cmdline_user_args():   # demo: scan everything here, then open the guide
+		if not said.has("fg_setup"):
+			said["fg_setup"] = true
+			for a in OS.get_cmdline_user_args():
+				if a.begins_with("--tier="):
+					GameState.story.difficulty = a.substr(7)
+				if a.begins_with("--meet="):          # demo: make sure that species is here
+					var want := a.substr(7)
+					var has := false
+					for c in life.critters:
+						has = has or c["sp"] == want
+					if not has and not SurfaceLife.species(want).is_empty():
+						life._spawn(SurfaceLife.species(want), (rp + Vector2(60, -40)).clamp(Vector2(30, 30), Vector2(W - 30, W - 30)))
 		if t > 0.8 and not said.has("fg_drive") and not life.critters.is_empty():
 			said["fg_drive"] = true
-			tv = (Vector2(life.critters[0]["p"]) + Vector2(12, 12)).clamp(Vector2(20, 20), Vector2(W - 20, W - 20))
+			var target: Dictionary = life.critters[0]
+			for a in OS.get_cmdline_user_args():      # --meet=thornback drives up to that species
+				if a.begins_with("--meet="):
+					for c in life.critters:
+						if c["sp"] == a.substr(7):
+							target = c
+			var fl := float(SurfaceLife.species(target["sp"]).get("flight_m", 0.0))
+			tv = (Vector2(target["p"]) + Vector2(1, 1).normalized() * maxf(fl * 1.3, 12.0)).clamp(Vector2(20, 20), Vector2(W - 20, W - 20))
 			cam = rp
 		if t > 3.5 and not said.has("fg"):
 			said["fg"] = true
 			for c in life.critters:
+				c["done"] = true
 				_catalogue(c["sp"])
 			for a in OS.get_cmdline_user_args():
 				if a.begins_with("--tier="):
 					GameState.story.difficulty = a.substr(7)
 			open_field_guide()
+			if "--temper" in OS.get_cmdline_user_args():
+				var fg = get_child(get_child_count() - 1)
+				fg.page = "temper"
+				fg.tab_btn.text = "FOOD WEB"
 	elif "--roverdemo" in OS.get_cmdline_user_args():
 		_demo()
 	for k in 2:
@@ -967,6 +995,14 @@ func _process(delta: float) -> void:
 		_hazard(float(lr["hurt"]))
 	if String(lr["scanned"]) != "":
 		_catalogue(String(lr["scanned"]))
+	if String(lr["warn"]) != "":
+		_creature_warning(String(lr["warn"]))
+	if String(lr["tip"]) != "" and grounded and vel.length() > 1.5:
+		# driving onto a pancake crawler: it is heavy and does not move, so the rover lurches up
+		vz = 3.0
+		grounded = false
+		_hazard(0.6)
+		_say_once("tip_" + String(lr["tip"]), "The pancake crawler did not move! The rover bucks over its shell. Drive round indifferent creatures.")
 	position = ev.offset()
 	if pulse_cd > 0.0:
 		pulse_cd -= delta
@@ -1251,6 +1287,15 @@ func _note_geography() -> void:
 	if not bio.is_empty():
 		st.note("biome_" + String(bio["id"]))
 
+func _creature_warning(sp: String) -> void:
+	# the warning sign, told by tier: Support names the temperament, Core and Stretch only the behaviour
+	var f: Dictionary = SurfaceLife.species(sp)
+	var tm := String(f.get("temperament", ""))
+	var txt := String(f.get("warn", ""))
+	if String(GameState.story.difficulty) == "support":
+		txt = "%s — %s, keep %d m away. %s" % [f["name"], tm.capitalize(), int(f.get("flight_m", 0)), txt]
+	_say_once("warn_" + sp, txt)
+
 func open_field_guide() -> void:
 	var fg = FieldGuide.new()
 	fg.setup(life, Ecology.shape_lines(float(b.get("g", 1.0)), float(grid["info"].get("temp_c", 15.0))))
@@ -1269,8 +1314,14 @@ func _catalogue(sp: String) -> void:
 	s.xp_for("Medicine", 25.0)
 	s.xp_for("Science", 15.0)
 	s.credits += 400.0
-	GameState.say("New species: %s (%s)! Bestiary %d of %d, +400 MU. Press G: field guide." % [
-		f["name"], f["diet"], st.bestiary.size(), SurfaceLife.data()["fauna"].size()])
+	GameState.say("New species: %s (%s)%s! Bestiary %d of %d, +400 MU. Press G: field guide." % [
+		f["name"], f["diet"], " — HYPOTHETICAL, built on a real idea" if f.get("hypothetical", false) else "", st.bestiary.size(), SurfaceLife.data()["fauna"].size()])
+	if f.get("draw", "") == "rockeater":
+		for c in life.critters:
+			if c["sp"] == sp:
+				for d in deposits:
+					if Vector2(d["pos"]).distance_to(c["p"]) < 12.0:
+						d["revealed"] = true
 
 func _take_artefact() -> void:
 	var st = GameState.story
