@@ -558,4 +558,16 @@ func _pixel_crew() -> void:
 	one.fill_rect(Rect2i(2 * cw + 60, 2 * ch + 20, 10, 60), Color(1, 0, 0))     # right row, column 2: a mark on the right
 	PC.fix_right_only(one, [2])
 	check("right-only frames mirrored for the left rows", one.get_pixel(2 * cw + cw - 1 - 65, 6 * ch + 50).a > 0.5 and one.get_pixel(2 * cw + 65, 6 * ch + 50).a < 0.5)
+	# race attacks: a Krellid flurry is three quick blows, a Vaurak blow is one slow heavy one
+	var PS = load("res://src/render/PixelSprite3D.gd")
+	var kr = PS.new()
+	kr.race = "krellid"
+	var va = PS.new()
+	va.race = "vaurak"
+	var kp: Dictionary = kr.melee_plan()
+	var vpl: Dictionary = va.melee_plan()
+	check("Krellid four-arm flurry: three quick strikes", int(kp["n"]) == 3 and float(kp["gap"]) < 0.2)
+	check("Vaurak heavy blow: one strike, longer wind-up, bigger push", int(vpl["n"]) == 1 and float(vpl["wind"]) > float(kp["wind"]) and float(vpl["power"]) > float(kp["power"]) * 3.0)
+	kr.free()
+	va.free()
 	check("Gemini sheet: cut into the 12 x 8 grid, background keyed out", out.get_width() == cw * 12 and out.get_height() == ch * 8 and centre.a > 0.5 and corner.a < 0.5)
