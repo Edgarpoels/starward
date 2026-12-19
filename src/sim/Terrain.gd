@@ -9,6 +9,13 @@ extends RefCounted
 ## liquid methane and ethane at −180 °C; lava worlds have seas of molten rock.
 
 static var _sea_cache := {}
+static var galaxy = null       # tests set this to a GalaxyGenerator; in the game it is GameState.galaxy
+
+static func _gal():
+	if galaxy != null:
+		return galaxy
+	var gs = Engine.get_main_loop().root.get_node_or_null("/root/GameState")
+	return gs.galaxy
 
 const LIQUIDS := {
 	"garden": {"kind": "water", "name": "water", "cover": 0.42, "col": "#2f6f9a", "deep": "#173f63", "fuel": "water_ice"},
@@ -35,7 +42,7 @@ static func _quantiles(b: Dictionary) -> PackedFloat32Array:
 	# the world's height map sorted, so "cover 30%" becomes a real sea level
 	var id := String(b["id"])
 	if not _sea_cache.has(id):
-		var hm: PackedFloat32Array = GameState.galaxy.height_map(id, 96, 48)
+		var hm: PackedFloat32Array = _gal().height_map(id, 96, 48)
 		var arr := Array(hm)
 		arr.sort()
 		_sea_cache[id] = PackedFloat32Array(arr)
@@ -50,7 +57,7 @@ static func sea_level(b: Dictionary) -> float:
 	return q(b, float(l["cover"])) if not l.is_empty() else -1.0
 
 static func site_h(b: Dictionary, site: Vector2) -> float:
-	return GameState.galaxy.site_height(String(b["id"]), site)
+	return _gal().site_height(String(b["id"]), site)
 
 static func liquid_at(b: Dictionary, site: Vector2) -> bool:
 	var l := liquid(b)

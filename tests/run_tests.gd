@@ -21,6 +21,7 @@ func _init() -> void:
 	_story()
 	_pixel_crew()
 	_ecology()
+	_terrain()
 	print("RESULT passes=%d fails=%d" % [passes, fails])
 	quit(1 if fails > 0 else 0)
 
@@ -596,3 +597,75 @@ func _ecology() -> void:
 		if f.get("hypothetical", false):
 			hyp += 1
 	check("at least ten hypothetical-science creatures, flagged", hyp >= 10, str(hyp))
+
+func _terrain() -> void:
+	# landforms, biomes and water flow (src/sim/Terrain.gd), without the GameState autoload
+	var T = load("res://src/sim/Terrain.gd")
+	var G = GalaxyScript.new()
+	T.galaxy = G
+	var sites := {}     # "body|cls" -> first site found
+	for id in ["mars", "io", "moon", "tau_ceti_2", "procyon_1", "titan", "alpha_cen_0", "europa"]:
+		var bd: Dictionary = G.body(id)
+		for k in 260:
+			var sp := Vector2(fposmod(k * 0.618034, 1.0), 0.04 + 0.92 * fposmod(k * 0.7548777, 1.0))
+			var c: String = T.classify(bd, sp)["cls"]
+			if not sites.has(id + "|" + c):
+				sites[id + "|" + c] = sp
+	check("Mars has dunes, canyons and ice caps", sites.has("mars|dunes") and sites.has("mars|canyon") and sites.has("mars|glacier"), str(sites.keys()))
+	check("Io has volcanoes", sites.has("io|volcano"))
+	check("the Moon has no dunes, glaciers or volcanoes", not (sites.has("moon|dunes") or sites.has("moon|glacier") or sites.has("moon|volcano")))
+	check("an Earth-like world has deltas", sites.has("tau_ceti_2|delta") or sites.has("procyon_1|delta"))
+	check("Europa (no air) has no dunes", not sites.has("europa|dunes"))
+	var mars: Dictionary = G.body("mars")
+	if sites.has("mars|glacier"):
+		var gs: Vector2 = sites["mars|glacier"]
+		check("Mars ice caps lie at the poles", gs.y < 0.15 or gs.y > 0.85, str(gs))
+		check("glaciers are below -12 °C", float(T.classify(mars, gs)["temp_c"]) < -12.0)
+	if sites.has("alpha_cen_0|plateau"):
+		var ac: Dictionary = G.body("alpha_cen_0")
+		var pi: Dictionary = T.classify(ac, sites["alpha_cen_0|plateau"])
+		check("a plateau is high ground", float(pi["h"]) > T.q(ac, 0.72))
+	check("dunes give less grip", float(T.classify(mars, sites.get("mars|dunes", Vector2(0.5, 0.5)))["grip"]) < 1.0)
+	# the ground shapes
+	for key in [["mars|canyon", "walls"], ["io|volcano", "cone"], ["mars|dunes", "ridges"], ["alpha_cen_0|plateau", "cliff"]]:
+		if not sites.has(key[0]):
+			continue
+		var bd: Dictionary = G.body(String(key[0]).get_slice("|", 0))
+		var g: Dictionary = T.local_grid(bd, sites[key[0]])
+		var hs: PackedFloat32Array = g["h"]
+		var hmax := -1e9
+		var hmin := 1e9
+		for v in hs:
+			hmax = maxf(hmax, v)
+			hmin = minf(hmin, v)
+		var pad := float(g["pad"])
+		match key[1]:
+			"walls": check("canyon walls stand 30 m above the floor", hmax - pad > 30.0, "%.1f" % (hmax - pad))
+			"cone": check("a volcano cone rises 30 m above the pad", hmax - pad > 30.0, "%.1f" % (hmax - pad))
+			"ridges": check("dune ridges are at least 6 m high", hmax - hmin > 6.0, "%.1f" % (hmax - hmin))
+			"cliff": check("a plateau ends in a 30 m cliff", pad - hmin > 30.0, "%.1f" % (pad - hmin))
+	# biomes: the Whittaker table
+	check("hot and wet: tropical rainforest", T.biome_id(26.0, 0.9) == "rainforest")
+	check("hot and dry: hot desert", T.biome_id(26.0, 0.1) == "hot_desert")
+	check("mild and fairly wet: temperate forest", T.biome_id(10.0, 0.65) == "forest")
+	check("cold: tundra", T.biome_id(-6.0, 0.6) == "tundra")
+	check("a warm delta is wetland", T.biome_id(12.0, 0.5, "delta") == "wetland")
+	check("rain belts: wet at the equator, dry near 30°", absf(T.rain_belt(0.0) - 1.0) < 1e-4 and T.rain_belt(30.0) < 1e-4)
+	check("plants on an Earth-like world, none on Mars", T.has_biomes(G.body("tau_ceti_2")) and not T.has_biomes(mars))
+	check("air cools with height (lapse rate)", T.site_temp_c(G.body("tau_ceti_2"), Vector2(0.5, 0.5), 0.9) < T.site_temp_c(G.body("tau_ceti_2"), Vector2(0.5, 0.5), 0.55))
+	# where does the water go: a steep slope that flattens, ending in a hollow
+	var w := 40
+	var hm := PackedFloat32Array()
+	hm.resize(w * 3)
+	for x in w:
+		var hv := 1.0 - x * 0.04 if x < 15 else 0.4 - (x - 15) * 0.004
+		if x == w - 1:
+			hv = 1.1                       # a rim higher than the start (maps wrap east–west)
+		for y in 3:
+			hm[y * w + x] = hv
+	var fp: Dictionary = T.flow_path(hm, w, 3, Vector2i(0, 1), -1.0)
+	check("water runs downhill to a hollow", String(fp["end"]) == "basin", str(fp["end"]))
+	var pl := int(fp["placer"])
+	check("heavy grains drop where the slope flattens", pl >= 13 and pl <= 17, str(pl))
+	T.galaxy = null
+
