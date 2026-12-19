@@ -1,14 +1,15 @@
-c03_deck|440|--portdemo --rundemo
-c05_ops|300|--door=ops
-c05b_trade|240|--door=trade
-c06_flight|660|--mapdemo
-c07_surf|1800|--surfdemo
-c08_rover|660|--roverdemo --body=mars
-c09_starmap|660|--starmapdemo
+c01_intro|720|--introdemo
+c02_create|360|--createdemo
+c03_deck|420|--portdemo --rundemo
+c04a_hangar|330|--hangardemo=ship --hangarcycle
+c04b_lander|240|--hangardemo=lander --hangarcycle
+c04c_rover|240|--hangardemo=rover --hangarcycle
+c06_flight|540|--mapdemo
+c07b_surf|1500|--surfdemo
+c08b_rover|540|--roverdemo --body=mars
+c09_starmap|330|--starmapdemo
 c10_talk|540|--talkdemo
-c11_fight|1100|--practicetime=krellid_middle
-c12_board|780|--fightdemo --closedemo --contact=vaurak_early --zoom=1.8
-c13_comms|240|--commsdemo
+c11_fight|900|--practicetime=krellid_middle
 c13b_event|300|--eventdemo
-c14_hist|720|--hist=first_fire
+c14_hist|540|--hist=first_fire
 c15_ending|540|--endingdemo=breakthrough
