@@ -146,7 +146,7 @@ Tests for each step; screenshots on Earth-like, desert and ice worlds.
 
 ### New creatures from hypothetical science (original designs, not from any film or book)
 Each is based on a real scientific hypothesis, flagged in game as "hypothetical".
-1. **Gas-giant floaters, sinkers and hunters**: Sagan and Salpeter (1977) imagined life in
+1. **Gas-giant floaters, sinkers and hunters**: Sagan and Salpeter (1976) imagined life in
    Jupiter's clouds. *Drift bladder* (timid, a kilometre-wide floating gas sac, a filter-feeder),
    *Sink seed* (indifferent, small falling grazers) and *Cloud hunter* (predatory, a jet-swimming
    hunter of the floaters). Seen from orbit around gas giants.
@@ -174,4 +174,4 @@ Each is based on a real scientific hypothesis, flagged in game as "hypothetical"
 - Venomous snakes: https://en.wikipedia.org/wiki/Venomous_snake, https://en.wikipedia.org/wiki/Epidemiology_of_snakebites
 - Sharks: https://www.floridamuseum.ufl.edu/shark-attacks/odds/how-where-when/, https://www.nhm.ac.uk/discover/news/2025/february/shark-attacks-fall-28-year-low-2024.html
 - Mammal diets: https://sciencedaily.com/releases/2012/04/120416154417.htm (Price et al. 2012, PNAS)
-- Jovian life: Sagan & Salpeter 1977, "Particles, environments, and possible ecologies in the Jovian atmosphere"
+- Jovian life: Sagan & Salpeter 1976, Astrophysical Journal Supplement 32, "Particles, environments, and possible ecologies in the Jovian atmosphere"
