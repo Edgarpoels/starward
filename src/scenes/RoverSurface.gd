@@ -830,6 +830,10 @@ func _hit_boulder(bo: Dictionary, dmg: float) -> void:
 	bo["hp"] = float(bo["hp"]) - dmg
 	if randf() < 0.3:
 		_burst(bo["p"], Terrain.ground(grid, bo["p"]) + float(bo["r"]), Color(0.75, 0.7, 0.6), 3)
+	if float(bo["hp"]) <= 0.0 and bo in grid["boulders"] and bo.has("plant"):
+		grid["boulders"].erase(bo)
+		_burst(bo["p"], Terrain.ground(grid, bo["p"]) + 2.0, Color(0.35, 0.55, 0.3), 14)
+		return                                  # a felled tree holds no ore
 	if float(bo["hp"]) <= 0.0 and bo in grid["boulders"]:
 		grid["boulders"].erase(bo)
 		_burst(bo["p"], Terrain.ground(grid, bo["p"]) + 1.0, Color(0.8, 0.75, 0.65), 18)
@@ -976,6 +980,14 @@ func _process(delta: float) -> void:
 	_hud()
 	queue_redraw()
 
+func biome_text() -> String:
+	# the Whittaker chart worked out for this spot: warmth and wetness pick the plants
+	var bio: Dictionary = grid.get("biome", {})
+	if bio.is_empty():
+		return ""
+	return "BIOME  %s: mean %d °C and wetness %d%% → %s on the Whittaker chart (warmth × wetness decide the plants)" % [
+		String(bio["name"]).to_upper(), int(round(float(bio["temp_c"]))), int(float(bio["wet"]) * 100.0), bio["name"]]
+
 func geo_text() -> String:
 	var info: Dictionary = grid["info"]
 	var hh := Terrain.ground(grid, rp)
@@ -1003,7 +1015,9 @@ func geo_text() -> String:
 
 func _hud() -> void:
 	var s = GameState.ship
-	geo_label.text = geo_text()
+	var gt := geo_text()
+	var bt := biome_text()
+	geo_label.text = gt + ("\n" if gt != "" and bt != "" else "") + bt
 	var m := _mass_kg()
 	var g := _g()
 	var wpn := _weapon()
@@ -1320,6 +1334,7 @@ func _draw() -> void:
 			draw_circle(st, 0.8, Color(1, 1, 1, 0.5))
 	var off := SCR_C - _iso_raw(cam.x, cam.y, cam_z)
 	draw_mesh(mesh, atlas, Transform2D(0.0, off))
+	_draw_tufts()
 	var font := get_theme_default_font()
 	var liq: Dictionary = grid["liquid"]
 	if not liquid_spots.is_empty():               # liquid shimmer
@@ -1457,7 +1472,76 @@ func _draw_arc_preview() -> void:
 			draw_string(get_theme_default_font(), q + Vector2(6, -6), "%d m" % int(p.distance_to(p0)), HORIZONTAL_ALIGNMENT_LEFT, -1, 7, UI.GOLD)
 			break
 
+func _draw_plant(bo: Dictionary) -> void:
+	# a tree or cactus standing on the ground; it casts a shadow like a boulder
+	var p: Vector2 = bo["p"]
+	var r := float(bo["r"])
+	var base := P(p, Terrain.ground(grid, p))
+	var kind := String(bo["plant"])
+	var rr := RandomNumberGenerator.new()
+	rr.seed = int(bo["seed"])
+	var tall := r * K * rr.randf_range(3.2, 4.4) * (1.5 if kind == "jungle" else 1.0)
+	draw_set_transform_matrix(plane(p))
+	draw_circle(Vector2(2.0, 1.2), r * 1.4, Color(0, 0, 0, 0.28))
+	draw_set_transform_matrix(Transform2D())
+	var leaf := Color(String(grid["biome"].get("col", "#3f7a3a"))).darkened(0.1).lerp(Color(0.2, 0.45, 0.2), 0.3)
+	var bark := Color(0.35, 0.25, 0.18)
+	match kind:
+		"conifer":
+			draw_line(base, base - Vector2(0, tall * 0.3), bark, 2.0)
+			for k in 3:
+				var y0 := base.y - tall * (0.2 + 0.25 * k)
+				var w := r * K * (1.3 - 0.3 * k)
+				draw_colored_polygon(PackedVector2Array([Vector2(base.x - w, y0), Vector2(base.x + w, y0), Vector2(base.x, y0 - tall * 0.4)]), leaf.darkened(0.08 * k))
+		"cactus":
+			var cg := Color(0.35, 0.55, 0.3)
+			draw_line(base, base - Vector2(0, tall * 0.8), cg, r * K * 0.55)
+			draw_line(base - Vector2(r * K * 0.6, tall * 0.35), base - Vector2(r * K * 0.6, tall * 0.6), cg, r * K * 0.35)
+			draw_line(base - Vector2(0, tall * 0.35), base - Vector2(r * K * 0.6, tall * 0.35), cg, r * K * 0.35)
+		"acacia":
+			draw_line(base, base - Vector2(0, tall * 0.65), bark, 2.0)
+			var top := base - Vector2(0, tall * 0.7)
+			draw_set_transform(top, 0.0, Vector2(1.0, 0.35))
+			draw_circle(Vector2.ZERO, r * K * 1.8, leaf)
+			draw_set_transform_matrix(Transform2D())
+		_:
+			# broadleaf and jungle: a round crown of a few blobs
+			draw_line(base, base - Vector2(0, tall * 0.55), bark, 2.5 if kind == "jungle" else 2.0)
+			var crown := base - Vector2(0, tall * 0.7)
+			for k in 4:
+				var o := Vector2(rr.randf_range(-0.6, 0.6), rr.randf_range(-0.4, 0.3)) * r * K
+				draw_circle(crown + o, r * K * rr.randf_range(0.8, 1.15), leaf.lightened(0.05 * k))
+
+func _draw_tufts() -> void:
+	# low plants that do not block the rover: grass, moss, shrubs, reeds
+	var tf: Array = grid.get("tufts", [])
+	if tf.is_empty():
+		return
+	var leaf := Color(String(grid["biome"].get("col", "#7a9a50")))
+	for tu in tf:
+		var p: Vector2 = tu["p"]
+		var q := P(p, Terrain.ground(grid, p))
+		if q.x < -20 or q.x > 660 or q.y < -20 or q.y > 300:
+			continue
+		var sc := float(tu["s"]) * K * 2.0
+		match String(tu["kind"]):
+			"grass":
+				for k in 4:
+					var dx := (k - 1.5) * sc * 0.5
+					draw_line(q + Vector2(dx, 0), q + Vector2(dx * 1.6, -sc * 1.4), leaf.lightened(0.08 * k), 1.0)
+			"moss":
+				draw_circle(q, sc * 0.6, leaf.darkened(0.1))
+			"reed":
+				for k in 3:
+					draw_line(q + Vector2((k - 1) * sc * 0.4, 0), q + Vector2((k - 1) * sc * 0.5, -sc * 2.2), leaf.darkened(0.15), 1.0)
+			_:
+				draw_circle(q - Vector2(0, sc * 0.5), sc * 0.8, leaf.darkened(0.15))
+				draw_circle(q - Vector2(sc * 0.4, sc * 0.7), sc * 0.55, leaf)
+
 func _draw_boulder(bo: Dictionary) -> void:
+	if bo.has("plant"):
+		_draw_plant(bo)
+		return
 	var p: Vector2 = bo["p"]
 	var r := float(bo["r"])
 	var base := P(p, Terrain.ground(grid, p))
