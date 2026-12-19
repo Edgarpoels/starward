@@ -138,7 +138,42 @@ const HULLS := {
 		"acc": 0.0, "turn": 0.0, "top": 0.0, "laser_x": 1.0, "missiles": 4, "size": 1.0, "sprite": "res://assets/map/ship.png"},
 	"vanguard": {"name": "Vanguard cruiser", "price": 60000.0, "hull_mj": 480.0, "dry_t": 18.0, "fuel_t": 30.0, "cargo_t": 20.0,
 		"acc": 74.0, "turn": 160.0, "top": 45.0, "laser_x": 1.5, "missiles": 8, "size": 1.3, "sprite": "res://assets/map/vanguard.png"},
+	# given by the Federation after you are taken prisoner: light and nimble, but a small tank and hold,
+	# so it cannot go far. Land, mine and trade near home until you can buy your ship back.
+	"skiff": {"name": "Federation skiff", "price": 0.0, "hull_mj": 90.0, "dry_t": -14.0, "fuel_t": -20.0, "cargo_t": -12.0,
+		"acc": 0.0, "turn": 0.0, "top": 0.0, "laser_x": 0.6, "missiles": 0, "size": 0.7, "sprite": "res://assets/map/ship.png"},
 }
+const NEW_SCOUT_PRICE := 9000.0   # a bare survey scout, for a captain in a skiff who will not pay the ransom
+var impound: Dictionary = {}      # the ship the captors took: {"hull_id", "modules", "ransom"}
+
+## Taken prisoner: the captors keep your ship and its fittings. The Federation gives you a skiff.
+func take_prisoner() -> void:
+	if hull_id != "skiff":
+		impound = {"hull_id": hull_id, "modules": modules.duplicate(), "ransom": ransom_for(hull_id, modules)}
+	hull_id = "skiff"
+	modules = []
+	cargo.clear()
+	missiles = 0
+	hull = 100.0
+	fuel_t = minf(fuel_t, fuel_cap_t())
+## what it costs to get a ship back: a third of the hull's price and half of what its fittings cost
+func ransom_for(hid: String, mods: Array) -> float:
+	var v := float(HULLS.get(hid, HULLS["scout"])["price"]) / 3.0
+	for id in mods:
+		v += float(module_table.get(id, {}).get("price", 0.0)) * 0.5
+	return maxf(2500.0, roundf(v / 100.0) * 100.0)
+## pay the ransom: your old ship and every fitting come back
+func buy_back() -> bool:
+	if impound.is_empty() or credits < float(impound["ransom"]):
+		return false
+	credits -= float(impound["ransom"])
+	hull_id = String(impound["hull_id"])
+	modules = (impound["modules"] as Array).duplicate()
+	impound = {}
+	hull = 100.0
+	missiles = missile_load() if fitted_class("missile") > 0 else 0
+	fuel_t = minf(fuel_t, fuel_cap_t())
+	return true
 func hull_spec() -> Dictionary: return HULLS.get(hull_id, HULLS["scout"])
 func sprite_path() -> String: return String(hull_spec()["sprite"])
 func hull_mj() -> float: return float(hull_spec()["hull_mj"])
@@ -184,9 +219,12 @@ func laser_full_bonus_m() -> float: return _mod_sum("laser_full_m")
 func laser_cd_x() -> float: return 1.0 - _mod_sum("laser_cd_cut")
 ## buy the other ship: fittings, crew and cargo move across, the hull is new
 func buy_hull(id: String) -> bool:
-	if not HULLS.has(id) or id == hull_id or float(HULLS[id]["price"]) > credits:
+	var price := float(HULLS.get(id, {}).get("price", 0.0))
+	if id == "scout" and hull_id == "skiff":
+		price = NEW_SCOUT_PRICE              # from a skiff a scout is bought, not given
+	if not HULLS.has(id) or id == hull_id or id == "skiff" or price > credits:
 		return false
-	credits -= float(HULLS[id]["price"])
+	credits -= price
 	hull_id = id
 	hull = 100.0
 	if fitted_class("missile") > 0:
@@ -746,7 +784,7 @@ func buy_outfit(id: String) -> bool:
 # --- Save -------------------------------------------------------------------
 
 const SAVE_KEYS := ["credits", "fuel_t", "hull", "modules", "cargo", "crew", "location",
-		"logged", "active", "done", "loan", "trips", "missiles", "captain", "cap", "star", "survey", "materials", "kit", "outfit", "hull_id"]
+		"logged", "active", "done", "loan", "trips", "missiles", "captain", "cap", "star", "survey", "materials", "kit", "outfit", "hull_id", "impound"]
 
 func to_dict() -> Dictionary:
 	var d := {}
