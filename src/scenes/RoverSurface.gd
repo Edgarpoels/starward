@@ -159,7 +159,7 @@ func _ready() -> void:
 	if not life.artefact.is_empty():
 		life.artefact["p"] = _dry_spot(life.artefact["p"])
 	if not life.critters.is_empty():
-		GameState.say("Life scanner: %d creatures moving nearby. Drive close to scan them." % life.critters.size())
+		_msg("Life scanner: %d creatures moving nearby. Drive close to scan them." % life.critters.size())
 	if "--roverdemo" in OS.get_cmdline_user_args():
 		var wet := 0
 		for v in grid["h"]:
@@ -178,9 +178,9 @@ func _ready() -> void:
 		fr.seed = hash(b["id"])
 		var a := fr.randf() * TAU
 		find_pos = _dry_spot(lander_pos + Vector2.from_angle(a) * fr.randf_range(60.0, 130.0))
-		GameState.say("Sensors: %s on the surface!" % ("regular structures — ruins?" if find_kind == "ruin" else "movement and warmth — something alive?"))
+		_msg("Sensors: %s on the surface!" % ("regular structures — ruins?" if find_kind == "ruin" else "movement and warmth — something alive?"))
 	var info: Dictionary = grid["info"]
-	GameState.say("Landed on %s. %s" % [String(info["name"]).to_lower(), info["text"]])
+	_msg("Landed on %s. %s" % [String(info["name"]).to_lower(), info["text"]])
 	hud = UI.label("", UI.CREAM, 8)
 	hud.position = Vector2(12, 292)
 	add_child(hud)
@@ -243,7 +243,7 @@ func _rare_sweep() -> void:
 			d["rare"] = true
 			n += 1
 	if n > 0:
-		GameState.say("Gamma-ray mapper: %d rare deposit%s on this site — marked in violet." % [n, "" if n == 1 else "s"])
+		_msg("Gamma-ray mapper: %d rare deposit%s on this site — marked in violet." % [n, "" if n == 1 else "s"])
 
 static func _tn(x: float) -> String:
 	return "%.1f" % x if x < 1.0 else "%.0f" % x
@@ -738,7 +738,7 @@ func _physics(delta: float) -> void:
 				if -vn > 6.0:
 					s.damage((-vn - 6.0) * 0.8)
 					_burst(np, rz + 1.0, Color(1.0, 0.85, 0.5), 8)
-					GameState.say("Crunch! Hit a boulder at %.0f m/s." % -vn)
+					_msg("Crunch! Hit a boulder at %.0f m/s." % -vn)
 				vel -= nrm * vn * 1.3
 	var gh := _stand_h(np)
 	if grounded:
@@ -769,14 +769,14 @@ func _physics(delta: float) -> void:
 			_burst(np, gh, ground_mod.lightened(0.2), int(clampf(impact * 3.0, 3.0, 20.0)))
 			if impact > s.rover_tol():
 				s.damage((impact - s.rover_tol()) * 1.2)
-				GameState.say("Hard landing at %.1f m/s (springs take %.0f m/s). Hull damaged." % [impact, s.rover_tol()])
+				_msg("Hard landing at %.1f m/s (springs take %.0f m/s). Hull damaged." % [impact, s.rover_tol()])
 			if air_t > 0.6:
 				GameState.story.note("rover_jump")
 				hud_hop = "last hop %.1f s, %.1f m high" % [air_t, hop_peak - gh]
 			vz = 0.0
 			if Terrain.wet(grid, np) and _lava():
 				s.damage(12.0)
-				GameState.say("The TV came down in lava! Heavy damage. It scrambles back to solid ground.")
+				_msg("The TV came down in lava! Heavy damage. It scrambles back to solid ground.")
 				np = last_dry
 				vel = Vector2.ZERO
 				rz = Terrain.ground(grid, np)
@@ -813,10 +813,56 @@ func _physics(delta: float) -> void:
 		auto_back = maxf(0.0, auto_back - delta)
 		auto_turn = maxf(0.0, auto_turn - delta)
 
+# --- messages: the toast line is one line across the 640 px screen, so long messages are
+# split at a sentence or clause break and shown one after the other
+var msg_q: Array = []
+var msg_t := 0.0
+const MSG_W := 620.0
+const MSG_SIZE := 10
+
+func _msg(text: String) -> void:
+	var parts := _split_msg(text)
+	if msg_t <= 0.0 and msg_q.is_empty():
+		GameState.say(parts.pop_front())
+		msg_t = 3.0
+	msg_q.append_array(parts)
+
+func _split_msg(text: String) -> Array:
+	var font := get_theme_default_font()
+	var out := []
+	var rest := text.strip_edges()
+	while font.get_string_size(rest, HORIZONTAL_ALIGNMENT_LEFT, -1, MSG_SIZE).x > MSG_W:
+		var cut := -1
+		var best_rank := 9
+		for i in range(rest.length() - 1, 0, -1):
+			if font.get_string_size(rest.substr(0, i + 1), HORIZONTAL_ALIGNMENT_LEFT, -1, MSG_SIZE).x > MSG_W:
+				continue
+			# prefer the end of a sentence, then a clause, then any space
+			var ch := rest[i]
+			var rank := 0 if (ch in ".!?" and rest.substr(i + 1, 1) == " ") else (1 if (ch in ";:" and rest.substr(i + 1, 1) == " ") else (2 if ch == "," else (3 if ch == " " else 9)))
+			if rank < best_rank:
+				best_rank = rank
+				cut = i
+			if rank == 0 or i < rest.length() / 3:
+				break
+		if cut < 0:
+			break
+		out.append(rest.substr(0, cut + 1).strip_edges())
+		rest = rest.substr(cut + 1).strip_edges()
+	out.append(rest)
+	return out
+
+func _tick_msgs(delta: float) -> void:
+	if msg_t > 0.0:
+		msg_t -= delta
+	elif not msg_q.is_empty():
+		GameState.say(msg_q.pop_front())
+		msg_t = 3.0 if msg_q.size() < 2 else 1.8     # a backlog moves faster
+
 func _say_once(key: String, text: String) -> void:
 	if float(said.get(key, -99.0)) + 12.0 < t:
 		said[key] = t
-		GameState.say(text)
+		_msg(text)
 
 ## Weather and wildlife wear the hull down, but never below 10%: the last plating is the
 ## pressure cabin, and the crew are warned to leave rather than left with a dead ship.
@@ -833,7 +879,7 @@ func _events(wx: Dictionary, delta: float) -> void:
 	if float(wx["hurt"]) > 0.0:
 		_hazard(float(wx["hurt"]))
 	if String(wx["say"]) != "":
-		GameState.say(wx["say"])
+		_msg(wx["say"])
 	if float(wx.get("quake", 0.0)) > 0.0:
 		GameState.story.note("quake")
 		if float(wx["quake"]) >= 5.0:
@@ -846,7 +892,7 @@ func _events(wx: Dictionary, delta: float) -> void:
 		if storm_t > 8.0 and not storm_noted:
 			storm_noted = true
 			GameState.story.note("storm_drive")
-			GameState.say("You drove through the storm. The Weather Office will want this data.")
+			_msg("You drove through the storm. The Weather Office will want this data.")
 	if wx["stop_mining"] and mining >= 0:
 		mining = -1
 		mine_t = 0.0
@@ -886,7 +932,7 @@ func _fire() -> void:
 			fire_cd = 0.7
 		"sonic":
 			if _rho() < 0.001:
-				GameState.say("No air here: the sonic pulse makes no sound at all. Sound needs something to travel through.")
+				_msg("No air here: the sonic pulse makes no sound at all. Sound needs something to travel through.")
 			else:
 				sonic_r = 0.0
 			fire_cd = 1.5
@@ -957,9 +1003,9 @@ func _hit_critter(c: Dictionary, kind: String) -> void:
 			st.set_flag(key)
 			st.note("specimen")
 			GameState.ship.credits += 600.0
-			GameState.say("Netted a live %s for the Zoological Society: +600 MU. It is released after study." % f["name"])
+			_msg("Netted a live %s for the Zoological Society: +600 MU. It is released after study." % f["name"])
 		else:
-			GameState.say("Another %s: the Society already has one. You let it go." % f["name"])
+			_msg("Another %s: the Society already has one. You let it go." % f["name"])
 		c["stun"] = 6.0
 		_burst(c["p"], Terrain.surface(grid, c["p"]) + 1.0, Color(0.6, 0.9, 0.6), 10)
 		return
@@ -982,7 +1028,7 @@ func _hit_boulder(bo: Dictionary, dmg: float) -> void:
 			var id: String = mins.keys()[randi() % mins.size()]
 			deposits.append({"id": id, "pos": bo["p"], "tonnes": snappedf(randf_range(0.4, 1.2), 0.1), "purity": snappedf(randf_range(0.5, 0.9), 0.01),
 				"revealed": true, "buried": false})
-			GameState.say("The boulder splits open: ore chips inside!")
+			_msg("The boulder splits open: ore chips inside!")
 
 func _blast(p: Vector2) -> void:
 	var z := Terrain.surface(grid, p)
@@ -1004,7 +1050,7 @@ func _blast(p: Vector2) -> void:
 			d["revealed"] = true
 			d["buried"] = false
 			n += 1
-	GameState.say("Seismic echo from the blast: %s." % ("%d buried deposits mapped" % n if n > 0 else "nothing dense below"))
+	_msg("Seismic echo from the blast: %s." % ("%d buried deposits mapped" % n if n > 0 else "nothing dense below"))
 	GameState.story.note("seismic_shot")
 
 func _burst(p: Vector2, z: float, col: Color, n: int) -> void:
@@ -1038,6 +1084,7 @@ func _process(delta: float) -> void:
 		return
 	delta = minf(delta, 0.05)
 	overview_t = maxf(0.0, overview_t - delta)
+	_tick_msgs(delta)
 	t += delta
 	var s = GameState.ship
 	if "--launchdemo" in OS.get_cmdline_user_args():
@@ -1124,7 +1171,7 @@ func _process(delta: float) -> void:
 					and (not d.get("buried", false) or s.deep_scan()):
 				d["revealed"] = true
 		if pulse_r <= _scan_range() and life.reveal(rp, pulse_r):
-			GameState.say("The pulse finds something regular and very old under the dust. An artefact?")
+			_msg("The pulse finds something regular and very old under the dust. An artefact?")
 		if pulse_r > _scan_range():
 			pulse_r = -1.0
 	# the drill arm unfolds before the bit can bite
@@ -1290,7 +1337,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		KEY_R:
 			weapon_i = (weapon_i + 1) % weapons.size()
 			charge = -1.0
-			GameState.say("Weapon: %s." % {"stun": "stun bolt", "mortar": "seismic mortar (hold F to charge)", "net": "specimen net (hold F)", "laser": "cutting laser", "sonic": "sonic pulse"}.get(_weapon(), _weapon()))
+			_msg("Weapon: %s." % {"stun": "stun bolt", "mortar": "seismic mortar (hold F to charge)", "net": "specimen net (hold F)", "laser": "cutting laser", "sonic": "sonic pulse"}.get(_weapon(), _weapon()))
 		KEY_E, KEY_ENTER:
 			_interact()
 
@@ -1306,23 +1353,23 @@ func _find() -> void:
 		s.xp_for("Medicine", 30.0)
 		s.credits += 1200.0
 		s.xp_for("Science", 20.0)
-		GameState.say("The Doctor seals a sample of living cells (%d samples). They are already adapting to the flares' radiation." % st.samples.size())
+		_msg("The Doctor seals a sample of living cells (%d samples). They are already adapting to the flares' radiation." % st.samples.size())
 	else:
 		s.xp_for("Science", 40.0)
 		s.credits += 2000.0
-		GameState.say("Earth's Science Council wires a 2,000 MU grant for the ruin survey.")
+		_msg("Earth's Science Council wires a 2,000 MU grant for the ruin survey.")
 		match String(b["ruin"]):
 			"forebears":
 				if st.add_clue("forebears"):
-					GameState.say("★ New clue: Forebear ruins! Carvings of a ring of machines round a dark star, breathing fire into old suns.")
+					_msg("★ New clue: Forebear ruins! Carvings of a ring of machines round a dark star, breathing fire into old suns.")
 				else:
-					GameState.say("More Forebear carvings: the same ring of machines.")
+					_msg("More Forebear carvings: the same ring of machines.")
 			"array_fault_ruin":
 				st.set_flag("fault_ruin")
 				if st.has_clue("forebears") and st.add_clue("array_fault"):
-					GameState.say("★ New clue: an aiming dial on the ruin's wall, set 0.3° off its mark. The Kindling's aim has drifted!")
+					_msg("★ New clue: an aiming dial on the ruin's wall, set 0.3° off its mark. The Kindling's aim has drifted!")
 				else:
-					GameState.say("A Forebear aiming dial, set 0.3° off its mark. What does it aim? (Learn about the Forebears first.)")
+					_msg("A Forebear aiming dial, set 0.3° off its mark. What does it aim? (Learn about the Forebears first.)")
 
 var demo_next := 0.6
 func _mine_demo() -> void:
@@ -1348,7 +1395,7 @@ func _interact() -> void:
 		return
 	if rp.distance_to(lander_pos) < 14.0:
 		if load_t > 0.0:
-			GameState.say("Unloaded %.1f t of ore from the TV's bin into the lander's hold." % load_t)
+			_msg("Unloaded %.1f t of ore from the TV's bin into the lander's hold." % load_t)
 			load_t = 0.0
 		_launch_dialog()
 		return
@@ -1369,7 +1416,7 @@ func _interact() -> void:
 		var d: Dictionary = deposits[i]
 		if not d["revealed"] and rp.distance_to(d["pos"]) < 8.0:
 			d["revealed"] = true
-			GameState.say("Digging blind… struck ore! A deposit your scanner %s." % ("missed" if d.get("buried", false) else "had not reached"))
+			_msg("Digging blind… struck ore! A deposit your scanner %s." % ("missed" if d.get("buried", false) else "had not reached"))
 			mining = i
 			mine_t = 0.0
 			dug_t = 0.0
@@ -1383,9 +1430,9 @@ func _interact() -> void:
 			mining = deposits.size() - 1
 			mine_t = 0.0
 			dug_t = 0.0
-			GameState.say("Lowering the pump hose into the %s…" % liq["name"])
+			_msg("Lowering the pump hose into the %s…" % liq["name"])
 			return
-	GameState.say("Test dig: only bare rock here. Scan first (Q).")
+	_msg("Test dig: only bare rock here. Scan first (Q).")
 
 func _note_geography() -> void:
 	# events for geography contracts: where you landed, by landform, height and coordinates
@@ -1430,7 +1477,7 @@ func _catalogue(sp: String) -> void:
 	s.xp_for("Medicine", 25.0)
 	s.xp_for("Science", 15.0)
 	s.credits += 400.0
-	GameState.say("New species: %s (%s)%s! Bestiary %d of %d, +400 MU. Press G: field guide." % [
+	_msg("New species: %s (%s)%s! Bestiary %d of %d, +400 MU. Press G: field guide." % [
 		f["name"], f["diet"], " — HYPOTHETICAL, built on a real idea" if f.get("hypothetical", false) else "", st.bestiary.size(), SurfaceLife.data()["fauna"].size()])
 	if f.get("draw", "") == "rockeater":
 		for c in life.critters:
@@ -1452,7 +1499,14 @@ func _take_artefact() -> void:
 	s.xp_for("Science", 40.0)
 	if a.has("lex") and st.lexicon.has(String(a["race"])):
 		st.learn(String(a["race"]), float(a["lex"]))
-	GameState.say("Artefact found: %s. %s" % [a["name"], a["text"]])
+	_msg("Artefact found: %s. %s" % [a["name"], a["text"]])
+	# the peaceful road: each artefact carries old designs for one track; two earn its licence
+	var tr := String(s.ARTEFACT_DESIGNS.get(String(a["id"]), ""))
+	if tr != "":
+		var tn := String(s.TRACKS[tr]["name"])
+		_msg("It carries old %s designs: +%d %s XP (%s now)." % [tn, int(s.ARTEFACT_XP), tn, s.tier_name(tr)])
+		if s.design_count(tr) == s.ARTEFACTS_FOR_LICENCE and s.has_licence(tr):
+			_msg("Two designs: the %s is yours." % String(s.LICENCES[tr]["name"]))
 	GameState.show_history(String(a.get("history", "")))
 
 func _dig_mj(d: Dictionary) -> float:
@@ -1478,13 +1532,13 @@ func _finish_mine() -> void:
 	var md: Dictionary = GameState.galaxy.minerals[d["id"]]
 	var got: float = s.add_cargo(d["id"], dug_t, float(d["purity"]))
 	if got <= 0.0:
-		GameState.say("Cargo hold full. Sell or refine at the Spaceport.")
+		_msg("Cargo hold full. Sell or refine at the Spaceport.")
 	else:
 		var pur := " at %d%% purity" % int(float(d["purity"]) * 100.0) if s.skill("Science") >= 2 or s.assay_scan() else " (train Science to read purity)"
 		if d.get("pump", false):
-			GameState.say("Pumped %.1f t of %s%s. The Spaceport refines it into fuel." % [got, grid["liquid"]["name"], pur])
+			_msg("Pumped %.1f t of %s%s. The Spaceport refines it into fuel." % [got, grid["liquid"]["name"], pur])
 		else:
-			GameState.say("Mined %.1f t of %s (%s)%s. The TV is heavier now." % [got, md["name"], md["formula"], pur])
+			_msg("Mined %.1f t of %s (%s)%s. The TV is heavier now." % [got, md["name"], md["formula"], pur])
 		GameState.story.note("mined_" + String(d["id"]), got)
 		if d.get("placer", false): GameState.story.note("mined_placer", got)
 		if d.get("evaporite", false): GameState.story.note("mined_evaporite", got)
@@ -2002,6 +2056,8 @@ func _draw_scanner_panel(font: Font) -> void:
 		draw_string(font, Vector2(496, y), "Press Q to pulse", HORIZONTAL_ALIGNMENT_LEFT, 136, 7, UI.PALE)
 
 func smoke_test() -> void:
+	var parts := _split_msg("Thornback defender — Defensive, keep 25 m away. Black and yellow stripes, then it shakes its thorns and snorts; inside 25 m it charges.")
+	print("SMOKE msg split into %d: %s" % [parts.size(), " | ".join(parts)])
 	if deposits.size() > 0:
 		tv = deposits[0]["pos"]
 	pulse_r = 0.0
