@@ -410,6 +410,17 @@ func _story() -> void:
 	var ex6 := ShipScript.new()
 	ex6.from_dict({"credits": 100.0, "modules": ["laser_3"]})
 	check("a save from before experience starts at tier 2, so class 3 stays open", ex6.track_tier("craft") == 2 and ex6.lock_reason("engine_3") == "")
+	# the peaceful road: artefacts carry the designs (owner, 19 Dec)
+	var pz0 := ShipScript.new()
+	pz0.credits = 1e7
+	pz0.gain("combat", 150.0)                     # e.g. practice fights, which stop at tier 2
+	pz0.test_artefacts = ["vaurak_blade"]
+	check("an artefact adds its designs: +100 XP to its track", is_equal_approx(pz0.tier_xp("combat"), 250.0) and pz0.track_tier("combat") == 2)
+	check("one artefact is not a licence", not pz0.has_licence("combat") and pz0.lock_reason("laser_4").contains("artefacts"))
+	pz0.test_artefacts = ["vaurak_blade", "pyre_shard", "forebear_core"]
+	check("three combat artefacts and practice: Ace and the licence without a real fight", pz0.track_tier("combat") == 3 and pz0.has_licence("combat") and pz0.lock_reason("laser_5") == "" and pz0.lock_reason("deflector_4") == "")
+	check("artefacts open only their own track", pz0.track_tier("craft") == 1 and not pz0.has_licence("science"))
+	check("high-tier crew weapons open too", pz0.gear_lock_reason("rifle_t6") == "")
 	# taken prisoner: the Federation skiff (owner, 19 Dec)
 	var pz := ShipScript.new()
 	pz.credits = 1e7
