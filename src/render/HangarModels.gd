@@ -917,9 +917,33 @@ func build_rover(root: Node3D, modules: Array, table: Dictionary) -> Node3D:
 	var piv := Vector3(-1.55, 0, 1.05)
 	rbox(body, piv + Vector3(-0.45, 0, 0.2), Vector3(0.9, 0.2, 0.2), Color(0.92, 0.75, 0.3))
 	rbox(body, piv + Vector3(-0.95, 0, -0.35), Vector3(0.18, 0.18, 1.0), Color(0.6, 0.6, 0.62))
-	var bit_col: Color = [Color(0.7, 0.7, 0.74), GOLD, Color(0.55, 0.95, 1.0)][clampi(dr - 1, 0, 2)]
-	var bit := cyl(body, rv(piv + Vector3(-0.95, 0, -1.05)), 0.2 + 0.04 * dr, 0.02, 0.45 + 0.12 * dr, bit_col, Vector3.ZERO, 0.0 if dr < 3 else 0.8)
-	bit.rotation = Vector3.ZERO
+	var tip := piv + Vector3(-0.95, 0, -1.05)
+	var head := tip + Vector3(0, 0, 0.55)    # class 4-5 heads are longer: centre them above the floor
+	if dr <= 3:          # 1 steel, 2 tungsten carbide (gold), 3 diamond (glinting cyan)
+		var bit_col: Color = [Color(0.7, 0.7, 0.74), GOLD, Color(0.55, 0.95, 1.0)][clampi(dr - 1, 0, 2)]
+		var bit := cyl(body, rv(tip), 0.2 + 0.04 * dr, 0.02, 0.45 + 0.12 * dr, bit_col, Vector3.ZERO, 0.0 if dr < 3 else 0.8)
+		bit.rotation = Vector3.ZERO
+	elif dr == 4:        # laser-spall head: a lens barrel with cooling rings and a red emitter
+		var barrel := cyl(body, rv(head + Vector3(0, 0, 0.1)), 0.26, 0.26, 0.55, DARK)
+		barrel.rotation = Vector3.ZERO
+		for k in 3:
+			var ring := cyl(body, rv(head + Vector3(0, 0, 0.3 - 0.18 * k)), 0.31, 0.31, 0.05, Color(0.75, 0.75, 0.8))
+			ring.rotation = Vector3.ZERO
+		var lens := cyl(body, rv(head + Vector3(0, 0, -0.22)), 0.2, 0.14, 0.12, RED, Vector3.ZERO, 2.5)
+		lens.rotation = Vector3.ZERO
+		ball(body, rv(head + Vector3(0, 0, -0.34)), 0.08, RED, 3.0)
+	else:                # plasma bore: magnetic coils round a torch nozzle, violet-white plasma
+		var body5 := cyl(body, rv(head + Vector3(0, 0, 0.15)), 0.3, 0.3, 0.6, Color(0.3, 0.32, 0.38))
+		body5.rotation = Vector3.ZERO
+		for k in 4:
+			var coil := cyl(body, rv(head + Vector3(0, 0, 0.36 - 0.14 * k)), 0.36, 0.36, 0.06, Color(0.85, 0.5, 0.2))
+			coil.rotation = Vector3.ZERO
+		for s in [-1.0, 1.0]:      # coolant lines
+			rbox(body, head + Vector3(0.2, 0.3 * s, 0.35), Vector3(0.08, 0.08, 0.7), Color(0.4, 0.6, 0.9))
+		var noz := cyl(body, rv(head + Vector3(0, 0, -0.25)), 0.22, 0.12, 0.22, DARK)
+		noz.rotation = Vector3.ZERO
+		var plume := cyl(body, rv(head + Vector3(0, 0, -0.5)), 0.11, 0.03, 0.35, Color(0.75, 0.6, 1.0), Vector3.ZERO, 4.0)
+		plume.rotation = Vector3.ZERO
 	_group = ""
 	plating = keep
 	return holder
