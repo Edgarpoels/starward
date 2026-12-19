@@ -96,6 +96,7 @@ var arm := 0.0
 var drill_a := 0.0
 var hud: Label
 var hud2: Label
+var geo_label: Label             # the landform's science, worked out where you stand
 var dialog: PanelContainer
 var dialog_box: VBoxContainer
 var nearest_r := 999.0
@@ -176,6 +177,9 @@ func _ready() -> void:
 	hud2 = UI.label("", UI.PALE, 7)
 	hud2.position = Vector2(8, 3)
 	add_child(hud2)
+	geo_label = UI.label("", UI.GOLD, 7)
+	geo_label.position = Vector2(8, 13)
+	add_child(geo_label)
 	var helps := UI.row([
 		UI.help(func(): _card_drive()),
 		UI.help(func(): _card_jump()),
@@ -265,6 +269,8 @@ func _make_deposits() -> void:
 		if info["cls"] == "mountains":
 			d["purity"] = minf(0.98, float(d["purity"]) + 0.1)
 			d["buried"] = false
+		elif info["cls"] in ["canyon", "volcano"]:
+			d["buried"] = false                 # fresh cliffs and lava rock show their ore
 		elif info["cls"] == "valley":
 			d["buried"] = r.randf() < 0.55       # washed-down ore lies under the silt
 
@@ -299,6 +305,11 @@ func _build_mesh(gtex: Texture2D) -> void:
 		gi.decompress()
 	gi.convert(Image.FORMAT_RGBA8)
 	gi.resize(1024, 1024, Image.INTERPOLATE_BILINEAR)
+	var wash := Terrain.paint_blend(grid)
+	if wash.a > 0.0:                      # glacier ice and dune sand over the world's own ground
+		var over := Image.create(1024, 1024, false, Image.FORMAT_RGBA8)
+		over.fill(wash)
+		gi.blend_rect(over, Rect2i(0, 0, 1024, 1024), Vector2i.ZERO)
 	var img := Image.create(2048, 1024, false, Image.FORMAT_RGBA8)
 	img.blit_rect(gi, Rect2i(0, 0, 1024, 1024), Vector2i(0, 0))
 	if not liq.is_empty():
@@ -362,7 +373,10 @@ func _build_mesh(gtex: Texture2D) -> void:
 				else:
 					quv.append(Vector2(u * 0.5, vv))
 					var sh := shade[idx[k]]
+					var tn := Terrain.tint(grid, hg[idx[k]])
 					var c := Color(ground_mod.r * sh, ground_mod.g * sh, ground_mod.b * sh)
+					if tn.a > 0.0:
+						c = c.lerp(Color(tn.r * sh, tn.g * sh, tn.b * sh), tn.a)
 					if hg[idx[k]] < sea + 1.0:    # damp ground near the shore
 						c = c.darkened(0.18)
 					qc.append(c)
@@ -412,7 +426,7 @@ func _rho() -> float:
 func _surface_mu() -> float:
 	# ice is slippery; Titan's damp sand a little
 	var w := String(b.get("world", ""))
-	var m: float = GameState.ship.rover_grip()
+	var m: float = GameState.ship.rover_grip() * float(grid["info"].get("grip", 1.0))   # sand and glacier ice: less grip
 	if w in ["ice_shell", "geyser"]:
 		m *= 0.6
 	elif w == "hazy":
@@ -962,8 +976,34 @@ func _process(delta: float) -> void:
 	_hud()
 	queue_redraw()
 
+func geo_text() -> String:
+	var info: Dictionary = grid["info"]
+	var hh := Terrain.ground(grid, rp)
+	match String(info["cls"]):
+		"canyon":
+			var depth: float = float(grid["pad"]) + 48.0 - hh
+			return "CANYON  layer %d m below the rim: age = depth ÷ rate = %d m ÷ %d m per million years ≈ %.1f million years (deeper = older)" % [
+				int(maxf(depth, 0.0)), int(maxf(depth, 0.0)), int(Terrain.SEDIMENT_M_PER_MYR), Terrain.layer_age_myr(grid, hh)]
+		"plateau":
+			var alt: float = Terrain.alt_m(float(info["h"]))
+			if float(b.get("pressure_bar", 0.0)) > 0.01:
+				return "PLATEAU  %d m up: air cools 6.5 °C per km, so %.1f km × 6.5 = %d °C cooler than at sea level" % [int(alt), alt / 1000.0, int(alt / 1000.0 * 6.5)]
+			return "PLATEAU  %d m up. No air here, so height does not make it colder" % int(alt)
+		"dunes":
+			return "DUNES  soft sand: grip × %.2f. Wind blows up the gentle side and sand slides down the steep side" % float(info["grip"])
+		"glacier":
+			return "%s  %d °C: snow packs into ice. Grip × %.2f, so push = μ m g falls too" % [String(info["name"]).to_upper(), int(info["temp_c"]), float(info["grip"])]
+		"volcano":
+			return "VOLCANO  the cone is layers of lava from many eruptions; the caldera formed when the magma below drained and the top collapsed"
+		"delta":
+			return "DELTA  the river slows where it meets the %s, so it drops its load: heavy grains first, then sand, then fine mud" % String(info["liquid"].get("name", "sea"))
+		"lake":
+			return "LAKE  a hollow with no outlet: liquid gathers, and as it evaporates, salts are left round the shore"
+	return ""
+
 func _hud() -> void:
 	var s = GameState.ship
+	geo_label.text = geo_text()
 	var m := _mass_kg()
 	var g := _g()
 	var wpn := _weapon()

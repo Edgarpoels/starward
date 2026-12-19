@@ -63,53 +63,146 @@ static func liquid_at(b: Dictionary, site: Vector2) -> bool:
 		sea += clampf((0.18 - pole) / 0.18, 0.0, 1.0) * 0.08
 	return site_h(b, site) < sea
 
+const LAPSE_C_PER_KM := 6.5      # air cools about 6.5 °C for every km you climb (on Earth)
+const ICE_WORLDS := ["ice_shell", "geyser"]
+const VOLCANIC := ["volcanic", "lava"]
+
+static func alt_m(h: float) -> float:
+	# map height (0..1) as metres, the same scale the orbit map shows
+	return (h - 0.5) * 8000.0
+
+static func datum_h(b: Dictionary) -> float:
+	# "sea level" for heights: the real sea where there is one, else the middle height
+	var sl := sea_level(b)
+	return sl if sl >= 0.0 else q(b, 0.5)
+
+static func lat_deg(site: Vector2) -> float:
+	return (0.5 - site.y) * 180.0
+
+static func lat_temp_c(b: Dictionary, lat: float) -> float:
+	# warmest at the equator, coldest at the poles (sunlight comes in lower)
+	var tmin := float(b.get("temp_min_c", 0.0))
+	var tmax := float(b.get("temp_max_c", 0.0))
+	return tmin + (tmax - tmin) * (0.25 + 0.55 * pow(cos(deg_to_rad(absf(lat))), 0.8))
+
+static func site_temp_c(b: Dictionary, site: Vector2, h: float = -99.0) -> float:
+	# T = T(latitude) − lapse rate × height above sea level (only where there is air to cool)
+	if h < -50.0:
+		h = site_h(b, site)
+	var t := lat_temp_c(b, lat_deg(site))
+	if float(b.get("pressure_bar", 0.0)) > 0.01:
+		t -= LAPSE_C_PER_KM * maxf(alt_m(h) - alt_m(datum_h(b)), 0.0) / 1000.0
+	return t
+
+static func has_water(b: Dictionary) -> bool:
+	# can ice gather here as glaciers? needs water and enough air to move it as snow
+	var l := liquid(b)
+	return (not l.is_empty() and String(l["kind"]) == "water") or bool(b.get("ice_caps", false)) \
+		or (bool(b.get("polar_ice", false)) and float(b.get("pressure_bar", 0.0)) > 0.001)
+
+static func _ring(b: Dictionary, site: Vector2, r: float) -> Vector2:
+	# heights round a circle: x = average, y = lowest
+	var tot := 0.0
+	var lo := 9.0
+	for k in 8:
+		var v := site_h(b, site + Vector2.from_angle(k * TAU / 8.0) * Vector2(r, r * 2.0))
+		tot += v
+		lo = minf(lo, v)
+	return Vector2(tot / 8.0, lo)
+
+static func _near_liquid(b: Dictionary, site: Vector2, r: float) -> bool:
+	for k in 8:
+		if liquid_at(b, site + Vector2.from_angle(k * TAU / 8.0) * Vector2(r, r * 2.0)):
+			return true
+	return false
+
 static func classify(b: Dictionary, site: Vector2) -> Dictionary:
-	# {cls, name, rough (landing), amp (m), ore (deposit multiplier), text}
+	# {cls, name, rough (landing), amp (m), ore (deposit multiplier), grip (wheels), text}
 	var w := String(b.get("world", ""))
 	var h := site_h(b, site)
 	var dx := absf(site_h(b, site + Vector2(0.006, 0)) - site_h(b, site - Vector2(0.006, 0)))
 	var dy := absf(site_h(b, site + Vector2(0, 0.006)) - site_h(b, site - Vector2(0, 0.006)))
 	var slope := dx + dy
 	var l := liquid(b)
+	var wet_world := not l.is_empty() and String(l["kind"]) != "lava"
+	var spread := maxf(q(b, 0.9) - q(b, 0.1), 0.001)
+	var ring := _ring(b, site, 0.02)
+	var temp := site_temp_c(b, site, h)
+	var polar: bool = site.y < 0.15 or site.y > 0.85
 	var cls := "plains"
 	if liquid_at(b, site):
 		cls = "sea"
 	elif not l.is_empty() and (liquid_at(b, site + Vector2(0.012, 0)) or liquid_at(b, site - Vector2(0.012, 0)) \
 			or liquid_at(b, site + Vector2(0, 0.012)) or liquid_at(b, site - Vector2(0, 0.012))):
 		cls = "shore"
+	elif wet_world and h < _ring(b, site, 0.012).y and h < q(b, 0.7):
+		cls = "lake"            # a hollow lower than everything round it fills with liquid
+	elif wet_world and h < sea_level(b) + spread * 0.15 and slope < spread * 0.2 and _near_liquid(b, site, 0.05):
+		cls = "delta"           # flat low ground where a river reaches the sea and drops its mud
+	elif has_water(b) and not w in ICE_WORLDS and temp < -12.0 and (polar or (h > q(b, 0.8) and float(b.get("pressure_bar", 0.0)) > 0.1)):
+		cls = "glacier"
+	elif (w in VOLCANIC or float(b.get("geo", 0.0)) >= 0.8) and h > q(b, 0.82):
+		cls = "volcano"
+	elif ring.x - h > spread * 0.24 and h < q(b, 0.7):
+		cls = "canyon"          # a narrow cut far below the ground on either side
+	elif h > q(b, 0.72) and slope < spread * 0.07:
+		cls = "plateau"         # high and flat: a table of land with cliffs round it
 	elif h > q(b, 0.9):
 		cls = "mountains"
 	elif h > q(b, 0.7) or slope > 0.05:
 		cls = "hills"
 	elif h < q(b, 0.25):
 		cls = "valley"
-	var out := {"cls": cls, "liquid": l, "h": h, "slope": slope}
+	elif w == "desert" and float(b.get("pressure_bar", 0.0)) > 0.001 and h < q(b, 0.55) and not polar:
+		cls = "dunes"           # wind piles loose sand into ridges
+	var out := {"cls": cls, "liquid": l, "h": h, "slope": slope, "temp_c": temp, "grip": 1.0}
 	match cls:
 		"sea":
 			out.merge({"name": "%s sea" % String(l["name"]).capitalize(), "rough": 0.0, "amp": 0.0, "ore": 0.0,
-				"text": "Open %s. The lander cannot set down here." % l["name"]})
+				"text": "Open %s. The lander cannot set down here." % l["name"]}, true)
 		"shore":
 			out.merge({"name": "Shoreline", "rough": 0.6, "amp": 5.0, "ore": 1.2,
 				"text": "Flat ground by the %s.%s Salts are left where liquid dried." % [l["name"],
-					" The rover can pump it as fuel." if String(l["fuel"]) != "" else " Keep the rover out of it!"]})
+					" The rover can pump it as fuel." if String(l["fuel"]) != "" else " Keep the rover out of it!"]}, true)
+		"lake":
+			out.merge({"name": "Crater lake" if w in CRATERED else "Lake basin", "rough": 0.7, "amp": 7.0, "ore": 1.2,
+				"text": "A hollow with no way out: %s collects here. As it dries, salts are left round the edge." % l["name"]}, true)
+		"delta":
+			out.merge({"name": "River delta", "rough": 0.5, "amp": 3.0, "ore": 1.3,
+				"text": "The river slows as it meets the %s and drops its load: fans of mud, sand and heavy grains." % l["name"]}, true)
+		"glacier":
+			out.merge({"name": "Ice cap" if polar else "Glacier", "rough": 0.9, "amp": 10.0, "ore": 0.6, "grip": 0.55,
+				"text": "Snow that never melts packs into ice (%d °C here). It flows downhill very slowly. Slippery!" % int(temp)}, true)
+		"volcano":
+			out.merge({"name": "Volcano caldera", "rough": 1.4, "amp": 22.0, "ore": 1.5,
+				"text": "A cone built by eruptions, with a collapsed crater at the top. Fresh rock, sulfur and metal ores."}, true)
+		"canyon":
+			out.merge({"name": "Canyon", "rough": 1.3, "amp": 6.0, "ore": 1.45,
+				"text": "A deep, narrow cut. The walls show rock layers: the deeper the layer, the older it is."}, true)
+		"plateau":
+			out.merge({"name": "Plateau", "rough": 0.6, "amp": 4.0, "ore": 1.0,
+				"text": "High, flat tableland with cliff edges: a safe landing up high (%d m)." % int(alt_m(h))}, true)
+		"dunes":
+			out.merge({"name": "Sand dunes", "rough": 0.8, "amp": 6.0, "ore": 0.7, "grip": 0.6,
+				"text": "Wind heaps loose sand into ridges, gentle on the windward side, steep behind. Soft: wheels sink."}, true)
 		"mountains":
 			out.merge({"name": "Mountains", "rough": 1.6, "amp": 34.0, "ore": 1.6,
-				"text": "Steep, broken rock: hard to land and drive, but ore lies exposed in the cliffs."})
+				"text": "Steep, broken rock: hard to land and drive, but ore lies exposed in the cliffs."}, true)
 		"hills":
-			out.merge({"name": "Ridged ice" if w in ["ice_shell", "geyser"] else "Hills", "rough": 1.2, "amp": 16.0, "ore": 1.25,
-				"text": "Rolling slopes. Climbing them takes grip: steep sides need tracks or jets."})
+			out.merge({"name": "Ridged ice" if w in ICE_WORLDS else "Hills", "rough": 1.2, "amp": 16.0, "ore": 1.25,
+				"text": "Rolling slopes. Climbing them takes grip: steep sides need tracks or jets."}, true)
 		"valley":
-			var wet := not l.is_empty() and String(l["kind"]) != "lava"
-			out.merge({"name": "River valley" if wet else ("Dry river bed" if w == "desert" else ("Lava channel" if w in ["lava", "volcanic"] else "Lowland basin")),
+			var wet := wet_world
+			out.merge({"name": "River valley" if wet else ("Dry river bed" if w == "desert" else ("Lava channel" if w in VOLCANIC else "Lowland basin")),
 				"rough": 0.8, "amp": 9.0, "ore": 1.15,
-				"text": ("A river of %s winds through it. " % l["name"] if wet else "") + "Low ground collects ore washed down from the highlands."})
+				"text": ("A river of %s winds through it. " % l["name"] if wet else "") + "Low ground collects ore washed down from the highlands."}, true)
 		_:
 			var nm := "Plains"
 			if w in CRATERED: nm = "Cratered plain"
-			elif w in ["volcanic", "lava"]: nm = "Lava plain"
-			elif w in ["ice_shell", "geyser"]: nm = "Ice plain"
+			elif w in VOLCANIC: nm = "Lava plain"
+			elif w in ICE_WORLDS: nm = "Ice plain"
 			out.merge({"name": nm, "rough": 0.7, "amp": 5.0, "ore": 0.8,
-				"text": "Flat and safe: an easy landing, easy driving, but less ore on show."})
+				"text": "Flat and safe: an easy landing, easy driving, but less ore on show."}, true)
 	return out
 
 # --- the rover's patch of ground ------------------------------------------------
@@ -143,6 +236,54 @@ static func local_grid(b: Dictionary, site: Vector2, n: int = 64, tile: float = 
 			if cls == "shore":                 # the ground slopes down into the liquid
 				hh += (Vector2(i, j) - c).dot(dir) / n * 40.0
 			hgt[j * (n + 1) + i] = hh
+	var perp0 := dir.orthogonal()
+	var feature := c + dir * 15.0          # where a cone or lake sits, off the landing pad
+	for j in n + 1:
+		for i in n + 1:
+			var p := Vector2(i, j) - c
+			var along := p.dot(dir)
+			var across := p.dot(perp0)
+			var k0 := j * (n + 1) + i
+			match cls:
+				"plateau":
+					# flat tableland; past the edge the ground falls away down a cliff
+					var edge := 11.0 + sin(across * 0.15) * 2.0
+					hgt[k0] -= smoothstep(edge, edge + 2.5, along) * 42.0
+				"canyon":
+					# a narrow floor between steep walls; the canyon runs along dir
+					# stepped walls: hard layers stand as cliffs, soft ones weather back into ledges
+					var half := 5.0 + sin(along * 0.12) * 1.0
+					var raw := smoothstep(half, half + 6.0, absf(across)) * 48.0
+					hgt[k0] += floor(raw / LAYER_M) * LAYER_M + fmod(raw, LAYER_M) * 0.25
+				"dunes":
+					# wind ridges: a long gentle windward slope, a short steep slip face
+					var f := fposmod(along / 5.0 + sin(across * 0.21) * 0.35, 1.0)
+					var prof := f / 0.75 if f < 0.75 else (1.0 - f) / 0.25
+					hgt[k0] = hgt[k0] * 0.3 + prof * 9.0
+				"glacier":
+					# smooth ice with crevasses across the way it flows
+					var cr := absf(fposmod(along + sin(across * 0.3) * 1.5, 6.0) - 3.0)
+					if cr < 0.5 and Vector2(i, j).distance_to(c) > 6.5:
+						hgt[k0] -= 5.0
+				"volcano":
+					# a cone with a collapsed crater (caldera) at the top
+					var d := Vector2(i, j).distance_to(feature)
+					hgt[k0] += maxf(0.0, 1.0 - d / 22.0) * 70.0
+					if d < 6.0:
+						hgt[k0] -= (1.0 - pow(d / 6.0, 2.0)) * 30.0
+				"lake":
+					var dl := Vector2(i, j).distance_to(c + dir.rotated(1.2) * 10.0) / 8.0
+					if dl < 1.0:
+						hgt[k0] -= pow(1.0 - dl, 1.5) * 16.0
+				"delta":
+					# channels fan out across a gentle slope towards the sea
+					hgt[k0] = hgt[k0] * 0.5 + along / n * 18.0
+					for fan in [-0.5, 0.0, 0.5]:
+						var fd := (-dir).rotated(fan)      # downhill, towards the sea
+						var a2 := p.dot(fd)
+						var x2 := absf(p.dot(fd.orthogonal()) - sin(a2 * 0.25) * 2.0)
+						if a2 > 4.0 and x2 < 1.6:
+							hgt[k0] -= (1.0 - x2 / 1.6) * 3.0
 	# river or lava channel through valleys (kept off the landing pad)
 	var river := cls == "valley"
 	if river:
@@ -179,17 +320,22 @@ static func local_grid(b: Dictionary, site: Vector2, n: int = 64, tile: float = 
 	# liquid level
 	var sea := -1.0e9
 	var l: Dictionary = info["liquid"]
-	if not l.is_empty() and cls == "shore":
+	if not l.is_empty() and cls in ["shore", "delta"]:
 		var arr := Array(hgt)
 		arr.sort()
-		sea = minf(arr[int(arr.size() * 0.38)], pad - 3.0)
+		sea = minf(arr[int(arr.size() * (0.38 if cls == "shore" else 0.46))], pad - (3.0 if cls == "shore" else 1.2))
+	elif not l.is_empty() and cls == "lake":
+		sea = pad - 2.5
+	elif cls == "volcano" and not l.is_empty():
+		var top := _h(hgt, n, feature.x, feature.y)
+		sea = top + 6.0                       # molten rock pooled in the caldera
 	elif not l.is_empty() and river:
 		sea = pad - 7.0
 	elif w == "volcanic" and river:
 		sea = pad - 7.0
 	# boulders: more on rough ground
 	var boulders: Array = []
-	var nb := int({"mountains": 26, "hills": 18, "valley": 10, "shore": 6}.get(cls, 9))
+	var nb := int({"mountains": 26, "hills": 18, "valley": 10, "shore": 6, "canyon": 14, "volcano": 16, "dunes": 2, "glacier": 4, "delta": 3, "lake": 6, "plateau": 8}.get(cls, 9))
 	for k in nb:
 		var p := Vector2(rng.randf_range(2, n - 2), rng.randf_range(2, n - 2))
 		if p.distance_to(c) < 7.0:
@@ -198,7 +344,38 @@ static func local_grid(b: Dictionary, site: Vector2, n: int = 64, tile: float = 
 			continue
 		boulders.append({"p": p * tile, "r": rng.randf_range(1.2, 2.8) * (1.3 if cls == "mountains" else 1.0), "hp": 3.0, "seed": rng.randi()})
 	return {"n": n, "tile": tile, "h": hgt, "sea": sea, "liquid": l, "info": info, "boulders": boulders,
-		"size": n * tile, "pad": pad}
+		"size": n * tile, "pad": pad, "dir": dir}
+
+# --- colour and science of the ground --------------------------------------------
+
+const STRATA := [Color(0.93, 0.78, 0.6), Color(0.68, 0.38, 0.26), Color(0.86, 0.66, 0.45), Color(0.55, 0.36, 0.3), Color(0.95, 0.88, 0.74)]
+const LAYER_M := 6.0                   # each rock layer in a canyon wall is about 6 m thick
+const SEDIMENT_M_PER_MYR := 20.0       # sediment builds up about 2 cm every thousand years
+
+static func tint(g: Dictionary, hh: float) -> Color:
+	# a colour to blend the ground towards at height hh (m); alpha is how strongly:
+	# canyon rock layers, glacier ice, wind-blown sand, dark lava rock
+	match String(g["info"]["cls"]):
+		"canyon":
+			var k := int(floor((hh - float(g["pad"])) / LAYER_M))
+			var band: Color = STRATA[posmod(k, STRATA.size())]
+			return Color(band.r, band.g, band.b, 0.8 if hh > float(g["pad"]) + 2.0 else 0.0)
+		"volcano":
+			return Color(0.22, 0.19, 0.18, 0.55 * (1.0 - clampf((hh - float(g["pad"])) / 70.0, 0.0, 1.0)))
+	return Color(1, 1, 1, 0)
+
+static func paint_blend(g: Dictionary) -> Color:
+	# a colour washed over the ground painting itself (alpha = how much): ice and sand
+	match String(g["info"]["cls"]):
+		"glacier": return Color(0.88, 0.94, 1.0, 0.7)
+		"dunes": return Color(0.9, 0.72, 0.45, 0.35)
+	return Color(0, 0, 0, 0)
+
+static func layer_age_myr(g: Dictionary, hh: float) -> float:
+	# law of superposition: lower layers were laid down first. The canyon's rim is about
+	# 48 m above the floor; a layer d metres below the rim is d ÷ rate old
+	var rim := float(g["pad"]) + 48.0
+	return maxf(rim - hh, 0.0) / SEDIMENT_M_PER_MYR
 
 static func _h(hgt: PackedFloat32Array, n: int, fi: float, fj: float) -> float:
 	fi = clampf(fi, 0.0, n - 0.001)
