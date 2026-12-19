@@ -118,6 +118,8 @@ func _process(delta: float) -> void:
 					GameState.ship.install(id)
 				if "--skiff" in OS.get_cmdline_user_args():      # see the Federation skiff in the hangar
 					GameState.ship.take_prisoner()
+				if "--vanguard" in OS.get_cmdline_user_args():   # see the Vanguard in the hangar
+					GameState.ship.hull_id = "vanguard"
 				_open("yard")
 				_open_hangar(a.get_slice("=", 1) if "=" in a else "ship")
 				return

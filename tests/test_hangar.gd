@@ -12,6 +12,7 @@ var fails := 0
 func _init() -> void:
 	_parts_show()
 	_handling_moves()
+	_hulls()
 	print("RESULT passes=%d fails=%d" % [passes, fails])
 	quit(1 if fails > 0 else 0)
 
@@ -32,6 +33,37 @@ func _count(group: String, mods: Array, table: Dictionary, rover: bool) -> int:
 	var n: int = m.parts.get(group, []).size()
 	root.free()
 	return n
+
+## every hull builds its own model, and the Vanguard shows every ship upgrade on its own frame
+func _hulls() -> void:
+	var s = ShipScript.new()
+	var meshes := {}
+	for h in ["scout", "skiff", "vanguard"]:
+		var root := Node3D.new()
+		var m := Models.new()
+		m.build_ship(root, [], s.module_table, h)
+		meshes[h] = _mesh_count(root)
+		root.free()
+	check("scout, skiff and Vanguard are different models", meshes["scout"] != meshes["skiff"] and meshes["scout"] != meshes["vanguard"], str(meshes))
+	for g in ["thruster", "gravdrive", "deflector", "armour", "tank", "cargo", "chute", "radar", "laser", "missile"]:
+		var id := ""
+		for k in s.module_table:
+			if String(s.module_table[k].get("group", "")) == g and int(s.module_table[k].get("class", 1)) >= 2:
+				id = k
+				break
+		if id == "":
+			continue
+		var root := Node3D.new()
+		var m := Models.new()
+		m.build_ship(root, [id], s.module_table, "vanguard")
+		check("Vanguard shows %s" % id, m.parts.get(g, []).size() > 0)
+		root.free()
+
+func _mesh_count(n: Node) -> int:
+	var k := 1 if n is MeshInstance3D else 0
+	for ch in n.get_children():
+		k += _mesh_count(ch)
+	return k
 
 ## each module, fitted on its own, must add or change parts in its group
 func _parts_show() -> void:
