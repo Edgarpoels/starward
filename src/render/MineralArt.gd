@@ -103,9 +103,29 @@ static func _shadow(ci: CanvasItem, r: Rect2) -> void:
 		pts.append(c + Vector2(cos(a) * r.size.x * 0.42, sin(a) * r.size.y * 0.07))
 	ci.draw_colored_polygon(pts, Color(0, 0, 0, 0.35))
 
+# --- painted samples (Gemini sheets B1 and B2, cut by tools/depot_art/cut_sheets.py) ---------
+
+static var _painted := {}
+
+## the painted picture of an ore or product, or null when there is none (then it is drawn by hand)
+static func painted(kind: String, id: String) -> Texture2D:
+	var key := "%s_%s" % [kind, id]
+	if not _painted.has(key):
+		var path := "res://assets/depot/%s.png" % key
+		_painted[key] = load(path) if ResourceLoader.exists(path) else null
+	return _painted[key]
+
+static func _draw_fit(ci: CanvasItem, r: Rect2, tex: Texture2D) -> void:
+	var side := minf(r.size.x, r.size.y) * 1.08
+	ci.draw_texture_rect(tex, Rect2(r.get_center() - Vector2(side, side) * 0.5, Vector2(side, side)), false)
+
 # --- ore samples -------------------------------------------------------------------
 
 static func draw_ore(ci: CanvasItem, r: Rect2, id: String, col: Color, t := 0.0) -> void:
+	var tex := painted("ore", id)
+	if tex != null:
+		_draw_fit(ci, r, tex)
+		return
 	var look: String = ore(id).get("look", "rock")
 	var g := _rng(id)
 	var c := r.get_center()
@@ -216,6 +236,10 @@ static func _flask(ci: CanvasItem, r: Rect2, col: Color, t: float) -> void:
 # --- refined products ------------------------------------------------------------------
 
 static func draw_product(ci: CanvasItem, r: Rect2, id: String, t := 0.0, count := 3) -> void:
+	var tex := painted("product", id)
+	if tex != null:
+		_draw_fit(ci, r, tex)
+		return
 	var p := product(id)
 	var col := Color(String(p.get("colour", "#9aa2ab")))
 	var look: String = p.get("look", "ingot")
