@@ -144,6 +144,7 @@ func _ready() -> void:
 	if GameState.ship.survey_mark(b["id"], "land"):
 		GameState.story.note("land_" + String(b["id"]))
 		GameState.story.note("land_" + String(b.get("world", "")))
+	_note_geography()
 	ev = SurfaceEvents.new(b, key, Vector2(W, W))
 	var bio: Dictionary = grid.get("biome", {})
 	life = SurfaceLife.new(b, key, GameState.story.artefacts, Vector2(W, W), 0.4, 0.22, {
@@ -278,6 +279,26 @@ func _make_deposits() -> void:
 			d["buried"] = false                 # fresh cliffs and lava rock show their ore
 		elif info["cls"] == "valley":
 			d["buried"] = r.randf() < 0.55       # washed-down ore lies under the silt
+	# where the water went: heavy grains where the river slowed, salts where it dried up
+	var mins: Dictionary = b.get("minerals", {})
+	if Terrain.placer_here(b, site):
+		var heavy := ""
+		for m in Terrain.HEAVY:
+			if mins.has(m):
+				heavy = m
+				break
+		if heavy == "":
+			heavy = "ilmenite"
+		for k in 2:
+			var pp := _dry_spot(lander_pos + Vector2.from_angle(r.randf() * TAU) * r.randf_range(25.0, 60.0))
+			deposits.append({"id": heavy, "pos": pp, "tonnes": snappedf(r.randf_range(1.0, 2.5), 0.1), "purity": snappedf(r.randf_range(0.8, 0.95), 0.01),
+				"revealed": false, "buried": false, "placer": true})
+	var evap := Terrain.evaporite_here(b, site)
+	if evap != "":
+		for k in 2:
+			var ep := _dry_spot(lander_pos + Vector2.from_angle(r.randf() * TAU) * r.randf_range(20.0, 55.0))
+			deposits.append({"id": evap, "pos": ep, "tonnes": snappedf(r.randf_range(2.0, 4.0), 0.1), "purity": snappedf(r.randf_range(0.7, 0.9), 0.01),
+				"revealed": true, "buried": false, "evaporite": true})
 
 # --- the ground as one textured mesh -----------------------------------------------
 
@@ -1029,6 +1050,14 @@ func geo_text() -> String:
 			return "DELTA  the river slows where it meets the %s, so it drops its load: heavy grains first, then sand, then fine mud" % String(info["liquid"].get("name", "sea"))
 		"lake":
 			return "LAKE  a hollow with no outlet: liquid gathers, and as it evaporates, salts are left round the shore"
+	return _water_text()
+
+func _water_text() -> String:
+	for d in deposits:
+		if d.get("placer", false):
+			return "PLACER  the stream slowed here as the slope flattened: heavy grains (dense %s) dropped first, light sand was carried on" % GameState.galaxy.minerals[d["id"]]["name"].to_lower()
+		if d.get("evaporite", false):
+			return "SALT FLAT  water pooled in this hollow with no way out and dried up; the dissolved %s stayed behind" % GameState.galaxy.minerals[d["id"]]["name"].to_lower()
 	return ""
 
 func _hud() -> void:
@@ -1206,6 +1235,22 @@ func _interact() -> void:
 			return
 	GameState.say("Test dig: only bare rock here. Scan first (Q).")
 
+func _note_geography() -> void:
+	# events for geography contracts: where you landed, by landform, height and coordinates
+	var st = GameState.story
+	var info: Dictionary = grid["info"]
+	var cls := String(info["cls"])
+	var alt: float = Terrain.alt_m(float(info["h"]))
+	var lat: float = Terrain.lat_deg(site)
+	st.note("landform_" + cls)
+	if cls == "delta" and alt < 200.0:
+		st.note("delta_low")
+	if cls == "plateau" and alt > 2000.0 and absf(lat - 30.0) <= 7.5:
+		st.note("plateau_2km_30n")
+	var bio: Dictionary = grid.get("biome", {})
+	if not bio.is_empty():
+		st.note("biome_" + String(bio["id"]))
+
 func open_field_guide() -> void:
 	var fg = FieldGuide.new()
 	fg.setup(life, Ecology.shape_lines(float(b.get("g", 1.0)), float(grid["info"].get("temp_c", 15.0))))
@@ -1215,6 +1260,8 @@ func _catalogue(sp: String) -> void:
 	var st = GameState.story
 	var f: Dictionary = SurfaceLife.species(sp)
 	var s = GameState.ship
+	if String(grid.get("biome", {}).get("id", "")) in ["grassland", "savanna"]:   # each animal recorded counts
+		st.note("grassland_grazer" if int(f["trophic"]) == 2 else ("grassland_predator" if int(f["trophic"]) >= 3 else "grassland_plant"))
 	if sp in st.bestiary:
 		return
 	st.bestiary.append(sp)
@@ -1272,6 +1319,8 @@ func _finish_mine() -> void:
 		else:
 			GameState.say("Mined %.1f t of %s (%s)%s. The TV is heavier now." % [got, md["name"], md["formula"], pur])
 		GameState.story.note("mined_" + String(d["id"]), got)
+		if d.get("placer", false): GameState.story.note("mined_placer", got)
+		if d.get("evaporite", false): GameState.story.note("mined_evaporite", got)
 		load_t += got
 		d["tonnes"] = float(d["tonnes"]) - got
 		if float(d["tonnes"]) <= 0.05 or d.get("pump", false):
@@ -1601,7 +1650,8 @@ func _draw_deposit(d: Dictionary, font: Font) -> void:
 		draw_arc(base + Vector2(0, -4), pr, 0, TAU, 24, Color(0.8, 0.5, 1.0, 0.9), 1.5, true)
 		draw_string(font, base + Vector2(-20, -24 - pr), "RARE", HORIZONTAL_ALIGNMENT_CENTER, 40, 7, Color(0.85, 0.6, 1.0))
 	if rp.distance_to(d["pos"]) < 60.0:
-		draw_string(font, base + Vector2(-34, -16), "%s ~%s t" % [_ore_name(d), _tn(float(d["tonnes"]))], HORIZONTAL_ALIGNMENT_CENTER, 68, 7, UI.PAPER)
+		var tag := " (placer)" if d.get("placer", false) else (" (salt flat)" if d.get("evaporite", false) else "")
+		draw_string(font, base + Vector2(-44, -16), "%s ~%s t%s" % [_ore_name(d), _tn(float(d["tonnes"])), tag], HORIZONTAL_ALIGNMENT_CENTER, 88, 7, UI.PAPER)
 		var a := assay(d)
 		if a != "":
 			draw_string(font, base + Vector2(-50, -7), a, HORIZONTAL_ALIGNMENT_CENTER, 100, 6, UI.GOLD)

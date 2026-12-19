@@ -227,6 +227,23 @@ Branch `claude/boarding-hd2d`. Owner feedback: "the FTL mode is a mess, the char
 - Not tested: touch screens with the new box select (taps still select, and tapping a room or foe still orders),
   the web build and the APK, frame rate on phones (one viewport now instead of one per fighter, so it should be faster)
 
+## 19 Dec 2026 — geography and fauna (Claude, branch `claude/flight-landing`, plan `docs/geography-fauna-plan.md`)
+- [x] A. Landforms from the height map: plateau, canyon (terraced walls, layer age = depth ÷ rate), delta, lake,
+      dunes (grip × 0.6), glacier/ice cap (grip × 0.55), volcano with caldera. Site temperature from latitude and
+      the 6.5 °C/km lapse rate. `docs/landforms.png`; dev aid `--surfdemo --classtable`
+- [x] B. Biomes from a Whittaker table (mean °C × wetness from the sea and the rain belts): 11 biomes plus wetland;
+      trees in groves block the rover; BIOMES layer on the orbit map. `docs/biomes.png`
+- [x] C. Fauna by biome and landform; numbers follow the 10% rule and Kleiber's law (`src/sim/Ecology.gd`, tested);
+      bodies scale with g (square–cube) and climate (Bergmann, Allen); 7 new species (drawn in code until painted;
+      Gemini prompts sent to the planning session); field guide (G) with the site's energy pyramid, tiered.
+      `docs/fauna.png`
+- [x] D. Contours (500 m, bold every 2 km), longitude labels, Support hover coordinates; FLOW traces water downhill
+      to the sea or a hollow and marks the placer spot (Stretch: guess it first); placer gravel and evaporite salts
+      on the ground; five new side quests (delta below 200 m, plateau above 2 km at 30° N, grassland census,
+      placer, salt flats). `docs/geo-skills.png`
+- Owed: painted art for fauna 9–15; CommsPanel's "BESTIARY (n of 9)" should count life.json; field-guide clicks by
+  touch; frame rate with trees and herds on phones; web and APK builds
+
 ## Next
 - Owner checks the HD-2D look (`docs/hd2d-close-combat.mp4`) and the animation tests (`docs/anim-test2-*.mp4`)
 - Rig for the Pyre (no painted body yet: Drive prompts written); front and back rigs (build plan step 7)

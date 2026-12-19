@@ -310,6 +310,13 @@ func _difficulty_text() -> String:
 var show_minerals := false
 var show_biomes := false
 var bio_tex: ImageTexture
+var show_contours := false
+var con_tex: ImageTexture
+var con_labels: Array = []      # [map pixel, "2000 m"]
+var show_flow := false
+var flow := {}                  # Terrain.flow_path result for the chosen site
+var flow_guess := -1            # Stretch: where the player thinks heavy grains drop (path index)
+const CONTOUR_M := 500.0        # a contour line every 500 m of height; a bold one every 2 km
 var min_tex: ImageTexture
 var liq_tex: ImageTexture
 var site_info := {}
@@ -340,6 +347,91 @@ func _liquid_tex() -> ImageTexture:
 				img.set_pixel(x, y, Color(c0.lightened(0.35), 0.5))
 	img.generate_mipmaps()
 	return ImageTexture.create_from_image(img)
+
+func _contour_tex() -> ImageTexture:
+	# a line wherever the height crosses a multiple of 500 m: close lines = steep, far apart = flat
+	if heights.is_empty():
+		heights = GameState.galaxy.height_map(b["id"], MAP_W, MAP_H)
+	var sea := Terrain.sea_level(b)
+	var img := Image.create(MAP_W, MAP_H, false, Image.FORMAT_RGBA8)
+	con_labels.clear()
+	for y in MAP_H - 1:
+		for x in MAP_W - 1:
+			var hv := heights[y * MAP_W + x]
+			if hv < sea:
+				continue
+			var a := floori(Terrain.alt_m(hv) / CONTOUR_M)
+			var r := floori(Terrain.alt_m(heights[y * MAP_W + x + 1]) / CONTOUR_M)
+			var d := floori(Terrain.alt_m(heights[(y + 1) * MAP_W + x]) / CONTOUR_M)
+			if a != r or a != d:
+				var top := maxi(a, maxi(r, d))
+				var bold := posmod(top, 4) == 0
+				img.set_pixel(x, y, Color(0.25, 0.15, 0.08, 0.95) if bold else Color(0.3, 0.2, 0.1, 0.55))
+				if bold and x % 40 == 7 and y % 6 == 0 and con_labels.size() < 24:
+					con_labels.append([Vector2(x, y), "%d m" % (top * int(CONTOUR_M))])
+	return ImageTexture.create_from_image(img)
+
+func _hide_placer() -> bool:
+	return String(GameState.story.difficulty) == "stretch" and flow_guess < 0
+
+func _trace_flow() -> void:
+	if heights.is_empty():
+		heights = GameState.galaxy.height_map(b["id"], MAP_W, MAP_H)
+	var start := Vector2i(clampi(int(site.x * MAP_W), 0, MAP_W - 1), clampi(int(site.y * MAP_H), 0, MAP_H - 1))
+	var sea := Terrain.sea_level(b)
+	flow = Terrain.flow_path(heights, MAP_W, MAP_H, start, sea if sea >= 0.0 else -1.0)
+
+func _flow_screen(p: Vector2i) -> Vector2:
+	return MAP_RECT.position + (Vector2(p) + Vector2(0.5, 0.5)) / Vector2(MAP_W, MAP_H) * MAP_RECT.size
+
+func _flow_km(i0: int, i1: int) -> float:
+	# distance along the path: each map pixel is 1/384 of the way round the world (less towards the poles)
+	var km := 0.0
+	var pts: Array = flow["pts"]
+	var px_km := TAU * float(b["radius_m"]) / 1000.0 / MAP_W
+	for i in range(i0 + 1, i1 + 1):
+		var a: Vector2i = pts[i - 1]
+		var c: Vector2i = pts[i]
+		var lat := deg_to_rad((0.5 - float(c.y) / MAP_H) * 180.0)
+		var dx := absi(c.x - a.x)
+		if dx > MAP_W / 2:
+			dx = MAP_W - dx
+		km += Vector2(dx * cos(lat), absi(c.y - a.y)).length() * px_km
+	return km
+
+func _draw_flow(font: Font) -> void:
+	var pts: Array = flow["pts"]
+	var col := Color(0.45, 0.75, 1.0, 0.95)
+	for i in range(1, pts.size()):
+		var a := _flow_screen(pts[i - 1])
+		var c := _flow_screen(pts[i])
+		if a.distance_to(c) < 20.0:       # skip the jump where the river wraps round the map's edge
+			draw_line(a, c, Color(col, 0.35), 4.0, true)
+			draw_line(a, c, col, 2.0, true)
+	var end_p := _flow_screen(pts[pts.size() - 1])
+	var drop := Terrain.alt_m(heights[pts[0].y * MAP_W + pts[0].x]) - Terrain.alt_m(heights[pts[pts.size() - 1].y * MAP_W + pts[pts.size() - 1].x])
+	var wet := not Terrain.liquid(b).is_empty() and String(Terrain.liquid(b)["kind"]) != "lava"
+	var end_txt: String = {"sea": "reaches the sea: a delta forms", "basin": "ends in a hollow: %s" % ("a lake" if wet else "a salt flat (evaporites)"), "edge": "runs on"}[flow["end"]]
+	draw_circle(end_p, 3.0, Color(0.9, 0.9, 1.0) if flow["end"] != "basin" or wet else Color(1.0, 1.0, 0.9))
+	var lines := ["WATER FROM THE SITE runs %d km downhill, dropping %d m; it %s" % [int(_flow_km(0, pts.size() - 1)), int(drop), end_txt]]
+	var pl := int(flow["placer"])
+	if _hide_placer():
+		lines.append("Where will heavy grains drop? Click a point on the blue line.")
+	elif pl >= 0:
+		var pp := _flow_screen(pts[pl])
+		draw_circle(pp, 3.5, UI.GOLD)
+		draw_arc(pp, 6.0, 0, TAU, 16, UI.GOLD, 1.0, true)
+		lines.append("Gold ring: the slope flattens %d km downstream, so the river slows and drops heavy grains (placer). Land there for dense ore." % int(_flow_km(0, pl)))
+		if flow_guess >= 0:
+			draw_circle(_flow_screen(pts[flow_guess]), 3.0, Color(1, 1, 1))
+			lines.append("Your guess was %d km from it." % int(absf(_flow_km(0, flow_guess) - _flow_km(0, pl))))
+	else:
+		lines.append("No sharp change of slope on this river: no placer spot.")
+	var y := MAP_RECT.end.y - 6.0 - 9.0 * (lines.size() - 1)
+	draw_rect(Rect2(MAP_RECT.position.x, y - 8, MAP_RECT.size.x, 9.0 * lines.size() + 4), Color(0, 0, 0, 0.65))
+	for ln in lines:
+		draw_string(font, Vector2(MAP_RECT.position.x + 4, y), ln, HORIZONTAL_ALIGNMENT_LEFT, MAP_RECT.size.x - 8, 6, Color(0.75, 0.88, 1.0))
+		y += 9.0
 
 func _biome_tex() -> ImageTexture:
 	# the Whittaker chart over the whole world: warmth from latitude and height (lapse rate),
@@ -436,6 +528,18 @@ func _map_mode() -> void:
 			min_tex = _mineral_tex()
 		_map_mode(), 96),
 		UI.help(func(): TelemetryExplain.show_card("orbit_minerals", {"rich": GameState.galaxy.richness(b["id"], site) if site.x >= 0.0 else 0.5}))]), Vector2(8, 252))
+	_place(_key("CONTOURS " + ("ON" if show_contours else "OFF"), show_contours, func():
+		show_contours = not show_contours
+		if show_contours and con_tex == null:
+			con_tex = _contour_tex()
+		_map_mode(), 96), Vector2(8, 192))
+	_place(_key("FLOW " + ("ON" if show_flow else "OFF"), show_flow, func():
+		show_flow = not show_flow
+		if show_flow and site.x < 0.0:
+			GameState.say("Choose a site first: FLOW traces where water from it would run.")
+		_map_mode(), 96), Vector2(8, 212))
+	if show_flow and site.x >= 0.0:
+		_trace_flow()
 	if Terrain.has_biomes(b):
 		_place(_key("BIOMES " + ("ON" if show_biomes else "OFF"), show_biomes, func():
 			show_biomes = not show_biomes
@@ -486,7 +590,21 @@ func _assay_line() -> String:
 func _gui_input(event: InputEvent) -> void:
 	if mode == "map" and event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		if MAP_RECT.has_point(event.position):
+			# Stretch: the first click on the traced river is a guess at where the heavy grains drop
+			if show_flow and _hide_placer() and flow_guess < 0 and not flow.is_empty():
+				var best := -1
+				var bd := 9.0
+				for i in (flow["pts"] as Array).size():
+					var dd: float = _flow_screen(flow["pts"][i]).distance_to(event.position)
+					if dd < bd:
+						bd = dd
+						best = i
+				if best >= 0:
+					flow_guess = best
+					queue_redraw()
+					return
 			site = (event.position - MAP_RECT.position) / MAP_RECT.size
+			flow_guess = -1
 			_map_mode()
 
 # --- Entry: set the angle and braking before the lander drops out of orbit -----
@@ -851,6 +969,15 @@ func _demo() -> void:
 		demo_step = 2; site = Vector2(0.42, 0.08); show_minerals = true; min_tex = _mineral_tex()
 		if "--biomes" in OS.get_cmdline_user_args() and Terrain.has_biomes(b):   # the BIOMES layer instead
 			site = Vector2(0.3, 0.42); show_minerals = false; show_biomes = true; bio_tex = _biome_tex()
+		if "--geomap" in OS.get_cmdline_user_args():     # contours and a river traced from high ground
+			var best := -1.0
+			for kk in 300:
+				var sp := Vector2(fposmod(kk * 0.618034, 1.0), 0.25 + 0.5 * fposmod(kk * 0.7548777, 1.0))
+				var hv := Terrain.site_h(b, sp)
+				if hv > best:
+					best = hv
+					site = sp
+			show_minerals = false; show_contours = true; con_tex = _contour_tex(); show_flow = true
 		_map_mode()
 	elif demo_step == 2 and t > 8.5 * k:
 		demo_step = 3; _entry_mode()
@@ -1077,6 +1204,16 @@ func _draw() -> void:
 			for k in range(1, 12):  # longitude every 30°
 				var xx := MAP_RECT.position.x + MAP_RECT.size.x * k / 12.0
 				draw_line(Vector2(xx, MAP_RECT.position.y), Vector2(xx, MAP_RECT.end.y), Color(UI.LOGO, 0.16), 1.0)
+				if k % 2 == 0:
+					var lon := k * 30 - 180
+					draw_string(font, Vector2(xx - 15, MAP_RECT.end.y + 9), "%d°%s" % [absi(lon), "" if lon == 0 else ("E" if lon > 0 else "W")], HORIZONTAL_ALIGNMENT_CENTER, 30, 6, UI.PALE)
+			if show_contours and con_tex:
+				draw_texture_rect(con_tex, MAP_RECT, false)
+				for lb in con_labels:
+					var lp: Vector2 = MAP_RECT.position + Vector2(lb[0]) / Vector2(MAP_W, MAP_H) * MAP_RECT.size
+					draw_string(font, lp + Vector2(-12, 3), lb[1], HORIZONTAL_ALIGNMENT_CENTER, 24, 6, Color(1.0, 0.92, 0.75))
+			if show_flow and not flow.is_empty():
+				_draw_flow(font)
 			var mp := get_local_mouse_position()
 			if MAP_RECT.has_point(mp):
 				draw_arc(mp, 5, 0, TAU, 16, Color(UI.CREAM, 0.5), 1.0, true)
@@ -1085,6 +1222,10 @@ func _draw() -> void:
 					hover_at = hs
 					hover_info = Terrain.classify(b, hs)
 				var nm := String(hover_info.get("name", ""))
+				if String(GameState.story.difficulty) == "support":     # Support reads the grid for you
+					var hl := (0.5 - hs.y) * 180.0
+					var ho := hs.x * 360.0 - 180.0
+					nm += "  %d°%s %d°%s" % [absi(int(round(hl))), "N" if hl >= 0 else "S", absi(int(round(ho))), "E" if ho >= 0 else "W"]
 				var tw := font.get_string_size(nm, HORIZONTAL_ALIGNMENT_LEFT, -1, 7).x + 6
 				var bx := mp + Vector2(8, -14)
 				if bx.x + tw > MAP_RECT.end.x: bx.x = mp.x - 8 - tw

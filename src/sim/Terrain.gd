@@ -503,3 +503,73 @@ static func biome(b: Dictionary, site: Vector2, info: Dictionary = {}) -> Dictio
 	var out: Dictionary = BIOMES[id].duplicate()
 	out.merge({"id": id, "temp_c": t, "wet": w, "lat": lat_deg(site)}, true)
 	return out
+
+# --- where does the water go? -----------------------------------------------------
+# Water runs downhill, always to the lowest neighbour. Where a river leaves steep ground
+# and the slope suddenly flattens, it slows and drops its heaviest grains first: gold,
+# platinum, tin and the dark iron-titanium sands collect there (placer deposits).
+# Where water ends in a hollow with no way out and dries up, the salts it carried are
+# left behind (evaporites), as on Earth's salt flats and in Mars's old lake beds.
+
+const HEAVY := ["platinum", "nickel_iron", "ilmenite", "iron_oxide", "rare_earths"]
+
+static func flow_path(hm: PackedFloat32Array, w: int, h: int, start: Vector2i, sea: float, steps: int = 900) -> Dictionary:
+	# steepest descent on a height map; {pts, end: "sea" | "basin" | "edge", placer: index or -1}
+	var pts: Array = [start]
+	var p := start
+	var drops: Array = []
+	var end := "edge"
+	for k in steps:
+		var here := hm[p.y * w + p.x]
+		if here < sea:
+			end = "sea"
+			break
+		var best := p
+		var best_h := here
+		for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1), Vector2i(1, 1), Vector2i(-1, 1), Vector2i(1, -1), Vector2i(-1, -1)]:
+			var q := Vector2i(posmod(p.x + d.x, w), clampi(p.y + d.y, 0, h - 1))
+			if hm[q.y * w + q.x] < best_h:
+				best_h = hm[q.y * w + q.x]
+				best = q
+		if best == p:
+			end = "basin"
+			break
+		drops.append(here - best_h)
+		p = best
+		pts.append(p)
+	# the placer: the first place where the drop per step falls to a third of the
+	# average over the steep stretch just above it
+	var placer := -1
+	for i in range(6, drops.size()):
+		var above := 0.0
+		for j in range(i - 6, i):
+			above += float(drops[j])
+		above /= 6.0
+		if above > 0.0015 and float(drops[i]) < above * 0.33:
+			placer = i
+			break
+	return {"pts": pts, "end": end, "placer": placer}
+
+static func placer_here(b: Dictionary, site: Vector2) -> bool:
+	# low ground in a valley, delta or canyon floor, below the land round it: streams meet and slow
+	var info := classify(b, site)
+	if not String(info["cls"]) in ["valley", "delta", "canyon"]:
+		return false
+	var l := liquid(b)
+	var water_world := (not l.is_empty() and String(l["kind"]) != "lava") or String(b.get("world", "")) == "desert"
+	var spread := maxf(q(b, 0.9) - q(b, 0.1), 0.001)
+	return water_world and _ring(b, site, 0.03).x - float(info["h"]) > spread * 0.04
+
+static func evaporite_here(b: Dictionary, site: Vector2) -> String:
+	# a dried-out hollow: the mineral left behind, or "" if none
+	var info := classify(b, site)
+	var cls := String(info["cls"])
+	var w := String(b.get("world", ""))
+	var air := float(b.get("pressure_bar", 0.0)) > 0.001
+	if not air:
+		return ""
+	var closed := float(info["h"]) < _ring(b, site, 0.02).y
+	if cls == "lake" or (closed and cls in ["valley", "plains", "dunes"] and (w in ["desert", "garden", "super_earth", "hazy"])):
+		return "hydrocarbons" if w == "hazy" else "sulfate_salts"
+	return ""
+
