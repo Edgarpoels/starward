@@ -20,6 +20,7 @@ func _init() -> void:
 	_upgrades()
 	_story()
 	_pixel_crew()
+	_ecology()
 	print("RESULT passes=%d fails=%d" % [passes, fails])
 	quit(1 if fails > 0 else 0)
 
@@ -543,3 +544,25 @@ func _pixel_crew() -> void:
 	var centre := out.get_pixel(5 * cw + cw / 2, 3 * ch + ch / 2)
 	var corner := out.get_pixel(5 * cw + 2, 3 * ch + 2)
 	check("Gemini sheet: cut into the 12 x 8 grid, background keyed out", out.get_width() == cw * 12 and out.get_height() == ch * 8 and centre.a > 0.5 and corner.a < 0.5)
+
+func _ecology() -> void:
+	# food webs, Kleiber's law and body shapes (src/sim/Ecology.gd)
+	var E = load("res://src/sim/Ecology.gd")
+	var area := 512.0 * 512.0
+	check("10% rule: each level holds a tenth of the one below", absf(E.level_kj("grassland", area, 2) / E.level_kj("grassland", area, 1) - 0.1) < 1e-6)
+	check("top predators get 0.1% of the plants' energy", absf(E.level_kj("forest", area, 4) / E.level_kj("forest", area, 1) - 0.001) < 1e-6)
+	check("rainforest grows more than tundra", E.npp("rainforest") > 10.0 * E.npp("tundra"))
+	check("Kleiber: 16× the mass needs 8× the food", absf(E.need_kj(160.0) / E.need_kj(10.0) - 8.0) < 0.01)
+	check("fewer predators than plant-eaters of the same size", E.carrying("grassland", area, 3, 100.0) < E.carrying("grassland", area, 2, 100.0) * 0.11)
+	check("square-cube: high g makes animals smaller", E.size_factor(2.0, 15.0) < E.size_factor(1.0, 15.0))
+	check("square-cube: legs thicker in high g", absf(E.leg_factor(4.0) - 2.0) < 1e-6)
+	check("Bergmann: bigger in the cold", E.size_factor(1.0, -20.0) > E.size_factor(1.0, 30.0))
+	check("Allen: shorter limbs in the cold", E.limb_factor(-20.0) < E.limb_factor(30.0))
+	var L: Array = E.pyramid("savanna", area)
+	check("pyramid has four levels, shrinking", L.size() == 4 and float(L[3]["kj"]) < float(L[0]["kj"]))
+	var d: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://src/data/life.json"))
+	var ok := true
+	for f in d["fauna"]:
+		if not (f.has("mass_kg") and f.has("biomes") and f.has("landforms") and int(f["trophic"]) >= 1 and int(f["trophic"]) <= 4):
+			ok = false
+	check("every creature has a mass, biomes, landforms and a food level 1-4", ok)
