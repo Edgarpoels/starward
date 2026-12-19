@@ -106,3 +106,72 @@ Tests for each step; screenshots on Earth-like, desert and ice worlds.
 - Bergmann's and Allen's rules: https://en.wikipedia.org/wiki/Allen%27s_rule, https://pmc.ncbi.nlm.nih.gov/articles/PMC9968716
 - Kleiber's law: https://en.wikipedia.org/wiki/Kleiber%27s_law
 - Vents and ocean moons: https://oceanservice.noaa.gov/facts/extreme.html, https://astrobiology.nasa.gov/news/life-in-the-extreme-hydrothermal-vents/
+
+## Addendum: peaceful and aggressive creatures (owner, 19 Dec)
+
+"Some are peaceful and some are aggressive." The share follows Earth.
+
+### What Earth shows
+- **Snakes:** of about 3,700–3,900 species, roughly 15% are dangerous to people (about
+  200–300 species can kill or badly hurt someone). Most snakes are harmless.
+- **Sharks:** of about 500 species, fewer than 25 have ever bitten a person, 13 do so
+  "frequently", and only 3 (great white, tiger, bull) cause most fatal attacks.
+  That's under 5% that have ever bitten and under 1% truly dangerous.
+- **Mammals:** herbivores and carnivores both diversified into more species than
+  omnivores (Price et al. 2012), but by the 10% rule, predators are always few
+  **in number** on any one site, even when there are many predator **species**.
+- **Most "attacks" are defensive:** a mother with young, a cornered animal or a
+  territory edge. Animals that hunt something human-sized are rare.
+
+### The model in the game: four temperaments, Earth-like shares
+| Temperament | Share of species | Behaviour with the rover/crew |
+|---|---|---|
+| **Timid** | about 60% | flees; hides; never harms |
+| **Indifferent** | about 25% | ignores you; blocks paths; can be bumped |
+| **Defensive** | about 12% | warns first (display, sound, colour), then charges or stings if you come closer than its *flight distance*, or near young or nests |
+| **Predatory** | about 3% | stalks things your size; rare: one per site at most |
+
+- Per site, individuals follow the energy pyramid: about 100 plants : 10 grazers : 1 predator,
+  so an aggressive animal is a rare and memorable meeting, not a constant threat.
+- **Warning signs are science:** bright colour, rattles and puffing up (aposematism).
+  Reading them is the skill: the codex teaches "bright and slow means poison" and
+  "it stamps before it charges".
+- **Flight distance** is shown as a ring once scanned. Keeping outside it is the
+  in-scene maths (distance on the map, speed vs time to close).
+
+### Tiers
+- **Support:** temperament is shown on the scan tag ("Defensive: keep 20 m").
+- **Core:** only the warning behaviour is shown; the player reads it, and the codex confirms.
+- **Stretch:** predict temperament from diet, size and the 10% rule before scanning.
+
+### New creatures from hypothetical science (original designs, not from any film or book)
+Each is based on a real scientific hypothesis, flagged in game as "hypothetical".
+1. **Gas-giant floaters, sinkers and hunters**: Sagan and Salpeter (1977) imagined life in
+   Jupiter's clouds. *Drift bladder* (timid, a kilometre-wide floating gas sac, a filter-feeder),
+   *Sink seed* (indifferent, small falling grazers) and *Cloud hunter* (predatory, a jet-swimming
+   hunter of the floaters). Seen from orbit around gas giants.
+2. **Venus cloud drifters**: microbes in Venus's temperate cloud layer, a hypothesis debated
+   in real science. *Acid mote* swarms, shown as a scan only (indifferent).
+3. **Titan methane life**: hypothetical cell membranes ("azotosomes") in liquid methane
+   at −180 °C. *Methane crawler* (timid, very slow: cold chemistry runs slowly),
+   on Titan shores.
+4. **Ocean-moon vent reefs**: chemosynthesis, like Earth's tube worms. *Vent spire colony*
+   (indifferent, attached) and *Spire grazer* (timid). Under Europa and Enceladus ice,
+   marked "predicted" until a probe finds them.
+5. **High-g pancake crawler** (g ≥ 2): flat, many-legged and low (square–cube law).
+   Indifferent; it can tip the rover if driven over.
+6. **Low-g kite strider** (g ≤ 0.4): tall stilt legs and glider membranes. Timid.
+7. **Tidally locked twilight-band grazer**: lives in the ring between day and night sides,
+   always moving to stay in the band. Timid, herds of hundreds.
+8. **Silicon rock-eater**: hypothetical silicon-based chemistry on a hot world. Indifferent,
+   it eats rock very slowly, so it's a living ore marker (a link to mining).
+9. **Thornback defender**: defensive grazer with warning stripes, charges inside its
+   flight distance (Earth: rhino, buffalo).
+10. **Lurk-pit ambusher**: predatory, rare. It hides in dunes and canyon floors (antlion
+    and crocodile strategy). Its scan reveals its pit, so you learn to read the ground.
+
+### Sources (addendum)
+- Venomous snakes: https://en.wikipedia.org/wiki/Venomous_snake, https://en.wikipedia.org/wiki/Epidemiology_of_snakebites
+- Sharks: https://www.floridamuseum.ufl.edu/shark-attacks/odds/how-where-when/, https://www.nhm.ac.uk/discover/news/2025/february/shark-attacks-fall-28-year-low-2024.html
+- Mammal diets: https://sciencedaily.com/releases/2012/04/120416154417.htm (Price et al. 2012, PNAS)
+- Jovian life: Sagan & Salpeter 1977, "Particles, environments, and possible ecologies in the Jovian atmosphere"
