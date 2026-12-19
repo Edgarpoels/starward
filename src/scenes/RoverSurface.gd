@@ -24,7 +24,7 @@ const K := 3.4                 # screen pixels per metre
 const SCR_C := Vector2(320, 150)
 const CD_A := 3.5              # drag coefficient × frontal area (m²)
 const CRR := 0.06              # rolling resistance on dust and rock
-const DRILL_KW := 2000.0       # drill motor power: 2 MW
+const DRILL_KW := 450.0        # the stock drill: 450 kW. Upgrades multiply it (class 2 ×1.6 … class 5 ×6)
 # energy to break and lift one tonne (MJ/t): ices are soft, rock ores hard, liquids just pumped
 const DIG_MJ_T := {"water_ice": 0.5, "ammonia_ice": 0.45, "nitrogen_ice": 0.4, "hydrocarbons": 0.5, "sulfur": 0.6,
 	"sulfate_salts": 0.5, "diamond": 1.6, "platinum": 1.2, "nickel_iron": 1.2}
@@ -139,6 +139,14 @@ func _ready() -> void:
 	for arg in OS.get_cmdline_user_args():      # demo: --scanner=5 fits that mineral scanner class
 		if arg.begins_with("--scanner=") and not ("scanner_" + arg.substr(10)) in GameState.ship.modules:
 			GameState.ship.modules.append("scanner_" + arg.substr(10))
+	var drill_demo := ""
+	for arg in OS.get_cmdline_user_args():      # demo: --drill=3 fits that drill class
+		if arg.begins_with("--drill="):
+			drill_demo = "drill_" + arg.substr(8)
+	if drill_demo == "" and "--roverdemo" in OS.get_cmdline_user_args() and not "--minedemo" in OS.get_cmdline_user_args():
+		drill_demo = "drill_3"                  # the brisk rover demo runs a class 3 drill; --minedemo keeps the stock one
+	if drill_demo != "" and GameState.ship.module_table.has(drill_demo) and not drill_demo in GameState.ship.modules:
+		GameState.ship.modules.append(drill_demo)
 	_make_deposits()
 	_rare_sweep()
 	if GameState.ship.survey_mark(b["id"], "land"):
@@ -1100,6 +1108,7 @@ func _process(delta: float) -> void:
 			_launch()
 			return
 	elif "--minedemo" in OS.get_cmdline_user_args():
+		overview_t = 0.0                         # the drill is the point of this clip
 		_mine_demo()
 	elif "--fieldguide" in OS.get_cmdline_user_args():   # demo: scan everything here, then open the guide
 		if not said.has("fg_setup"):
@@ -1277,8 +1286,10 @@ func _hud() -> void:
 		("  range v²/g = %d m" % int(pow(_muzzle_v(wpn), 2) / g)) if wpn == "mortar" else ""]
 	if mining >= 0:
 		var d: Dictionary = deposits[mining]
-		hud2.text = "DRILL  rate = power ÷ energy per tonne = %.2f MW ÷ %.2f MJ/t = %.2f t/s   %s %.1f of %.1f t" % [
-			drill_kw() / 1000.0, _dig_mj(d), dig_rate(d), "pumped" if d.get("pump", false) else "cut", dug_t, float(d["tonnes"])]
+		var cls: int = GameState.ship.fitted_class("drill")
+		hud2.text = "DRILL  rate = power ÷ energy per tonne = %.2f MW ÷ %.2f MJ/t = %.2f t/s%s   %s %.1f of %.1f t" % [
+			drill_kw() / 1000.0, _dig_mj(d), dig_rate(d), ("  (class %d: ×%s)" % [cls, _mult_txt(GameState.ship.drill_speed())]) if cls > 1 else "  (stock drill)",
+			"pumped" if d.get("pump", false) else "cut", dug_t, float(d["tonnes"])]
 		return
 	hud2.text = "TV %.1f t (bin %.1f t)  weight %.1f kN  grip %.1f kN  motor %d kN  jets %d kN (%s) %d%%  g %.2f m/s²  %s" % [
 		m / 1000.0, load_t, m * g / 1000.0, _surface_mu() * m * g / 1000.0, int(s.rover_motor_kn()), int(s.rover_jet_kn()), lift, int(jet_fuel * 100.0), g, hud_hop]
@@ -1445,6 +1456,7 @@ func _interact() -> void:
 	for i in deposits.size():
 		var d: Dictionary = deposits[i]
 		if d["revealed"] and rp.distance_to(d["pos"]) < 7.0:
+			_note_drill_upgrade()
 			mining = i
 			mine_t = 0.0
 			dug_t = 0.0
@@ -1550,6 +1562,18 @@ func _dig_mj(d: Dictionary) -> float:
 	if d.get("pump", false):
 		return PUMP_MJ_T
 	return float(DIG_MJ_T.get(String(d["id"]), DIG_MJ_ROCK))
+
+static func _mult_txt(x: float) -> String:
+	return ("%d" % int(round(x))) if absf(x - round(x)) < 0.05 else ("%.1f" % x)
+
+func _note_drill_upgrade() -> void:
+	# the first drill after an upgrade says how much faster it is than the stock drill
+	var st = GameState.story
+	var cls: int = GameState.ship.fitted_class("drill")
+	var seen := int(st.flags.get("drill_seen_class", 1))
+	if cls > seen:
+		st.flags["drill_seen_class"] = cls
+		_msg("New drill (class %d): +%d%% faster than stock." % [cls, int(round((GameState.ship.drill_speed() - 1.0) * 100.0))])
 
 func drill_kw() -> float:
 	var s = GameState.ship
