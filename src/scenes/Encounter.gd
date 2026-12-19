@@ -2050,13 +2050,12 @@ func _chase_draw(cam: Vector2, font: Font) -> void:
 		draw_line(_w2s(chase_their[k - 1], cam), _w2s(chase_their[k], cam), Color(1, 0.4, 0.35, 0.5), 1.5, true)
 	var s = GameState.ship
 	var title := "STOCK SHIP" if chase_mode == "stock" else "UPGRADED: thrusters 5 · armour 2 · antigravity hold 4"
-	var x := 24.0
-	draw_rect(Rect2(x - 10, 70, 430, 112), Color(0, 0, 0, 0.55))
-	draw_string(font, Vector2(x, 92), title, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, col)
-	draw_string(font, Vector2(x, 114), "Mass %d t%s   push %d m/s²   turn %d °/s" % [int(s.total_mass_t() - (s.cargo_mass_t() if grav_on else 0.0)), " (cargo weightless)" if grav_on else "", int(_my_acc()), int(_my_turn())], HORIZONTAL_ALIGNMENT_LEFT, -1, 11, UI.CREAM)
-	draw_string(font, Vector2(x, 136), "Time %.1f s" % t, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, UI.CREAM)
-	draw_string(font, Vector2(x, 156), "Nose on target: %s" % ("%.1f s" % chase_turned if chase_turned >= 0.0 else "…"), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, col)
-	draw_string(font, Vector2(x, 176), "In gun range (%d m): %s" % [int(CHASE_RANGE), ("%.1f s" % chase_reach if chase_reach >= 0.0 else "…")], HORIZONTAL_ALIGNMENT_LEFT, -1, 12, col)
+	var x := 10.0
+	draw_rect(Rect2(4, 178, 300, 54), Color(0, 0, 0, 0.6))
+	draw_string(font, Vector2(x, 189), title, HORIZONTAL_ALIGNMENT_LEFT, -1, 8, col)
+	draw_string(font, Vector2(x, 200), "Mass %d t%s   push %d m/s²   turn %d °/s" % [int(s.total_mass_t() - (s.cargo_mass_t() if grav_on else 0.0)), " (cargo weightless)" if grav_on else "", int(_my_acc()), int(_my_turn())], HORIZONTAL_ALIGNMENT_LEFT, -1, 7, UI.CREAM)
+	draw_string(font, Vector2(x, 213), "Time %.1f s     Nose on target: %s" % [t, ("%.1f s" % chase_turned if chase_turned >= 0.0 else "…")], HORIZONTAL_ALIGNMENT_LEFT, -1, 8, col)
+	draw_string(font, Vector2(x, 226), "In gun range (%d m): %s" % [int(CHASE_RANGE), ("%.1f s" % chase_reach if chase_reach >= 0.0 else "…")], HORIZONTAL_ALIGNMENT_LEFT, -1, 9, col)
 
 ## The same manoeuvre for every fit, so the difference is felt: burn east, turn round and burn west,
 ## then burn north. Same seconds each time; how far and how fast you get is a = F ÷ m.
