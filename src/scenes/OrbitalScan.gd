@@ -43,6 +43,11 @@ const GLOBE_RECT := Rect2(22, 22, 140, 140)
 const INFO_RECT := Rect2(172, 2, 462, 176)
 
 func _ready() -> void:
+	if "--classtable" in OS.get_cmdline_user_args():
+		visible = false
+		set_process(false)
+		_class_table()
+		return
 	b = GameState.galaxy.body(GameState.ship.location)
 	for arg in OS.get_cmdline_user_args():      # demo: --scanner=5 fits that mineral scanner class
 		if arg.begins_with("--scanner=") and not ("scanner_" + arg.substr(10)) in GameState.ship.modules:
@@ -68,6 +73,22 @@ func _ready() -> void:
 	ui_root = Control.new()
 	add_child(ui_root)
 	_scan_mode()
+
+func _class_table() -> void:
+	# dev aid: how much of each world is each kind of ground (-- --surfdemo --classtable)
+	for id in ["tau_ceti_2", "krell_prime_2", "procyon_1", "mars", "alpha_cen_0", "europa", "io", "titan", "moon", "lumen_0"]:
+		var bd: Dictionary = GameState.galaxy.body(id)
+		var cnt := {}
+		var n := 400
+		for k in n:
+			var sp := Vector2(fposmod(k * 0.618034, 1.0), 0.04 + 0.92 * fposmod(k * 0.7548777, 1.0))
+			var c: String = Terrain.classify(bd, sp)["cls"]
+			cnt[c] = int(cnt.get(c, 0)) + 1
+		var parts := []
+		for c in cnt:
+			parts.append("%s %d%%" % [c, int(100.0 * cnt[c] / n)])
+		print("CLASSES %-14s %-12s %s" % [id, bd.get("world", ""), ", ".join(parts)])
+	get_tree().quit()
 
 func _clear_ui() -> void:
 	for c in ui_root.get_children():
