@@ -430,8 +430,8 @@ func _refine(i: int) -> void:
 func _build_refinery() -> void:
 	var s = GameState.ship
 	var sc := ScrollContainer.new()
-	sc.position = Vector2(8, 258)
-	sc.size = Vector2(624, 70)
+	sc.position = Vector2(8, 260)
+	sc.size = Vector2(624, 68)
 	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 2)
@@ -466,132 +466,126 @@ func _build_refinery() -> void:
 	if not any:
 		v.add_child(UI.label("No ore to refine. Mine on the rover and bring it here.", UI.PALE, 8))
 
+## painted backdrops (Gemini B3, B4 in assets/depot), loaded once
+var _arts := {}
+
+func _art(name: String) -> Texture2D:
+	if not _arts.has(name):
+		var p := "res://assets/depot/%s.png" % name
+		_arts[name] = load(p) if ResourceLoader.exists(p) else null
+	return _arts[name]
+
+## an oval, for glows on the painted furnace mouth
+func _oval(c: Vector2, rx: float, ry: float, col: Color) -> void:
+	var pts := PackedVector2Array()
+	for i in 20:
+		var a := TAU * i / 20.0
+		pts.append(c + Vector2(cos(a) * rx, sin(a) * ry))
+	draw_colored_polygon(pts, col)
+
+func _plate(font: Font, r: Rect2, text: String, col: Color = UI.GOLD, fs := 7) -> void:
+	draw_rect(r, Color(0.04, 0.06, 0.04, 0.78))
+	draw_rect(r, BRASS_D, false, 1.0)
+	draw_string(font, Vector2(r.position.x, r.position.y + r.size.y * 0.5 + fs * 0.38), text, HORIZONTAL_ALIGNMENT_CENTER, r.size.x, fs, col)
+
+## the refinery strip is painted 2048 × 512 and drawn into STAGE; places below are on that painting
+const STAGE := Rect2(8, 58, 624, 156)
+const BELT1 := [130.0, 300.0, 157.0]     # from the hopper chute into the furnace mouth (x0, x1, y of the top)
+const BELT2 := [340.0, 466.0, 156.0]     # from the furnace to the output table
+const MOUTH := Vector2(319.5, 154.0)
+const CHIMNEY := Vector2(320.0, 86.0)
+const TABLE := Rect2(492, 128, 64, 30)
+
 func _draw_refinery(font: Font) -> void:
 	var s = GameState.ship
-	var stage := Rect2(8, 60, 624, 150)
-	_panel(stage, Color("#1a2116"))
-	# back wall pipes
-	for i in 3:
-		var y := 68.0 + i * 7.0
-		draw_line(Vector2(10, y), Vector2(630, y), Color("#3a4632").darkened(i * 0.1), 3.0)
+	var strip := _art("refinery_strip")
+	if strip:
+		draw_rect(STAGE.grow(1.5), Color(0, 0, 0, 0.5))
+		draw_texture_rect(strip, STAGE, false)
+		draw_rect(STAGE, BRASS_D, false, 1.0)
+	else:
+		_panel(STAGE, Color("#1a2116"))
 	var fx := refine_fx
 	var k := -1.0
 	if not fx.is_empty():
 		k = (t - float(fx["t0"])) / REFINE_TIME
 	var running := k >= 0.0 and k < 1.0
-	# what is in the hopper: the running lot, else the next refinable lot
-	var hop_id := ""
-	var hop_col := Color("#777777")
-	if running:
-		hop_id = fx["id"]
-		hop_col = Color(String(fx["colour"]))
-	else:
-		for lot in s.cargo:
-			if not s.refine_preview(lot).is_empty():
-				hop_id = lot["id"]
-				hop_col = Color(String(_md(hop_id).get("colour", "#777777")))
-				break
-	# 1. hopper
-	var hop := PackedVector2Array([Vector2(28, 92), Vector2(128, 92), Vector2(96, 150), Vector2(60, 150)])
-	draw_colored_polygon(hop, Color("#4a5438"))
-	draw_polyline(PackedVector2Array([hop[0], hop[1], hop[2], hop[3], hop[0]]), BRASS, 1.5)
-	var fill := 1.0 - clampf(k * 3.0, 0.0, 1.0) if running else (1.0 if hop_id != "" else 0.0)
-	if hop_id != "" and fill > 0.0:
-		var top := 150.0 - 50.0 * fill
-		for j in 7:
-			var gx := 46.0 + float(j % 4) * 16.0 + (8.0 if j >= 4 else 0.0)
-			var gy := maxf(top + 6.0, 98.0) + float(j / 4) * 14.0
-			if gy < 146.0:
-				MA.draw_ore(self, Rect2(gx - 10, gy - 8, 20, 16), hop_id, hop_col, t)
-	draw_rect(Rect2(70, 150, 16, 8), Color("#2b3322"))
-	draw_string(font, Vector2(28, 86), "ORE HOPPER", HORIZONTAL_ALIGNMENT_CENTER, 100, 7, UI.GOLD)
-	# 2. belt to the furnace
-	_belt(Vector2(60, 172), Vector2(222, 172), running and k < 0.45)
-	if running and k < 0.45:
-		for j in 5:
-			var ph := fmod(k / 0.45 * 1.6 + j * 0.2, 1.0)
-			MA.draw_ore(self, Rect2(70 + ph * 140 - 8, 158, 16, 13), fx["id"], hop_col, t)
-	# 3. furnace
+	var to: String = fx.get("to", "")
+	var ore_col := Color(String(fx.get("colour", "#888888")))
+	# the furnace: banked low when idle, roaring while it smelts
 	var heat := 0.25
 	if running:
 		heat = clampf(sin(clampf((k - 0.2) / 0.6, 0.0, 1.0) * PI), 0.0, 1.0) * 0.75 + 0.25
-	var fr := Rect2(222, 82, 120, 108)
-	draw_rect(fr, Color("#3b2a22"))
-	for row in 7:
-		for col in 6:
-			var bx := fr.position.x + col * 20.0 + (10.0 if row % 2 else 0.0)
-			if bx + 19.0 <= fr.end.x:
-				draw_rect(Rect2(bx + 1, fr.position.y + row * 15.0 + 1, 18, 13), Color("#5a3a2a").darkened(float((row * 7 + col * 3) % 5) * 0.06))
-	draw_rect(Rect2(310, 62, 18, 20), Color("#3b2a22"))
-	for j in 3:
-		var ph := fmod(t * 0.4 + j * 0.33, 1.0)
-		draw_circle(Vector2(319 + ph * 30.0, 62 - ph * 4.0), 4.0 + ph * 7.0, Color(0.6, 0.6, 0.6, (0.25 + heat * 0.2) * (1.0 - ph)))
-	var mouth := Rect2(246, 122, 72, 50)
 	var flick := 0.08 * sin(t * 23.0) + 0.06 * sin(t * 13.0)
-	draw_rect(mouth, Color("#1a0a04"))
-	draw_rect(mouth.grow(-3), Color(1.0, 0.35 + heat * 0.4, 0.05, 0.35 + heat * 0.6 + flick))
-	draw_rect(mouth.grow(-12), Color(1.0, 0.8, 0.3, heat * 0.8 + flick))
-	draw_circle(mouth.get_center(), 40.0 * heat, Color(1.0, 0.5, 0.1, 0.12 * heat))
-	draw_rect(mouth, BRASS, false, 1.5)
-	draw_string(font, Vector2(222, 98), "FURNACE", HORIZONTAL_ALIGNMENT_CENTER, 120, 8, UI.GOLD)
-	draw_string(font, Vector2(222, 112), "%d °C" % int(300.0 + heat * 1300.0 + flick * 100.0), HORIZONTAL_ALIGNMENT_CENTER, 120, 9, Color(1, 0.7 + 0.3 * (1.0 - heat), 0.3))
-	# 4. belt out and the mould / store
-	_belt(Vector2(342, 172), Vector2(470, 172), running and k > 0.55)
-	var to: String = fx.get("to", "")
+	_oval(MOUTH, 19, 12, Color(0.05, 0.02, 0.0, clampf((0.75 - heat) * 0.8, 0.0, 0.6)))
+	_oval(MOUTH, 40.0 * heat, 26.0 * heat, Color(1.0, 0.5, 0.12, 0.10 * heat))
+	_oval(MOUTH, 17, 10, Color(1.0, 0.6, 0.2, clampf(heat - 0.3, 0.0, 1.0) * 0.4 + flick))
+	_oval(MOUTH + Vector2(0, 2), 9, 5, Color(1.0, 0.92, 0.6, clampf(heat - 0.4, 0.0, 1.0) * 0.6 + flick))
+	for j in 4:
+		var ph := fmod(t * 0.35 + j * 0.25, 1.0)
+		draw_circle(CHIMNEY + Vector2(ph * 26.0, -ph * 24.0), 3.0 + ph * 8.0, Color(0.65, 0.65, 0.65, (0.18 + heat * 0.25) * (1.0 - ph)))
+	# belts move only while there is something on them
+	_belt_marks(BELT1, running and k < 0.45)
+	_belt_marks(BELT2, running and k > 0.55)
+	if running and k < 0.45:
+		# chunks drop from the chute and ride into the fire
+		for j in 6:
+			var ph := fmod(k / 0.45 * 1.8 + j / 6.0, 1.0)
+			var x := lerpf(BELT1[0] + 14.0, BELT1[1], ph)
+			var y: float = BELT1[2] - 5.0
+			if ph < 0.08:
+				y -= (0.08 - ph) * 120.0
+			MA.draw_ore(self, Rect2(x - 7, y - 6, 14, 12), fx["id"], ore_col, t)
 	if running and k > 0.55 and to != "":
 		for j in 3:
-			var ph := fmod((k - 0.55) / 0.45 * 1.4 + j * 0.33, 1.0)
-			MA.draw_product(self, Rect2(348 + ph * 110 - 12, 150, 24, 22), to, t, 1)
-	var outr := Rect2(472, 96, 70, 84)
-	draw_rect(outr, Color("#22301e"))
-	draw_rect(outr, BRASS_D, false, 1.0)
-	draw_string(font, Vector2(472, 92), "OUTPUT", HORIZONTAL_ALIGNMENT_CENTER, 70, 7, UI.GOLD)
+			var ph := fmod((k - 0.55) / 0.45 * 1.4 + j / 3.0, 1.0)
+			MA.draw_product(self, Rect2(lerpf(BELT2[0], BELT2[1], ph) - 9, BELT2[2] - 14, 18, 14), to, t, 1)
+	# the new batch on the output table
 	if to != "":
 		var shown := clampf((k - 0.6) / 0.35, 0.0, 1.0) if running else 1.0
-		var n := clampi(ceili(float(fx["out"]) / 0.5), 1, 6)
 		if shown > 0.0:
-			MA.draw_product(self, Rect2(474, 110, 66, 60), to, t, maxi(1, roundi(n * shown)))
-	# 5. the readout: the numbers as it runs
-	var ro := Rect2(550, 82, 78, 108)
+			_oval(TABLE.get_center(), 36, 18, Color(OK, 0.12 * shown + 0.04 * sin(t * 3.0)))
+			MA.draw_product(self, TABLE.grow(4), to, t, maxi(1, roundi(clampf(float(fx["out"]) / 0.5, 1.0, 6.0) * shown)))
+	# name plates on the floor and the assay screen hung in the roof
+	_plate(font, Rect2(56, 198, 92, 12), "ORE HOPPER")
+	_plate(font, Rect2(276, 198, 88, 12), "FURNACE  %d °C" % int(300.0 + heat * 1300.0 + flick * 100.0), Color(1, 0.75 + 0.25 * (1.0 - heat), 0.35))
+	_plate(font, Rect2(484, 198, 82, 12), "OUTPUT")
+	var ro := Rect2(452, 62, 176, 40)
 	_screen(ro)
-	draw_string(font, Vector2(554, 94), "ASSAY", HORIZONTAL_ALIGNMENT_LEFT, -1, 7, GLOW)
+	draw_string(font, ro.position + Vector2(5, 10), "ASSAY", HORIZONTAL_ALIGNMENT_LEFT, -1, 6, GLOW)
 	if not fx.is_empty():
 		var a := clampf(k / 0.35, 0.0, 1.0) if running else 1.0
 		var b := clampf((k - 0.45) / 0.4, 0.0, 1.0) if running else 1.0
-		draw_string(font, Vector2(554, 108), "ore %.1f t" % float(fx["tonnes"]), HORIZONTAL_ALIGNMENT_LEFT, -1, 7, UI.CREAM)
-		draw_string(font, Vector2(554, 119), "grade %d%%" % int(float(fx["purity"]) * 100.0), HORIZONTAL_ALIGNMENT_LEFT, -1, 7, UI.CREAM)
-		draw_string(font, Vector2(554, 132), "pure %.2f t" % (float(fx["pure"]) * a), HORIZONTAL_ALIGNMENT_LEFT, -1, 8, UI.GOLD)
-		draw_string(font, Vector2(554, 145), "× %s" % _pct(float(fx["yield"])), HORIZONTAL_ALIGNMENT_LEFT, -1, 7, UI.CREAM)
-		draw_string(font, Vector2(554, 160), "%.2f t" % (float(fx["out"]) * b), HORIZONTAL_ALIGNMENT_LEFT, -1, 10, OK)
-		draw_string(font, Vector2(554, 172), _to_name(to), HORIZONTAL_ALIGNMENT_LEFT, 72, 7, OK)
+		draw_string(font, ro.position + Vector2(5, 21), "ore %.1f t · grade %d%%" % [float(fx["tonnes"]), int(float(fx["purity"]) * 100.0)], HORIZONTAL_ALIGNMENT_LEFT, -1, 7, UI.CREAM)
+		draw_string(font, ro.position + Vector2(5, 33), "pure %.2f t × %s" % [float(fx["pure"]) * a, _pct(float(fx["yield"]))], HORIZONTAL_ALIGNMENT_LEFT, -1, 7, UI.GOLD)
+		draw_string(font, ro.position + Vector2(104, 33), "= %.2f t" % (float(fx["out"]) * b), HORIZONTAL_ALIGNMENT_LEFT, -1, 9, OK)
+		draw_string(font, ro.position + Vector2(104, 21), _to_name(to), HORIZONTAL_ALIGNMENT_LEFT, 70, 7, OK)
 	else:
-		draw_string(font, Vector2(554, 120), "idle", HORIZONTAL_ALIGNMENT_LEFT, -1, 8, UI.PALE)
+		draw_string(font, ro.position + Vector2(5, 27), "idle: choose a lot below", HORIZONTAL_ALIGNMENT_LEFT, -1, 7, UI.PALE)
 	# the chain written out underneath
-	var eq := Rect2(8, 214, 624, 40)
+	var eq := Rect2(8, 218, 624, 38)
 	_screen(eq)
 	if not fx.is_empty():
 		var l1 := "%.1f t %s × %d%% grade = %.2f t pure %s" % [float(fx["tonnes"]), fx["name"], int(float(fx["purity"]) * 100.0), float(fx["pure"]), sub(String(fx["formula"]))]
 		var l2 := "  →  %.2f t × %s = %.2f t %s" % [float(fx["pure"]), _pct(float(fx["yield"])), float(fx["out"]), _to_name(to)]
 		var a2 := 1.0 if not running else clampf((k - 0.1) / 0.2, 0.0, 1.0)
 		var b2 := 1.0 if not running else clampf((k - 0.55) / 0.2, 0.0, 1.0)
-		draw_string(font, Vector2(16, 228), l1, HORIZONTAL_ALIGNMENT_LEFT, -1, 8, Color(UI.CREAM, a2))
-		draw_string(font, Vector2(16 + font.get_string_size(l1, HORIZONTAL_ALIGNMENT_LEFT, -1, 8).x, 228), l2, HORIZONTAL_ALIGNMENT_LEFT, -1, 8, Color(OK, b2))
-		draw_string(font, Vector2(16, 244), String(fx["why"]), HORIZONTAL_ALIGNMENT_LEFT, 608, 7, Color(UI.PALE, b2))
+		draw_string(font, Vector2(16, 231), l1, HORIZONTAL_ALIGNMENT_LEFT, -1, 8, Color(UI.CREAM, a2))
+		draw_string(font, Vector2(16 + font.get_string_size(l1, HORIZONTAL_ALIGNMENT_LEFT, -1, 8).x, 231), l2, HORIZONTAL_ALIGNMENT_LEFT, -1, 8, Color(OK, b2))
+		draw_string(font, Vector2(16, 247), String(fx["why"]), HORIZONTAL_ALIGNMENT_LEFT, 608, 7, Color(UI.PALE, b2))
 	else:
-		draw_string(font, Vector2(16, 230), "Choose a lot below. The hopper feeds the furnace; the ore's metal comes out by its mass fraction.", HORIZONTAL_ALIGNMENT_LEFT, 608, 8, UI.PALE)
-		draw_string(font, Vector2(16, 244), "pure ore = ore × grade      product = pure ore × mass fraction", HORIZONTAL_ALIGNMENT_LEFT, 608, 8, GLOW)
+		draw_string(font, Vector2(16, 233), "Choose a lot below. The hopper feeds the furnace; the ore's metal comes out by its mass fraction.", HORIZONTAL_ALIGNMENT_LEFT, 608, 8, UI.PALE)
+		draw_string(font, Vector2(16, 247), "pure ore = ore × grade      product = pure ore × mass fraction", HORIZONTAL_ALIGNMENT_LEFT, 608, 8, GLOW)
 
-func _belt(a: Vector2, b: Vector2, moving: bool) -> void:
-	draw_line(a, b, Color("#15180f"), 8.0)
-	var off := fmod(t * 40.0, 12.0) if moving else 0.0
-	var x := a.x + off
-	while x < b.x:
-		draw_line(Vector2(x, a.y - 3), Vector2(x + 4, a.y - 3), Color("#5a604a"), 1.0)
-		x += 12.0
-	for xx in [a.x, b.x]:
-		draw_circle(Vector2(xx, a.y), 4.5, Color("#6a6f58"))
-		draw_circle(Vector2(xx, a.y), 1.5, BRASS)
-	draw_line(Vector2(a.x, a.y + 6), Vector2(b.x, b.y + 6), BRASS_D, 1.0)
+## moving tread marks on a painted belt
+func _belt_marks(belt: Array, moving: bool) -> void:
+	if not moving:
+		return
+	var off := fmod(t * 40.0, 10.0)
+	var x: float = belt[0] + off
+	while x < belt[1]:
+		draw_line(Vector2(x, belt[2] + 1), Vector2(x + 3, belt[2] + 1), Color(0, 0, 0, 0.45), 1.0)
+		x += 10.0
 
 # --- WORKSHOP: shelves of stores and the build bench -------------------------------------------------
 
@@ -600,8 +594,8 @@ func _build_workshop() -> void:
 	var cd: Dictionary = s.craft_data()
 	bench_sel = clampi(bench_sel, 0, cd["build"].size() - 1)
 	var sc := ScrollContainer.new()
-	sc.position = Vector2(10, 194)
-	sc.size = Vector2(336, 132)
+	sc.position = Vector2(12, 217)
+	sc.size = Vector2(346, 108)
 	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 2)
@@ -657,73 +651,84 @@ func _draw_recipe(c: Control, i: int, r: Dictionary, ok: bool) -> void:
 		c.draw_string(font, Vector2(x, 21), ("✓ " if have else "✗ ") + txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 6, OK if have else Color("#e08a7a"))
 		x += font.get_string_size(("✓ " if have else "✗ ") + txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 6).x + 8.0
 
+## the workshop wall is painted 2048 × 1024; the part from y 40 to 913 is drawn into the stage below
+const WALL := Rect2(8, 60, 624, 266)
+const WALL_SRC := Rect2(0, 40, 2048, 873)
+const BOARDS := [102.6, 139.2, 175.8, 211.1]     # shelf boards on the painting (stage y)
+const SHELF_X := [32.4, 451.6]
+const BENCH_Y := 258.0                            # the bench top
+const BENCH_X := [366.0, 616.0]
+
 func _draw_workshop(font: Font) -> void:
 	var s = GameState.ship
 	var cd: Dictionary = s.craft_data()
-	# shelves of stores: three boards, three bays each
-	var sh := Rect2(8, 60, 624, 128)
-	_panel(sh, Color("#1d2418"))
-	draw_string(font, Vector2(14, 69), "STORES  ·  refined materials on the shelves (1 bar ≈ 0.5 t)", HORIZONTAL_ALIGNMENT_LEFT, -1, 6, UI.GOLD)
+	var wall := _art("workshop_wall")
+	if wall:
+		draw_rect(WALL.grow(1.5), Color(0, 0, 0, 0.5))
+		draw_texture_rect_region(wall, WALL, WALL_SRC)
+		draw_rect(WALL, BRASS_D, false, 1.0)
+	else:
+		_panel(WALL, Color("#1d2418"))
+	_plate(font, Rect2(32, 64, 300, 13), "STORES  ·  refined materials on the shelves", UI.GOLD, 7)
+	# stock on the painted shelves: three bays on each of three shelves
+	var bw: float = (SHELF_X[1] - SHELF_X[0]) / 3.0
 	for i in SHELF_ORDER.size():
 		var m: String = SHELF_ORDER[i]
 		var col := i % 3
 		var row := i / 3
-		var bay := Rect2(14 + col * 206, 76 + row * 37, 200, 35)
+		var x0: float = SHELF_X[0] + col * bw
+		var top: float = BOARDS[row]
+		var bottom: float = BOARDS[row + 1]
 		var tonnes := float(s.materials.get(m, 0.0))
-		draw_rect(Rect2(bay.position.x, bay.end.y - 3, bay.size.x, 4), Color("#7a5a32"))
-		draw_rect(Rect2(bay.position.x, bay.end.y - 3, bay.size.x, 1), Color("#a88050"))
-		var n := clampi(ceili(tonnes / 0.5), 0, 5) if tonnes > 0.0 else 0
-		if n > 0:
-			MA.draw_product(self, Rect2(bay.position.x + 2, bay.position.y + 4, 54, 30), m, t, n)
-		else:
-			draw_rect(Rect2(bay.position.x + 8, bay.position.y + 8, 40, 24), Color(1, 1, 1, 0.08), false, 1.0)
+		var n := clampi(ceili(tonnes / 1.0), 1, 3) if tonnes > 0.0 else 0
+		for j in n:
+			MA.draw_product(self, Rect2(x0 + 6 + j * 13, bottom - 31, 40, 32), m, t, 2)
 		var p := MA.product(m)
-		draw_string(font, bay.position + Vector2(60, 12), String(cd["materials"].get(m, m)), HORIZONTAL_ALIGNMENT_LEFT, 104, 8, UI.CREAM if n > 0 else Color(UI.PALE, 0.6))
-		draw_string(font, bay.position + Vector2(60, 23), "%.2f t" % tonnes, HORIZONTAL_ALIGNMENT_LEFT, -1, 8, UI.GOLD if n > 0 else Color(UI.PALE, 0.5))
+		var lab := Rect2(x0 + 58, top + 4, 58, 29)
+		draw_rect(lab, Color(0, 0, 0, 0.5 if n > 0 else 0.3))
+		draw_string(font, lab.position + Vector2(3, 9), String(cd["materials"].get(m, m)), HORIZONTAL_ALIGNMENT_LEFT, 56, 7, UI.CREAM if n > 0 else Color(UI.PALE, 0.55))
+		draw_string(font, lab.position + Vector2(3, 19), "%.2f t" % tonnes, HORIZONTAL_ALIGNMENT_LEFT, -1, 7, UI.GOLD if n > 0 else Color(UI.PALE, 0.45))
 		if tonnes > 0.0 and not p.is_empty():
-			draw_string(font, bay.position + Vector2(104, 23), "= %.2f m³" % (tonnes / float(p["density"])), HORIZONTAL_ALIGNMENT_LEFT, -1, 6, UI.PALE)
+			draw_string(font, lab.position + Vector2(3, 27), "= %.2f m³" % (tonnes / float(p["density"])), HORIZONTAL_ALIGNMENT_LEFT, -1, 5, UI.PALE)
 		if not p.is_empty():
-			MA.tile(self, font, Rect2(bay.end.x - 26, bay.position.y + 2, 22, 28), p["el"], int(p["z"]), float(p["ar"]), "", MA.family_of(p["el"]))
-	# the bench
-	var bench := Rect2(352, 194, 280, 132)
-	_panel(bench, Color("#1a2116"))
-	draw_rect(Rect2(356, 290, 272, 10), Color("#6a5030"))
-	draw_rect(Rect2(356, 290, 272, 2), Color("#a8834e"))
-	draw_rect(Rect2(370, 300, 8, 24), Color("#3a2a18"))
-	draw_rect(Rect2(604, 300, 8, 24), Color("#3a2a18"))
-	# lamp
-	draw_line(Vector2(600, 196), Vector2(600, 210), Color("#555"), 2.0)
-	draw_colored_polygon(PackedVector2Array([Vector2(588, 216), Vector2(612, 216), Vector2(606, 208), Vector2(594, 208)]), Color("#3a4632"))
-	draw_colored_polygon(PackedVector2Array([Vector2(588, 216), Vector2(612, 216), Vector2(626, 290), Vector2(520, 290)]), Color(1, 0.95, 0.7, 0.05))
+			MA.tile(self, font, Rect2(x0 + bw - 21, top + 5, 17, 22), p["el"], int(p["z"]), float(p["ar"]), "", MA.family_of(p["el"]))
+	# recipes sit on a dark board under the shelves
+	draw_rect(Rect2(8, 214, 352, 112), Color(0.03, 0.05, 0.03, 0.72))
+	# the bench: the plate on the wall says what is being built
 	var r: Dictionary = cd["build"][clampi(bench_sel, 0, cd["build"].size() - 1)]
 	var fx := build_fx
 	var k := 2.0
 	if not fx.is_empty() and fx["r"]["id"] == r["id"]:
 		k = (t - float(fx["t0"])) / BUILD_TIME
-	draw_string(font, Vector2(360, 206), "BENCH", HORIZONTAL_ALIGNMENT_LEFT, -1, 7, UI.GOLD)
-	draw_string(font, Vector2(360, 218), String(r["name"]), HORIZONTAL_ALIGNMENT_LEFT, 230, 8, UI.CREAM)
-	draw_multiline_string(font, Vector2(360, 229), String(r["text"]), HORIZONTAL_ALIGNMENT_LEFT, 226, 6, 2, UI.PALE)
-	# the parts laid out on the bench (they fly in during a build)
+	var plate := Rect2(456, 62, 172, 40)
+	draw_rect(plate, Color(0.04, 0.06, 0.04, 0.82))
+	draw_rect(plate, BRASS_D, false, 1.0)
+	draw_string(font, plate.position + Vector2(5, 10), "BENCH · " + String(r["name"]), HORIZONTAL_ALIGNMENT_LEFT, 164, 7, UI.GOLD)
+	draw_multiline_string(font, plate.position + Vector2(5, 20), String(r["text"]), HORIZONTAL_ALIGNMENT_LEFT, 164, 6, 3, UI.PALE)
+	# the parts laid out on the bench top (they drop in during a build)
 	var needs: Array = r["needs"].keys()
-	var centre := Vector2(520, 268)
+	var centre := Vector2(470, BENCH_Y - 12)
 	for j in needs.size():
 		var key: String = needs[j]
-		var home := Vector2(380 + j * 60, 270)
+		var home := Vector2(BENCH_X[0] + 18 + j * 46, BENCH_Y - 12)
 		var appear := clampf((k - j * 0.15) / 0.2, 0.0, 1.0) if k < 1.0 else 1.0
 		var pos := home
 		if k < 1.0:
-			pos = Vector2(home.x, 180).lerp(home, appear)
+			pos = Vector2(home.x, 150).lerp(home, appear)
 			if k > 0.55:
 				pos = home.lerp(centre, clampf((k - 0.55) / 0.15, 0.0, 1.0))
 		if k < 1.0 and k > 0.7:
 			continue
-		var rr := Rect2(pos - Vector2(22, 18), Vector2(44, 34))
 		if key.begins_with("artefact:"):
-			draw_circle(pos, 10, Color(0.6, 0.4, 1.0, 0.6 * appear + 0.2))
-			draw_circle(pos, 5, Color(1, 1, 1, appear))
+			draw_circle(pos, 9, Color(0.6, 0.4, 1.0, 0.6 * appear + 0.2))
+			draw_circle(pos, 4, Color(1, 1, 1, appear))
 		else:
-			MA.draw_product(self, rr, key, t, 2)
-		draw_string(font, Vector2(pos.x - 30, 299), _need_text(key, r["needs"][key]) if k >= 1.0 or k < 0.55 else "", HORIZONTAL_ALIGNMENT_CENTER, 60, 6, UI.PALE)
+			MA.draw_product(self, Rect2(pos - Vector2(18, 16), Vector2(36, 30)), key, t, 2)
+		if k >= 1.0 or k < 0.55:
+			var nt := _need_text(key, r["needs"][key])
+			var w := font.get_string_size(nt, HORIZONTAL_ALIGNMENT_LEFT, -1, 5).x + 6.0
+			draw_rect(Rect2(home.x - w * 0.5, BENCH_Y + 4, w, 8), Color(0, 0, 0, 0.6))
+			draw_string(font, Vector2(home.x - w * 0.5, BENCH_Y + 10), nt, HORIZONTAL_ALIGNMENT_CENTER, w, 5, UI.PALE)
 	if k < 1.0 and k > 0.55:
 		# welding sparks where the parts meet
 		for j in 10:
@@ -733,9 +738,9 @@ func _draw_workshop(font: Font) -> void:
 		draw_circle(centre, 5.0 + 2.0 * sin(t * 30.0), Color(0.8, 0.9, 1.0, 0.8))
 	if k >= 0.7 and k < 2.0:
 		var a := clampf((k - 0.7) / 0.3, 0.0, 1.0)
-		_draw_part(String(r["gives"]), Vector2(520, 266), a)
+		_draw_part(String(r["gives"]), centre - Vector2(0, 4), a)
 		if k < 1.6:
-			draw_string(font, Vector2(468, 286), "BUILT ✓", HORIZONTAL_ALIGNMENT_CENTER, 104, 9, Color(OK, a))
+			_plate(font, Rect2(centre.x - 30, 196, 60, 13), "BUILT ✓", Color(OK, a), 8)
 
 ## a finished part on the bench, drawn by what it is
 func _draw_part(gives: String, c: Vector2, a: float) -> void:

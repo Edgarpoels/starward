@@ -33,8 +33,13 @@ const QUEST_WHERE := {
 	"relic_hunter": "stars:desert", "diamond_rush": "stars:diamond",
 }
 
-const W := 600.0
-const H := 316.0
+const W := 632.0
+const H := 330.0
+## the painted console (Gemini B5, assets/depot/comms_console.png, 1024 × 550) is drawn at W × H;
+## its glass is SCR, the name plate PLATE, the signal lamps ANT
+const SCR := Rect2(56, 50, 526, 236)
+const PLATE := Rect2(117, 15, 105, 15)
+const ANT := Vector2(92, 20)
 const OLIVE := Color("#34402a")
 const OLIVE_D := Color("#1d2618")
 const BRASS := Color("#c9a24a")
@@ -53,7 +58,7 @@ var _tex := {}
 var _demo_seeded := false
 
 func _ready() -> void:
-	position = Vector2(20, 28)
+	position = Vector2(4, 20)
 	custom_minimum_size = Vector2(W, H)
 	size = custom_minimum_size
 	add_theme_stylebox_override("panel", StyleBoxEmpty.new())
@@ -90,15 +95,15 @@ func _build() -> void:
 		c.queue_free()
 	_animated.clear()
 	var st = GameState.story
-	var x := 168.0
+	var x := 236.0
 	for tb in [["INBOX (%d new)" % st.unread(), "inbox"], ["QUESTS", "quests"], ["ARCHIVE", "archive"]]:
 		var b := _tab(tb[0], tb[1])
-		b.position = Vector2(x, 6)
+		b.position = Vector2(x, 12)
 		body.add_child(b)
-		x += 114.0
-	var cb := UI.button("Close", func(): visible = false, 60)
+		x += 96.0
+	var cb := UI.button("Close", func(): visible = false, 48)
 	cb.add_theme_font_size_override("font_size", 8)
-	cb.position = Vector2(W - 70, 6)
+	cb.position = Vector2(526, 12)
 	body.add_child(cb)
 	if page == "inbox":
 		_inbox()
@@ -108,7 +113,7 @@ func _build() -> void:
 		_archive()
 
 func _tab(text: String, id: String) -> Button:
-	var b := UI.button(text, func(): page = id; sel = 0; _build(), 110)
+	var b := UI.button(text, func(): page = id; sel = 0; _build(), 92)
 	b.add_theme_font_size_override("font_size", 8)
 	if page == id:
 		b.add_theme_stylebox_override("normal", UI.key(true))
@@ -123,29 +128,28 @@ func _font() -> Font:
 func _draw_console() -> void:
 	var ci := body
 	var font := _font()
-	# bezel: olive plate, brass trim, rivets
-	ci.draw_rect(Rect2(-3, -3, W + 6, H + 6), Color(0, 0, 0, 0.5))
-	ci.draw_rect(Rect2(0, 0, W, H), OLIVE_D)
-	for i in 6:
-		ci.draw_rect(Rect2(i * 100.0 + 1, 1, 98, H - 2), OLIVE if i % 2 == 0 else OLIVE.darkened(0.05))
-	ci.draw_rect(Rect2(0, 0, W, H), BRASS, false, 2.0)
-	ci.draw_rect(Rect2(3, 3, W - 6, H - 6), BRASS_D, false, 1.0)
-	for p in [Vector2(8, 8), Vector2(W - 8, 8), Vector2(8, H - 8), Vector2(W - 8, H - 8)]:
-		ci.draw_circle(p, 2.0, BRASS)
-	# header: name plate and the signal light
-	ci.draw_rect(Rect2(8, 6, 150, 22), Color("#141c12"))
-	ci.draw_rect(Rect2(8, 6, 150, 22), BRASS_D, false, 1.0)
 	var a := 0.5 + 0.5 * sin(t * 3.0)
-	var ant := Vector2(22, 18)
-	ci.draw_circle(ant, 2.5, Color(OK, 0.6 + 0.4 * a))
+	var frame := _tex_once("res://assets/depot/comms_console.png")
+	if frame:
+		ci.draw_texture_rect(frame, Rect2(0, 0, W, H), false)
+		# the painted glass: a faint scan sweep
+		var sweep := SCR.position.y + fmod(t * 30.0, SCR.size.y)
+		ci.draw_line(Vector2(SCR.position.x, sweep), Vector2(SCR.end.x, sweep), Color(GLOW, 0.05), 2.0)
+		ci.draw_string(font, PLATE.position + Vector2(0, 11), "SHIP'S COMMS", HORIZONTAL_ALIGNMENT_CENTER, PLATE.size.x, 9, Color("#2a1e0a"))
+	else:
+		# drawn bezel when the painting is missing
+		ci.draw_rect(Rect2(0, 0, W, H), OLIVE_D)
+		ci.draw_rect(Rect2(0, 0, W, H), BRASS, false, 2.0)
+		screen(ci, SCR, t)
+		ci.draw_string(font, Vector2(PLATE.position.x, PLATE.position.y + 11), "SHIP'S COMMS", HORIZONTAL_ALIGNMENT_LEFT, -1, 10, UI.GOLD)
+	# the signal lamp pulses and sends rings
+	ci.draw_circle(ANT, 2.0, Color(OK, 0.6 + 0.4 * a))
 	for k in 3:
 		var ph := fmod(t * 0.8 + k * 0.33, 1.0)
-		ci.draw_arc(ant, 4.0 + ph * 9.0, -PI * 0.75, -PI * 0.25, 8, Color(OK, 0.8 * (1.0 - ph)), 1.0)
-	ci.draw_string(font, Vector2(36, 22), "SHIP'S COMMS", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, UI.GOLD)
+		ci.draw_arc(ANT, 3.0 + ph * 9.0, -PI * 0.8, -PI * 0.2, 8, Color(OK, 0.8 * (1.0 - ph)), 1.0)
 	# the inbox tab glows while there is unread mail
 	if GameState.story.unread() > 0:
-		ci.draw_rect(Rect2(166, 4, 114, 24), Color(UI.GOLD, 0.15 + 0.2 * a), false, 2.0)
-	ci.draw_line(Vector2(8, 33), Vector2(W - 8, 33), BRASS_D, 1.0)
+		ci.draw_rect(Rect2(234, 10, 96, 23), Color(UI.GOLD, 0.15 + 0.25 * a), false, 2.0)
 
 static func screen(ci: CanvasItem, r: Rect2, t := 0.0) -> void:
 	ci.draw_rect(r.grow(1.5), Color(0, 0, 0, 0.45))
@@ -168,7 +172,11 @@ func _face(sender: String) -> Texture2D:
 
 ## a sender on the video feed: portrait, blue tint, scanlines, a live dot
 func _portrait(ci: CanvasItem, r: Rect2, sender: String, lit := false) -> void:
-	ci.draw_rect(r.grow(2.0), BRASS if lit else BRASS_D)
+	var vf := _tex_once("res://assets/depot/video_feed_frame.png") if r.size.x >= 18.0 else null
+	if vf:
+		ci.draw_texture_rect(vf, r.grow(r.size.x * 0.18), false, Color.WHITE if lit else Color(0.85, 0.85, 0.85))
+	else:
+		ci.draw_rect(r.grow(2.0), BRASS if lit else BRASS_D)
 	ci.draw_rect(r, Color("#0a1418"))
 	var tx := _face(sender)
 	if tx:
@@ -178,7 +186,7 @@ func _portrait(ci: CanvasItem, r: Rect2, sender: String, lit := false) -> void:
 	while y < r.end.y:
 		ci.draw_line(Vector2(r.position.x, y), Vector2(r.end.x, y), Color(0, 0, 0, 0.12), 1.0)
 		y += 2.0
-	if r.size.x > 30.0:
+	if r.size.x > 30.0 and vf == null:
 		ci.draw_circle(r.position + Vector2(5, 5), 2.0, Color(UI.DANGER, 0.5 + 0.5 * sin(t * 4.0)))
 
 # --- INBOX ------------------------------------------------------------------------------------
@@ -187,12 +195,12 @@ func _inbox() -> void:
 	var st = GameState.story
 	if st.mail.is_empty():
 		var l := UI.label("No messages yet.", UI.PALE, 9)
-		l.position = Vector2(20, 50)
+		l.position = Vector2(66, 60)
 		body.add_child(l)
 		return
 	var sc := ScrollContainer.new()
-	sc.position = Vector2(10, 40)
-	sc.size = Vector2(214, 268)
+	sc.position = Vector2(60, 54)
+	sc.size = Vector2(184, 228)
 	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	var list := VBoxContainer.new()
 	list.add_theme_constant_override("separation", 2)
@@ -202,7 +210,7 @@ func _inbox() -> void:
 	for i in st.mail.size():
 		var m: Dictionary = st.mail[i]
 		var row := Control.new()
-		row.custom_minimum_size = Vector2(204, 32)
+		row.custom_minimum_size = Vector2(174, 32)
 		row.mouse_filter = Control.MOUSE_FILTER_STOP
 		row.draw.connect(_draw_mail_row.bind(row, i, m))
 		row.gui_input.connect(func(ev):
@@ -215,28 +223,28 @@ func _inbox() -> void:
 	m["read"] = true
 	# the reading screen
 	var pane := Control.new()
-	pane.position = Vector2(230, 40)
-	pane.size = Vector2(360, 268)
+	pane.position = Vector2(250, 54)
+	pane.size = Vector2(328, 228)
 	pane.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	pane.draw.connect(_draw_reader.bind(pane, m))
 	body.add_child(pane)
 	_animated.append(pane)
 	var txt := UI.label(String(m["text"]), UI.CREAM, 8)
 	txt.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	txt.position = Vector2(10, 74)
-	txt.size = Vector2(340, 0)
-	txt.custom_minimum_size = Vector2(340, 0)
+	txt.position = Vector2(10, 72)
+	txt.size = Vector2(310, 0)
+	txt.custom_minimum_size = Vector2(310, 0)
 	pane.add_child(txt)
 	var qid: String = m.get("quest", "")
 	if qid != "":
 		var q: Dictionary = st.side_quest(qid)
 		if not q.is_empty():
-			var card := _mission_card(q, Vector2(344, 84))
-			card.position = Vector2(8, 178)
+			var card := _mission_card(q, Vector2(314, 78))
+			card.position = Vector2(7, 146)
 			pane.add_child(card)
 	elif String(m.get("id", "")).begins_with("clue_") or String(m.get("from", "")) == "Earth Science Council":
-		var card2 := _main_card(Vector2(344, 70))
-		card2.position = Vector2(8, 192)
+		var card2 := _main_card(Vector2(314, 64))
+		card2.position = Vector2(7, 160)
 		pane.add_child(card2)
 
 func _draw_mail_row(c: Control, i: int, m: Dictionary) -> void:
@@ -250,17 +258,17 @@ func _draw_mail_row(c: Control, i: int, m: Dictionary) -> void:
 		c.draw_rect(r, Color(UI.GOLD, 0.06 + 0.06 * a))
 		c.draw_rect(Rect2(0, 0, 3, r.size.y), Color(UI.GOLD, 0.6 + 0.4 * a))
 	c.draw_rect(r, BRASS if on else BRASS_D, false, 1.0)
-	_portrait(c, Rect2(6, 4, 24, 24), String(m["from"]), on)
+	_portrait(c, Rect2(8, 7, 19, 19), String(m["from"]), on)
 	var subj := String(m["subject"])
-	c.draw_string(font, Vector2(36, 13), subj, HORIZONTAL_ALIGNMENT_LEFT, 150, 7, UI.GOLD if on or unread else UI.CREAM)
-	c.draw_string(font, Vector2(36, 25), "%s · Day %d" % [m["from"], int(m["day"])], HORIZONTAL_ALIGNMENT_LEFT, 150, 6, UI.PALE)
+	c.draw_string(font, Vector2(34, 13), subj, HORIZONTAL_ALIGNMENT_LEFT, 124, 7, UI.GOLD if on or unread else UI.CREAM)
+	c.draw_string(font, Vector2(34, 25), "%s · Day %d" % [m["from"], int(m["day"])], HORIZONTAL_ALIGNMENT_LEFT, 106, 6, UI.PALE)
 	if unread:
 		var a2 := 0.5 + 0.5 * sin(t * 4.0 + i)
-		c.draw_circle(Vector2(194, 10), 5.0, Color(GLOW, 0.2 * a2))
-		c.draw_circle(Vector2(194, 10), 2.5, Color(GLOW, 0.7 + 0.3 * a2))
+		c.draw_circle(Vector2(165, 10), 5.0, Color(GLOW, 0.2 * a2))
+		c.draw_circle(Vector2(165, 10), 2.5, Color(GLOW, 0.7 + 0.3 * a2))
 	var kind := _kind(m)
 	if kind != "":
-		c.draw_string(font, Vector2(150, 25), kind, HORIZONTAL_ALIGNMENT_RIGHT, 50, 5, Color(_kind_col(kind), 0.9))
+		c.draw_string(font, Vector2(120, 25), kind, HORIZONTAL_ALIGNMENT_RIGHT, 50, 5, Color(_kind_col(kind), 0.9))
 
 func _kind(m: Dictionary) -> String:
 	var s := String(m["subject"])
@@ -277,14 +285,15 @@ func _kind_col(k: String) -> Color:
 
 func _draw_reader(c: Control, m: Dictionary) -> void:
 	var font := _font()
-	screen(c, Rect2(Vector2.ZERO, c.size), t)
-	_portrait(c, Rect2(10, 10, 50, 50), String(m["from"]), true)
+	c.draw_rect(Rect2(Vector2.ZERO, c.size), Color(GLOW, 0.04))
+	c.draw_rect(Rect2(Vector2.ZERO, c.size), Color(GLOW, 0.2), false, 1.0)
+	_portrait(c, Rect2(12, 12, 46, 46), String(m["from"]), true)
 	c.draw_string(font, Vector2(70, 22), String(m["from"]), HORIZONTAL_ALIGNMENT_LEFT, 280, 9, UI.CREAM)
 	c.draw_string(font, Vector2(70, 34), "INCOMING · Day %d · signal clear" % int(m["day"]), HORIZONTAL_ALIGNMENT_LEFT, 280, 6, GLOW)
 	# signal bars
 	for k in 5:
 		var hh := 3.0 + k * 2.0
-		c.draw_rect(Rect2(318 + k * 5, 30 - hh, 3, hh), Color(OK, 0.9 if k < 4 or sin(t * 2.0) > 0.0 else 0.3))
+		c.draw_rect(Rect2(296 + k * 5, 30 - hh, 3, hh), Color(OK, 0.9 if k < 4 or sin(t * 2.0) > 0.0 else 0.3))
 	c.draw_string(font, Vector2(70, 52), String(m["subject"]), HORIZONTAL_ALIGNMENT_LEFT, 280, 10, UI.GOLD)
 	c.draw_line(Vector2(10, 66), Vector2(c.size.x - 10, 66), Color(GLOW, 0.25), 1.0)
 
@@ -335,7 +344,7 @@ func _draw_mission(c: Control, q: Dictionary, where: String) -> void:
 	var wb := _world(where)
 	c.draw_string(font, Vector2(0, 60), String(wb.get("name", where)).replace("The ", "") if not where.begins_with("stars:") else "beyond Sol", HORIZONTAL_ALIGNMENT_CENTER, 56, 6, GLOW)
 	# title, sender and reward
-	var mapw := 76.0
+	var mapw := 76.0 if c.size.x > 300.0 else 58.0
 	var tx := 56.0
 	var tw := r.size.x - tx - mapw - 8.0
 	c.draw_string(font, Vector2(tx, 13), String(q["title"]), HORIZONTAL_ALIGNMENT_LEFT, tw, 8, UI.GOLD if not done else OK)
@@ -482,12 +491,12 @@ func _num(x: float) -> String:
 
 func _quests() -> void:
 	var st = GameState.story
-	var main := _main_card(Vector2(580, 58))
-	main.position = Vector2(10, 40)
+	var main := _main_card(Vector2(518, 54))
+	main.position = Vector2(60, 54)
 	body.add_child(main)
 	var sc := ScrollContainer.new()
-	sc.position = Vector2(10, 104)
-	sc.size = Vector2(584, 204)
+	sc.position = Vector2(60, 112)
+	sc.size = Vector2(522, 170)
 	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	var grid := GridContainer.new()
 	grid.columns = 2
@@ -504,7 +513,7 @@ func _quests() -> void:
 			if q.is_empty():
 				continue
 			any = true
-			grid.add_child(_mission_card(q, Vector2(284, 62)))
+			grid.add_child(_mission_card(q, Vector2(254, 62)))
 	if not any:
 		grid.add_child(UI.label("No jobs yet.", UI.PALE, 8))
 
@@ -514,15 +523,15 @@ func _archive() -> void:
 	var st = GameState.story
 	var L = load("res://src/scenes/SurfaceLife.gd")
 	var back := Control.new()
-	back.position = Vector2(10, 40)
-	back.size = Vector2(580, 268)
+	back.position = SCR.position + Vector2(4, 4)
+	back.size = SCR.size - Vector2(8, 8)
 	back.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	back.draw.connect(func(): screen(back, Rect2(Vector2.ZERO, back.size), t))
+	back.draw.connect(func(): back.draw_rect(Rect2(Vector2.ZERO, back.size), Color(GLOW, 0.03)))
 	body.add_child(back)
 	_animated.append(back)
 	var sc := ScrollContainer.new()
-	sc.position = Vector2(16, 44)
-	sc.size = Vector2(570, 260)
+	sc.position = SCR.position + Vector2(8, 6)
+	sc.size = SCR.size - Vector2(14, 12)
 	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	var list := VBoxContainer.new()
 	list.add_theme_constant_override("separation", 2)
@@ -537,14 +546,14 @@ func _archive() -> void:
 		var info: Dictionary = L.artefact_info(a)
 		var lb := UI.label("   %s — %s" % [info.get("name", a), info.get("text", "")], UI.CREAM, 8)
 		lb.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		lb.custom_minimum_size = Vector2(550, 0)
+		lb.custom_minimum_size = Vector2(500, 0)
 		list.add_child(lb)
 	list.add_child(UI.label("BESTIARY (%d of 9)" % st.bestiary.size(), UI.GOLD, 9))
 	for f in L.data()["fauna"]:
 		var known: bool = f["id"] in st.bestiary
 		var lb2 := UI.label(("   %s (%s, food-chain level %d): %s" % [f["name"], f["diet"], int(f["trophic"]), f["fact"]]) if known else "   ? not yet found", UI.CREAM if known else UI.PALE, 8)
 		lb2.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		lb2.custom_minimum_size = Vector2(550, 0)
+		lb2.custom_minimum_size = Vector2(500, 0)
 		list.add_child(lb2)
 
 # --- recorded clip: -- --commsdemo --------------------------------------------------------------------

@@ -195,6 +195,10 @@ Owner feedback: "the depot is just a menu … the same with the message centre".
       quest card (nine clue lights, latest lead). Inbox / Quests / Archive logic unchanged
 - [x] Demo flags: `-- --door=trade --depotdemo`, `-- --commsdemo`. Clips: `docs/depot-refinery-workshop.mp4`,
       `docs/ships-comms-console.mp4`. Gemini prompts for painted samples and frames: `docs/depot-comms-art-prompts.md`
+- [x] 19 Dec: painted art in use. Ore and product samples (B1, B2, cut by the planning session); the refinery strip (B3)
+      and workshop wall (B4) are the backdrops, with the belts, furnace glow, smoke, batches, shelf stock and bench
+      parts animated on top; the comms console (B5) frames the comms screen and the video-feed frame (B6) holds
+      every sender portrait. 175 tests pass, smoke run 0 SCRIPT ERROR. Clips re-recorded
 - 151 tests pass, smoke run 0 SCRIPT ERROR. Not checked: web/APK builds, touch input on the new rooms,
   the planet shader thumbnails inside scroll lists on phones
 
