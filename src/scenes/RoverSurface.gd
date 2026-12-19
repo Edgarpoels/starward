@@ -17,6 +17,8 @@ const UI = preload("res://src/scenes/ui_kit.gd")
 const Terrain = preload("res://src/sim/Terrain.gd")
 const RoverModel = preload("res://src/render/RoverModel.gd")
 const LaunchSequence = preload("res://src/scenes/LaunchSequence.gd")
+const FieldGuide = preload("res://src/scenes/FieldGuide.gd")
+const Ecology = preload("res://src/sim/Ecology.gd")
 
 const K := 3.4                 # screen pixels per metre
 const SCR_C := Vector2(320, 150)
@@ -143,7 +145,10 @@ func _ready() -> void:
 		GameState.story.note("land_" + String(b["id"]))
 		GameState.story.note("land_" + String(b.get("world", "")))
 	ev = SurfaceEvents.new(b, key, Vector2(W, W))
-	life = SurfaceLife.new(b, key, GameState.story.artefacts, Vector2(W, W), 0.4, 0.22)
+	var bio: Dictionary = grid.get("biome", {})
+	life = SurfaceLife.new(b, key, GameState.story.artefacts, Vector2(W, W), 0.4, 0.22, {
+		"biome": String(bio.get("id", "")), "biome_name": String(bio.get("name", "")), "cls": String(grid["info"]["cls"]),
+		"temp_c": float(grid["info"].get("temp_c", 15.0)), "g_rel": float(b.get("g", 1.0)), "area_m2": W * W})
 	for c in life.critters:
 		c["p"] = _dry_spot(c["p"])
 	if not life.artefact.is_empty():
@@ -905,6 +910,19 @@ func _process(delta: float) -> void:
 			return
 	elif "--minedemo" in OS.get_cmdline_user_args():
 		_mine_demo()
+	elif "--fieldguide" in OS.get_cmdline_user_args():   # demo: scan everything here, then open the guide
+		if t > 0.8 and not said.has("fg_drive") and not life.critters.is_empty():
+			said["fg_drive"] = true
+			tv = (Vector2(life.critters[0]["p"]) + Vector2(12, 12)).clamp(Vector2(20, 20), Vector2(W - 20, W - 20))
+			cam = rp
+		if t > 3.5 and not said.has("fg"):
+			said["fg"] = true
+			for c in life.critters:
+				_catalogue(c["sp"])
+			for a in OS.get_cmdline_user_args():
+				if a.begins_with("--tier="):
+					GameState.story.difficulty = a.substr(7)
+			open_field_guide()
 	elif "--roverdemo" in OS.get_cmdline_user_args():
 		_demo()
 	for k in 2:
@@ -1069,6 +1087,9 @@ func _demo() -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if not event is InputEventKey or dialog.visible:
 		return
+	if event.pressed and not event.echo and event.keycode == KEY_G and launching == null:
+		open_field_guide()
+		return
 	if event.keycode == KEY_F:
 		if _weapon() in ["mortar", "net"]:
 			if event.pressed and not event.echo and fire_cd <= 0.0:
@@ -1185,6 +1206,11 @@ func _interact() -> void:
 			return
 	GameState.say("Test dig: only bare rock here. Scan first (Q).")
 
+func open_field_guide() -> void:
+	var fg = FieldGuide.new()
+	fg.setup(life, Ecology.shape_lines(float(b.get("g", 1.0)), float(grid["info"].get("temp_c", 15.0))))
+	add_child(fg)
+
 func _catalogue(sp: String) -> void:
 	var st = GameState.story
 	var f: Dictionary = SurfaceLife.species(sp)
@@ -1196,7 +1222,8 @@ func _catalogue(sp: String) -> void:
 	s.xp_for("Medicine", 25.0)
 	s.xp_for("Science", 15.0)
 	s.credits += 400.0
-	GameState.say("New species: %s (%s)! Bestiary %d of 9. +400 MU from the Zoological Society." % [f["name"], f["diet"], st.bestiary.size()])
+	GameState.say("New species: %s (%s)! Bestiary %d of %d, +400 MU. Press G: field guide." % [
+		f["name"], f["diet"], st.bestiary.size(), SurfaceLife.data()["fauna"].size()])
 
 func _take_artefact() -> void:
 	var st = GameState.story
