@@ -2,31 +2,33 @@
 the game's own music and sound in each clip, the title music under silent clips and cards."""
 import os, subprocess
 
-P = "/tmp/claude-0/s/094133689898/scratchpad/prev"
-R = "/home/user/starward"
-S = "/tmp/claude-0/s/094133689898/scratchpad"
+P = "/tmp/claude-0/s/357505987960/scratchpad/prev2"     # recorded clips (.avi, from tools/video/preview_clips.txt)
+R = "/home/user/sw-prev"
 FONT = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
 FONT2 = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
 MUSIC = R + "/docs/music-sample-title.wav"
+D = R + "/docs/"
 
 # (title, subtitle) then clips [(file, start, duration)]
 SECTIONS = [
     (("PROJECT STARWARD", "a space science adventure  ·  DNEP Education"), []),
-    (("The stars are going out", "the story begins"), [(P + "/c01_intro.mp4", 0, 21)]),
-    (("Commission your crew", "six peoples, five officers, one captain"), [(P + "/c02_create.mp4", 0, 10.4)]),
-    (("Earth Orbital Spaceport", "walk the deck, run with Shift"), [(P + "/c03_deck.mp4", 0.5, 13)]),
-    (("The hangar", "every upgrade fitted on the model"), [(R + "/docs/hangar-ship.mp4", 0, 8), (R + "/docs/hangar-lander.mp4", 0, 6), (R + "/docs/hangar-rover.mp4", 0, 6)]),
-    (("Operations and trade", "contracts, cargo and prices"), [(P + "/c05_ops.mp4", 1, 5), (P + "/c05b_trade.mp4", 1, 5)]),
-    (("Fly the Sol system", "real orbits, real push"), [(P + "/c06_flight.mp4", 0, 12)]),
-    (("Orbit, scan and land", "survey from orbit, plan the entry, fly the descent"), [(P + "/c07_surf.mp4", 0, 9), (P + "/c07_surf.mp4", 22, 16)]),
-    (("Drive and mine", "the rover on Mars, dust and weather"), [(P + "/c08_rover.mp4", 1, 20)]),
-    (("The star map", "FTL jumps to new stars"), [(P + "/c09_starmap.mp4", 0, 11)]),
-    (("First contact", "learn their language, word by word"), [(P + "/c10_talk.mp4", 0, 18)]),
-    (("Space combat", "a = F ÷ m: every upgrade is felt"), [(P + "/c11_fight.mp4", 3, 20), (R + "/docs/handling-compare.mp4", 2, 8)]),
-    (("Boarding", "pods, teleports and tactical close fights"), [(P + "/c12_board.mp4", 0, 16), (R + "/docs/teleport.mp4", 0, 5), (S + "/tac.mp4", 4, 7), (S + "/kc2.mp4", 9.6, 4.5)]),
-    (("Comms, events and quests", "messages, jobs and surprises on arrival"), [(P + "/c13_comms.mp4", 0, 5), (P + "/c13b_event.mp4", 0, 8)]),
-    (("History of the stars", "artefacts tell what happened here"), [(P + "/c14_hist.mp4", 0, 8)]),
-    (("Endings", "five ways it can end"), [(P + "/c15_ending.mp4", 0, 12)]),
+    (("The stars are going out", "the story begins"), [(P + "/c01_intro.avi", 0, 18)]),
+    (("Commission your crew", "six peoples, five officers, one captain"), [(P + "/c02_create.avi", 0, 10)]),
+    (("Earth Orbital Spaceport", "walk the deck, run with Shift"), [(P + "/c03_deck.avi", 0, 6)]),
+    (("The hangar", "the survey scout and the Vanguard, built from their blueprints"), [(P + "/c04a_hangar.avi", 0, 10), (P + "/c04b_lander.avi", 0, 6), (P + "/c04c_rover.avi", 0, 6), (P + "/c04d_vanguard.avi", 0, 8)]),
+    (("The depot", "refine what you mined, learn what it is"), [(D + "depot-refinery-workshop.mp4", 0, 16)]),
+    (("Fly the Sol system", "real orbits: Mars pulls you in"), [(P + "/c06_flight.avi", 0, 8), (D + "gravity-mars-flyby.mp4", 0, 12)]),
+    (("Into orbit", "burn at the right moment, free of charge"), [(D + "orbit-insertion-mars.mp4", 0, 10)]),
+    (("Land", "plan the entry, fly the descent"), [(D + "landing-mars.mp4", 0, 20), (P + "/c07b_surf.avi", 30, 8)]),
+    (("Mine and drive", "drill, scan and haul samples"), [(D + "mining-drill-moon.mp4", 0, 11), (P + "/c08b_rover.avi", 1, 12)]),
+    (("Launch", "from the surface back to orbit"), [(D + "launch-to-orbit-mars.mp4", 0, 14)]),
+    (("The star map", "FTL jumps to new stars"), [(P + "/c09_starmap.avi", 0, 9)]),
+    (("First contact", "learn their language, word by word"), [(P + "/c10_talk.avi", 0, 14)]),
+    (("Space combat", "a = F ÷ m: every upgrade is felt"), [(P + "/c11_fight.avi", 3, 12), (D + "chase-compare.mp4", 0, 10)]),
+    (("Boarding", "pixel-art crews, tactical close fights"), [(D + "hd2d-boarding.mp4", 0, 16), (D + "hd2d-close-combat.mp4", 0, 12)]),
+    (("Comms and quests", "messages, jobs and surprises on the way"), [(D + "ships-comms-console.mp4", 0, 10), (P + "/c13b_event.avi", 0, 6)]),
+    (("History of the stars", "artefacts tell what happened here"), [(P + "/c14_hist.avi", 0, 6)]),
+    (("Endings", "five ways it can end"), [(P + "/c15_ending.avi", 0, 10)]),
     (("PROJECT STARWARD", "made by DNEP Education  ·  built in Godot"), []),
 ]
 CARD_S = 2.2
