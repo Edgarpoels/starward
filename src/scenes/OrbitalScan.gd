@@ -44,6 +44,9 @@ const INFO_RECT := Rect2(172, 2, 462, 176)
 
 func _ready() -> void:
 	b = GameState.galaxy.body(GameState.ship.location)
+	for arg in OS.get_cmdline_user_args():      # demo: --scanner=5 fits that mineral scanner class
+		if arg.begins_with("--scanner=") and not ("scanner_" + arg.substr(10)) in GameState.ship.modules:
+			GameState.ship.modules.append("scanner_" + arg.substr(10))
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	globe_tex = PlanetArt.globe(b)
 	back = PlanetShade.make_back(self, _draw_back)
@@ -355,7 +358,32 @@ func _map_mode() -> void:
 		tl.custom_minimum_size = Vector2(200, 0)
 		tl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		_place(tl, Vector2(430, 252))
+		assay_txt = _assay_line()
 	queue_redraw()
+
+var assay_txt := ""
+
+func _assay_line() -> String:
+	# class 4 neutron spectrometer: purity of the ore here, read from orbit (pure = tonnes × purity);
+	# class 5 gamma-ray mapper also names the rare metals (each element glows at its own gamma energy)
+	var s = GameState.ship
+	if not s.assay_scan():
+		return ""
+	var deps: Array = GameState.galaxy.site_deposits(b["id"], site, 512.0, 512.0)
+	if deps.is_empty():
+		return "Assay: no ore here"
+	var tot := 0.0
+	var pure := 0.0
+	var rare := 0
+	for d in deps:
+		tot += float(d["tonnes"])
+		pure += float(d["tonnes"]) * float(d["purity"])
+		if String(d["id"]) in ["platinum", "iridium"]:
+			rare += 1
+	var out := "Assay: %.1f t ore × %d%% average purity = %.1f t pure" % [tot, int(round(pure / tot * 100.0)), pure]
+	if s.rare_scan():
+		out += "   Rare: %s" % (("%d deposit%s (platinum, iridium)" % [rare, "" if rare == 1 else "s"]) if rare > 0 else "none")
+	return out
 
 func _gui_input(event: InputEvent) -> void:
 	if mode == "map" and event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
@@ -958,6 +986,9 @@ func _draw() -> void:
 				if bx.x + tw > MAP_RECT.end.x: bx.x = mp.x - 8 - tw
 				draw_rect(Rect2(bx, Vector2(tw, 10)), Color(0, 0, 0, 0.7))
 				draw_string(font, bx + Vector2(3, 8), nm, HORIZONTAL_ALIGNMENT_LEFT, -1, 7, UI.DANGER if hover_info.get("cls", "") == "sea" else UI.CREAM)
+			if site.x >= 0.0 and assay_txt != "":
+				draw_rect(Rect2(MAP_RECT.position, Vector2(MAP_RECT.size.x, 12)), Color(0, 0, 0, 0.7))
+				draw_string(font, MAP_RECT.position + Vector2(4, 9), assay_txt, HORIZONTAL_ALIGNMENT_LEFT, MAP_RECT.size.x - 8, 7, UI.GOLD)
 			if site.x >= 0.0:
 				var p := MAP_RECT.position + site * MAP_RECT.size
 				draw_arc(p, 6 + sin(t * 5.0), 0, TAU, 24, UI.GOLD, 2.0, true)

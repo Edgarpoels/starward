@@ -27,6 +27,7 @@ const DRILL_KW := 1500.0       # drill motor power: 1.5 MW
 const DIG_MJ_T := {"water_ice": 0.5, "ammonia_ice": 0.45, "nitrogen_ice": 0.4, "hydrocarbons": 0.5, "sulfur": 0.6,
 	"sulfate_salts": 0.5, "diamond": 1.6, "platinum": 1.2, "nickel_iron": 1.2}
 const DIG_MJ_ROCK := 0.8
+const RARE := ["platinum", "iridium"]   # the class 5 gamma-ray mapper marks these across the whole site
 const PUMP_MJ_T := 0.4
 
 var b: Dictionary
@@ -132,7 +133,11 @@ func _ready() -> void:
 	cam_z = rz
 	weapons = GameState.ship.rover_weapons()
 	var key := "%s|%d|%d" % [b["id"], int(site.x * 1000.0), int(site.y * 1000.0)]
+	for arg in OS.get_cmdline_user_args():      # demo: --scanner=5 fits that mineral scanner class
+		if arg.begins_with("--scanner=") and not ("scanner_" + arg.substr(10)) in GameState.ship.modules:
+			GameState.ship.modules.append("scanner_" + arg.substr(10))
 	_make_deposits()
+	_rare_sweep()
 	if GameState.ship.survey_mark(b["id"], "land"):
 		GameState.story.note("land_" + String(b["id"]))
 		GameState.story.note("land_" + String(b.get("world", "")))
@@ -211,6 +216,31 @@ func _dry_spot(p: Vector2) -> Vector2:
 			return q
 		q = (p + Vector2(r.randf_range(-1, 1), r.randf_range(-1, 1)) * (20.0 + k * 8.0)).clamp(Vector2(20, 20), Vector2(W - 20, W - 20))
 	return lander_pos + Vector2(30, 0)
+
+func _rare_sweep() -> void:
+	# gamma rays: each element glows at its own energy, so a class 5 mapper picks out
+	# platinum and iridium anywhere on the site, buried or not
+	if not GameState.ship.rare_scan():
+		return
+	var n := 0
+	for d in deposits:
+		if String(d["id"]) in RARE:
+			d["revealed"] = true
+			d["rare"] = true
+			n += 1
+	if n > 0:
+		GameState.say("Gamma-ray mapper: %d rare deposit%s on this site — marked in violet." % [n, "" if n == 1 else "s"])
+
+static func _tn(x: float) -> String:
+	return "%.1f" % x if x < 1.0 else "%.0f" % x
+
+func assay(d: Dictionary) -> String:
+	# class 4+ reads purity before drilling: pure mass = tonnes × purity
+	if d.get("pump", false) or not GameState.ship.assay_scan():
+		return ""
+	var tn := float(d["tonnes"])
+	var pu := float(d["purity"])
+	return "%.1f t × %d%% = %.1f t pure" % [tn, int(round(pu * 100.0)), tn * pu]
 
 func _make_deposits() -> void:
 	var info: Dictionary = grid["info"]
@@ -1155,7 +1185,7 @@ func _finish_mine() -> void:
 	if got <= 0.0:
 		GameState.say("Cargo hold full. Sell or refine at the Spaceport.")
 	else:
-		var pur := " at %d%% purity" % int(float(d["purity"]) * 100.0) if s.skill("Science") >= 2 else " (train Science to read purity)"
+		var pur := " at %d%% purity" % int(float(d["purity"]) * 100.0) if s.skill("Science") >= 2 or s.assay_scan() else " (train Science to read purity)"
 		if d.get("pump", false):
 			GameState.say("Pumped %.1f t of %s%s. The Spaceport refines it into fuel." % [got, grid["liquid"]["name"], pur])
 		else:
@@ -1415,8 +1445,15 @@ func _draw_deposit(d: Dictionary, font: Font) -> void:
 		var dx := (k - 1) * 3.0
 		var h := 6.0 + (k % 2) * 4.0
 		draw_colored_polygon(PackedVector2Array([base + Vector2(dx - 2, 0), base + Vector2(dx, -h), base + Vector2(dx + 2, 0)]), col.lightened(0.15 * k))
+	if d.get("rare", false):
+		var pr := 9.0 + 2.0 * sin(t * 4.0)
+		draw_arc(base + Vector2(0, -4), pr, 0, TAU, 24, Color(0.8, 0.5, 1.0, 0.9), 1.5, true)
+		draw_string(font, base + Vector2(-20, -24 - pr), "RARE", HORIZONTAL_ALIGNMENT_CENTER, 40, 7, Color(0.85, 0.6, 1.0))
 	if rp.distance_to(d["pos"]) < 60.0:
-		draw_string(font, base + Vector2(-34, -16), "%s ~%.0f t" % [_ore_name(d), float(d["tonnes"])], HORIZONTAL_ALIGNMENT_CENTER, 68, 7, UI.PAPER)
+		draw_string(font, base + Vector2(-34, -16), "%s ~%s t" % [_ore_name(d), _tn(float(d["tonnes"]))], HORIZONTAL_ALIGNMENT_CENTER, 68, 7, UI.PAPER)
+		var a := assay(d)
+		if a != "":
+			draw_string(font, base + Vector2(-50, -7), a, HORIZONTAL_ALIGNMENT_CENTER, 100, 6, UI.GOLD)
 
 func _draw_lander(font: Font) -> void:
 	var base := PG(lander_pos)
@@ -1552,7 +1589,9 @@ func _draw_scanner_panel(font: Font) -> void:
 			var off: Vector2 = (d["pos"] - rp)
 			var so := Vector2(off.x - off.y, (off.x + off.y) * 0.5)
 			if off.length() <= _scan_range():
-				draw_circle(c + so * sc * 0.7, 1.6, Color(0.5, 0.8, 1.0))
+				draw_circle(c + so * sc * 0.7, 2.0 if d.get("rare", false) else 1.6, Color(0.85, 0.55, 1.0) if d.get("rare", false) else Color(0.5, 0.8, 1.0))
+			elif d.get("rare", false):
+				draw_circle(c + so.normalized() * rad, 2.0, Color(0.85, 0.55, 1.0))
 			near.append(d)
 	var lo := lander_pos - rp
 	var lso := Vector2(lo.x - lo.y, (lo.x + lo.y) * 0.5) * sc * 0.7
@@ -1564,11 +1603,14 @@ func _draw_scanner_panel(font: Font) -> void:
 	near.sort_custom(func(a, bb): return rp.distance_to(a["pos"]) < rp.distance_to(bb["pos"]))
 	draw_string(font, Vector2(558, 54), "range %d m" % int(_scan_range()), HORIZONTAL_ALIGNMENT_LEFT, -1, 6, UI.PALE)
 	draw_string(font, Vector2(558, 64), "found %d" % near.size(), HORIZONTAL_ALIGNMENT_LEFT, -1, 6, UI.PALE)
-	draw_string(font, Vector2(558, 74), "deep: %s" % ("yes" if s.deep_scan() else "no"), HORIZONTAL_ALIGNMENT_LEFT, -1, 6, UI.PALE)
+	draw_string(font, Vector2(558, 74), "deep: %s%s" % ["yes" if s.deep_scan() else "no", "  assay" if s.assay_scan() else ""], HORIZONTAL_ALIGNMENT_LEFT, -1, 6, UI.PALE)
+	if s.rare_scan():
+		draw_string(font, Vector2(558, 94), "● rare", HORIZONTAL_ALIGNMENT_LEFT, -1, 6, Color(0.85, 0.55, 1.0))
 	draw_string(font, Vector2(558, 84), "■ lander", HORIZONTAL_ALIGNMENT_LEFT, -1, 6, UI.GOLD)
 	var y := 108.0
 	for d in near.slice(0, 2):
-		draw_string(font, Vector2(496, y), "%s ~%.0f t  %d m" % [_ore_name(d), float(d["tonnes"]), int(rp.distance_to(d["pos"]))], HORIZONTAL_ALIGNMENT_LEFT, 136, 6, UI.CREAM)
+		var pur := ("  %d%%" % int(round(float(d["purity"]) * 100.0))) if s.assay_scan() and not d.get("pump", false) else ""
+		draw_string(font, Vector2(496, y), "%s ~%s t%s  %d m" % [_ore_name(d), _tn(float(d["tonnes"])), pur, int(rp.distance_to(d["pos"]))], HORIZONTAL_ALIGNMENT_LEFT, 136, 6, Color(0.85, 0.6, 1.0) if d.get("rare", false) else UI.CREAM)
 		y += 9.0
 	if near.is_empty():
 		draw_string(font, Vector2(496, y), "Press Q to pulse", HORIZONTAL_ALIGNMENT_LEFT, 136, 7, UI.PALE)

@@ -127,6 +127,7 @@ func _galaxy() -> void:
 
 func _ship() -> void:
 	var s := ShipScript.new()
+	s.unlock_all()   # tiers and licences have their own tests
 	var before: float = s.credits
 	s.fuel_t = 10.0
 	var got: float = s.buy_fuel(5.0)
@@ -140,6 +141,7 @@ func _ship() -> void:
 	s.start_trip()
 	var saved := s.to_dict()
 	var t := ShipScript.new()
+	t.unlock_all()   # tiers and licences have their own tests
 	t.from_dict(saved)
 	check("save round trip", JSON.stringify(t.to_dict()) == JSON.stringify(saved))
 	check("loan compounds per trip", near(t.loan, 5100.0, 0.01))
@@ -152,6 +154,7 @@ func _full_loop() -> void:
 	# Earth Spaceport fit-out -> Moon landing & ice mining -> refining -> sale
 	var g := GalaxyScript.new(1991)
 	var s := ShipScript.new()
+	s.unlock_all()   # tiers and licences have their own tests
 	check("start at Earth", s.location == "earth")
 	s.accept("moon_ice")
 	s.fuel_t = 20.0
@@ -201,6 +204,7 @@ func _full_loop() -> void:
 
 func _upgrades() -> void:
 	var s = ShipScript.new()
+	s.unlock_all()   # tiers and licences have their own tests
 	s.credits = 20000.0
 	check("starter ship: engine class 1, no parachute", s.fitted_class("engine") == 1 and s.fitted_class("chute") == 0)
 	var t0: float = s.retro_thrust_kn()
@@ -225,6 +229,7 @@ func _upgrades() -> void:
 
 func _combat() -> void:
 	var s = ShipScript.new()
+	s.unlock_all()   # tiers and licences have their own tests
 	s.credits = 99999.0
 	check("starter ship is unarmed, no shields", s.laser_mw() == 0.0 and s.shield_mj() == 0.0 and s.missiles == 0)
 	s.install("laser_2"); s.install("missile_1"); s.install("deflector_1")
@@ -285,6 +290,7 @@ func _story() -> void:
 	check("ruin placed", ch.planets("old_lantern")[0].get("ruin", "") == "forebears")
 	# officers: race ceilings stop training; XP goes to the post's skill
 	var s := ShipScript.new()
+	s.unlock_all()   # tiers and licences have their own tests
 	s.credits = 1e7
 	s.crew[0] = s.make_officer("Test", "vaurak", 0, "Science")
 	for k in 200:
@@ -303,6 +309,7 @@ func _story() -> void:
 	check("vent force 101 kPa × 0.5 m² ≈ 50 kN", near(GearT.vent_force_kn(101.0, 0.5), 50.5, 1e-6))
 	check("suit 3 has magnetic boots", bool(b["mag"]) and near(float(b["air"]), 300.0, 1e-6))
 	var sg := ShipScript.new()
+	sg.unlock_all()   # tiers and licences have their own tests
 	sg.credits = 5000.0
 	check("buy a sidearm", sg.buy_gear(0, "sidearm") and String(sg.crew[0]["gear"]["gun"]) == "sidearm" and near(sg.credits, 4400.0, 1e-6))
 	check("swap sells the old one back at half", sg.buy_gear(0, "foam_gun") and near(sg.credits, 4400.0 - 800.0 + 300.0, 1e-6))
@@ -320,10 +327,12 @@ func _story() -> void:
 	var st8: Dictionary = GearT.stats({"hand": "blade_t8", "gun": "rifle_t8", "suit": "", "armour": "armour_t8", "helmet": false}, "terran")
 	check("tier-8 fighter outclasses tier 1", GearT.power(st8) > 5.0 * GearT.power(GearT.stats(GearT.default_gear(), "terran")))
 	var sb := ShipScript.new()
+	sb.unlock_all()   # tiers and licences have their own tests
 	sb.credits = 1e6
 	check("buy a tier-4 rifle", sb.buy_gear(0, "rifle_t4") and String(sb.crew[0]["gear"]["gun"]) == "rifle_t4")
 	# handling is a = F ÷ m (owner, 18 Dec): mass and upgrades must be felt
 	var hs := ShipScript.new()
+	hs.unlock_all()   # tiers and licences have their own tests
 	hs.credits = 1e7
 	var h0: Dictionary = hs.combat_handling()
 	check("stock scout pushes about 70 m/s²", near(float(h0["acc"]), 70.0, 0.5))
@@ -331,13 +340,16 @@ func _story() -> void:
 	var h1: Dictionary = hs.combat_handling()
 	check("heavy armour is clearly sluggish (a = F ÷ m)", float(h1["acc"]) < 0.75 * float(h0["acc"]) and float(h1["turn"]) < float(h0["turn"]))
 	var hs2 := ShipScript.new()
+	hs2.unlock_all()   # tiers and licences have their own tests
 	hs2.credits = 1e7
 	hs2.install("thruster_4")
 	check("class 4 thrusters are clearly quicker", float(hs2.combat_handling()["acc"]) > 2.0 * float(h0["acc"]))
 	var hs3 := ShipScript.new()
+	hs3.unlock_all()   # tiers and licences have their own tests
 	hs3.fuel_t = 5.0
 	check("an empty tank makes the ship lighter and quicker", float(hs3.combat_handling()["acc"]) > float(h0["acc"]))
 	var hs4 := ShipScript.new()
+	hs4.unlock_all()   # tiers and licences have their own tests
 	hs4.credits = 1e7
 	hs4.buy_hull("vanguard")
 	hs4.fuel_t = hs4.fuel_cap_t()
@@ -359,6 +371,56 @@ func _story() -> void:
 	check("threat rises with days and clues", FF.level(fst) == 3)
 	fst.difficulty = "stretch"
 	check("Stretch is one threat level harder", FF.level(fst) == 4)
+	# experience: three tracks, three tiers, a licence quest each (owner, 19 Dec)
+	var ex := ShipScript.new()
+	ex.credits = 1e7
+	check("a new captain starts at tier 1 in every track", ex.track_tier("craft") == 1 and ex.track_tier("combat") == 1 and ex.track_tier("science") == 1)
+	check("class 1-2 parts are open to anyone", ex.lock_reason("laser_2") == "" and ex.lock_reason("wide_scanner") == "")
+	check("class 3 needs tier 2 in its track", ex.lock_reason("laser_3").contains("tier 2") and not ex.install("laser_3"))
+	ex.gain("craft", 150.0)
+	check("150 Crafting XP: tier 2 opens class 3 crafting parts, not combat ones", ex.track_tier("craft") == 2 and ex.lock_reason("engine_3") == "" and ex.lock_reason("laser_3") != "")
+	ex.gain("combat", 450.0)
+	check("tier 3 alone is not enough for class 4: it needs the licence quest", ex.track_tier("combat") == 3 and ex.lock_reason("laser_4").contains("Fleet combat licence"))
+	ex.deed("wins", 3.0)
+	check("the quest shows how far along it is", ex.licence_progress("combat") == "wins 3/3 · captures 0/1")
+	ex.deed("captures")
+	check("3 wins and a capture earn the Fleet combat licence", "combat" in ex.licences and ex.lock_reason("laser_4") == "" and ex.install("laser_4"))
+	check("a weapon on a hardpoint obeys the same lock", not ex.install_weapon("missile_4") or ex.lock_reason("missile_4") == "")
+	var ex2 := ShipScript.new()
+	ex2.cargo = [{"id": "iron_oxide", "tonnes": 4.0, "purity": 0.7}]
+	ex2.refine_lot(0)
+	check("refining ore gives Crafting XP and counts towards the Shipwright's licence", float(ex2.track_xp["craft"]) > 10.0 and float(ex2.deeds.get("refined_t", 0.0)) == 4.0)
+	ex2.survey_mark("mars", "scan"); ex2.survey_mark("mars", "analyse"); ex2.survey_mark("mars", "land")
+	check("scan, analyse and land on a world: 80 Analysis XP and one full survey", is_equal_approx(float(ex2.track_xp["science"]), 80.0) and float(ex2.deeds.get("full_surveys", 0.0)) == 1.0)
+	check("doing the same step again gives nothing", not ex2.survey_mark("mars", "scan") and is_equal_approx(float(ex2.track_xp["science"]), 80.0))
+	check("personal weapons: tier 4 needs Combat tier 2", ex2.gear_lock_reason("rifle_t4") != "" and ex2.gear_lock_reason("rifle_t3") == "" and not ex2.buy_gear(0, "rifle_t4"))
+	var ex3 := ShipScript.new()
+	ex3.unlock_all()
+	ex3.credits = 1e6
+	check("the mineral scanner goes to class 5", ex3.install("scanner_5") and ex3.scanner_class() == 5 and ex3.assay_scan() and ex3.rare_scan() and ex3.deep_scan())
+	ex3.survey_mark("moon", "scan")
+	var ex4 := ShipScript.new()
+	ex4.survey_mark("moon", "scan")
+	check("a better scanner speeds up Analysis XP", float(ex3.track_xp["science"]) > float(ex4.track_xp["science"]) + 0.0)
+	var mb := {"id": "moon", "habitable": false}
+	check("a better scanner makes survey data worth more", float(ex3.survey_value("moon", mb)["mu"]) > float(ex4.survey_value("moon", mb)["mu"]))
+	var ex5 := ShipScript.new()
+	ex5.from_dict(ex.to_dict())
+	check("experience, quest counters and licences are saved", ex5.track_tier("combat") == 3 and "combat" in ex5.licences and float(ex5.deeds.get("wins", 0.0)) == 3.0)
+	var ex6 := ShipScript.new()
+	ex6.from_dict({"credits": 100.0, "modules": ["laser_3"]})
+	check("a save from before experience starts at tier 2, so class 3 stays open", ex6.track_tier("craft") == 2 and ex6.lock_reason("engine_3") == "")
+	# the peaceful road: artefacts carry the designs (owner, 19 Dec)
+	var pz0 := ShipScript.new()
+	pz0.credits = 1e7
+	pz0.gain("combat", 150.0)                     # e.g. practice fights, which stop at tier 2
+	pz0.test_artefacts = ["vaurak_blade"]
+	check("an artefact adds its designs: +100 XP to its track", is_equal_approx(pz0.tier_xp("combat"), 250.0) and pz0.track_tier("combat") == 2)
+	check("one artefact is not a licence", not pz0.has_licence("combat") and pz0.lock_reason("laser_4").contains("artefacts"))
+	pz0.test_artefacts = ["vaurak_blade", "pyre_shard", "forebear_core"]
+	check("three combat artefacts and practice: Ace and the licence without a real fight", pz0.track_tier("combat") == 3 and pz0.has_licence("combat") and pz0.lock_reason("laser_5") == "" and pz0.lock_reason("deflector_4") == "")
+	check("artefacts open only their own track", pz0.track_tier("craft") == 1 and not pz0.has_licence("science"))
+	check("high-tier crew weapons open too", pz0.gear_lock_reason("rifle_t6") == "")
 	# taken prisoner: the Federation skiff (owner, 19 Dec)
 	var pz := ShipScript.new()
 	pz.credits = 1e7
@@ -394,6 +456,7 @@ func _story() -> void:
 	check("old saves load with nothing impounded", old_save.impound.is_empty())
 	# two weapon hardpoints (owner, 18 Dec)
 	var w1 := ShipScript.new()
+	w1.unlock_all()   # tiers and licences have their own tests
 	w1.credits = 1e7
 	check("a new ship has two empty hardpoints", w1.hardpoints() == ["", ""])
 	w1.install("laser_2")
@@ -407,12 +470,14 @@ func _story() -> void:
 	w1.swap_hardpoints()
 	check("swap the two hardpoints", w1.hardpoints() == ["laser_3", "missile_3"])
 	var w2 := ShipScript.new()
+	w2.unlock_all()   # tiers and licences have their own tests
 	w2.credits = 1e7
 	w2.install_weapon("missile_2", 0)
 	var one: int = w2.missile_load()
 	w2.install_weapon("missile_2", 1)
 	check("two launchers carry twice the missiles", w2.missile_load() == 2 * one)
 	var w3 := ShipScript.new()
+	w3.unlock_all()   # tiers and licences have their own tests
 	w3.from_dict({"modules": ["deflector_2", "laser_2", "armour_2", "missile_2"]})
 	check("an old save's laser and launcher become hardpoints 1 and 2", w3.hardpoints() == ["laser_2", "missile_2"])
 	# fight animation (18 Dec): race timing, a seamless run loop, a stable body spring, combos

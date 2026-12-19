@@ -176,6 +176,7 @@ func _ready() -> void:
 		if a.begins_with("--foelevel="):
 			foe_lv = int(a.substr(11))
 	c = FoeFit.fit(c, foe_lv)
+	foe_level = foe_lv
 	them_tex = load(c.get("sprite", "res://assets/map/ship.png"))
 	them_h = clampf(8.0 * pow(float(c["mass_t"]), 0.3), 18.0, 70.0)
 	them["hull"] = float(c["hull_mj"])
@@ -428,6 +429,8 @@ func _scan(now: bool = false) -> void:
 	_scan_result()
 
 func _scan_result() -> void:
+	if not scanned and not GameState.ctx.get("practice", false):
+		GameState.ship.gain("science", 8.0)        # Analysis experience: reading a ship's spectrum
 	scanned = true
 	_say("Science: %s, %d t. %s" % [c["name"], int(c["mass_t"]), c["note"]])
 	var w: Dictionary = c["weapon"]
@@ -810,6 +813,7 @@ func _win(mult: float = 1.0, how: String = "destroyed") -> void:
 	if not (c["salvage"] as Dictionary).is_empty():
 		got = s.add_cargo(c["salvage"]["id"], float(c["salvage"]["t"]) * mult, 0.7)
 	s.xp_for("Engineering", 25.0 * mult)
+	_combat_xp(true)
 	s.xp_for("Navigation", 15.0 * mult)
 	s.xp_for("Science", 15.0 * mult)
 	# after the fight the engineer patches the worst of the damage with salvaged plate
@@ -847,8 +851,26 @@ func _score_lines() -> Array:
 		tip,
 	]
 
+## Combat experience (owner, 19 Dec): a real win teaches most, a harder foe more; practice only
+## takes you as far as tier 2, and a lost fight still teaches a little.
+func _combat_xp(won: bool) -> void:
+	if xp_given:
+		return
+	xp_given = true
+	var s = GameState.ship
+	if GameState.ctx.get("practice", false):
+		if won and float(s.track_xp["combat"]) < s.TIER_XP[1]:
+			s.gain("combat", 10.0)
+		return
+	if won:
+		s.gain("combat", 40.0 + 10.0 * foe_level)
+		s.deed("wins")
+	else:
+		s.gain("combat", 10.0)
+
 func _lose() -> void:
 	outcome = "lost"
+	_combat_xp(false)
 	booms.append({"p": me["p"], "life": 1.6, "size": 70.0})
 	_say("Hull breached! Emergency beacon on...")
 	_keys()
@@ -1238,6 +1260,8 @@ func _process(delta: float) -> void:
 # --- boarding, the Black Flag / X4 way -------------------------------------------------
 
 var last_stand := false         # our ship went dead in space and they are boarding us
+var foe_level := 0               # FoeFit threat level of this contact (bigger wins teach more)
+var xp_given := false            # Combat experience is given once per encounter
 var prisoner := false            # taken prisoner: the captors keep the ship (ShipState.take_prisoner)
 var my_dead_t := 0.0            # our reactor is down this long
 
@@ -1577,6 +1601,9 @@ func close_done(how: String) -> void:
 	match how:
 		"won": _win()
 		"captured":
+			if not GameState.ctx.get("practice", false):
+				GameState.ship.deed("captures")
+				GameState.ship.gain("combat", 30.0)
 			cc.queue_free()
 			cc = null
 			_prize_menu()
@@ -2152,7 +2179,7 @@ func _auto(delta: float) -> void:
 			if "--fightlog" in OS.get_cmdline_user_args():
 				for ln in log_lines:
 					print("  log: ", ln)
-			if " ".join(OS.get_cmdline_user_args()).contains("--practicetime="):
+			if " ".join(OS.get_cmdline_user_args()).contains("--practicetime=") or " ".join(OS.get_cmdline_user_args()).contains("--flagshiptest="):
 				get_tree().quit()                  # a timed practice fight: done
 				return
 			_leave()

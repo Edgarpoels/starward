@@ -238,6 +238,8 @@ func retro_thrust_kn() -> float: return RETRO_THRUST_KN + _mod_sum("thrust_kn")
 func scan_bonus_px() -> float: return _mod_sum("scan_px")
 func scanner_class() -> int: return fitted_class("scanner")
 func deep_scan() -> bool: return _mod_sum("deep") > 0.0
+func assay_scan() -> bool: return _mod_sum("assay") > 0.0      # class 4+: reads each deposit's purity before you drill
+func rare_scan() -> bool: return _mod_sum("rare") > 0.0        # class 5: marks rare deposits across the site
 func heat_limit_kw() -> float: return 600.0 + _mod_sum("heat_kw")
 func has_chute() -> bool: return _mod_sum("chute") > 0.0
 func chute_cda() -> float: return _mod_sum("chute")
@@ -320,7 +322,7 @@ func install_weapon(id: String, slot: int = -1) -> bool:
 	if slot < 0:
 		slot = target_slot(id)
 	var old: String = hp[slot]
-	if old == id:
+	if old == id or lock_reason(id) != "":
 		return false
 	var price := float(module_table[id]["price"]) - (roundf(float(module_table[old]["price"]) * 0.5) if old != "" else 0.0)
 	if price > credits:
@@ -488,6 +490,8 @@ func refine_ice() -> float:
 		else:
 			lot["tonnes"] = snappedf(float(lot["tonnes"]) * (1.0 - use / water), 0.1)
 			i += 1
+	if made > 0.0:
+		gain("craft", 3.0)
 	return made
 
 # --- Workshop: refine ore, then build parts --------------------------------------
@@ -521,7 +525,10 @@ func refine_lot(i: int) -> Dictionary:
 		p["t"] = made
 	else:
 		materials[p["to"]] = snappedf(float(materials.get(p["to"], 0.0)) + float(p["t"]), 0.01)
+	var ore_t := float(cargo[i]["tonnes"])
 	cargo.remove_at(i)
+	gain("craft", 8.0 + 2.0 * ore_t)
+	deed("refined_t", ore_t)
 	return p
 
 func can_build(r: Dictionary, artefacts: Array) -> bool:
@@ -538,6 +545,8 @@ func can_build(r: Dictionary, artefacts: Array) -> bool:
 func build(r: Dictionary, artefacts: Array) -> bool:
 	if not can_build(r, artefacts):
 		return false
+	if module_table.has(String(r["gives"])) and lock_reason(String(r["gives"])) != "":
+		return false
 	for k in r["needs"]:
 		if not String(k).begins_with("artefact:"):
 			materials[k] = snappedf(float(materials[k]) - float(r["needs"][k]), 0.01)
@@ -553,6 +562,9 @@ func build(r: Dictionary, artefacts: Array) -> bool:
 				if g != "" and module_table[old].get("group", "") == g:
 					modules.erase(old)
 			modules.append(id)
+			gain("craft", 20.0)
+			deed("built")
+	gain("craft", 10.0)
 	return true
 
 # --- Yard and crew ----------------------------------------------------------
@@ -560,7 +572,7 @@ func build(r: Dictionary, artefacts: Array) -> bool:
 func install(id: String) -> bool:
 	if is_weapon(id):
 		return install_weapon(id)                   # weapons go on a hardpoint (two of them)
-	if id in modules or not module_table.has(id):
+	if id in modules or not module_table.has(id) or lock_reason(id) != "":
 		return false
 	var price := float(module_table[id]["price"]) - trade_in(id)
 	if price > credits:
@@ -653,6 +665,7 @@ func complete(id: String) -> bool:
 	credits += float(c["reward"])
 	active.erase(id)
 	done.append(id)
+	gain("science" if c["type"] == "survey" else "craft", 20.0)
 	return true
 
 func take_loan(amount: float = 5000.0) -> void:
@@ -699,6 +712,10 @@ func survey_mark(id: String, step: String) -> bool:
 	survey[id]["done_" + step] = true
 	if not survey[id].get("sold", false):
 		survey[id][step] = true
+	gain("science", {"scan": 15.0, "analyse": 25.0, "land": 40.0}.get(step, 10.0))
+	if not survey[id].get("full", false) and survey[id].has("done_scan") and survey[id].has("done_analyse") and survey[id].has("done_land"):
+		survey[id]["full"] = true
+		deed("full_surveys")
 	return true
 
 func survey_tag(id: String, tag: String) -> void:
@@ -730,6 +747,8 @@ func survey_value(id: String, b: Dictionary) -> Dictionary:
 		else:
 			mu -= 300.0
 			verdict = "tag wrong ✗"
+	# better instruments, better data: +15% per mineral-scanner class above 1
+	mu *= 1.0 + 0.15 * maxi(0, scanner_class() - 1)
 	return {"mu": maxf(mu, 0.0), "parts": parts, "verdict": verdict}
 
 # --- Outfitter: crew gear for boarding fights ----------------------------------
@@ -737,7 +756,7 @@ func survey_value(id: String, b: Dictionary) -> Dictionary:
 ## buy an item for one officer; whatever it replaces is sold back at half price
 func buy_gear(i: int, id: String) -> bool:
 	var it: Dictionary = Gear.item(id)
-	if it.is_empty():
+	if it.is_empty() or gear_lock_reason(id) != "":
 		return false
 	var c: Dictionary = crew[i]
 	Gear.ensure(c)
@@ -781,10 +800,184 @@ func buy_outfit(id: String) -> bool:
 	outfit.append(id)
 	return true
 
+# --- Experience: three tracks, three tiers (owner, 19 Dec) --------------------------------
+# Crafting grows by refining and building, Combat by winning fights, Analysis by scanning and
+# surveying. MU buys an upgrade; the tier says whether the yard will fit it:
+#   class 1-2 anyone · class 3 needs tier 2 in its track · class 4-5 need tier 3 AND the track's licence quest.
+const TRACKS := {
+	"craft": {"name": "Crafting", "tiers": ["Apprentice", "Artisan", "Master"], "how": "refine ore and build parts at the workshop"},
+	"combat": {"name": "Combat", "tiers": ["Recruit", "Veteran", "Ace"], "how": "win fights in space and on board"},
+	"science": {"name": "Analysis", "tiers": ["Surveyor", "Analyst", "Expert"], "how": "scan contacts, scan, analyse and land on worlds"},
+}
+const TIER_XP := [0.0, 150.0, 450.0]
+## which track each upgrade group belongs to
+const GROUP_TRACK := {
+	"laser": "combat", "missile": "combat", "deflector": "combat", "armour": "combat", "thruster": "combat",
+	"lens": "combat", "capacitor": "combat",
+	"scanner": "science", "radar": "science",
+	"engine": "craft", "tank": "craft", "shield": "craft", "chute": "craft", "cargo": "craft", "gravdrive": "craft",
+	"drill": "craft", "wheels": "craft", "rv_motor": "craft", "rv_susp": "craft", "rv_jets": "craft",
+	"rv_float": "craft", "rv_mortar": "craft", "rv_net": "craft", "rv_laser": "craft", "rv_sonic": "craft",
+}
+## the licence quest that opens class 4-5 in each track
+const LICENCES := {
+	"combat": {"name": "Fleet combat licence", "text": "Win 3 real fights (not practice), and capture one ship by boarding it.",
+		"need": {"wins": 3, "captures": 1}},
+	"craft": {"name": "Shipwright's licence", "text": "Refine 20 t of ore and build 3 parts at the Spaceport workshop.",
+		"need": {"refined_t": 20, "built": 3}},
+	"science": {"name": "Survey Corps licence", "text": "Fully survey 3 worlds: scan from orbit, analyse, and land.",
+		"need": {"full_surveys": 3}},
+}
+## The peaceful road (owner, 19 Dec): artefacts on far-off worlds carry the old designs. Each one
+## found adds ARTEFACT_XP to its track, and two of a track's artefacts earn its licence without a fight.
+const ARTEFACT_DESIGNS := {
+	"vaurak_blade": "combat", "pyre_shard": "combat", "forebear_core": "combat",
+	"krell_chime": "craft", "sylvari_seed": "craft", "oort_beacon": "craft",
+	"aethel_lens": "science", "star_disc": "science", "first_probe": "science",
+}
+const ARTEFACT_XP := 100.0
+const ARTEFACTS_FOR_LICENCE := 2
+var test_artefacts: Array = []    # tests only: artefacts found when there is no GameState
+var track_xp: Dictionary = {"craft": 0.0, "combat": 0.0, "science": 0.0}
+var deeds: Dictionary = {}        # counters for the licence quests
+var licences: Array = []          # tracks whose licence is earned
+
+func found_artefacts() -> Array:
+	var gs := _gs()
+	if gs and gs.get("story"):
+		return gs.story.artefacts
+	return test_artefacts
+
+## artefacts found that carry this track's designs
+func design_count(tr: String) -> int:
+	var n := 0
+	for a in found_artefacts():
+		if ARTEFACT_DESIGNS.get(String(a), "") == tr:
+			n += 1
+	return n
+
+## experience that counts towards the tier: earned XP plus the designs from artefacts
+func tier_xp(tr: String) -> float:
+	return float(track_xp.get(tr, 0.0)) + ARTEFACT_XP * design_count(tr)
+
+## a licence is earned by its quest or by finding two of the track's artefacts
+func has_licence(tr: String) -> bool:
+	return tr in licences or design_count(tr) >= ARTEFACTS_FOR_LICENCE
+
+func artefact_names(tr: String) -> String:
+	var names := []
+	for a in ARTEFACT_DESIGNS:
+		if ARTEFACT_DESIGNS[a] == tr:
+			names.append(String(a).replace("_", " "))
+	return ", ".join(names)
+
+func track_tier(tr: String) -> int:
+	var v := tier_xp(tr)
+	var t := 1
+	for k in TIER_XP.size():
+		if v >= TIER_XP[k]:
+			t = k + 1
+	return t
+
+func tier_name(tr: String) -> String:
+	return String(TRACKS[tr]["tiers"][track_tier(tr) - 1])
+
+## XP to the next tier, or -1 at the top
+func xp_to_next(tr: String) -> float:
+	var t := track_tier(tr)
+	return -1.0 if t >= TIER_XP.size() else TIER_XP[t] - tier_xp(tr)
+
+func _gs() -> Node:
+	var ml := Engine.get_main_loop()
+	return (ml as SceneTree).root.get_node_or_null("GameState") if ml is SceneTree else null
+
+func _tell(text: String) -> void:
+	var gs := _gs()
+	if gs and gs.has_method("say"):
+		gs.say(text)
+
+## add experience; Support learns quicker, Stretch slower; a better mineral scanner speeds up Analysis
+func gain(tr: String, amount: float) -> void:
+	if not track_xp.has(tr) or amount <= 0.0:
+		return
+	var k := 1.0
+	var gs := _gs()
+	if gs and gs.get("story"):
+		k = {"support": 1.5, "core": 1.0, "stretch": 0.8}.get(String(gs.story.difficulty), 1.0)
+	if tr == "science":
+		k *= 1.0 + 0.15 * maxi(0, scanner_class() - 1)
+	var before := track_tier(tr)
+	track_xp[tr] = snappedf(float(track_xp[tr]) + amount * k, 0.1)
+	if track_tier(tr) > before:
+		_tell("%s experience: you are now %s (tier %d). %s" % [TRACKS[tr]["name"], tier_name(tr), track_tier(tr),
+			"Class 3 upgrades are open in this track." if track_tier(tr) == 2 else ("Class 4-5 upgrades are open." if has_licence(tr) else "Class 4-5 open once you hold the %s." % LICENCES[tr]["name"])])
+
+## count something towards the licence quests
+func deed(key: String, n: float = 1.0) -> void:
+	deeds[key] = float(deeds.get(key, 0.0)) + n
+	for tr in LICENCES:
+		if tr in licences:
+			continue
+		var ok := true
+		for need in LICENCES[tr]["need"]:
+			if float(deeds.get(need, 0.0)) < float(LICENCES[tr]["need"][need]):
+				ok = false
+		if ok:
+			licences.append(tr)
+			_tell("Quest done: %s! %s upgrades of class 4-5 %s." % [LICENCES[tr]["name"], TRACKS[tr]["name"], "are open now" if track_tier(tr) >= 3 else "open once you reach tier 3"])
+
+## how far along a licence quest is, e.g. "wins 2/3 · captures 0/1"
+func licence_progress(tr: String) -> String:
+	var parts := []
+	for need in LICENCES[tr]["need"]:
+		var nice: String = {"refined_t": "tonnes refined", "built": "parts built", "full_surveys": "full surveys"}.get(need, need)
+		parts.append("%s %d/%d" % [nice, int(minf(float(deeds.get(need, 0.0)), float(LICENCES[tr]["need"][need]))), int(LICENCES[tr]["need"][need])])
+	return " · ".join(parts)
+
+## demos, tests and the recorded clips: every tier and licence open
+func unlock_all() -> void:
+	for tr in TRACKS:
+		track_xp[tr] = TIER_XP[TIER_XP.size() - 1]
+		if not tr in licences:
+			licences.append(tr)
+
+## the tier a class of upgrade needs: 1-2 → 1, 3 → 2, 4+ → 3
+static func tier_for_class(cls: int) -> int:
+	return 1 if cls <= 2 else (2 if cls == 3 else 3)
+
+## "" if this module may be fitted, else why not (shown on the Yard and hangar buttons)
+func lock_reason(id: String) -> String:
+	if not module_table.has(id):
+		return ""
+	var m: Dictionary = module_table[id]
+	var tr: String = GROUP_TRACK.get(String(m.get("group", "")), "")
+	if tr == "":
+		return ""
+	var cls := int(m.get("class", 1))
+	var need := tier_for_class(cls)
+	if track_tier(tr) < need:
+		return "Needs %s tier %d (%s): %d XP more. Gain it as you %s, or from artefacts on far-off worlds." % [TRACKS[tr]["name"], need, TRACKS[tr]["tiers"][need - 1], int(ceilf(TIER_XP[need - 1] - tier_xp(tr))), TRACKS[tr]["how"]]
+	if cls >= 4 and not has_licence(tr):
+		return "Needs the %s: %s (%s) Or find %d artefacts with its designs (%d/%d: %s)." % [LICENCES[tr]["name"], LICENCES[tr]["text"], licence_progress(tr), ARTEFACTS_FOR_LICENCE, mini(design_count(tr), ARTEFACTS_FOR_LICENCE), ARTEFACTS_FOR_LICENCE, artefact_names(tr)]
+	return ""
+
+## personal weapons and armour (Outfitter tiers 1-8): 1-3 anyone, 4-5 Combat tier 2, 6-8 Combat tier 3 + licence
+func gear_lock_reason(id: String) -> String:
+	var ft := Gear.family_of(id)
+	if ft.is_empty():
+		return ""
+	var t := int(ft[1])
+	var need := 1 if t <= 3 else (2 if t <= 5 else 3)
+	if track_tier("combat") < need:
+		return "Needs Combat tier %d (%s)." % [need, TRACKS["combat"]["tiers"][need - 1]]
+	if t >= 6 and not has_licence("combat"):
+		return "Needs the %s." % LICENCES["combat"]["name"]
+	return ""
+
 # --- Save -------------------------------------------------------------------
 
 const SAVE_KEYS := ["credits", "fuel_t", "hull", "modules", "cargo", "crew", "location",
-		"logged", "active", "done", "loan", "trips", "missiles", "captain", "cap", "star", "survey", "materials", "kit", "outfit", "hull_id", "impound"]
+		"logged", "active", "done", "loan", "trips", "missiles", "captain", "cap", "star", "survey", "materials", "kit", "outfit", "hull_id", "impound", "track_xp", "deeds", "licences"]
 
 func to_dict() -> Dictionary:
 	var d := {}
@@ -796,6 +989,11 @@ func from_dict(d: Dictionary) -> void:
 	for k in SAVE_KEYS:
 		if d.has(k):
 			set(k, d[k])
+	if not d.has("track_xp") and d.has("credits"):
+		# a save from before experience: start every track at tier 2 so nothing already open is taken away
+		track_xp = {"craft": TIER_XP[1], "combat": TIER_XP[1], "science": TIER_XP[1]}
+	for tr in TRACKS:
+		track_xp[tr] = float(track_xp.get(tr, 0.0))
 	trips = int(trips)
 	for i in crew.size():
 		_ensure_skills(crew[i])

@@ -191,6 +191,7 @@ func _ready() -> void:
 		if a.begins_with("--handlingdemo="):
 			GameState.new_game()
 			var hs = GameState.ship
+			hs.unlock_all()
 			hs.credits = 1e7
 			match a.substr(15):
 				"thrusters4": hs.install("thruster_4")
@@ -205,6 +206,7 @@ func _ready() -> void:
 		if a.begins_with("--chasedemo="):
 			GameState.new_game()
 			var cs = GameState.ship
+			cs.unlock_all()
 			cs.credits = 1e7
 			if a.substr(12) == "full":
 				for m in ["thruster_5", "armour_2", "gravdrive_4"]:
@@ -213,6 +215,18 @@ func _ready() -> void:
 			cs.credits = 3000.0
 			GameState.ctx = {"contact": "raiders", "planet": false}
 			GameState.goto("Encounter")
+	for a in OS.get_cmdline_user_args():                  # the Pyre flagship with a given fit: --flagshiptest=laser_3,deflector_2
+		if a.begins_with("--flagshiptest="):
+			GameState.new_game()
+			var fs = GameState.ship
+			fs.unlock_all()
+			fs.credits = 1e7
+			for m in a.substr(15).split(",", false):
+				fs.install(m)
+			fs.credits = 3000.0
+			GameState.ctx = {"contact": "pyre_late", "contact_key": "flagship", "ending": "breakthrough"}
+			_goto("Encounter")
+			current.autopilot = true
 	for a in OS.get_cmdline_user_args():                  # time a practice fight flown by the test pilot
 		if a.begins_with("--practicetime="):
 			_goto("Title")
@@ -221,6 +235,7 @@ func _ready() -> void:
 			current.autopilot = true
 	if "--fightdemo" in OS.get_cmdline_user_args():   # recorded encounter demo
 		var s = GameState.ship
+		s.unlock_all()
 		s.credits = 30000.0
 		for m in ["laser_2", "missile_2", "deflector_2", "armour_2"]:
 			s.install(m)

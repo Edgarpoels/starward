@@ -102,6 +102,7 @@ func _process(delta: float) -> void:
 		GameState.ship.install("heavy_thrusters")
 		GameState.ship.install("chute_1")
 		if "--rich" in OS.get_cmdline_user_args():     # show the cruiser offer and affordable upgrades
+			GameState.ship.unlock_all()
 			GameState.ship.credits = 90000.0
 			GameState.story.add_clue("toll_way")
 		if "--skiff" in OS.get_cmdline_user_args():     # after being taken prisoner: the skiff, ransom and a new scout
@@ -113,15 +114,20 @@ func _process(delta: float) -> void:
 		for a in OS.get_cmdline_user_args():
 			if a.begins_with("--hangardemo"):          # --hangardemo=ship|lander|rover  (add --hangarpreview=<module id>)
 				hangar_demo_done = true
+				if not "--hangarlocked" in OS.get_cmdline_user_args():   # --hangarlocked: a new captain's tiers
+					GameState.ship.unlock_all()
 				GameState.ship.credits = 90000.0
 				for id in ["thruster_2", "laser_2", "missile_1", "deflector_1", "fuel_tank", "chute_1", "wheels_2", "drill_2"]:
 					GameState.ship.install(id)
 				if "--skiff" in OS.get_cmdline_user_args():      # see the Federation skiff in the hangar
 					GameState.ship.take_prisoner()
+				if "--vanguard" in OS.get_cmdline_user_args():   # see the Vanguard in the hangar
+					GameState.ship.hull_id = "vanguard"
 				_open("yard")
 				_open_hangar(a.get_slice("=", 1) if "=" in a else "ship")
 				return
 	if "--crewdemo" in OS.get_cmdline_user_args() and open_door == "":   # Personnel and the Outfitter (weapon tiers)
+		GameState.ship.unlock_all()
 		GameState.ship.credits = 90000.0
 		for cl in ["toll_way", "flare_speed", "forebears", "spectrum"]:
 			GameState.story.add_clue(cl)
@@ -538,7 +544,7 @@ func _outfitter(i: int) -> void:
 		"hull risk %d%% a second" % int(st["hull"] * 100.0) if st["gun"] != "" else "no gun"], UI.PALE)
 	var items: Dictionary = Gear.data()["items"]
 	var top := Gear.max_tier()
-	_text("Weapon tiers: each family has 8, from chemical to gravity. Outfitters here sell up to tier %d; learn more (clues) to unlock better." % top, UI.PALE)
+	_text("Weapon tiers: each family has 8, from chemical to gravity. Outfitters here sell up to tier %d; learn more (clues) to unlock better. Tiers 4-5 need Combat tier 2 (%s), tiers 6-8 need Combat tier 3 and the %s. You are %s." % [top, s.TRACKS["combat"]["tiers"][1], s.LICENCES["combat"]["name"], s.tier_name("combat")], UI.PALE)
 	for slot in ["hand", "gun", "suit", "armour", "armour_extra"]:
 		var row := []
 		var offer := []
@@ -566,16 +572,17 @@ func _outfitter(i: int) -> void:
 			var have: bool = (bool(g["helmet"]) if slot == "armour_extra" else String(g.get(slot, "")) == gid)
 			var fam_t := Gear.family_of(gid)
 			var tier_s := "" if fam_t.is_empty() else " T%d" % int(fam_t[1])
-			var label: String = ("✓ " if have else "") + "%s%s %s" % [String(it["name"]).replace("Body armour", "Armour").replace("(gel rounds)", ""), tier_s, TelemetryExplain.mu(Gear.price(gid))]
+			var glock: String = s.gear_lock_reason(gid)
+			var label: String = ("✓ " if have else "") + "%s%s %s" % [String(it["name"]).replace("Body armour", "Armour").replace("(gel rounds)", ""), tier_s, TelemetryExplain.mu(Gear.price(gid)) if glock == "" else "locked"]
 			var b := UI.button(label, func():
 				if not s.buy_gear(i, gid):
-					GameState.say("Already wearing it, or not enough MU.")
+					GameState.say(s.gear_lock_reason(gid) if s.gear_lock_reason(gid) != "" else "Already wearing it, or not enough MU.")
 				else:
 					GameState.say("%s: %s" % [it["name"], it["text"]])
 				_refresh(), 150)
 			b.add_theme_font_size_override("font_size", 7)
-			b.tooltip_text = String(it["text"])
-			b.disabled = have
+			b.tooltip_text = String(it["text"]) + (("\nLocked: " + glock) if glock != "" else "")
+			b.disabled = have or glock != ""
 			row.append(b)
 		for k in range(0, row.size(), 3):
 			panel_box.add_child(UI.row(row.slice(k, k + 3)))
@@ -685,6 +692,7 @@ func _yard() -> void:
 		panel_box.add_child(UI.row([vl, vb]))
 	else:
 		_text("The yard is laying down a new cruiser hull. It will be offered when you have found the road to the Core.", UI.PALE)
+	_experience_section(s)
 	_hardpoints_section(s)
 	for gr in YARD_GROUPS:
 		if String(gr[0]) in s.WEAPON_GROUPS:
@@ -711,15 +719,19 @@ func _yard() -> void:
 		else:
 			var cost: float = float(nxt["price"]) - s.trade_in(nxt["id"])
 			var nid: String = nxt["id"]
-			var bt := UI.button("Class %d: %s" % [int(nxt["class"]), TelemetryExplain.mu(cost)], func():
+			var why_locked: String = s.lock_reason(nid)
+			var bt := UI.button(("Class %d: %s" % [int(nxt["class"]), TelemetryExplain.mu(cost)]) if why_locked == "" else "Class %d: locked" % int(nxt["class"]), func():
 				if not s.install(nid):
-					GameState.say("Not enough MU.")
+					GameState.say(s.lock_reason(nid) if s.lock_reason(nid) != "" else "Not enough MU.")
 				else:
 					GameState.say("Fitted: %s." % s.module_table[nid]["name"])
 				GameState.notify()
 				_refresh())
-			bt.disabled = cost > s.credits
+			bt.disabled = cost > s.credits or why_locked != ""
+			bt.tooltip_text = why_locked
 			parts.append(bt)
+			if why_locked != "":
+				lbl.text += "\nLocked: " + why_locked
 			parts.append(UI.help(func(): TelemetryExplain.show_card("upgrade", {"module": nxt, "ship_t": s.total_mass_t()})))
 		panel_box.add_child(UI.row(parts))
 	var rc: float = s.repair_cost()
@@ -729,6 +741,20 @@ func _yard() -> void:
 		_refresh())
 	rb.disabled = rc <= 0.0
 	panel_box.add_child(rb)
+
+## Experience (owner, 19 Dec): three tracks, three tiers, a licence quest each. MU buys a part;
+## the tier and the licence say whether the yard may fit it.
+func _experience_section(s) -> void:
+	_text("Experience  ·  class 1-2 for anyone, class 3 needs tier 2, class 4-5 need tier 3 and the track's licence. Fight, craft or survey for it, or find artefacts on far-off worlds: each carries old designs (+%d XP), and %d of a track's artefacts earn its licence." % [int(s.ARTEFACT_XP), s.ARTEFACTS_FOR_LICENCE], UI.GOLD)
+	for tr in s.TRACKS:
+		var to_next: float = s.xp_to_next(tr)
+		var lic: Dictionary = s.LICENCES[tr]
+		var arts: int = s.design_count(tr)
+		var line := "%s: %s (tier %d), %d XP%s%s  ·  %s %s" % [s.TRACKS[tr]["name"], s.tier_name(tr), s.track_tier(tr), int(s.tier_xp(tr)),
+			(" (%d from artefacts)" % int(s.ARTEFACT_XP * arts)) if arts > 0 else "",
+			("  (%d to the next tier)" % int(ceilf(to_next))) if to_next > 0.0 else "  (top tier)",
+			lic["name"], "✓ earned" if s.has_licence(tr) else "— quest: %s (%s), or artefacts %d/%d (%s)" % [lic["text"], s.licence_progress(tr), mini(arts, s.ARTEFACTS_FOR_LICENCE), s.ARTEFACTS_FOR_LICENCE, s.artefact_names(tr)]]
+		_text(line, UI.CREAM if s.has_licence(tr) else UI.PALE)
 
 ## Two weapon hardpoints: what each holds, a swap, and every weapon class with a button per hardpoint
 func _hardpoints_section(s) -> void:
@@ -752,7 +778,8 @@ func _hardpoints_section(s) -> void:
 	ids.sort_custom(func(a, b): return [String(s.module_table[a]["group"]), int(s.module_table[a]["class"])] < [String(s.module_table[b]["group"]), int(s.module_table[b]["class"])])
 	for id in ids:
 		var m: Dictionary = s.module_table[id]
-		var lbl := UI.label("%s  ·  %s" % [m["name"], String(m["text"]).get_slice(".", 0)], UI.CREAM, 9)
+		var lk: String = s.lock_reason(id)
+		var lbl := UI.label("%s  ·  %s%s" % [m["name"], String(m["text"]).get_slice(".", 0), ("\nLocked: " + lk) if lk != "" else ""], UI.CREAM if lk == "" else UI.PALE, 9)
 		lbl.custom_minimum_size = Vector2(230, 0)
 		lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		var parts: Array = [lbl]
@@ -767,7 +794,8 @@ func _hardpoints_section(s) -> void:
 					GameState.say("Fitted on hardpoint %d: %s." % [slot + 1, m["name"]])
 				GameState.notify()
 				_refresh(), 86)
-			b.disabled = old == id or cost > s.credits
+			b.disabled = old == id or cost > s.credits or s.lock_reason(id) != ""
+			b.tooltip_text = s.lock_reason(id)
 			parts.append(b)
 		parts.append(UI.help(func(): TelemetryExplain.show_card("upgrade", {"module": m, "ship_t": s.total_mass_t()})))
 		panel_box.add_child(UI.row(parts))
@@ -783,6 +811,7 @@ func _trade() -> void:
 func _seed_depot_demo() -> void:
 	depot_demo_seeded = true
 	var s = GameState.ship
+	s.track_xp["craft"] = 140.0      # one refine away from Artisan, so the clip shows a tier-up and class 3 opening
 	s.credits = maxf(s.credits, 6000.0)
 	s.fuel_t = maxf(0.0, s.fuel_t - 12.0)
 	for d in [["mars", "iron_oxide", 4.0, 0.72, Vector2(0.62, 0.41)], ["moon", "ilmenite", 3.0, 0.8, Vector2(0.44, 0.31)],
