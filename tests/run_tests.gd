@@ -488,4 +488,9 @@ func _pixel_crew() -> void:
 	var ch: int = PC.GEM_CELL.y
 	var centre := out.get_pixel(5 * cw + cw / 2, 3 * ch + ch / 2)
 	var corner := out.get_pixel(5 * cw + 2, 3 * ch + 2)
+	# a frame drawn facing right in every row: the left rows get it mirrored
+	var one := Image.create(cw * 12, ch * 8, false, Image.FORMAT_RGBA8)
+	one.fill_rect(Rect2i(2 * cw + 60, 2 * ch + 20, 10, 60), Color(1, 0, 0))     # right row, column 2: a mark on the right
+	PC.fix_right_only(one, [2])
+	check("right-only frames mirrored for the left rows", one.get_pixel(2 * cw + cw - 1 - 65, 6 * ch + 50).a > 0.5 and one.get_pixel(2 * cw + 65, 6 * ch + 50).a < 0.5)
 	check("Gemini sheet: cut into the 12 x 8 grid, background keyed out", out.get_width() == cw * 12 and out.get_height() == ch * 8 and centre.a > 0.5 and corner.a < 0.5)

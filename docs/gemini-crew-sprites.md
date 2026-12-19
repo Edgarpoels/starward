@@ -96,3 +96,21 @@ Start with one sheet per race (`human.png`, `krellid.png`, …). Add role sheets
 - Background not flat: the loader takes the colour of the top-left pixel as background, and
   magenta always. A white background also works if the figure has a dark outline.
 - Rows in the wrong order: rename nothing; reorder the rows in an editor so row 1 faces the viewer.
+
+## Re-prompts for the first batch (19 Dec)
+
+The loader now mends one-way frames: list them in `art/crew_sheets/<race>.json` as
+`"right_only_cols": [8, 9, 10]` (columns counted from 0). Left-facing rows get the frame mirrored, and
+back rows get their idle frame. `vaurak.json` does this now, so the Vaurak sheet works as it is. A
+re-made sheet is still better.
+
+**krellid.png (four arms).** Paste the style block, then:
+> The character: a Krellid, an insect-like alien with FOUR arms: two large upper arms at the shoulders
+> and two smaller lower arms just below them, all four visible in every frame and every facing. An amber
+> chitin carapace, a long head with two antennae and small mandibles, compound eyes, a dark utility harness.
+> The upper hands hold the sidearm; the lower hands stay at the waist. Count the arms: there must be four.
+
+**vaurak.png (aim, recoil, hit facing each row).** Paste the style block, then the Vaurak line, then:
+> Columns 9, 10 and 11 (aim, recoil, flinch) must turn with the row like every other column: in row 5 (back)
+> we see the gun arm from behind, in row 7 (left side) the gun points to the viewer's left. Do not draw
+> these frames facing right in every row.
