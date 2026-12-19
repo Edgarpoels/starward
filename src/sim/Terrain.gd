@@ -343,8 +343,28 @@ static func local_grid(b: Dictionary, site: Vector2, n: int = 64, tile: float = 
 		if _h(hgt, n, p.x, p.y) < sea + 0.5:
 			continue
 		boulders.append({"p": p * tile, "r": rng.randf_range(1.2, 2.8) * (1.3 if cls == "mountains" else 1.0), "hp": 3.0, "seed": rng.randi()})
+	# plants: trees and shrubs stand where the biome grows them (trees block the rover)
+	var bio := biome(b, site, info)
+	var tufts: Array = []
+	if not bio.is_empty() and String(bio["plant"]) != "":
+		var kind := String(bio["plant"])
+		var solid := kind in ["conifer", "broadleaf", "jungle", "acacia", "cactus"]
+		# trees grow in groves with clearings between: a noise mask says where
+		var grove := FastNoiseLite.new()
+		grove.seed = rng.randi()
+		grove.frequency = 0.08
+		for k in int(bio["n"]) * 2:
+			var p := Vector2(rng.randf_range(1, n - 1), rng.randf_range(1, n - 1))
+			if grove.get_noise_2d(p.x, p.y) < (-0.05 if solid else -0.3):
+				continue
+			if p.distance_to(c) < 7.5 or _h(hgt, n, p.x, p.y) < sea + 0.3:
+				continue
+			if solid:
+				boulders.append({"p": p * tile, "r": rng.randf_range(2.0, 3.2) * (1.3 if kind == "jungle" else (0.7 if kind == "cactus" else 1.0)), "hp": 4.0, "seed": rng.randi(), "plant": kind})
+			else:
+				tufts.append({"p": p * tile, "kind": kind, "s": rng.randf_range(0.7, 1.3)})
 	return {"n": n, "tile": tile, "h": hgt, "sea": sea, "liquid": l, "info": info, "boulders": boulders,
-		"size": n * tile, "pad": pad, "dir": dir}
+		"size": n * tile, "pad": pad, "dir": dir, "biome": bio, "tufts": tufts}
 
 # --- colour and science of the ground --------------------------------------------
 
@@ -369,6 +389,10 @@ static func paint_blend(g: Dictionary) -> Color:
 	match String(g["info"]["cls"]):
 		"glacier": return Color(0.88, 0.94, 1.0, 0.7)
 		"dunes": return Color(0.9, 0.72, 0.45, 0.35)
+	var bio: Dictionary = g.get("biome", {})
+	if not bio.is_empty() and float(bio["wa"]) > 0.0:
+		var wc := Color(String(bio["wash"]))
+		return Color(wc.r, wc.g, wc.b, float(bio["wa"]))
 	return Color(0, 0, 0, 0)
 
 static func layer_age_myr(g: Dictionary, hh: float) -> float:
@@ -406,3 +430,76 @@ static func slope_vec(g: Dictionary, p: Vector2) -> Vector2:
 	var e := 1.5
 	return Vector2(ground(g, p + Vector2(e, 0)) - ground(g, p - Vector2(e, 0)),
 		ground(g, p + Vector2(0, e)) - ground(g, p - Vector2(0, e))) / (2.0 * e)
+
+# --- biomes: the Whittaker chart ----------------------------------------------------
+# Which plants grow depends mostly on two things: how warm it is (mean °C) and how wet.
+# Warmth falls with latitude and with height; wetness is highest near water and in the
+# rainy belts (the equator and about 60°), lowest in the dry belts near 30° and at the poles.
+
+const BIOMES := {
+	"ice": {"name": "Ice sheet", "col": "#e8f0f8", "plant": "", "n": 0, "wash": "#e8f0ff", "wa": 0.0},
+	"tundra": {"name": "Tundra", "col": "#9aa58a", "plant": "moss", "n": 300, "wash": "#a4ad8a", "wa": 0.3},
+	"taiga": {"name": "Boreal forest (taiga)", "col": "#2f5a3e", "plant": "conifer", "n": 300, "wash": "#4c6b46", "wa": 0.4},
+	"cold_desert": {"name": "Cold desert", "col": "#b8a888", "plant": "shrub", "n": 90, "wash": "#c0ae88", "wa": 0.25},
+	"grassland": {"name": "Temperate grassland", "col": "#9cb35a", "plant": "grass", "n": 520, "wash": "#93ad55", "wa": 0.4},
+	"shrubland": {"name": "Shrubland", "col": "#8f9a58", "plant": "shrub", "n": 220, "wash": "#9a9a62", "wa": 0.35},
+	"forest": {"name": "Temperate forest", "col": "#3f7a3a", "plant": "broadleaf", "n": 380, "wash": "#557f45", "wa": 0.45},
+	"temperate_rain": {"name": "Temperate rainforest", "col": "#2d6a4a", "plant": "conifer", "n": 360, "wash": "#3f6f4c", "wa": 0.5},
+	"hot_desert": {"name": "Hot desert", "col": "#dcc08a", "plant": "cactus", "n": 45, "wash": "#e0c48c", "wa": 0.35},
+	"savanna": {"name": "Savanna", "col": "#b9b45a", "plant": "acacia", "n": 70, "wash": "#b8ad60", "wa": 0.4},
+	"rainforest": {"name": "Tropical rainforest", "col": "#1f6b32", "plant": "jungle", "n": 420, "wash": "#2f6a38", "wa": 0.55},
+	"wetland": {"name": "Wetland", "col": "#4f7f6a", "plant": "reed", "n": 320, "wash": "#55705a", "wa": 0.45},
+}
+
+static func has_biomes(b: Dictionary) -> bool:
+	# plants need liquid water: garden worlds, wet super-Earths, or any world with life on it
+	var l := liquid(b)
+	var water := not l.is_empty() and String(l["kind"]) == "water"
+	return water and (String(b.get("world", "")) in ["garden", "super_earth"] or bool(b.get("life", false)))
+
+static func rain_belt(lat: float) -> float:
+	# 1 at the equator and near 60°, 0 in the dry belts near 30° and at the poles
+	return 0.5 + 0.5 * cos(deg_to_rad(absf(lat)) * 6.0)
+
+static func wetness(b: Dictionary, site: Vector2) -> float:
+	# near water (0..1) blended with the rain belts
+	var near := 0.0
+	for k in [[0.02, 1.0], [0.05, 0.7], [0.1, 0.4]]:
+		if _near_liquid(b, site, float(k[0])):
+			near = float(k[1])
+			break
+	return clampf(0.55 * near + 0.45 * rain_belt(lat_deg(site)), 0.0, 1.0)
+
+static func biome_id(temp_c: float, wet: float, cls: String = "") -> String:
+	if cls in ["delta", "lake"] and temp_c > 0.0:
+		return "wetland"
+	if temp_c < -12.0 or cls == "glacier":
+		return "ice"
+	if temp_c < -2.0:
+		return "tundra"
+	if temp_c < 5.0:
+		return "taiga" if wet >= 0.3 else "tundra"
+	if temp_c < 18.0:
+		if wet < 0.2: return "cold_desert"
+		if wet < 0.4: return "grassland"
+		if wet < 0.55: return "shrubland"
+		if wet < 0.8: return "forest"
+		return "temperate_rain"
+	if wet < 0.25: return "hot_desert"
+	if wet < 0.55: return "savanna"
+	return "rainforest"
+
+static func biome(b: Dictionary, site: Vector2, info: Dictionary = {}) -> Dictionary:
+	# {} on worlds without plants, else the biome with the numbers that chose it
+	if not has_biomes(b):
+		return {}
+	if info.is_empty():
+		info = classify(b, site)
+	if String(info["cls"]) == "sea":
+		return {}
+	var t := float(info["temp_c"])
+	var w := wetness(b, site)
+	var id := biome_id(t, w, String(info["cls"]))
+	var out: Dictionary = BIOMES[id].duplicate()
+	out.merge({"id": id, "temp_c": t, "wet": w, "lat": lat_deg(site)}, true)
+	return out

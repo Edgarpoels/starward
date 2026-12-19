@@ -277,7 +277,10 @@ func _draw_spectrum(r: Rect2) -> void:
 
 func _relief_tex() -> ImageTexture:
 	# painted relief: the world's own colours, lit from the upper left, ice at the poles
-	var cols: Array = b.get("colours", ["#777777", "#bbbbbb"])
+	var cols: Array = b.get("colours", [])
+	if cols.size() < 2:          # generated worlds may carry no colours: use the world's tint
+		var tn := PlanetArt.tint(b)
+		cols = [tn.darkened(0.3).to_html(), tn.lightened(0.2).to_html()]
 	var c0 := Color(cols[0]).darkened(0.35)
 	var c1 := Color(cols[1]).lightened(0.1)
 	var icy := bool(b.get("polar_ice", false)) or bool(b.get("ice_caps", false))
@@ -305,6 +308,8 @@ func _difficulty_text() -> String:
 	return "Landing difficulty %s   (gravity %.2f m/s², engine/weight %.1f, %s)" % ["★".repeat(d) + "☆".repeat(5 - d), float(b["g_ms2"]), twr, air]
 
 var show_minerals := false
+var show_biomes := false
+var bio_tex: ImageTexture
 var min_tex: ImageTexture
 var liq_tex: ImageTexture
 var site_info := {}
@@ -336,6 +341,70 @@ func _liquid_tex() -> ImageTexture:
 	img.generate_mipmaps()
 	return ImageTexture.create_from_image(img)
 
+func _biome_tex() -> ImageTexture:
+	# the Whittaker chart over the whole world: warmth from latitude and height (lapse rate),
+	# wetness from distance to the sea and the rain belts
+	if heights.is_empty():
+		heights = GameState.galaxy.height_map(b["id"], MAP_W, MAP_H)
+	var sea := Terrain.sea_level(b)
+	var datum := Terrain.datum_h(b)
+	var air := float(b.get("pressure_bar", 0.0)) > 0.01
+	# distance to water on a coarse grid (cells), found by spreading out from the sea
+	var gw := 96
+	var gh := 48
+	var dist := PackedInt32Array()
+	dist.resize(gw * gh)
+	var front: Array = []
+	for j in gh:
+		for i in gw:
+			var hv := heights[int(j * MAP_H / gh) * MAP_W + int(i * MAP_W / gw)]
+			var k := j * gw + i
+			dist[k] = 0 if hv < sea else 999
+			if hv < sea:
+				front.append(k)
+	while not front.is_empty():
+		var nxt: Array = []
+		for k in front:
+			var i: int = k % gw
+			var j: int = k / gw
+			for d in [[1, 0], [-1, 0], [0, 1], [0, -1]]:
+				var ni: int = posmod(i + d[0], gw)
+				var nj: int = j + d[1]
+				if nj < 0 or nj >= gh:
+					continue
+				var nk := nj * gw + ni
+				if dist[nk] > dist[k] + 1:
+					dist[nk] = dist[k] + 1
+					nxt.append(nk)
+		front = nxt
+	var img := Image.create(MAP_W, MAP_H, false, Image.FORMAT_RGBA8)
+	for y in MAP_H:
+		var lat := (0.5 - float(y) / MAP_H) * 180.0
+		var t_lat := Terrain.lat_temp_c(b, lat)
+		var belt := Terrain.rain_belt(lat)
+		for x in MAP_W:
+			var hv := heights[y * MAP_W + x]
+			if hv < sea:
+				img.set_pixel(x, y, Color(0, 0, 0, 0))
+				continue
+			var t := t_lat
+			if air:
+				t -= Terrain.LAPSE_C_PER_KM * maxf(Terrain.alt_m(hv) - Terrain.alt_m(datum), 0.0) / 1000.0
+			var dc := dist[int(y * gh / MAP_H) * gw + int(x * gw / MAP_W)]
+			var near := 1.0 if dc <= 2 else (0.7 if dc <= 5 else (0.4 if dc <= 10 else 0.0))
+			var w := clampf(0.55 * near + 0.45 * belt, 0.0, 1.0)
+			img.set_pixel(x, y, Color(String(Terrain.BIOMES[Terrain.biome_id(t, w)]["col"])))
+	return ImageTexture.create_from_image(img)
+
+func _draw_biome_key(font: Font) -> void:
+	var y := MAP_RECT.end.y - 4.0 - 8.0 * 11
+	var x := MAP_RECT.end.x - 96.0
+	draw_rect(Rect2(x - 4, y - 8, 98, 8.0 * 11 + 6), Color(0, 0, 0, 0.6))
+	for id in ["rainforest", "savanna", "hot_desert", "temperate_rain", "forest", "shrubland", "grassland", "cold_desert", "taiga", "tundra", "ice"]:
+		draw_rect(Rect2(x, y - 6, 6, 6), Color(String(Terrain.BIOMES[id]["col"])))
+		draw_string(font, Vector2(x + 9, y), String(Terrain.BIOMES[id]["name"]), HORIZONTAL_ALIGNMENT_LEFT, 86, 6, UI.CREAM)
+		y += 8.0
+
 func _mineral_tex() -> ImageTexture:
 	# orbital spectrometer map: dark blue = poor, gold = rich
 	var w := 96
@@ -352,8 +421,9 @@ func _map_mode() -> void:
 	mode = "map"
 	page = "map"
 	_clear_ui()
-	if heights.is_empty():
-		heights = GameState.galaxy.height_map(b["id"], MAP_W, MAP_H)
+	if map_tex == null:
+		if heights.is_empty():
+			heights = GameState.galaxy.height_map(b["id"], MAP_W, MAP_H)
 		map_tex = _relief_tex()
 		liq_tex = _liquid_tex()
 	var tip := UI.label("Click to choose a landing site. Mountains hold more ore but are hard to land and drive on.", UI.PALE, 9)
@@ -366,6 +436,12 @@ func _map_mode() -> void:
 			min_tex = _mineral_tex()
 		_map_mode(), 96),
 		UI.help(func(): TelemetryExplain.show_card("orbit_minerals", {"rich": GameState.galaxy.richness(b["id"], site) if site.x >= 0.0 else 0.5}))]), Vector2(8, 252))
+	if Terrain.has_biomes(b):
+		_place(_key("BIOMES " + ("ON" if show_biomes else "OFF"), show_biomes, func():
+			show_biomes = not show_biomes
+			if show_biomes and bio_tex == null:
+				bio_tex = _biome_tex()
+			_map_mode(), 96), Vector2(8, 232))
 	if site.x >= 0.0:
 		var lat := (0.5 - site.y) * 180.0
 		var lon := site.x * 360.0 - 180.0
@@ -375,7 +451,8 @@ func _map_mode() -> void:
 		var rich: float = GameState.galaxy.richness(b["id"], site)
 		site_info = Terrain.classify(b, site)
 		_place(UI.label("Mineral reading here: %s (%d%%)" % [["very poor", "poor", "fair", "good", "rich"][clampi(int(rich * 5.0), 0, 4)], int(rich * 100.0)], UI.CREAM, 9), Vector2(230, 268))
-		var tl := UI.label("%s: %s" % [site_info["name"], site_info["text"]], UI.DANGER if site_info["cls"] == "sea" else UI.PALE, 8)
+		var bio := Terrain.biome(b, site, site_info)
+		var tl := UI.label("%s: %s%s" % [site_info["name"], site_info["text"], ("\nBiome: %s (%d °C, wetness %d%%)" % [bio["name"], int(round(float(bio["temp_c"]))), int(float(bio["wet"]) * 100.0)]) if not bio.is_empty() else ""], UI.DANGER if site_info["cls"] == "sea" else UI.PALE, 7)
 		tl.custom_minimum_size = Vector2(200, 0)
 		tl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		_place(tl, Vector2(430, 252))
@@ -771,7 +848,10 @@ func _demo() -> void:
 	if demo_step == 0 and t > 3.0 * k:
 		demo_step = 1; _analyse_mode()
 	elif demo_step == 1 and t > 6.0 * k:
-		demo_step = 2; site = Vector2(0.42, 0.08); show_minerals = true; min_tex = _mineral_tex(); _map_mode()
+		demo_step = 2; site = Vector2(0.42, 0.08); show_minerals = true; min_tex = _mineral_tex()
+		if "--biomes" in OS.get_cmdline_user_args() and Terrain.has_biomes(b):   # the BIOMES layer instead
+			site = Vector2(0.3, 0.42); show_minerals = false; show_biomes = true; bio_tex = _biome_tex()
+		_map_mode()
 	elif demo_step == 2 and t > 8.5 * k:
 		demo_step = 3; _entry_mode()
 	elif demo_step == 3 and t > 11.0 * k:
@@ -984,6 +1064,9 @@ func _draw() -> void:
 			if liq_tex:
 				var glow := 1.0 if Terrain.liquid(b).get("kind", "") != "lava" else 0.85 + 0.15 * sin(t * 3.0)
 				draw_texture_rect(liq_tex, MAP_RECT, false, Color(glow, glow, glow))
+			if show_biomes and bio_tex:
+				draw_texture_rect(bio_tex, MAP_RECT, false, Color(1, 1, 1, 0.8))
+				_draw_biome_key(get_theme_default_font())
 			if show_minerals and min_tex:
 				draw_texture_rect(min_tex, MAP_RECT, false)
 			var font := get_theme_default_font()
