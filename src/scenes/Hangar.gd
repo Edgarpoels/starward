@@ -345,18 +345,24 @@ func _place_camera() -> void:
 
 # --- the screen around it ------------------------------------------------------------
 
+## a top-bar button of fixed width that never grows into its neighbour
+func _top_button(text: String, cb: Callable, w: float) -> Button:
+	var b := UI.button(text, cb, w)
+	b.size = Vector2(w, 0)
+	return b
+
 func _build_ui() -> void:
 	add_child(_at(UI.label("HANGAR · Earth orbital spaceport", UI.GOLD, 12), Vector2(10, 3)))
-	var x := 238.0
+	var x := 212.0
 	for b in ["ship", "lander", "rover"]:
 		var key := "%d" % (["ship", "lander", "rover"].find(b) + 1)
-		var tb := UI.button("%s  [%s]" % [BAYS[b]["tab"], key], func(): _set_bay(b, true), 72)
+		var tb := _top_button("%s [%s]" % [BAYS[b]["tab"], key], func(): _set_bay(b, true), 80.0)
 		add_child(_at(tb, Vector2(x, 1)))
 		tabs[b] = tb
-		x += 78.0
+		x += 82.0
 	credits_lbl = UI.label("", UI.CREAM, 10)
-	add_child(_at(credits_lbl, Vector2(476, 5)))
-	add_child(_at(UI.button("Back (Esc)", _leave, 62), Vector2(570, 1)))
+	add_child(_at(credits_lbl, Vector2(x + 2.0, 5)))
+	add_child(_at(_top_button("Back (Esc)", _leave, 72.0), Vector2(566, 1)))
 	view_tex = TextureRect.new()
 	view_tex.texture = view.get_texture()
 	view_tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
@@ -419,7 +425,8 @@ func _set_bay(b: String, reset_pick: bool) -> void:
 		group = String(cfg["groups"][0])
 		preview = ""
 	for k in tabs:
-		(tabs[k] as Button).text = ("▶ " if k == b else "") + "%s  [%d]" % [BAYS[k]["tab"], ["ship", "lander", "rover"].find(k) + 1]
+		(tabs[k] as Button).text = "%s [%d]" % [BAYS[k]["tab"], ["ship", "lander", "rover"].find(k) + 1]
+		(tabs[k] as Button).modulate = Color(1.25, 1.1, 0.6) if k == b else Color(0.8, 0.8, 0.8)    # the open bay lit gold
 	_refresh()
 
 func _pick(g: String) -> void:
