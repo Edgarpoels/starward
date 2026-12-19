@@ -201,6 +201,7 @@ func _ready() -> void:
 		_say("No transponder. It does not answer our hail.")
 	else:
 		hail_in = 1.6
+	_chase_setup()
 	var loc: String = String(GameState.ship.location)
 	var pp := "res://assets/map/%s.png" % loc
 	if not ResourceLoader.exists(pp):
@@ -963,7 +964,7 @@ func _grav_step(delta: float) -> void:
 		return
 	if grav_mj < 0.0:
 		grav_mj = cap
-	var held: bool = Input.is_key_pressed(KEY_SHIFT) or ("--handlingdemo=grav" in " ".join(OS.get_cmdline_user_args()) and t > 0.5 and t < 3.5)
+	var held: bool = Input.is_key_pressed(KEY_SHIFT) or chase_mode == "full" or ("--handlingdemo=grav" in " ".join(OS.get_cmdline_user_args()) and t > 0.5 and t < 3.5)
 	if " ".join(OS.get_cmdline_user_args()).contains("--handlingdemo=") and t >= 2.9 and t - delta < 2.9:
 		print("AT 2.9 s: speed %.0f m/s, drive charge %.0f MJ" % [Vector2(me["v"]).length(), grav_mj])
 	var want: bool = outcome == "" and my_dead_t <= 0.0 and _sys_ok("engines") and held
@@ -1133,7 +1134,9 @@ func _process(delta: float) -> void:
 	if "--closedemo" in OS.get_cmdline_user_args() and cc == null and t > 0.5 and outcome == "":
 		_go_hostile()
 		_start_close()
-	if " ".join(OS.get_cmdline_user_args()).contains("--handlingdemo="):
+	if chase_mode != "":
+		_chase_demo(delta)
+	elif " ".join(OS.get_cmdline_user_args()).contains("--handlingdemo="):
 		_handling_demo()
 	elif "--fightdemo" in OS.get_cmdline_user_args():
 		_demo()
@@ -1599,6 +1602,10 @@ func close_done(how: String) -> void:
 func _their_ai(delta: float) -> void:
 	if outcome in ["won"]:
 		return
+	if chase_mode != "":                     # the chase test: the raider cruises on a fixed line
+		them["p"] = _wrap(them["p"] + them["v"] * delta)
+		them["head"] = (them["v"] as Vector2).angle()
+		return
 	var to: Vector2 = _rel(them["p"], me["p"])
 	var r := to.length()
 	spec_cd -= delta
@@ -1935,6 +1942,7 @@ func _draw() -> void:
 		var sz := float(bo["size"]) * zoom * 2.0 * (1.2 - float(bo["life"]) * 0.3)
 		draw_texture_rect(glow_tex, Rect2(_w2s(bo["p"], cam) - Vector2(sz, sz) * 0.5, Vector2(sz, sz)), false, Color(1, 1, 1, clampf(float(bo["life"]), 0.0, 1.0)))
 	_fx_draw(cam, font)
+	_chase_draw(cam, font)
 	_banner(font)
 	# an arrow at the edge if they are off screen
 	var tq := _w2s(them["p"], cam)
@@ -1988,6 +1996,68 @@ var demo_dir := Vector2.ZERO
 var demo_talk_t := 0.0
 var end_t := 0.0
 var cc_t := 0.0
+# --- the chase test: stock against fully upgraded, same raider, same start ---------------
+
+var chase_mode := ""             # "", "stock" or "full" (from --chasedemo=)
+var chase_trail: Array = []
+var chase_their: Array = []
+var chase_turned := -1.0
+var chase_reach := -1.0
+var chase_mark := 0.0
+const CHASE_RANGE := 220.0
+
+func _chase_setup() -> void:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--chasedemo="):
+			chase_mode = a.substr(12)
+	if chase_mode == "":
+		return
+	hostile = false
+	silent = false
+	hail_in = -1.0
+	me["p"] = Vector2(-300, 0); me["v"] = Vector2(40, 0); me["head"] = 0.0      # cruising east...
+	them["p"] = Vector2(-1000, -320); them["v"] = Vector2(0, 30); them["head"] = PI * 0.5   # ...the raider is behind, going south
+
+func _chase_demo(delta: float) -> void:
+	var to: Vector2 = _rel(me["p"], them["p"])
+	var r := to.length()
+	# the test pilot: match the raider's velocity plus a closing speed, push along the nose
+	var want_v: Vector2 = them["v"] + to.normalized() * minf(200.0, (r - CHASE_RANGE * 0.6) * 0.9)
+	demo_dir = want_v - Vector2(me["v"])
+	if demo_dir.length() < 2.0:
+		demo_dir = Vector2.ZERO
+	var off := absf(angle_difference(float(me["head"]), to.angle()))
+	if chase_turned < 0.0 and off < deg_to_rad(10.0):
+		chase_turned = t
+	if chase_reach < 0.0 and r < CHASE_RANGE:
+		chase_reach = t
+	if t >= chase_mark:
+		chase_mark = t + 0.1
+		chase_trail.append(me["p"])
+		chase_their.append(them["p"])
+	if (chase_reach > 0.0 and t > chase_reach + 2.0) or t > 30.0:
+		var h: Dictionary = GameState.ship.combat_handling()
+		print("CHASE %s mass %.0f t push %.0f m/s² turn %.0f °/s  turned %.1f s  in range %.1f s" % [chase_mode, h["mass_t"], _my_acc(), _my_turn(), chase_turned, chase_reach])
+		get_tree().quit()
+
+func _chase_draw(cam: Vector2, font: Font) -> void:
+	if chase_mode == "":
+		return
+	var col := Color(0.45, 0.85, 1.0) if chase_mode == "stock" else Color(1.0, 0.75, 0.3)
+	for k in range(1, chase_trail.size()):
+		draw_line(_w2s(chase_trail[k - 1], cam), _w2s(chase_trail[k], cam), Color(col, 0.75), 2.0, true)
+	for k in range(1, chase_their.size()):
+		draw_line(_w2s(chase_their[k - 1], cam), _w2s(chase_their[k], cam), Color(1, 0.4, 0.35, 0.5), 1.5, true)
+	var s = GameState.ship
+	var title := "STOCK SHIP" if chase_mode == "stock" else "UPGRADED: thrusters 5 · armour 2 · antigravity hold 4"
+	var x := 24.0
+	draw_rect(Rect2(x - 10, 70, 430, 112), Color(0, 0, 0, 0.55))
+	draw_string(font, Vector2(x, 92), title, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, col)
+	draw_string(font, Vector2(x, 114), "Mass %d t%s   push %d m/s²   turn %d °/s" % [int(s.total_mass_t() - (s.cargo_mass_t() if grav_on else 0.0)), " (cargo weightless)" if grav_on else "", int(_my_acc()), int(_my_turn())], HORIZONTAL_ALIGNMENT_LEFT, -1, 11, UI.CREAM)
+	draw_string(font, Vector2(x, 136), "Time %.1f s" % t, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, UI.CREAM)
+	draw_string(font, Vector2(x, 156), "Nose on target: %s" % ("%.1f s" % chase_turned if chase_turned >= 0.0 else "…"), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, col)
+	draw_string(font, Vector2(x, 176), "In gun range (%d m): %s" % [int(CHASE_RANGE), ("%.1f s" % chase_reach if chase_reach >= 0.0 else "…")], HORIZONTAL_ALIGNMENT_LEFT, -1, 12, col)
+
 ## The same manoeuvre for every fit, so the difference is felt: burn east, turn round and burn west,
 ## then burn north. Same seconds each time; how far and how fast you get is a = F ÷ m.
 func _handling_demo() -> void:

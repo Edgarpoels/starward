@@ -201,6 +201,18 @@ func _ready() -> void:
 			hs.credits = 3000.0
 			GameState.ctx = {"contact": "drone", "practice": true, "planet": false}
 			GameState.goto("Encounter")
+	for a in OS.get_cmdline_user_args():                  # chase test: stock or fully upgraded, same raider, 20 t of cargo
+		if a.begins_with("--chasedemo="):
+			GameState.new_game()
+			var cs = GameState.ship
+			cs.credits = 1e7
+			if a.substr(12) == "full":
+				for m in ["thruster_5", "armour_2", "gravdrive_4"]:
+					cs.install(m)
+			cs.cargo = [{"id": "platinum", "tonnes": 20.0, "purity": 0.9}]
+			cs.credits = 3000.0
+			GameState.ctx = {"contact": "raiders", "planet": false}
+			GameState.goto("Encounter")
 	for a in OS.get_cmdline_user_args():                  # time a practice fight flown by the test pilot
 		if a.begins_with("--practicetime="):
 			_goto("Title")
