@@ -253,6 +253,15 @@ func _build_hangar() -> void:
 	# --- the lifting cradle for the lander bay ---
 	cradle = Node3D.new()
 	world.add_child(cradle)
+	for fp in [Vector3(14, 0.4, 12), Vector3(-14, 0.4, -12), Vector3(-12, 0.4, 14)]:     # floor lamps that light the keel
+		var up := SpotLight3D.new()
+		up.position = fp
+		up.look_at_from_position(fp, Vector3(0, 8, 0), Vector3.UP)
+		up.spot_range = 45.0
+		up.spot_angle = 50.0
+		up.light_energy = 3.2
+		up.light_color = Color(0.95, 0.95, 1.0)
+		cradle.add_child(up)
 	for z in [-12.0, 12.0]:
 		models.box(cradle, Vector3(0, 23, z), Vector3(1.0, 22, 1.0), Color(0.35, 0.37, 0.4))
 		models.box(cradle, Vector3(0, 12.4, z), Vector3(30, 0.8, 1.4), Models.GOLD)

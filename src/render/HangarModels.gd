@@ -20,6 +20,7 @@ const RZ := 19.2
 ## The hull follows the hero art: ship-topdown.png is 1544 × 1774 px = 40 m × 46 m (S m per px),
 ## with the saucer's middle at pixel (824, 985) = HULL_C.
 const TOP_ART := "res://art/gemini/ship/ship-topdown.png"
+const BOT_ART := "res://art/gemini/ship/ship-underside.png"     # from LANDER-POSTER-v2 (Gemini)
 const S := 0.0259
 const ART_C := Vector2(824.0, 985.0)
 const LEG_H := 2.6                         # keel height above the floor on its legs
@@ -391,6 +392,12 @@ func _hull(ship: Node3D) -> void:
 	_hull_mat.set_shader_parameter("top_tex", load(TOP_ART))
 	_hull_mat.set_shader_parameter("panel_tex", _panel_tex[0])
 	_hull_mat.set_shader_parameter("rect", Vector4(HULL_C.x + ART_C.y * S, HULL_C.z - ART_C.x * S, 1544.0 * S, 1774.0 * S))
+	# the underside wears the lander poster's bottom view (crop 940 x 720 px, landing engine at 371, 336;
+	# 330 px to the rim), turned so the nose is up and mirrored to keep the cockpit pod to port
+	var bs := RX / 330.0
+	_hull_mat.set_shader_parameter("bot_tex", load(BOT_ART))
+	_hull_mat.set_shader_parameter("bot_rect", Vector4(HULL_C.x + (939.0 - 371.0) * bs, HULL_C.z - 336.0 * bs, 720.0 * bs, 940.0 * bs))
+	_hull_mat.set_shader_parameter("has_bot", 1.0)
 	var c := HULL_C
 	# saucer: keel bowl, rim band, upper deck
 	_hcyl(ship, c + Vector3(0, -0.8, 0), RX, RX * 0.76, 3.0, Vector3.ZERO, 96)
@@ -636,6 +643,8 @@ func _heat_shield(p: Node3D, cls: int) -> void:
 	var col: Color = [Color(0.55, 0.56, 0.58), Color(0.45, 0.33, 0.24), Color(0.16, 0.15, 0.15)][clampi(cls - 1, 0, 2)]
 	var th := 0.2 + 0.25 * (cls - 1)
 	var plate := cyl(p, HULL_C + Vector3(0, BOT - th * 0.5, 0), 1.0, 1.0, th, col, Vector3.ZERO, 0.0, 40)
+	if cls <= 1 and _hull_mat != null and keel_ribs:     # the standard shield is the painted keel itself
+		plate.material_override = _hull_mat
 	plate.scale = Vector3(ax * 0.82, 1.0, az * (0.82 if keel_ribs else 0.55))
 	if cls >= 3:          # a glowing edge: the ablative layer
 		var rim_ring := cyl(p, HULL_C + Vector3(0, BOT - th, 0), 1.0, 1.0, 0.06, ORANGE, Vector3.ZERO, 0.8, 40)
