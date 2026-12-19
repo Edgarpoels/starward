@@ -462,3 +462,36 @@ general knowledge of those games, not from sources checked tonight, so treat the
 Checked tonight by recording and looking at frames (videos in `docs/`). Not checked: how any of it feels
 on the owner's PC or a phone, the sound levels by ear, and the frame rate with the tilt-shift on phones.
 
+
+## 5. Outside references to try later
+
+### 5.1 nightglass-kestrel (owner's pointer, 19 Dec 2026), not tried yet
+
+- **Link:** https://github.com/kevintngo/nightglass-kestrel
+- **Licence:** MIT, © 2026 Kevin Ngo. Keep its LICENSE, and the Three.js notice in `docs/Three-LICENSE.txt` in that repo, with anything we take. Add a line to `docs/credits.md`.
+- **What it is:** five 4-second 3D weapon attacks for Three.js (JavaScript), each with procedural effects (trails, fire, ice, lightning) and stereo sound.
+  - Greatsword "Falling Star"
+  - Spear "Needle Rain"
+  - Twin daggers "Crosswind"
+  - Warhammer "Anvil Break"
+  - Recurve bow "Skyfall"
+- **How it's made:** the motion is written in code (`source/motions/*.mjs`), not motion capture. Each attack has timed hit events. Each comes with two rigged characters (a porcelain dummy and the "Ash Warden").
+- **How to get the motions out:** needs Node.js 22.12 or newer. Ask the owner before installing anything.
+  - `npm ci && npm run export` writes ten animated **GLB** files (`dist/glb/`), each a 4 s take sampled at 120 Hz. Godot 4 opens GLB directly.
+  - `npm run audio` writes 48 kHz WAVs.
+  - `createClip(kind, {bones})` returns plain THREE.AnimationClip data for a compatible skeleton.
+- **How it could serve Starward:**
+  1. A model for structure and timing. Each attack is split into wind-up, strike and recovery, with marked hit frames that fire the effects and sound. Compare §3.3 and §4. This is useful for the sword finishers (`FightAnim`, `CutoutRig`), which still overlay a hand-keyed arm track on the mocap.
+  2. GLB clips for a 3D finisher or test rig in Godot. Or render them from 8 directions to make sprite sheets in the same 12 × 8 grid as `docs/gemini-crew-sprites.md`, for melee boarders.
+  3. Effect and sound patterns to copy: weapon trails, impact flashes, sound hitting on the hit frame.
+- **Limits:**
+  - Web and Three.js only: none of its code runs in Godot, so only the GLB and WAV files carry over.
+  - No 2D or sprite-sheet tools.
+  - Its two characters are not our races, so the clips would need retargeting.
+  - The attacks are fantasy melee, while our crew mostly fire sidearms.
+  - One commit and 5 stars when seen. Expect rough edges.
+- **First test, if the owner says yes:**
+  1. Export the greatsword GLB.
+  2. Import it into Godot.
+  3. Retarget it to the boarding rig, or render 8 directions to a sheet.
+  4. Record a short clip for the owner. Say what wasn't checked.
