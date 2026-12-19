@@ -23,7 +23,7 @@ const BAYS := {
 		"target": Vector3(0, 1.1, 0), "dist": 8.5, "pitch": 0.32, "zoom": [4.5, 16.0]},
 }
 const NAMES := {
-	"hp1": "Weapon hardpoint 1 (nose, Space)", "hp2": "Weapon hardpoint 2 (amidships, E)",
+	"hp1": "Weapon hardpoint 1 (saucer, Space)", "hp2": "Weapon hardpoint 2 (prong, E)",
 	"thruster": "Combat thrusters", "gravdrive": "Antigravity hold", "laser": "Laser", "lens": "Laser focusing mirror", "capacitor": "Laser capacitor bank",
 	"missile": "Missile rack", "deflector": "Deflector shields", "armour": "Hull armour", "tank": "Fuel tank",
 	"cargo": "Cargo hold", "engine": "Landing engine", "shield": "Heat shield", "chute": "Parachute", "radar": "Landing radar",

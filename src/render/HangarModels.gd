@@ -33,6 +33,7 @@ const RED := Color(0.85, 0.25, 0.2)
 const ORANGE := Color(0.95, 0.5, 0.15)
 const TAN := Color(0.62, 0.58, 0.48)
 const VIOLET := Color(0.72, 0.5, 1.0)
+const FED_BLUE := Color(0.16, 0.36, 0.78)
 
 static var _mats := {}
 static var plating := 0.13     # plate texture repeats per metre for new materials (0 = plain)
@@ -211,12 +212,17 @@ func build_ship(root: Node3D, modules: Array, table: Dictionary, hull_id: String
 	root.add_child(holder)
 	if hull_id == "vanguard":
 		holder.scale = Vector3.ONE * 1.3
+	elif hull_id == "skiff":
+		holder.scale = Vector3.ONE * 0.6
 	holder.position = Vector3(0.0, (LEG_H - BOT) * holder.scale.y, 0.0)
 	var ship := Node3D.new()
 	ship.position = -HULL_C
 	holder.add_child(ship)
 	_group = ""
-	_hull(ship)
+	if hull_id == "skiff":
+		_skiff(ship)
+	else:
+		_hull(ship)
 	if hull_id == "vanguard":                 # the cruiser: gold command stripe and a second dorsal fin
 		box(ship, HULL_C + Vector3(4.0, TOP + 0.1, 0.0), Vector3(30.0, 0.15, 1.2), GOLD)
 		box(ship, HULL_C + Vector3(-8.0, TOP + 1.4, 0.0), Vector3(6.0, 2.8, 0.4), WHITE)
@@ -250,7 +256,7 @@ func build_ship(root: Node3D, modules: Array, table: Dictionary, hull_id: String
 	_chute(ship, int(c.get("chute", 0)))
 	_radar(ship, int(c.get("radar", 1)))
 	_group = ""
-	if _hull_mat != null:
+	if _hull_mat != null and hull_id != "skiff":
 		_hull_mat.set_shader_parameter("ship_origin", ship.global_position)
 		_hull_mat.set_shader_parameter("ship_scale", ship.global_transform.basis.get_scale().x)
 	return holder
@@ -258,8 +264,9 @@ func build_ship(root: Node3D, modules: Array, table: Dictionary, hull_id: String
 # --- weapon hardpoints ------------------------------------------------------------------
 
 const HARDPOINTS := 2
-## hardpoint 1 on the spine at the nose, hardpoint 2 on a pedestal amidships (behind the dome)
-var HP_AT := [HULL_C + Vector3(13.0, TOP + 0.5, 0.0), HULL_C + Vector3(-7.0, TOP + 2.6, 0.0)]
+## as BP-SCOUT labels them: hardpoint 1 on the saucer ahead of the dome, hardpoint 2 on the
+## prong away from the cockpit
+var HP_AT := [HULL_C + Vector3(8.0, TOP + 0.4, 5.0), HULL_C + Vector3(16.5, 3.9, 6.1)]
 
 ## the first two weapon modules, in order (the same rule as ShipState.hardpoints)
 static func hardpoints(modules: Array, table: Dictionary) -> Array:
@@ -370,10 +377,16 @@ func _hull(ship: Node3D) -> void:
 	_hbox(ship, art(127, 470, 1.8), Vector3(9.4, 3.6, 6.1))
 	_hbox(ship, art(127, 250, 1.9), Vector3(3.4, 3.0, 5.0))
 	box(ship, art(127, 200, 2.7), Vector3(1.6, 1.3, 4.0), Color(0.5, 0.8, 1.0, 0.85), Vector3(0, 0, -0.5), 0.8)
-	# the dorsal nacelle on the starboard bow, on a pylon
-	_hrod(ship, art(1120, 800, 4.6), art(1490, 540, 4.6), 2.0, 1.6)
-	_hbox(ship, art(1250, 710, 3.6), Vector3(2.5, 1.6, 1.0), Vector3(0, 0.6, 0))
-	box(ship, art(1305, 670, 5.6), Vector3(0.3, 0.25, 7.5), Color(0.55, 0.85, 1.0), Vector3(0, -0.61, 0), 2.6)
+	# the two dorsal nacelles astern, high on raked pylons (BP-SCOUT back and front views)
+	for side in [-1.0, 1.0]:
+		var na := c + Vector3(-11.0, TOP + 5.2, side * 15.5)
+		var nb := c + Vector3(1.0, TOP + 5.2, side * 15.5)
+		_hrod(ship, na, nb, 1.35, 1.15)
+		ball(ship, nb + Vector3(0.1, 0, 0), 1.15, Color(0.82, 0.84, 0.86), 0.0, Vector3(1.6, 1, 1))
+		cyl(ship, na + Vector3(-0.08, 0, 0), 1.05, 1.05, 0.12, Color(0.12, 0.13, 0.15), Vector3(0, 0, PI * 0.5))
+		box(ship, (na + nb) * 0.5 + Vector3(0, 0, side * 1.3), Vector3(7.0, 0.35, 0.1), Color(0.55, 0.85, 1.0), Vector3.ZERO, 2.6)
+		_hrod(ship, c + Vector3(-6.0, TOP, side * 6.5), (na + nb) * 0.5 + Vector3(0, -0.8, 0), 0.55, 0.4)
+		_hbox(ship, c + Vector3(-6.0, TOP + 0.3, side * 6.5), Vector3(3.0, 0.7, 2.0))
 	# rear engine pods
 	for px in [270.0, 1380.0]:
 		_hrod(ship, art(px, 1130, 1.2), art(px, 1774, 1.2), 1.55)
@@ -382,16 +395,57 @@ func _hull(ship: Node3D) -> void:
 	for px in [465.0, 1183.0]:
 		_hbox(ship, art(px, 1290, 3.55), Vector3(5.5, 0.6, 4.6))
 
+## The Federation skiff: a plain white lens, not the scout's saucer. A raised cabin with a wide
+## canopy at the bow, a blue Federation band, one tail fin and two small engines astern.
+func _skiff(ship: Node3D) -> void:
+	_group = ""
+	_hull_mat = null
+	var c := HULL_C
+	var lens := SphereMesh.new()
+	lens.radius = 1.0
+	lens.height = 2.0
+	lens.radial_segments = 64
+	lens.rings = 24
+	_add(ship, lens, c + Vector3(0, 0.5, 0), mat(WHITE, 0.3, 0.45), Vector3.ZERO, Vector3(RX, 2.9, RZ * 0.92))
+	var band := cyl(ship, c + Vector3(0, 0.5, 0), 1.0, 1.0, 0.9, FED_BLUE, Vector3.ZERO, 0.0, 64)
+	band.scale = Vector3(RX * 1.004, 1.0, RZ * 0.924)
+	var cab := box(ship, c + Vector3(7.0, 3.6, 0), Vector3(12.0, 2.6, 9.0), WHITE)
+	cab.rotation = Vector3(0, 0, 0.05)
+	box(ship, c + Vector3(13.2, 3.5, 0), Vector3(1.0, 1.7, 8.2), Color(0.45, 0.75, 1.0, 0.9), Vector3(0, 0, -0.75), 1.0)
+	for side in [-1.0, 1.0]:
+		box(ship, c + Vector3(7.0, 3.9, side * 4.52), Vector3(8.0, 0.8, 0.06), Color(0.45, 0.75, 1.0), Vector3.ZERO, 0.8)
+	box(ship, c + Vector3(-12.0, 5.2, 0), Vector3(6.5, 5.0, 0.5), WHITE, Vector3(0, 0, 0.45))     # tail fin
+	box(ship, c + Vector3(-12.9, 6.4, 0), Vector3(2.4, 1.0, 0.56), FED_BLUE, Vector3(0, 0, 0.45))
+	for side in [-1.0, 1.0]:                  # two engines astern
+		var e := c + Vector3(-15.5, 1.4, side * 5.0)
+		cyl(ship, e, 1.4, 1.4, 6.0, Color(0.7, 0.72, 0.75), Vector3(0, 0, PI * 0.5))
+		cyl(ship, e + Vector3(-3.05, 0, 0), 1.1, 1.1, 0.12, Color(0.55, 0.85, 1.0), Vector3(0, 0, PI * 0.5), 2.5)
+	ball(ship, c + Vector3(-3.0, 3.3, 0), 2.2, Color(0.82, 0.84, 0.86), 0.0, Vector3(1.3, 0.5, 1.0))
+
 func _legs(p: Node3D) -> void:
 	_group = ""
+	cyl(p, HULL_C + Vector3(0, BOT - 0.05, 0), 3.6, 3.9, 0.5, Color(0.3, 0.32, 0.35), Vector3.ZERO, 0.0, 48)   # engine collar
+	for k in 8:                              # keel ribs, as on BP-LANDER's underside
+		var a := TAU * (k + 0.5) / 8.0
+		var r0 := 4.2
+		var r1 := RX * 0.74
+		var mid := HULL_C + Vector3(cos(a), 0, sin(a)) * (r0 + r1) * 0.5 + Vector3(0, BOT + 0.05, 0)
+		box(p, mid, Vector3(r1 - r0, 0.3, 1.1), Color(0.62, 0.64, 0.66), Vector3(0, -a, 0))
+	for a in [PI * 0.25, PI * 0.75, PI * 1.25, PI * 1.75]:   # leg bays: dark wells the legs fold into
+		var bay := HULL_C + Vector3(cos(a), 0, sin(a)) * RX * 0.53 + Vector3(0, BOT + 0.02, 0)
+		box(p, bay, Vector3(6.0, 0.2, 2.4), Color(0.08, 0.09, 0.1), Vector3(0, -a, 0))
 	for a in [PI * 0.25, PI * 0.75, PI * 1.25, PI * 1.75]:
 		var foot := HULL_C + Vector3(cos(a) * RX * 0.62, BOT - LEG_H, sin(a) * RZ * 0.62)
 		var hip := HULL_C + Vector3(cos(a) * RX * 0.45, BOT + 0.3, sin(a) * RZ * 0.45)
 		var mid := (foot + hip) * 0.5
 		var d := hip - foot
-		var leg := cyl(p, mid, 0.28, 0.28, d.length(), DARK)
+		var leg := cyl(p, mid, 0.34, 0.34, d.length(), DARK)
 		point_y(leg, d)
-		cyl(p, foot + Vector3(0, 0.12, 0), 0.9, 1.0, 0.24, DARK)
+		var ram_top := hip + Vector3(-cos(a), 0, -sin(a)) * 2.2      # the hydraulic ram that pushes the leg out
+		var ram := cyl(p, (ram_top + mid) * 0.5, 0.16, 0.16, ram_top.distance_to(mid), Color(0.7, 0.72, 0.74))
+		point_y(ram, mid - ram_top)
+		cyl(p, foot + Vector3(0, 0.12, 0), 0.9, 1.1, 0.24, DARK)
+		box(p, foot + Vector3(0, 0.3, 0), Vector3(1.4, 0.3, 0.5), Color(0.62, 0.64, 0.66), Vector3(0, -a, 0))
 
 ## landing engine: more and bigger nozzle bells under the keel, one per class
 func _landing_engine(p: Node3D, cls: int) -> void:
@@ -557,7 +611,7 @@ func _chute(p: Node3D, cls: int) -> void:
 func _radar(p: Node3D, cls: int) -> void:
 	_group = "radar"
 	var h := 1.0 + 1.5 * cls
-	var at := HULL_C + Vector3(17.0, TOP, 4.0)
+	var at := HULL_C + Vector3(21.0, 3.3, -18.0)     # on the cockpit pod, as on BP-SCOUT
 	cyl(p, at + Vector3(0, h * 0.5, 0), 0.12, 0.18, h, DARK)
 	ball(p, at + Vector3(0, h + 0.2, 0), 0.25, RED, 2.0)
 	if cls >= 3:
