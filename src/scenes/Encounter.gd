@@ -2179,7 +2179,7 @@ func _auto(delta: float) -> void:
 			if "--fightlog" in OS.get_cmdline_user_args():
 				for ln in log_lines:
 					print("  log: ", ln)
-			if " ".join(OS.get_cmdline_user_args()).contains("--practicetime="):
+			if " ".join(OS.get_cmdline_user_args()).contains("--practicetime=") or " ".join(OS.get_cmdline_user_args()).contains("--flagshiptest="):
 				get_tree().quit()                  # a timed practice fight: done
 				return
 			_leave()
