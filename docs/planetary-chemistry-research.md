@@ -168,18 +168,73 @@ goal that ties every voyage back to chemistry.
 - Titan: ~95% N₂, ~5% CH₄. Mars air ~95% CO₂.
 - Comet 67P water D/H = 5.3 × 10⁻⁴, more than three times Earth's; glycine and phosphorus found by Rosetta.
 
-## 5. About Asimov, *Extraterrestrial Civilizations* (1979)
+## 5. Asimov, *Extraterrestrial Civilizations* (1979): what it gives the game
 
-It is still in copyright. No legal free full text was found. The Internet Archive copy
-(archive.org/details/extraterrestrial0000asim, 1981 Pan edition) is very probably borrow-only with a free
-account. That could not be checked: archive.org is blocked in this cloud session. It is a good starting point
-for the *life* questions (which stars and worlds could hold civilisations) rather than for chemistry numbers. The
-sources below are free.
+Read from the Internet Archive item https://archive.org/details/ExtraterrestrialCivilizationsIsaacAsimov (a user
+upload in the "Folkscanomy" collection, open to read and download). The book is still in Asimov's copyright, so
+nothing is copied into the game. The ideas and the numbers (facts) are summarised here in our own words. The useful
+chapter is **"Planetary Chemistry"** (with "Titan" after it), plus **"Star Populations"** and **"Space Settlements"**.
+
+**1. A cosmic shopping list.** Asimov's table counts atoms for every 10 million hydrogen atoms: He 1,400,000 · O 6,800 ·
+C 3,000 · Ne 2,800 · N 910 · Mg 290 · Si 250 · S 95 · Fe 80 · Ar 42 · Al 19 · Na 17 · Ca 17 · all the others together 50.
+H and He are ~99.9% of atoms and ~98% of mass, and only about 1 atom in 250,000 is not one of those 14.
+*Game:* the Depot's element collection screen opens with these 14 as the "common" row. Every other element is a rarity,
+which is why it is worth more. (Modern values from Lodders 2003 differ a little. Use them on cards and keep Asimov's
+14-element idea.)
+
+**2. Volatiles v. solids, and freeze lines.** He sorts the 14 into eight *volatiles* (H₂, He, Ne, Ar, and the hydrides
+H₂O, NH₃, CH₄, H₂S, because O, N, C and S grab hydrogen when hydrogen is everywhere) and the *solids* (silicates of Si, O,
+Mg, Al, Na, Ca, and metal Fe with Ni and Co). In the nebula the Solar System came from, about 99.8% of the mass was
+volatile and only 0.2% solid. That is why the inner planets are small and the outer ones are giants. The freezing points
+decide which ices a body can hold:
+
+| Ice | Freezes at (K) | So it is solid … |
+|---|---|---|
+| water | 273 | anywhere beyond Mars |
+| ammonia | 195 | beyond Mars |
+| hydrogen sulfide | 188 | beyond Mars |
+| methane | 91 | only far out (Titan, Triton, comets) |
+| argon | 83 | only far out |
+| neon | 24 | never on a small body: it is only collectable as gas |
+| hydrogen | 14 | never on a small body: gas giants only |
+| helium | ~1 (under pressure) | never: gas giants only |
+
+*Game:* draw **freeze lines** on the system map (a water line just past Mars, a methane line far out). Ice mining finds
+only the ices that can exist at that distance. H, He and Ne come only from scooping or baking, never from ice. This
+turns the volatile list into a map a player can reason with.
+
+**3. Rock-and-metal inside, volatiles outside.** Mercury is a big metal core with a rock mantle (judged from its high
+density), the Moon nearly all rock, and Earth and Venus rock over metal. Carbonaceous meteorites carry up to ~5%
+water and organics, and the dark outer asteroids (and Mars's dark little moons) look like them.
+*Game:* the density card (mass ÷ volume) tells the player what a world is made of before landing: dense means metal.
+
+**4. Where heavy elements come from (stellar populations).** Stars near a galaxy's centre and in globular clusters
+(*Population II*) formed from almost pure hydrogen and helium, so their planets would be gas balls with no rocks, ores
+or ices. Stars make elements up to iron in their cores. Elements beyond iron, up to uranium, come from supernova
+explosions. Giant stars in the outer regions (*Population I*) lived fast, exploded and seeded the gas, so only
+**second-generation Population I stars** like the Sun have rocky planets, metals and the C, N, O and S that life needs.
+*Game:* give each star-map region a **metallicity**. Core and globular-cluster stars: gas giants only, almost nothing
+to mine, scoop only. Outer arms: full ore sets. Old metal-poor stars could also be where Forebear salvage is the only
+source of rare metals. Asimov also notes that galactic centres are violent places full of radiation, which fits the
+Kindling flare wave coming from the Core.
+
+**5. Building in space.** Asimov follows O'Neill: settlements at the L4 and L5 points, built from lunar aluminium, iron,
+titanium, glass and concrete. Lifting from the Moon takes about 1/20 of the effort of lifting from Earth. The Moon
+lacks the volatiles (C, H, N), so those must come from asteroids and comets.
+*Game:* a long build project, an **L5 settlement**, that needs tonnes of Al, Fe, Ti, glass and concrete from the Moon
+and volatiles from the outer system. It gives every collected element a purpose.
+
+**What has changed since 1979** (put the modern view on the cards):
+- The Moon and Mars both have small metal cores, and the Moon has water ice in polar craters (LCROSS 2009).
+- The Universe is about 13.8 billion years old, not 15.
+- Many of the heaviest elements (gold, platinum, uranium) are now thought to come mostly from **neutron-star mergers**
+  as well as supernovae (the 2017 kilonova GW170817) **(check)**.
+- Titan's thick nitrogen air, its methane lakes and the ocean worlds (Europa, Enceladus) were unknown or uncertain in 1979.
 
 ## 6. Free sources
 
-None of these pages could be opened from the cloud session (the network blocks those hosts). The URLs come from live
-search results, so click-test them before quoting.
+Apart from the Asimov item (now read), none of these pages could be opened from the cloud session: the network blocks
+those hosts. The URLs come from live search results, so click-test them before quoting.
 
 - Lodders, K. (2003) *Solar System Abundances and Condensation Temperatures of the Elements*, ApJ 591:1220.
   Abstract https://ui.adsabs.harvard.edu/abs/2003ApJ...591.1220L/abstract · course copy
