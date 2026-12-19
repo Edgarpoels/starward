@@ -191,6 +191,7 @@ func _ready() -> void:
 		if a.begins_with("--handlingdemo="):
 			GameState.new_game()
 			var hs = GameState.ship
+			hs.unlock_all()
 			hs.credits = 1e7
 			match a.substr(15):
 				"thrusters4": hs.install("thruster_4")
@@ -205,6 +206,7 @@ func _ready() -> void:
 		if a.begins_with("--chasedemo="):
 			GameState.new_game()
 			var cs = GameState.ship
+			cs.unlock_all()
 			cs.credits = 1e7
 			if a.substr(12) == "full":
 				for m in ["thruster_5", "armour_2", "gravdrive_4"]:
@@ -221,6 +223,7 @@ func _ready() -> void:
 			current.autopilot = true
 	if "--fightdemo" in OS.get_cmdline_user_args():   # recorded encounter demo
 		var s = GameState.ship
+		s.unlock_all()
 		s.credits = 30000.0
 		for m in ["laser_2", "missile_2", "deflector_2", "armour_2"]:
 			s.install(m)
