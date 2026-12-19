@@ -7,7 +7,7 @@ c04c_rover|240|--hangardemo=rover --hangarcycle
 c04d_vanguard|300|--hangardemo=ship --vanguard --hangarcycle
 c06_flight|540|--mapdemo
 c07b_surf|1500|--surfdemo
-c08b_rover|540|--roverdemo --body=mars
+c08b_rover|480|--roverdemo --body=mars --findsite=plains
 c09_starmap|330|--starmapdemo
 c10_talk|540|--talkdemo
 c11_fight|900|--practicetime=krellid_middle
