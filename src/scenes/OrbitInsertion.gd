@@ -53,11 +53,10 @@ func setup(body: Dictionary, arrive_kms: float, ship: Texture2D, cb: Callable) -
 	v_p = sqrt(v_inf * v_inf + 2.0 * gm / r_m)
 	v_c = sqrt(gm / r_m)
 	e_in = r_m * v_p * v_p / gm - 1.0
-	# the braking burn costs fuel by the rocket equation: m_fuel = m (1 − e^(−Δv ÷ ve))
+	# the fuel this burn would take by the rocket equation, m_fuel = m (1 − e^(−Δv ÷ ve)),
+	# shown for the maths only: the orbital tug does the braking, so nothing comes from your tanks
 	var s = GameState.ship
-	fuel_t = minf(s.fuel_t, s.total_mass_t() * (1.0 - exp(-(v_p - v_c) / s.CRUISE_VE)))
-	s.fuel_t -= fuel_t
-	GameState.notify()
+	fuel_t = s.total_mass_t() * (1.0 - exp(-(v_p - v_c) / s.CRUISE_VE))
 
 func _ready() -> void:
 	position = Vector2.ZERO
@@ -194,6 +193,7 @@ func _draw() -> void:
 		"   = √(%s ÷ %s m) = %.2f km/s" % [_sci(gm), _sci(r_m), v_c / 1000.0],
 		"Arrive  v² = v∞² + 2GM ÷ r  →  %.2f km/s" % (v_p / 1000.0),
 		"Braking burn  Δv = %.2f km/s  (fuel %.2f t)" % [(v_p - v_c) / 1000.0, fuel_t],
+		"The orbital tug brakes you: free, no fuel or MU",
 		"Path shape  e = r v² ÷ GM − 1",
 	]
 	var y := 56.0
