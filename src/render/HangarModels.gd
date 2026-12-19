@@ -402,30 +402,31 @@ func _hull(ship: Node3D) -> void:
 		_hwedge(ship, back, nose, 5.3, -1.0, 3.6, 3.4, 0.3, 1.5)
 		box(ship, nose + Vector3(-0.05, 0.9, 0), Vector3(0.1, 1.0, 3.1), GOLD)
 	# cockpit pod on its arm
-	_hrod(ship, art(250, 600, 2.0), art(560, 800, 2.2), 1.5)
+	_hrod(ship, art(160, 600, 1.5), art(560, 800, 2.0), 1.1)
 	# a round pod with a bulbous glazed nose, B-52 style: a stepped windscreen of small panes
-	var nose_c := art(127, 330, 1.9)
-	_hrod(ship, art(127, 700, 1.9), nose_c, 2.5, 2.5)
+	var pr := 1.6                         # pod radius: slim enough to sit inside the saucer's height
+	var nose_c := art(127, 330, 1.5)
+	_hrod(ship, art(127, 700, 1.5), nose_c, pr, pr)
 	var nose := SphereMesh.new()
-	nose.radius = 2.5
-	nose.height = 5.0
+	nose.radius = pr
+	nose.height = pr * 2.0
 	nose.radial_segments = 40
 	nose.rings = 20
 	_add(ship, nose, nose_c, _hull_mat, Vector3.ZERO, Vector3(1.5, 1, 1))
 	var glass := mat(Color(0.32, 0.6, 0.85), 0.6, 0.15, 0.6)
-	for row in [[12.0, 6, 0.95], [34.0, 5, 0.8], [56.0, 3, 0.7]]:      # elevation, panes, pane size
+	for row in [[12.0, 6, 0.62], [34.0, 5, 0.52], [56.0, 3, 0.45]]:      # elevation, panes, pane size
 		var el := deg_to_rad(float(row[0]))
 		var n_p := int(row[1])
 		for k in n_p:
 			var th := deg_to_rad(-55.0 + 110.0 * (k + 0.5) / n_p)
 			var dir := Vector3(cos(el) * cos(th), sin(el), cos(el) * sin(th))
-			var pos := nose_c + Vector3(dir.x * 2.5 * 1.5, dir.y * 2.5, dir.z * 2.5) * 1.01
+			var pos := nose_c + Vector3(dir.x * pr * 1.5, dir.y * pr, dir.z * pr) * 1.01
 			var nrm := Vector3(dir.x / 1.5, dir.y, dir.z).normalized()
 			var bm := BoxMesh.new()
 			bm.size = Vector3(float(row[2]), float(row[2]) * 0.72, 0.06)
 			var pane := _add(ship, bm, pos, glass)
 			pane.basis = Basis.looking_at(-nrm, Vector3.UP if absf(nrm.y) < 0.95 else Vector3.RIGHT)
-	cyl(ship, art(127, 700, 1.9), 2.6, 2.6, 0.3, DARK, Vector3(0, 0, PI * 0.5))     # the collar where the pod meets its arm
+	cyl(ship, art(127, 700, 1.5), 1.7, 1.7, 0.3, DARK, Vector3(0, 0, PI * 0.5))     # the collar where the pod meets its arm
 	# the two dorsal nacelles astern, high on raked pylons (BP-SCOUT back and front views)
 	for side in [-1.0, 1.0]:
 		var na := c + Vector3(-11.0, TOP + 5.2, side * 15.5)
@@ -657,7 +658,7 @@ func _chute(p: Node3D, cls: int) -> void:
 func _radar(p: Node3D, cls: int) -> void:
 	_group = "radar"
 	var h := 1.0 + 1.5 * cls
-	var at := HULL_C + Vector3(14.0, 4.3, -18.05)     # on the cockpit pod, as on BP-SCOUT
+	var at := HULL_C + Vector3(14.0, 3.0, -18.05)     # on the cockpit pod, as on BP-SCOUT
 	cyl(p, at + Vector3(0, h * 0.5, 0), 0.12, 0.18, h, DARK)
 	ball(p, at + Vector3(0, h + 0.2, 0), 0.25, RED, 2.0)
 	if cls >= 3:
