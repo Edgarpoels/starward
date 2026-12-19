@@ -34,6 +34,7 @@ var t := 0.0
 var ui: Control
 var globe: Sprite2D = null
 var refine_fx := {}
+var xp_fx := {}         # a "+N XP Crafting" that rises from where it was earned
 var build_fx := {}
 var _sol := {}
 
@@ -44,6 +45,9 @@ func _ready() -> void:
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	for b in Data.load_json("res://src/data/sol_bodies.json"):
 		_sol[b["id"]] = b
+	for arg in OS.get_cmdline_user_args():       # recordings and checks: open on a tab (--depottab=refinery|workshop)
+		if arg.begins_with("--depottab="):
+			tab = arg.substr(11)
 	_build()
 
 func _process(delta: float) -> void:
@@ -95,8 +99,9 @@ func _build() -> void:
 		s.buy_fuel(999.0)
 		_changed(), Vector2(386, 30), 0)
 	_btn("Refine ice → fuel", func():
+		var xp0 := _craft_xp()
 		var made: float = s.refine_ice()
-		GameState.say("Refined %.1f t of propellant." % made if made > 0.0 else "No ice to refine, or the tank is full.")
+		GameState.say(("Refined %.1f t of propellant." % made + _xp_gained(xp0, Vector2(500, 60))) if made > 0.0 else "No ice to refine, or the tank is full.")
 		_changed(), Vector2(450, 30), 0)
 	var hb := UI.help(func(): TelemetryExplain.show_card("electrolysis", {"water_t": _water_in_hold()}))
 	_place(hb, Vector2(560, 30))
@@ -198,6 +203,7 @@ func _draw() -> void:
 		"hold": _draw_hold(font)
 		"refinery": _draw_refinery(font)
 		"workshop": _draw_workshop(font)
+	_draw_xp_fx(font)
 
 func _draw_fuel(font: Font) -> void:
 	var s = GameState.ship
@@ -408,6 +414,55 @@ func _draw_empty_hold(font: Font) -> void:
 
 # --- REFINERY: hopper → furnace → ingots ------------------------------------------------------------
 
+# --- Crafting experience (ShipState tracks: tiers 0 / 150 / 450 XP) --------------------------------
+
+func _craft_xp() -> float:
+	return float(GameState.ship.track_xp.get("craft", 0.0))
+
+## after an action: float "+N XP Crafting" up from `at`, and return the words for the toast
+func _xp_gained(before: float, at: Vector2) -> String:
+	var n := _craft_xp() - before
+	if n <= 0.05:
+		return ""
+	xp_fx = {"t0": t, "n": n, "at": at}
+	return " +%d XP Crafting." % roundi(n)
+
+func _draw_xp_fx(font: Font) -> void:
+	if xp_fx.is_empty():
+		return
+	var k := (t - float(xp_fx["t0"])) / 2.2
+	if k < 0.0 or k > 1.0:
+		return
+	var at: Vector2 = xp_fx["at"] - Vector2(0, 26.0 * k)
+	var txt := "+%d XP Crafting" % roundi(float(xp_fx["n"]))
+	var w := font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 9).x + 10.0
+	var a := 1.0 - maxf(0.0, k - 0.6) / 0.4
+	draw_rect(Rect2(at.x - w * 0.5, at.y - 10, w, 13), Color(0.03, 0.08, 0.04, 0.75 * a))
+	draw_rect(Rect2(at.x - w * 0.5, at.y - 10, w, 13), Color(OK, 0.8 * a), false, 1.0)
+	draw_string(font, Vector2(at.x - w * 0.5, at.y), txt, HORIZONTAL_ALIGNMENT_CENTER, w, 9, Color(OK, a))
+
+## the Crafting badge: tier name, a bar to the next tier, and the Shipwright's licence
+func _xp_badge(font: Font, r: Rect2) -> void:
+	var s = GameState.ship
+	var tier: int = s.track_tier("craft")
+	var xp := _craft_xp()
+	var nxt: float = s.xp_to_next("craft")
+	draw_rect(r, Color(0.03, 0.06, 0.04, 0.82))
+	draw_rect(r, BRASS_D, false, 1.0)
+	for k in 3:
+		draw_circle(r.position + Vector2(7 + k * 7, 9), 2.5, UI.GOLD if k < tier else Color(1, 1, 1, 0.15))
+	draw_string(font, r.position + Vector2(30, 11), "CRAFTING · %s" % s.tier_name("craft"), HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 32, 7, UI.GOLD)
+	var lo: float = s.TIER_XP[tier - 1]
+	var hi: float = s.TIER_XP[tier] if tier < s.TIER_XP.size() else lo
+	var f := 1.0 if nxt < 0.0 else clampf((xp - lo) / maxf(1.0, hi - lo), 0.0, 1.0)
+	var bar := Rect2(r.position.x + 5, r.position.y + 15, r.size.x - 10, 4)
+	draw_rect(bar, Color("#061010"))
+	draw_rect(Rect2(bar.position, Vector2(bar.size.x * f, bar.size.y)), OK)
+	var line := "%d XP · %d to %s" % [int(xp), int(ceilf(nxt)), s.TRACKS["craft"]["tiers"][tier]] if nxt >= 0.0 else "%d XP · top tier" % int(xp)
+	draw_string(font, r.position + Vector2(5, 27), line, HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 8, 6, UI.CREAM)
+	var lic: String = ("✓ Shipwright's licence" if "craft" in s.licences else "Licence: " + s.licence_progress("craft"))
+	draw_string(font, r.position + Vector2(5, 35), lic, HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 8, 5, OK if "craft" in s.licences else UI.PALE)
+
 func _refine(i: int) -> void:
 	var s = GameState.ship
 	if i < 0 or i >= s.cargo.size():
@@ -415,6 +470,7 @@ func _refine(i: int) -> void:
 		return
 	var lot: Dictionary = s.cargo[i].duplicate()
 	var md := _md(lot["id"])
+	var xp0 := _craft_xp()
 	var r: Dictionary = s.refine_lot(i)
 	if r.is_empty():
 		GameState.say("Nothing refined (is the fuel tank full?).")
@@ -423,7 +479,7 @@ func _refine(i: int) -> void:
 	refine_fx = {"t0": t, "id": lot["id"], "tonnes": float(lot["tonnes"]), "purity": float(lot["purity"]), "pure": float(r["pure"]),
 		"yield": float(r["yield"]), "out": float(r["t"]), "to": String(r["to"]), "name": String(md.get("name", lot["id"])),
 		"formula": String(md.get("formula", "")), "why": String(r["why"]), "colour": String(md.get("colour", "#888888"))}
-	GameState.say("Refined into %.2f t of %s." % [float(r["t"]), _to_name(r["to"])])
+	GameState.say("Refined into %.2f t of %s.%s" % [float(r["t"]), _to_name(r["to"]), _xp_gained(xp0, Vector2(524, 120))])
 	sel = 0
 	_changed()
 
@@ -550,6 +606,7 @@ func _draw_refinery(font: Font) -> void:
 	_plate(font, Rect2(56, 198, 92, 12), "ORE HOPPER")
 	_plate(font, Rect2(276, 198, 88, 12), "FURNACE  %d °C" % int(300.0 + heat * 1300.0 + flick * 100.0), Color(1, 0.75 + 0.25 * (1.0 - heat), 0.35))
 	_plate(font, Rect2(484, 198, 82, 12), "OUTPUT")
+	_xp_badge(font, Rect2(14, 62, 150, 39))
 	var ro := Rect2(452, 62, 176, 40)
 	_screen(ro)
 	draw_string(font, ro.position + Vector2(5, 10), "ASSAY", HORIZONTAL_ALIGNMENT_LEFT, -1, 6, GLOW)
@@ -604,42 +661,60 @@ func _build_workshop() -> void:
 	var busy: bool = not build_fx.is_empty() and t - float(build_fx["t0"]) < BUILD_TIME
 	for i in cd["build"].size():
 		var r: Dictionary = cd["build"][i]
-		var ok: bool = s.can_build(r, GameState.story.artefacts)
+		var lock := _lock_of(r)
+		var ok: bool = s.can_build(r, GameState.story.artefacts) and lock == ""
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 4)
 		var c := Control.new()
-		c.custom_minimum_size = Vector2(266, 26)
+		c.custom_minimum_size = Vector2(266, 26 if lock == "" else 42)
+		c.tooltip_text = ("Locked: " + lock) if lock != "" else ""
 		c.mouse_filter = Control.MOUSE_FILTER_STOP
-		c.draw.connect(_draw_recipe.bind(c, i, r, ok))
+		c.draw.connect(_draw_recipe.bind(c, i, r, ok, lock))
 		c.gui_input.connect(func(ev):
 			if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
 				bench_sel = i
 				_build())
 		row.add_child(c)
-		var bb := UI.button("Build", func():
+		var bb := UI.button("Build" if lock == "" else "Locked", func():
 			bench_sel = i
+			var xp0 := _craft_xp()
 			if s.build(r, GameState.story.artefacts):
-				GameState.say("Built: %s. %s" % [r["name"], r["text"]])
+				GameState.say("Built: %s. %s%s" % [r["name"], r["text"], _xp_gained(xp0, Vector2(470, 196))])
 				GameState.story.note("crafted")
 				build_fx = {"t0": t, "r": r}
+			elif _lock_of(r) != "":
+				GameState.say(_lock_of(r))
 			_changed(), 50)
 		bb.add_theme_font_size_override("font_size", 8)
+		bb.tooltip_text = c.tooltip_text
 		bb.disabled = not ok or busy
 		row.add_child(bb)
 		v.add_child(row)
+
+## why the yard would not let this part be built yet ("" if it may be); repairs and reloads are never locked
+func _lock_of(r: Dictionary) -> String:
+	var s = GameState.ship
+	var g := String(r["gives"])
+	return s.lock_reason(g) if s.module_table.has(g) else ""
 
 func _need_text(k: String, amt) -> String:
 	if k.begins_with("artefact:"):
 		return "the " + String(load("res://src/scenes/SurfaceLife.gd").artefact_info(k.substr(9)).get("name", k))
 	return "%s t %s" % [str(amt), String(GameState.ship.craft_data()["materials"].get(k, k)).to_lower()]
 
-func _draw_recipe(c: Control, i: int, r: Dictionary, ok: bool) -> void:
+func _draw_recipe(c: Control, i: int, r: Dictionary, ok: bool, lock := "") -> void:
 	var font := get_theme_default_font()
 	var s = GameState.ship
 	var on := i == bench_sel
 	c.draw_rect(Rect2(Vector2.ZERO, c.size), Color("#26361f") if on else Color("#1b2618"))
+	if lock != "":
+		c.draw_rect(Rect2(Vector2.ZERO, c.size), Color(0, 0, 0, 0.35))
 	c.draw_rect(Rect2(Vector2.ZERO, c.size), BRASS if on else BRASS_D, false, 1.0)
-	c.draw_string(font, Vector2(5, 10), String(r["name"]), HORIZONTAL_ALIGNMENT_LEFT, 258, 8, UI.GOLD if ok else UI.CREAM)
+	var cls: int = int(s.module_table.get(String(r["gives"]), {}).get("class", 0))
+	var title := String(r["name"]) + ("  · class %d" % cls if cls > 0 else "")
+	c.draw_string(font, Vector2(5, 10), title, HORIZONTAL_ALIGNMENT_LEFT, 258, 8, UI.GOLD if ok else (Color(UI.PALE, 0.6) if lock != "" else UI.CREAM))
+	if lock != "":
+		c.draw_multiline_string(font, Vector2(5, 31), "Locked: " + lock, HORIZONTAL_ALIGNMENT_LEFT, 258, 5, 2, Color("#e0b070"))
 	var x := 5.0
 	for k in r["needs"]:
 		var have := true
@@ -669,7 +744,8 @@ func _draw_workshop(font: Font) -> void:
 		draw_rect(WALL, BRASS_D, false, 1.0)
 	else:
 		_panel(WALL, Color("#1d2418"))
-	_plate(font, Rect2(32, 64, 300, 13), "STORES  ·  refined materials on the shelves", UI.GOLD, 7)
+	_plate(font, Rect2(32, 64, 236, 13), "STORES  ·  refined materials on the shelves", UI.GOLD, 7)
+	_xp_badge(font, Rect2(300, 61, 148, 39))
 	# stock on the painted shelves: three bays on each of three shelves
 	var bw: float = (SHELF_X[1] - SHELF_X[0]) / 3.0
 	for i in SHELF_ORDER.size():
@@ -704,7 +780,11 @@ func _draw_workshop(font: Font) -> void:
 	draw_rect(plate, Color(0.04, 0.06, 0.04, 0.82))
 	draw_rect(plate, BRASS_D, false, 1.0)
 	draw_string(font, plate.position + Vector2(5, 10), "BENCH · " + String(r["name"]), HORIZONTAL_ALIGNMENT_LEFT, 164, 7, UI.GOLD)
-	draw_multiline_string(font, plate.position + Vector2(5, 20), String(r["text"]), HORIZONTAL_ALIGNMENT_LEFT, 164, 6, 3, UI.PALE)
+	var lock_r := _lock_of(r)
+	if lock_r != "":
+		draw_multiline_string(font, plate.position + Vector2(5, 20), "Locked: " + lock_r, HORIZONTAL_ALIGNMENT_LEFT, 164, 6, 3, Color("#e0b070"))
+	else:
+		draw_multiline_string(font, plate.position + Vector2(5, 20), String(r["text"]), HORIZONTAL_ALIGNMENT_LEFT, 164, 6, 3, UI.PALE)
 	# the parts laid out on the bench top (they drop in during a build)
 	var needs: Array = r["needs"].keys()
 	var centre := Vector2(470, BENCH_Y - 12)
@@ -799,8 +879,9 @@ func _demo() -> void:
 		7: tab = "workshop"; bench_sel = 2; _build()
 		8:
 			var r: Dictionary = GameState.ship.craft_data()["build"][2]
+			var xp0 := _craft_xp()
 			if GameState.ship.build(r, GameState.story.artefacts):
 				build_fx = {"t0": t, "r": r}
-				GameState.say("Built: %s." % r["name"])
+				GameState.say("Built: %s.%s" % [r["name"], _xp_gained(xp0, Vector2(470, 196))])
 			_changed()
 		10: tab = "hold"; sel = 0; _build()

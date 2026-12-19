@@ -808,6 +808,7 @@ func _trade() -> void:
 func _seed_depot_demo() -> void:
 	depot_demo_seeded = true
 	var s = GameState.ship
+	s.track_xp["craft"] = 140.0      # one refine away from Artisan, so the clip shows a tier-up and class 3 opening
 	s.credits = maxf(s.credits, 6000.0)
 	s.fuel_t = maxf(0.0, s.fuel_t - 12.0)
 	for d in [["mars", "iron_oxide", 4.0, 0.72, Vector2(0.62, 0.41)], ["moon", "ilmenite", 3.0, 0.8, Vector2(0.44, 0.31)],
