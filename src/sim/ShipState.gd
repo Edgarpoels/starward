@@ -141,7 +141,7 @@ const HULLS := {
 	# given by the Federation after you are taken prisoner: light and nimble, but a small tank and hold,
 	# so it cannot go far. Land, mine and trade near home until you can buy your ship back.
 	"skiff": {"name": "Federation skiff", "price": 0.0, "hull_mj": 90.0, "dry_t": -14.0, "fuel_t": -20.0, "cargo_t": -12.0,
-		"acc": 0.0, "turn": 0.0, "top": 0.0, "laser_x": 0.6, "missiles": 0, "size": 0.7, "sprite": "res://assets/map/ship.png"},
+		"acc": -22.0, "turn": -182.0, "top": 0.0, "laser_x": 0.6, "missiles": 0, "size": 0.7, "sprite": "res://assets/map/ship.png"},
 }
 const NEW_SCOUT_PRICE := 9000.0   # a bare survey scout, for a captain in a skiff who will not pay the ransom
 var impound: Dictionary = {}      # the ship the captors took: {"hull_id", "modules", "ransom"}

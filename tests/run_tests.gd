@@ -371,6 +371,8 @@ func _story() -> void:
 	check("prisoner: you fly the skiff, fittings and cargo gone", pz.hull_id == "skiff" and pz.modules.is_empty() and pz.cargo.is_empty())
 	check("the skiff has a smaller tank and hold", pz.fuel_cap_t() < cap0 * 0.5 and pz.cargo_cap_t() < 10.0 and pz.fuel_t <= pz.fuel_cap_t())
 	check("the skiff is lighter, so it is nimble (a = F ÷ m)", pz.total_mass_t() < 40.0)
+	var hz: Dictionary = pz.combat_handling()
+	check("the skiff's small thrusters keep it sane: push under 130 m/s², turn under 500 °/s", hz["acc"] < 130.0 and hz["turn"] < 500.0, "%.0f m/s² %.0f °/s" % [hz["acc"], hz["turn"]])
 	var ransom: float = pz.impound["ransom"]
 	check("ransom = ⅓ hull price + ½ fittings, at least 2,500 MU", ransom >= 2500.0)
 	check("no ransom money, no ship back", not pz.buy_back() and pz.hull_id == "skiff")
