@@ -541,14 +541,14 @@ func _archive() -> void:
 	var h: Dictionary = L.data().get("history", {})
 	for id in st.history_seen:
 		list.add_child(UI.row([UI.label("   " + String(h.get(id, {}).get("title", id)), UI.CREAM, 8), UI.button("Watch", func(): GameState.show_history(id), 60)]))
-	list.add_child(UI.label("ARTEFACTS (%d of 9)" % st.artefacts.size(), UI.GOLD, 9))
+	list.add_child(UI.label("ARTEFACTS (%d of %d)" % [st.artefacts.size(), L.data()["artefacts"].size()], UI.GOLD, 9))
 	for a in st.artefacts:
 		var info: Dictionary = L.artefact_info(a)
 		var lb := UI.label("   %s — %s" % [info.get("name", a), info.get("text", "")], UI.CREAM, 8)
 		lb.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		lb.custom_minimum_size = Vector2(500, 0)
 		list.add_child(lb)
-	list.add_child(UI.label("BESTIARY (%d of 9)" % st.bestiary.size(), UI.GOLD, 9))
+	list.add_child(UI.label("BESTIARY (%d of %d)" % [st.bestiary.size(), L.data()["fauna"].size()], UI.GOLD, 9))
 	for f in L.data()["fauna"]:
 		var known: bool = f["id"] in st.bestiary
 		var lb2 := UI.label(("   %s (%s, food-chain level %d): %s" % [f["name"], f["diet"], int(f["trophic"]), f["fact"]]) if known else "   ? not yet found", UI.CREAM if known else UI.PALE, 8)
