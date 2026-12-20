@@ -12,8 +12,21 @@ const PALETTE := {
 	"mine": [Color(0.3, 0.9, 1.0), Color(1.0, 0.65, 0.3)],            # coolant cyan, work lamps
 	"station": [Color(1.0, 0.55, 0.2), Color(0.45, 0.7, 1.0)],
 	"temple": [Color(0.5, 1.0, 0.9), Color(0.75, 0.6, 1.0)],          # Forebear crystal teal and violet
+	# ship decks by race (boarding): lamp colours only, so they carry over onto the environment kit
+	"terran": [Color(0.55, 0.75, 1.0), Color(1.0, 0.7, 0.35)],        # cold white-blue panels, amber emergency
+	"vaurak": [Color(1.0, 0.15, 0.1), Color(1.0, 0.6, 0.3)],          # red alarm strobes, bronze lamps
+	"krellid": [Color(1.0, 0.7, 0.25), Color(0.9, 0.5, 0.15)],        # amber hex resin
+	"sylvari": [Color(0.4, 1.0, 0.5), Color(0.3, 0.9, 0.8)],          # bioluminescence
+	"aethel": [Color(0.75, 0.6, 1.0), Color(0.5, 0.9, 1.0)],          # crystal
+	"oort": [Color(0.6, 0.85, 1.0), Color(0.9, 0.95, 1.0)],           # patched ice-blue
+	"pyre": [Color(1.0, 0.45, 0.1), Color(0.9, 0.2, 0.6)],            # plasma veins
 }
+## the hull's own colour per race, multiplied into the (white) deck kit so the walls go dark
+const DECK_TINT := {"terran": Color(0.34, 0.37, 0.43), "vaurak": Color(0.42, 0.3, 0.2), "krellid": Color(0.45, 0.33, 0.16),
+	"sylvari": Color(0.3, 0.33, 0.22), "aethel": Color(0.36, 0.32, 0.45), "oort": Color(0.3, 0.38, 0.45), "pyre": Color(0.16, 0.13, 0.13)}
 
+var halls_lit := false            # decks: dim lamps along the corridors too
+var pool_att := 2.2               # how fast a lamp's pool falls away (decks use wider pools)
 var lamps: Array = []            # {light, base, mode: steady|flicker|strobe, phase, bulb, halo}
 var t := 0.0
 var phone := false
@@ -31,10 +44,10 @@ func setup(deck: Node3D, L: Dictionary, theme: String, on_phone: bool) -> void:
 		var col: Color = pal[k % pal.size()]
 		lt.light_color = col
 		lt.light_energy = 1.8
-		lt.omni_attenuation = 2.2
+		lt.omni_attenuation = pool_att
 		lt.shadow_enabled = not phone             # the 3D crew cast real shadows from the lamps (not on phones)                 # a pool of light, falling away into the dark
 		var mode := "steady"
-		if theme == "brig" and k % 2 == 0:
+		if (theme == "brig" or theme == "vaurak") and k % 2 == 0:
 			mode = "strobe"
 		elif rng.randf() < 0.3:
 			mode = "flicker"
@@ -64,11 +77,25 @@ func setup(deck: Node3D, L: Dictionary, theme: String, on_phone: bool) -> void:
 			_steam(spot.call())
 		if rng.randf() < 0.3 and theme != "mine":
 			_sparks(spot.call() + Vector3(0, 1.0, 0))
+		if rng.randf() < 0.5:
+			_scorch(spot.call())
 	# the corridors drip too
 	var halls: Array = []
 	for tl in L["walk"]:
 		if String(L["walk"][tl]) == "HALL":
 			halls.append(tl)
+	# a few dim corridor lamps, so the way between rooms reads (no shadows: they are cheap)
+	if halls_lit:
+		var lamps_n := mini(4, halls.size() / 10)
+		for n in lamps_n:
+			var tl3: Vector2i = halls[(n * 7919 + 13) % halls.size()]
+			var om := OmniLight3D.new()
+			om.position = Vector3((tl3.x + 0.5) * TILE, 2.4, (tl3.y + 0.5) * TILE)
+			om.omni_range = 6.0
+			om.light_energy = 0.9
+			om.light_color = pal[1]
+			add_child(om)
+			lamps.append({"light": om, "base": 0.9, "mode": "flicker" if n % 2 == 1 else "steady", "phase": float(n), "bulb": _bulb(om.position, pal[1])})
 	for n in mini(halls.size() / 12, 8):
 		var tl2: Vector2i = halls[rng.randi() % halls.size()]
 		var at2 := Vector3((tl2.x + 0.5) * TILE, 0.0, (tl2.y + 0.5) * TILE)
@@ -245,3 +272,45 @@ func _motes(at: Vector3, extents: Vector3) -> void:
 	p.initial_velocity_min = 0.02
 	p.initial_velocity_max = 0.08
 	p.spread = 180.0
+
+
+## wear: a scorch mark on the deck (dressing only: never on the walking grid's way, it is flat)
+func _scorch(at: Vector3) -> void:
+	var mi := MeshInstance3D.new()
+	var pm := PlaneMesh.new()
+	var r := rng.randf_range(0.8, 1.6)
+	pm.size = Vector2(r, r)
+	var m := StandardMaterial3D.new()
+	m.albedo_texture = halo_tex()
+	m.albedo_color = Color(0.03, 0.025, 0.02, 0.75)
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.roughness = 1.0
+	pm.material = m
+	mi.mesh = pm
+	mi.position = at + Vector3(0, 0.02, 0)
+	mi.rotation.y = rng.randf() * TAU
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)
+
+## the deck kit is white: multiply every surface by the race's hull colour, so the light makes the pools
+static func darken(root: Node, tint: Color) -> void:
+	for n in root.find_children("*", "MeshInstance3D", true, false):
+		var mi := n as MeshInstance3D
+		if mi.mesh == null:
+			continue
+		# floors keep more of their light (the deck plan has to read); walls and fittings take the full tint
+		var floor := false
+		var up: Node = mi
+		while up != null and up != root:
+			if String(up.scene_file_path).contains("floor"):
+				floor = true
+				break
+			up = up.get_parent()
+		var k := tint.lerp(Color.WHITE, 0.6) if floor else tint
+		for i in mi.mesh.get_surface_count():
+			var src := mi.get_active_material(i)
+			if src is StandardMaterial3D:
+				var m := (src as StandardMaterial3D).duplicate() as StandardMaterial3D
+				m.albedo_color = m.albedo_color * k
+				m.emission_energy_multiplier *= 0.5
+				mi.set_surface_override_material(i, m)

@@ -11,6 +11,8 @@ const PixelSprite3D = preload("res://src/render/PixelSprite3D.gd")
 const FighterSprites = preload("res://src/render/FighterSprites.gd")
 const Locomotion = preload("res://src/sim/Locomotion.gd")
 const Fog = preload("res://src/sim/Fog.gd")
+const SpaceMood = preload("res://src/render/SpaceMood.gd")
+const RuinStone = preload("res://src/render/RuinStone.gd")
 
 const SS := 2                     # render at twice the 640×360 screen for crisp pixels
 const PITCH := -52.0              # the one diorama angle
@@ -95,6 +97,12 @@ func setup(combat, view_rect: Rect2, _unused: Rect2 = Rect2()) -> void:
 	e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	e.ambient_light_color = Color(0.5, 0.56, 0.72)
 	e.ambient_light_energy = 0.5
+	if int(cc.one_ship) >= 0 and not "--brightdeck" in OS.get_cmdline_user_args():
+		e.ambient_light_color = Color8(72, 80, 108)   # inside one ship: dark and cold, the lamps make the pools
+		e.ambient_light_energy = 0.4
+		e.fog_enabled = true
+		e.fog_light_color = Color(0.05, 0.06, 0.1)
+		e.fog_density = 0.01
 	e.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	e.glow_enabled = true
 	e.glow_intensity = 0.7
@@ -104,7 +112,7 @@ func setup(combat, view_rect: Rect2, _unused: Rect2 = Rect2()) -> void:
 	vp.add_child(env)
 	var sun := DirectionalLight3D.new()           # a soft key light from the upper left, with shadows
 	sun.rotation_degrees = Vector3(-58, -35, 0)
-	sun.light_energy = 0.55
+	sun.light_energy = 0.55 if int(cc.one_ship) < 0 or "--brightdeck" in OS.get_cmdline_user_args() else 0.12
 	sun.light_color = Color(0.85, 0.9, 1.0)
 	sun.shadow_enabled = true
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL     # one shadow pass, not four (3D crew: 4× fewer shadow triangles)
@@ -144,6 +152,8 @@ func setup(combat, view_rect: Rect2, _unused: Rect2 = Rect2()) -> void:
 		_tube()
 	else:
 		_make_fog()
+		if not "--brightdeck" in OS.get_cmdline_user_args():
+			_mood()
 	_door_marks()
 	cam = Camera3D.new()
 	cam.fov = 30.0
@@ -195,6 +205,23 @@ func _make_fog() -> void:
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	vp.add_child(mi)
 	_look()
+
+## the deck in the dark (Rain Hollow, in space): the white kit takes the race's hull colour, lamps in the
+## race's colours with flicker and strobes, the glow layer, drips, steam, sparks and scorch marks
+var mood: Node3D
+func _mood() -> void:
+	var race := "terran" if only == 0 else String(cc.c.get("race", "terran"))
+	if race in ["sol", "human"]:
+		race = "terran"
+	var ship: Node3D = ships[only]
+	SpaceMood.darken(ship, SpaceMood.DECK_TINT.get(race, SpaceMood.DECK_TINT["terran"]))
+	mood = SpaceMood.new()
+	mood.pool_att = 1.1
+	mood.halls_lit = true                              # wider pools than the ruins: the deck plan must still read
+	ship.add_child(mood)
+	var L: Dictionary = cc.lay[only].duplicate()
+	L["seed"] = "%s|%d" % [race, only]
+	mood.setup(ship, L, race, OS.has_feature("mobile") or OS.has_feature("web"))
 
 ## what our people on this deck can see now (and have seen)
 func _look() -> void:
@@ -609,6 +636,8 @@ func _place_cam(delta: float) -> void:
 		shake = maxf(0.0, shake - delta * 1.5)
 	cam.position = c + dir * dist
 	cam.look_at(c, Vector3.UP)
+	if only >= 0 and not "--nocut" in OS.get_cmdline_user_args():
+		RuinStone.cutaway(ships[only], c - (ships[only] as Node3D).position, cam.global_position - (ships[only] as Node3D).position, delta)
 
 ## what zoom 1 shows: both ships side by side; turned 90° (one ship behind the other) only the nearer ship
 func _fit_box(c: Vector3) -> AABB:
