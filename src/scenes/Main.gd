@@ -15,6 +15,7 @@ const SCENES := {
 	"OrbitalScan": "res://src/scenes/OrbitalScan.tscn",
 	"RoverSurface": "res://src/scenes/RoverSurface.tscn",
 	"Encounter": "res://src/scenes/Encounter.tscn",
+	"RuinExplore": "res://src/scenes/RuinExplore.tscn",
 }
 const STAGE_RECT := Rect2(0, 16, 640, 334)
 
@@ -308,6 +309,8 @@ func _ready() -> void:
 		if arg.begins_with("--endingdemo="):
 			GameState.ctx = {"ending": arg.substr(13)}
 			_goto("Ending")
+	if "--ruindemo" in OS.get_cmdline_user_args():   # walk a generated ruin (--ruinkind=forebear|federation, --ruinworld=<id>)
+		_goto("RuinExplore")
 	if "--commsdemo" in OS.get_cmdline_user_args():
 		_toggle_comms.call_deferred()
 	for arg in OS.get_cmdline_user_args():      # recorded history scene: --hist=<id>

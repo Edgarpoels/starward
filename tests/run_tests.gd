@@ -23,6 +23,8 @@ func _init() -> void:
 	_ecology()
 	_terrain()
 	_colonies()
+	_ruins()
+	_ruin_rules()
 	print("RESULT passes=%d fails=%d" % [passes, fails])
 	quit(1 if fails > 0 else 0)
 
@@ -556,6 +558,23 @@ func _pixel_crew() -> void:
 	var ch: int = PC.GEM_CELL.y
 	var centre := out.get_pixel(5 * cw + cw / 2, 3 * ch + ch / 2)
 	var corner := out.get_pixel(5 * cw + 2, 3 * ch + 2)
+	# a frame drawn facing right in every row: the left rows get it mirrored
+	var one := Image.create(cw * 12, ch * 8, false, Image.FORMAT_RGBA8)
+	one.fill_rect(Rect2i(2 * cw + 60, 2 * ch + 20, 10, 60), Color(1, 0, 0))     # right row, column 2: a mark on the right
+	PC.fix_right_only(one, [2])
+	check("right-only frames mirrored for the left rows", one.get_pixel(2 * cw + cw - 1 - 65, 6 * ch + 50).a > 0.5 and one.get_pixel(2 * cw + 65, 6 * ch + 50).a < 0.5)
+	# race attacks: a Krellid flurry is three quick blows, a Vaurak blow is one slow heavy one
+	var PS = load("res://src/render/PixelSprite3D.gd")
+	var kr = PS.new()
+	kr.race = "krellid"
+	var va = PS.new()
+	va.race = "vaurak"
+	var kp: Dictionary = kr.melee_plan()
+	var vpl: Dictionary = va.melee_plan()
+	check("Krellid four-arm flurry: three quick strikes", int(kp["n"]) == 3 and float(kp["gap"]) < 0.2)
+	check("Vaurak heavy blow: one strike, longer wind-up, bigger push", int(vpl["n"]) == 1 and float(vpl["wind"]) > float(kp["wind"]) and float(vpl["power"]) > float(kp["power"]) * 3.0)
+	kr.free()
+	va.free()
 	check("Gemini sheet: cut into the 12 x 8 grid, background keyed out", out.get_width() == cw * 12 and out.get_height() == ch * 8 and centre.a > 0.5 and corner.a < 0.5)
 
 func _ecology() -> void:
@@ -706,3 +725,115 @@ func _colonies() -> void:
 	var back = StoryScript.new()
 	back.from_dict(st.to_dict())
 	check("colony: colonies are saved", back.colonies.size() == 1 and String(back.colonies[0]["id"]) == "mars")
+
+## ruins: the same world gives the same map, every room can be reached, the fog remembers,
+## grid distance and the map's scale
+func _ruins() -> void:
+	var RG = load("res://src/sim/RuinGen.gd")
+	var FogS = load("res://src/sim/Fog.gd")
+	var a: Dictionary = RG.generate("tau_ceti_2", 12, "forebear")
+	var b: Dictionary = RG.generate("tau_ceti_2", 12, "forebear")
+	var c: Dictionary = RG.generate("garden_1", 12, "forebear")
+	check("the same world seed gives the same ruin", str(a["rooms"]) == str(b["rooms"]) and str(a["doors"]) == str(b["doors"]))
+	check("another world gives another ruin", str(a["rooms"]) != str(c["rooms"]))
+	var all_ok := true
+	var sizes_ok := true
+	for seed in ["a", "b", "c", "d", "e", "f", "g", "h"]:
+		for n in [8, 14, 20]:
+			var L: Dictionary = RG.generate(seed, n, "federation" if n == 14 else "forebear")
+			if L["rooms"].size() < 6:
+				sizes_ok = false
+			var start: Vector2i = L["console"]["R1"]
+			var got: Dictionary = RG.reachable(L, start)
+			for rn in L["rooms"]:
+				if not got.has(L["console"][rn]):
+					all_ok = false
+	check("every room of every ruin can be reached from the entrance", all_ok)
+	check("ruins have rooms enough to explore", sizes_ok)
+	var L2: Dictionary = a
+	var fog = FogS.new()
+	var s0: Vector2i = L2["console"]["R1"]
+	var fresh: int = fog.reveal(L2, [s0])
+	check("looking round the entrance reveals tiles", fresh > 4 and fog.state(s0) == 2)
+	var far: Vector2i = L2["console"][L2["rooms"].keys()[L2["rooms"].size() - 1]]
+	fog.reveal(L2, [far])
+	check("tiles once seen stay on the map after the party moves on", fog.state(s0) == 1)
+	var d: Dictionary = fog.to_dict()
+	var fog2 = FogS.new()
+	fog2.from_dict(d)
+	check("the explored map saves and loads", fog2.seen.size() == fog.seen.size() and fog2.state(s0) == 1)
+	# sight stops at walls: a tile in a far room is not seen from the entrance
+	var fog3 = FogS.new()
+	fog3.reveal(L2, [s0])
+	check("walls block sight (a far room stays unknown)", fog3.state(far) == 0)
+	check("grid distance is |dx| + |dy|", RG.manhattan(Vector2i(1, 2), Vector2i(4, 6)) == 7)
+	check("straight-line distance is Pythagoras × 2 m per tile", is_equal_approx(RG.straight_m(Vector2i(0, 0), Vector2i(3, 4)), 10.0))
+	var walked: Array = RG.path(L2, s0, far)
+	check("the walked path is never shorter than the grid distance", walked.size() >= RG.manhattan(s0, far))
+
+
+## step 6: traps, hazards, puzzles and locks
+func _ruin_rules() -> void:
+	var RG = load("res://src/sim/RuinGen.gd")
+	var RR = load("res://src/sim/RuinRules.gd")
+	var near_ok := true
+	var open_ok := true
+	var has_lock := true
+	var puz_ok := true
+	var wrong_ok := true
+	var tier_ok := true
+	var key_ok := true
+	for seed in ["a", "b", "c", "d", "e", "f"]:
+		for kind in ["forebear", "federation"]:
+			var L: Dictionary = RG.generate(seed, 12, kind)
+			RR.dress(L)
+			if L["locks"].is_empty():
+				has_lock = false
+			if not RR.all_reachable_when_open(L):
+				open_ok = false
+			var got: Dictionary = RG.reachable(L, L["console"]["R1"])
+			for lk in L["locks"]:
+				if not got.has(lk["door"][0]):
+					near_ok = false            # the near side of every lock can be reached with all locks shut
+				if lk.has("key"):
+					var kt: Vector2i = L["keys"][lk["key"]]["tile"]
+					if not got.has(kt):
+						key_ok = false
+				if lk.has("puzzle"):
+					var pz: Dictionary = lk["puzzle"]
+					if int(pz["answer"]) < 0 or not RR.check(pz, int(pz["answer"])):
+						puz_ok = false
+					for i in pz["options"].size():
+						if i != int(pz["answer"]) and RR.check(pz, i):
+							wrong_ok = false
+					for tier in ["support", "core", "stretch"]:
+						var shown: Array = RR.options_for(pz, tier)
+						if not shown.has(int(pz["answer"])) or shown.size() != {"support": 2, "core": 3, "stretch": 4}[tier]:
+							tier_ok = false
+	check("every ruin has at least one locked door", has_lock)
+	check("each lock can be reached before it is opened", near_ok)
+	check("each key lies where the party can reach it", key_ok)
+	check("with the locks open, every room can be reached", open_ok)
+	check("every puzzle has its answer among the options", puz_ok)
+	check("wrong answers do not open the door", wrong_ok)
+	check("Support shows 2 options, Core 3, Stretch 4, always with the answer", tier_ok)
+	var L2: Dictionary = RG.generate("tau_ceti_2", 12, "forebear")
+	RR.dress(L2)
+	var L3: Dictionary = RG.generate("tau_ceti_2", 12, "forebear")
+	RR.dress(L3)
+	check("traps and locks are the same on every visit", str(L2["traps"].keys()) == str(L3["traps"].keys()) and str(L2["locks"]) == str(L3["locks"]))
+	# a locked door really blocks the way until it opens
+	var lk: Dictionary = L2["locks"][0]
+	check("a locked door is not a step until it opens", not (L2["adj"][lk["door"][0]] as Array).has(lk["door"][1]))
+	RR.open_lock(L2, lk)
+	check("opening it puts the step back", (L2["adj"][lk["door"][0]] as Array).has(lk["door"][1]))
+	# traps
+	check("the energy field is on 2 s of every 4 s", RR.field_on(0.5) and RR.field_on(1.9) and not RR.field_on(2.5) and RR.field_on(4.2))
+	var plate := {"kind": "plate", "spotted": false, "done": false}
+	var hit: Dictionary = RR.trigger(plate, 0.0)
+	check("a pressure plate stings once and is spent", float(hit.get("dmg", 0.0)) > 0.0 and bool(plate["done"]))
+	var field := {"kind": "field", "spotted": true, "done": false}
+	check("an energy field only hurts while it is on", RR.trigger(field, 3.0).is_empty() and not RR.trigger(field, 1.0).is_empty())
+	# hazards: air left = start − rate × t; dose = rate × t
+	check("suit air: 60 s − 2 × 10 s = 40 s", is_equal_approx(RR.air_left(60.0, 10.0), 40.0) and RR.air_left(60.0, 40.0) == 0.0)
+	check("radiation dose = 4 mSv/s × 25 s = 100 mSv", is_equal_approx(RR.dose(25.0), 100.0))

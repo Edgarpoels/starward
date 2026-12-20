@@ -41,6 +41,10 @@ var marks: Array = []             # move markers: {node, mat, life}
 var sparks: Array = []            # one-shot spark bursts: {node, life}
 var frames: Array = []            # per side: {mat, col}
 var tube: Node3D
+var arcs: Array = []              # swing arcs the overlay draws: {at, dir, side, big, life, team}
+var shake := 0.0                  # camera shake (metres), from heavy blows and hits on the hull
+var bubbles: Array = []           # shield flashes: {node, mat, life}
+var room_spark_t := 0.0
 var tube_a := Vector3.ZERO        # the tube's mouth on our hull and on theirs (floor level)
 var tube_b := Vector3.ZERO
 var t := 0.0
@@ -317,6 +321,96 @@ func _step_doors() -> void:
 		m.albedo_color = col
 		m.emission = col
 
+## a camera cut (no glide): straight to a point and zoom, as an editor cuts to the action
+func cut_to(w: Vector3, z: float) -> void:
+	look(w, z)
+	pan = pan_to
+	zoom = zoom_to
+
+## a ship-gun hit lands on a room: a burst, a shake; through the shields it scorches the room
+func room_hit(side: int, rn: String, through: bool, missile: bool) -> void:
+	var ri: Rect2i = cc.lay[side]["rooms"][rn]
+	var c := w3(side, Vector2(ri.position) + Vector2(ri.size) * 0.5 - Vector2(0.5, 0.5)) + Vector3(0, 1.0, 0)
+	if through:
+		spark(c, Color(1.0, 0.6, 0.25), 26)
+		spark(c + Vector3(0.6, 0.3, -0.4), Color(1.0, 0.9, 0.5), 18)
+		shake = maxf(shake, 0.5 if missile else 0.3)
+
+## shields take a shot: the ship's bubble flashes for a moment where it was struck
+func shield_flash(side: int, rn: String) -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	var box := ship_box(side).grow(1.6)
+	var mi := MeshInstance3D.new()
+	var sm := SphereMesh.new()
+	sm.radius = 0.5
+	sm.height = 1.0
+	sm.radial_segments = 32
+	sm.rings = 16
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	mat.cull_mode = BaseMaterial3D.CULL_FRONT
+	mat.albedo_color = Color(0.4, 0.75, 1.0, 0.35)
+	sm.material = mat
+	mi.mesh = sm
+	mi.scale = Vector3(box.size.x, 4.0, box.size.z)
+	mi.position = box.get_center()
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	vp.add_child(mi)
+	bubbles.append({"node": mi, "mat": mat, "life": 0.35})
+	var ri: Rect2i = cc.lay[side]["rooms"][rn]
+	spark(w3(side, Vector2(ri.position) + Vector2(ri.size) * 0.5) + Vector3(0, 2.2, 0), Color(0.5, 0.85, 1.0), 14)
+
+func _step_fx(delta: float) -> void:
+	for b in bubbles:
+		b["life"] = float(b["life"]) - delta
+		(b["mat"] as StandardMaterial3D).albedo_color.a = 0.35 * clampf(float(b["life"]) / 0.35, 0.0, 1.0)
+		if float(b["life"]) <= 0.0:
+			(b["node"] as Node3D).queue_free()
+	bubbles = bubbles.filter(func(b): return float(b["life"]) > 0.0)
+	for a in arcs:
+		a["life"] = float(a["life"]) - delta
+	arcs = arcs.filter(func(a): return float(a["life"]) > 0.0)
+	# broken systems spit sparks now and then
+	room_spark_t -= delta
+	if room_spark_t <= 0.0:
+		room_spark_t = 0.45
+		for side in 2:
+			for rn in cc.sides[side]["rooms"]:
+				var r: Dictionary = cc.sides[side]["rooms"][rn]
+				if int(r["hp"]) < cc.ROOM_HP and randf() < 0.6:
+					var ri: Rect2i = cc.lay[side]["rooms"][rn]
+					var p := w3(side, Vector2(ri.position) + Vector2(randf() * (ri.size.x - 1), randf() * (ri.size.y - 1)))
+					spark(p + Vector3(0, randf_range(0.6, 1.4), 0), Color(1.0, 0.8, 0.35), 8)
+
+## salvage crates: on the floor where they lie, or carried over the head of whoever has one
+var crate_nodes: Array = []
+func _step_crates() -> void:
+	while crate_nodes.size() < cc.crates.size():
+		var mi := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = Vector3(0.7, 0.5, 0.5)
+		var m := StandardMaterial3D.new()
+		m.albedo_color = Color(0.75, 0.55, 0.25)
+		m.emission_enabled = true
+		m.emission = Color(0.9, 0.6, 0.2)
+		m.emission_energy_multiplier = 0.35
+		bm.material = m
+		mi.mesh = bm
+		vp.add_child(mi)
+		crate_nodes.append(mi)
+	for k in cc.crates.size():
+		var cr: Dictionary = cc.crates[k]
+		var mi2: MeshInstance3D = crate_nodes[k]
+		mi2.visible = not bool(cr["delivered"])
+		var ci: int = cr["carried"]
+		if ci >= 0 and crew_spr.has(ci):
+			mi2.position = (crew_spr[ci] as Node3D).position + Vector3(0, 2.3, 0)
+		else:
+			mi2.position = w3(1, Vector2(cr["tile"])) + Vector3(0, 0.25, 0)
+
 ## slide and zoom the camera to a point (the recorded demo uses this)
 func look(w: Vector3, z: float) -> void:
 	var a := ship_box(0).merge(ship_box(1))
@@ -399,6 +493,9 @@ func _place_cam(delta: float) -> void:
 		c = c.lerp(kc_at + Vector3(0, 0.8, 0), w)
 		dist = lerpf(dist, minf(dist, 11.0), w)
 	var dir := Vector3(cos(pr) * sin(yr), -sin(pr), cos(pr) * cos(yr))
+	if shake > 0.0:
+		c += Vector3(randf_range(-1, 1), 0, randf_range(-1, 1)) * shake
+		shake = maxf(0.0, shake - delta * 1.5)
 	cam.position = c + dir * dist
 	cam.look_at(c, Vector3.UP)
 
@@ -493,7 +590,7 @@ func _step_marks(delta: float) -> void:
 
 ## a burst of sparks where a shot or blow lands (bright, brief, no gore)
 func spark(at: Vector3, col: Color = Color(1.0, 0.85, 0.4), n: int = 14) -> void:
-	if sparks.size() > 20 or DisplayServer.get_name() == "headless":
+	if sparks.size() > 40 or DisplayServer.get_name() == "headless":
 		return
 	var p := CPUParticles3D.new()
 	p.one_shot = true
@@ -665,7 +762,7 @@ func _update_crew(delta: float) -> void:
 		var p: Vector3 = w3(side, tp)
 		if fly > 0.0 and cc.tube_walk:
 			# running the boarding tube, mouth to mouth (2 s)
-			var k := clampf(1.0 - fly / 2.0, 0.0, 1.0)
+			var k := clampf(1.0 - fly / maxf(0.1, float(m.get("fly0", 2.0))), 0.0, 1.0)
 			var outward := int(m["ship"]) == 0
 			p = tube_a.lerp(tube_b, k) if outward else tube_b.lerp(tube_a, k)
 			p.z += 0.35 * sin(float(i) * 1.7)              # not all in single file
@@ -698,8 +795,16 @@ func _update_crew(delta: float) -> void:
 			ps.struck = false
 			if fi >= 0 and crew_spr.has(fi) and String(m.get("act", "")) in ["fight", "grapple", "sabotage"]:
 				var vr: PixelSprite3D = crew_spr[fi]
-				vr.atk_t = maxf(vr.atk_t, PixelSprite3D.strike_len() + 0.9)
-				vr.hit_later(0.3, vr.global_position - ps.global_position)
+				vr.atk_t = maxf(vr.atk_t, PixelSprite3D.strike_len() + 0.6)
+		# each blow: a swing arc in front of the striker, and the foe flinches and is pushed back
+		for st in ps.strikes:
+			arcs.append({"at": ps.chest(), "dir": ps.face3, "side": int(st["side"]), "big": bool(st["big"]), "life": 0.22, "team": int(m["team"])})
+			if fi >= 0 and crew_spr.has(fi) and float(cc.crew[fi]["hp"]) > -50.0:
+				var vr2: PixelSprite3D = crew_spr[fi]
+				vr2.hit_later(0.05, vr2.global_position - ps.global_position, float(st["power"]))
+				if bool(st["big"]):
+					shake = maxf(shake, 0.35)
+		ps.strikes.clear()
 		if fi >= 0 and crew_spr.has(fi):
 			ps.foe_hurt = float(cc.crew[fi]["hp"]) < 40.0
 		if ps.shots > 0:
@@ -839,4 +944,6 @@ func refresh(delta: float) -> void:
 		fm.albedo_color.a = fa
 		fm.emission_energy_multiplier = (1.2 + (0.5 * sin(t * 3.0) if k == 1 else 0.2)) * fa
 	_step_doors()
+	_step_fx(delta)
+	_step_crates()
 	_update_crew(delta)
