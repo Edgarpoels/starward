@@ -421,6 +421,23 @@ func _story() -> void:
 	var ex6 := ShipScript.new()
 	ex6.from_dict({"credits": 100.0, "modules": ["laser_3"]})
 	check("a save from before experience starts at tier 2, so class 3 stays open", ex6.track_tier("craft") == 2 and ex6.lock_reason("engine_3") == "")
+	# the Vaurak breacher's ram charge (owner, 20 Dec)
+	var RM = load("res://src/sim/Ram.gd")
+	check("ram: the telegraph lasts at least 2 s", RM.SPOOL_S >= 2.0)
+	check("ram: you must clear half the two ships' widths", is_equal_approx(RM.clear_distance(40.0, 60.0), 50.0))
+	check("ram: a sideways dodge of that much makes it miss", not RM.will_hit(Vector2.ZERO, Vector2.RIGHT, Vector2(300, 51), 50.0) and RM.will_hit(Vector2.ZERO, Vector2.RIGHT, Vector2(300, 20), 50.0))
+	check("ram: behind the prow is safe", not RM.will_hit(Vector2.ZERO, Vector2.RIGHT, Vector2(-100, 0), 50.0))
+	check("ram: time to impact = distance ÷ closing speed", is_equal_approx(RM.time_to_impact(520.0, 260.0), 2.0))
+	check("ram: a = 2s ÷ t² (50 m in 2 s needs 25 m/s²)", is_equal_approx(RM.accel_needed(50.0, 2.0), 25.0))
+	var sp0: Dictionary = RM.split(100.0)
+	check("ram: the prow takes less and the target more", float(sp0["target_mj"]) > 100.0 and float(sp0["ram_mj"]) < 100.0)
+	check("ram: after a miss it needs time to turn (your window)", RM.RECOVER_S >= 3.0)
+	check("ram: the clamp stops the prow at 60% of your hull, so a hit leads to boarding, not a wreck", is_equal_approx(float(RM.split(2500.0, 200.0)["target_mj"]), 120.0))
+	var brc := {}
+	for cc1 in JSON.parse_string(FileAccess.get_file_as_string("res://src/data/contacts.json")):
+		if String(cc1["id"]) == "vaurak_breacher":
+			brc = cc1
+	check("the Vaurak breacher is a ramming, boarding frigate", String(brc.get("special", "")) == "ram" and bool(brc.get("boarders", false)) and ChartScript.class_of("vaurak_breacher") == "frigate")
 	# stances, gifts and frontiers (plan §5)
 	var DP = load("res://src/sim/Diplomacy.gd")
 	var sd0 = StoryScript.new()

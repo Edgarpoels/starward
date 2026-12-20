@@ -314,7 +314,7 @@ static func pick_class(dl: int, roll: float, frontier: bool = false) -> String:
 static func class_of(contact_id: String) -> String:
 	if contact_id.ends_with("_trader"): return "trader"
 	if contact_id.ends_with("_early"): return "scout"
-	if contact_id.ends_with("_middle"): return "frigate"
+	if contact_id.ends_with("_middle") or contact_id.ends_with("_breacher"): return "frigate"
 	if contact_id.ends_with("_late"): return "battleship"
 	return "other"
 
@@ -337,4 +337,6 @@ func encounter_for(id: String, rng: RandomNumberGenerator, day: float) -> String
 		cls = "scout"                         # the Swarm does not trade
 	if cls == "trader":
 		return "%s_trader" % owner
+	if owner == "vaurak" and cls == "frigate" and rng.randf() < 0.35:
+		return "vaurak_breacher"               # a Clan frigate with a ram prow (it charges to board)
 	return "%s_%s" % [owner, CLASS_TIER[cls]]

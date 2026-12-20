@@ -92,6 +92,9 @@ const TRICK_CARDS := {
 	"afterburner": ["Extra fuel is thrown into the exhaust: three times the force for 2 seconds.", "a = F ÷ m, so three times the force is three times the acceleration.", "The engine then needs 10 seconds to cool. That is your moment."],
 	"blink": ["When hit hard it jumps about 120 m sideways, without crossing the space between.", "It can only do this every 8 seconds.", "Hit, wait for the jump, turn, and hit again before it can jump twice."],
 	"decoy": ["A decoy is a small heater and mirror that looks like a ship to a missile's sensor.", "About half your missiles will chase the decoy.", "Your own eyes are not fooled: aim the laser yourself."],
+	"ram": ["A ram prow and a boarding clamp. It stops, its prow glows for 2.5 s, then it dashes in a straight line and cannot turn.",
+		"Time to impact t = distance ÷ closing speed. To be missed you must be sideways by half the two ships' widths: s = ½ a t², so a = 2s ÷ t².",
+		"Move sideways during the glow, or put 25 MJ into it to knock the charge out. When it misses it overshoots: hit its flank and stern."],
 	"flare": ["Inside 120 m it vents a shell of hot plasma in every direction.", "The energy spreads over a sphere, so it weakens quickly with distance (inverse square).", "Fight from beyond 120 m. A focusing mirror lets your laser hit hard from out there."],
 }
 ## How each race fights (owner, 19 Dec: "model the AI on their race and ethos; they fly to their
@@ -641,6 +644,15 @@ func _first_shot(who: String) -> void:
 		_go_hostile()
 
 func _hit_them(mj: float, text: String) -> void:
+	if ram_state == "recover":
+		mj *= 1.5
+		text += " — weak flank, ×1.5"
+	elif ram_state == "spool":
+		ram_spool_dmg += mj
+		if ram_spool_dmg >= Ram.CANCEL_MJ:
+			ram_state = "recover"
+			ram_t = Ram.RECOVER_S * 0.6
+			_say("Your fire knocks out the ram charge (%.0f MJ during the spool)!" % ram_spool_dmg)
 	var soak := 0.0
 	if them["up"]:
 		soak = minf(float(them["shield"]), mj)
@@ -1310,6 +1322,9 @@ func _ship_collide(delta: float) -> void:
 	var gap := touch - rel.length()
 	me["p"] = _wrap(Vector2(me["p"]) - n * gap * m2 / (m1 + m2))
 	them["p"] = _wrap(Vector2(them["p"]) + n * gap * m1 / (m1 + m2))
+	if ram_state == "dash" and float(res["vn"]) > 0.0:
+		_ram_hit(float(res["e_mj"]))
+		return
 	if float(res["vn"]) <= 0.0 or crash_cd > 0.0 or disengage_t > 0.0:
 		return
 	res = Collide.elastic(m1, me["v"], m2, them["v"], n, RESTITUTION)
@@ -1935,9 +1950,115 @@ func close_done(how: String) -> void:
 		keys_box.visible = true
 		move_child(keys_box, -1)
 
+# --- the Vaurak breacher's ram charge (owner, 20 Dec; src/sim/Ram.gd has the rules) --------------
+const Ram = preload("res://src/sim/Ram.gd")
+var ram_state := ""              # "" (manoeuvring) / spool / dash / recover
+var ram_t := 0.0
+var ram_dir := Vector2.RIGHT
+var ram_spool_dmg := 0.0
+var ram_cd := 4.0                # first charge after the opening run-in
+var ram_dodge := 0.0             # the test pilot's chosen dodge side for this charge
+var ram_charges := 0
+
+func _is_ram() -> bool:
+	return String(c.get("special", "")) == "ram"
+
+## true when the ram state machine moved the ship this frame
+func _ram_ai(delta: float, to: Vector2, r: float) -> bool:
+	ram_cd -= delta
+	match ram_state:
+		"":
+			if ram_cd <= 0.0 and first_shot_t >= 0.0 and t - first_shot_t > 4.0 and r > 300.0 and r < 850.0 and my_dead_t <= 0.0:
+				ram_state = "spool"
+				ram_dodge = 0.0
+				ram_charges += 1
+				ram_t = Ram.SPOOL_S
+				ram_spool_dmg = 0.0
+				Sound.play("alarm", -4.0)
+				_say("RAM CHARGE! The breacher's prow glows: it will dash in a straight line in %.1f s. Move sideways!" % Ram.SPOOL_S)
+			return false
+		"spool":
+			ram_t -= delta
+			# aim where you will be when the dash arrives; the line locks for the last second
+			var eta: float = r / Ram.DASH_SPEED
+			var aimp: Vector2 = to + Vector2(me["v"]) * eta
+			if ram_t > 1.0:
+				ram_dir = aimp.normalized()
+			them["head"] = _turn_to(float(them["head"]), ram_dir.angle(), deg_to_rad(float(c["turn_dps"]) * ENEMY_TURN_K * 1.5) * delta)
+			them["v"] = Vector2(them["v"]) * maxf(0.0, 1.0 - 1.5 * delta)
+			them["p"] = _wrap(Vector2(them["p"]) + Vector2(them["v"]) * delta)
+			if "--ramtrace" in OS.get_cmdline_user_args() and fmod(ram_t, 0.5) < delta:
+				print("RAM spool t %.1f r %.0f off-path %.0f clear %.0f my_v %.0f" % [ram_t, r, Ram.miss_distance(Vector2(them["p"]), ram_dir, Vector2(them["p"]) + to), Ram.clear_distance(2.0 * _my_radius_m(), 2.0 * _their_radius_m()), Vector2(me["v"]).length()])
+			if ram_t <= 0.0:
+				ram_state = "dash"
+				ram_t = Ram.DASH_MAX_S
+				them["head"] = ram_dir.angle()
+			return true
+		"dash":
+			ram_t -= delta
+			them["v"] = ram_dir * Ram.DASH_SPEED          # committed: no turning now
+			them["p"] = _wrap(Vector2(them["p"]) + Vector2(them["v"]) * delta)
+			if ram_t <= 0.0 or (to.dot(ram_dir) < -60.0):
+				ram_state = "recover"
+				ram_t = Ram.RECOVER_S
+				_say("The breacher overshoots! %d s while it turns and cools: hit its flank and stern." % int(Ram.RECOVER_S))
+				if "--ramtrace" in OS.get_cmdline_user_args():
+					print("RAM MISS at t %.0f" % t)
+			return true
+		"recover":
+			ram_t -= delta
+			them["v"] = Vector2(them["v"]) * maxf(0.0, 1.0 - 0.8 * delta)
+			them["head"] = _turn_to(float(them["head"]), to.angle(), deg_to_rad(float(c["turn_dps"]) * ENEMY_TURN_K * 0.5) * delta)
+			them["p"] = _wrap(Vector2(them["p"]) + Vector2(them["v"]) * delta)
+			if ram_t <= 0.0:
+				ram_state = ""
+				ram_cd = 3.0
+			return true
+	return false
+
+## a dash that connects: the prow drives in, shields fail, the clamp bites and they board
+func _ram_hit(e_mj: float) -> void:
+	if "--ramtrace" in OS.get_cmdline_user_args():
+		print("RAM HIT at t %.0f, %.0f MJ" % [t, e_mj])
+	var sp: Dictionary = Ram.split(e_mj, GameState.ship.hull_mj() * GameState.ship.hull / 100.0)
+	me["shield"] = 0.0
+	me["up"] = false
+	GameState.ship.damage_mj(float(sp["target_mj"]))
+	sp["ram_mj"] = minf(float(sp["ram_mj"]), 0.3 * float(c["hull_mj"]))   # the armoured prow is built for this
+	them["hull"] = float(them["hull"]) - float(sp["ram_mj"])
+	ram_state = ""
+	ram_cd = 6.0
+	shake = 1.0
+	_fx_number(me, float(sp["target_mj"]), 0.0)
+	_say("RAMMED! E = ½ μ v² = %.0f MJ, ×1.5 through the prow = %.0f MJ; the clamp's shock absorbers stop it at %.0f MJ (they want the ship, not a wreck). Shields down. The prow takes only %.0f MJ. They are boarding!" % [e_mj, float(sp["raw_mj"]), float(sp["target_mj"]), float(sp["ram_mj"])])
+	GameState.notify()
+	if GameState.ship.hull <= 0.0 and outcome == "":
+		if not _my_hull_zero():
+			_lose()
+		return
+	_start_close(false)
+
+## the telegraph and the maths, at the player's tier
+func _ram_hud_line() -> String:
+	var to: Vector2 = _rel(them["p"], me["p"])
+	var closing: float = Ram.DASH_SPEED if ram_state == "dash" else Ram.DASH_SPEED * 0.9
+	var tti: float = (ram_t if ram_state == "spool" else 0.0) + Ram.time_to_impact(to.length(), closing)
+	var clear: float = Ram.clear_distance(2.0 * _my_radius_m(), 2.0 * _their_radius_m())
+	var off: float = Ram.miss_distance(Vector2(them["p"]), ram_dir, Vector2(them["p"]) + to)
+	var need: float = maxf(0.0, clear - off)
+	match String(GameState.story.difficulty):
+		"support":
+			return "RAM! Impact in %.1f s. Move sideways now!" % tti if need > 0.0 else "RAM! You are out of its path: hold your course."
+		"stretch":
+			return "RAM! t = d ÷ v = %.1f s. Clear %.0f m sideways: a = 2s ÷ t² = %.0f m/s². Your push: %.0f m/s²." % [tti, need, Ram.accel_needed(need, tti), _my_acc()]
+	return "RAM! t = %.0f m ÷ %.0f m/s = %.1f s. Move %.0f m sideways (half the two widths = %.0f m)." % [to.length(), closing, tti, need, clear]
+
 func _their_ai(delta: float) -> void:
 	if outcome in ["won"]:
 		return
+	if _is_ram() and hostile and outcome == "" and not dead and stun_t <= 0.0 and cc == null:
+		if _ram_ai(delta, _rel(them["p"], me["p"]), _rel(them["p"], me["p"]).length()):
+			return
 	if chase_mode != "":                     # the chase test: the raider cruises on a fixed line
 		them["p"] = _wrap(them["p"] + them["v"] * delta)
 		them["head"] = (them["v"] as Vector2).angle()
@@ -2245,6 +2366,19 @@ func _draw() -> void:
 		_draw_ship(them_tex, tp, float(them["head"]), Color(0.45, 0.42, 0.5) if dead else Color.WHITE, them["up"], their_px)
 		if hostile:
 			_bars(tp + Vector2(0, their_px * 0.62 + 5.0), float(them["hull"]) / maxf(1.0, float(c["hull_mj"])), float(them["shield"]) / maxf(1.0, float(c["shield_mj"])), them["up"])
+		if ram_state in ["spool", "dash"]:
+			# the telegraph: the locked path, the prow glowing as the charge builds, and the maths
+			var k: float = 1.0 if ram_state == "dash" else clampf(1.0 - ram_t / Ram.SPOOL_S, 0.0, 1.0)
+			var path_end: Vector2 = tp + ram_dir * 900.0 * zoom
+			draw_dashed_line(tp, path_end, Color(1.0, 0.3, 0.2, 0.4 + 0.5 * k), 2.0, 8.0)
+			var halfw: float = Ram.clear_distance(2.0 * _my_radius_m(), 2.0 * _their_radius_m()) * zoom
+			draw_line(tp + ram_dir.orthogonal() * halfw, path_end + ram_dir.orthogonal() * halfw, Color(1.0, 0.3, 0.2, 0.2), 1.0)
+			draw_line(tp - ram_dir.orthogonal() * halfw, path_end - ram_dir.orthogonal() * halfw, Color(1.0, 0.3, 0.2, 0.2), 1.0)
+			var gl: float = their_px * (0.5 + 0.8 * k)
+			draw_texture_rect(glow_tex, Rect2(tp + ram_dir * their_px * 0.5 - Vector2(gl, gl) * 0.5, Vector2(gl, gl)), false, Color(1.0, 0.45, 0.2, 0.6 + 0.4 * k))
+			var line := _ram_hud_line()
+			draw_string_outline(font, Vector2(VIEW.position.x + 8, VIEW.position.y + 44), line, HORIZONTAL_ALIGNMENT_LEFT, VIEW.size.x - 16, 9, 3, Color(0, 0, 0, 0.8))
+			draw_string(font, Vector2(VIEW.position.x + 8, VIEW.position.y + 44), line, HORIZONTAL_ALIGNMENT_LEFT, VIEW.size.x - 16, 9, Color(1.0, 0.45, 0.3))
 		if dead:
 			# dead in space: dark, a few sparks, a ring that shows the reactor restart
 			var k := clampf(stun_t / DEAD_S, 0.0, 1.0)
@@ -2516,6 +2650,25 @@ const PILOT_RANGE := {"sol": 120.0, "terran": 200.0, "krellid": 260.0, "sylvari"
 
 func _pilot_dogfight(r: float) -> void:
 	var s = GameState.ship
+	if ram_state in ["spool", "dash"] and "--ramdemo" in OS.get_cmdline_user_args() and ram_charges >= 2:
+		demo_dir = _rel(me["p"], them["p"])               # the recorded clip: take the second charge to show a hit and boarding
+		demo_throttle = 0.0
+		var dl := get_process_delta_time()
+		if Vector2(me["v"]).length() > 1.0:              # brake (as X does), so the dash connects
+			me["v"] = Vector2(me["v"]) - Vector2(me["v"]).normalized() * minf(Vector2(me["v"]).length(), _my_acc() * 0.6 * dl)
+		return
+	if ram_state in ["spool", "dash"]:
+		# get out of the locked path: push sideways, away from the line (and shoot the prow while it spools)
+		var rel_me: Vector2 = _rel(them["p"], me["p"])
+		if ram_dodge == 0.0:
+			# choose a side once per charge (the side you already lean towards) and stick to it
+			var lean: float = rel_me.dot(ram_dir.orthogonal()) + 0.3 * Vector2(me["v"]).dot(ram_dir.orthogonal())
+			ram_dodge = 1.0 if lean >= 0.0 else -1.0
+		demo_dir = ram_dir.orthogonal() * ram_dodge
+		demo_throttle = 1.0
+		if ram_state == "spool" and absf(angle_difference(float(me["head"]), (-rel_me).angle())) < AIM_CONE:
+			_fire_laser()
+		return
 	var race := String(c.get("race", "sol"))
 	var to: Vector2 = _rel(me["p"], them["p"])
 	var want_r: float = PILOT_RANGE.get(race, 260.0)
