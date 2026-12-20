@@ -12,6 +12,7 @@ const UI = preload("res://src/scenes/ui_kit.gd")
 const RoomProps = preload("res://src/render/RoomProps.gd")
 const Downed = preload("res://src/sim/Downed.gd")
 const Locomotion = preload("res://src/sim/Locomotion.gd")
+const Strikes = preload("res://src/sim/Strikes.gd")
 const CombatView3D = preload("res://src/render/CombatView3D.gd")
 const Gear = preload("res://src/sim/Gear.gd")
 const Tactics = preload("res://src/sim/Tactics.gd")
@@ -1062,6 +1063,8 @@ func _input(event: InputEvent) -> void:
 			v3.pan_by(dv)
 		elif event.keycode == KEY_G and sel >= 0:
 			_cycle_stance(sel)
+		elif event.keycode == KEY_N and sel >= 0:
+			dodge(sel)                                 # N: the selected crew member rolls out of the line
 		elif event.keycode == KEY_F:
 			_flash()
 		elif event.keycode == KEY_D:
@@ -2252,6 +2255,7 @@ func _crew_step(delta: float) -> void:
 			m["under_fire"] = 3.0                    # hit: they run for the next 3 s
 		m["hp_seen"] = float(m["hp"])
 		m["under_fire"] = maxf(0.0, float(m.get("under_fire", 0.0)) - delta)
+		Strikes.tick_timers(m, delta)
 		if m["hp"] <= 0.0:
 			continue
 		m["act"] = ""
@@ -2414,6 +2418,7 @@ func _fight(m: Dictionary, f: Dictionary, foes: Array, r: Dictionary, delta: flo
 	if use_gun:
 		f["hp"] = float(f["hp"]) - dmg * CLASH * delta
 		Tactics.melee_reset(m)
+		m["strike"] = null
 	else:
 		_swing(m, f, dmg * CLASH, delta)
 	if use_gun and bool(st["arc"]) and not vacuum and foes.size() > 1:
@@ -2471,24 +2476,50 @@ func _pick_foe(i: int, foes: Array) -> Dictionary:
 			best = o
 	return best
 
-## hand to hand, one readable blow at a time (Tactics.melee_step): a 0.3 s wind-up the view shows,
-## then a hit (flash, knock-back, number, a log line) or a miss the foe dodges or blocks
+## hand to hand through StrikeClock (Strikes.gd): a readable wind-up with a glint at 60 %, the aim locks,
+## one strike resolves exactly once (hit, block, dodge, miss or cover), then a recovery: the punish window.
+## Hits from behind do ×2 and on a staggered foe ×1.6; poise breaks into a stagger; a block costs stamina.
 func _swing(m: Dictionary, f: Dictionary, rate: float, delta: float) -> void:
 	var mi := crew.find(m)
 	var fi := crew.find(f)
-	var sw: Dictionary = Tactics.melee_step(m, delta, rate, fi, mi * 3 + 7, rng.randf())
-	match String(sw.get("ev", "")):
-		"windup":
-			Tactics.push_ev(m, {"ev": "windup", "foe": fi})
-		"hit":
-			var dmg := float(sw["dmg"])
-			f["hp"] = float(f["hp"]) - dmg
-			Tactics.push_ev(m, {"ev": "strike", "foe": fi})
-			Tactics.push_ev(f, {"ev": "hurt", "dmg": dmg, "from": mi})
-			_say("%s hits %s (−%d)" % [m["name"], f["name"], roundi(dmg)])
-		"miss":
-			Tactics.push_ev(m, {"ev": "strike", "foe": fi})
-			Tactics.push_ev(f, {"ev": "block" if String(f.get("stance", "")) == "guard" or rng.randf() < 0.5 else "dodge", "from": mi})
+	for ev in Strikes.engage(m, f, rate, delta, Downed.tier(), crew, rng.randf()):
+		match String(ev["ev"]):
+			"windup":
+				Tactics.push_ev(m, {"ev": "windup", "foe": fi, "impact_s": ev["impact_s"], "glint_s": ev["glint_s"], "move": ev["move"]})
+			"lock":
+				Tactics.push_ev(m, {"ev": "lock", "foe": fi})
+			"hit":
+				var dmg := float(ev["dmg"])
+				f["hp"] = float(f["hp"]) - dmg
+				Tactics.push_ev(f, {"ev": "hurt", "dmg": dmg, "from": mi, "mult": ev["mult"], "stagger": ev["stagger"]})
+				var note := "" if float(ev["mult"]) <= 1.0 else (" ×2 from behind" if bool(ev["behind"]) else " ×1.6 staggered")
+				_say("%s hits %s (−%d%s)%s" % [m["name"], f["name"], roundi(dmg), note, " — staggered!" if bool(ev["stagger"]) else ""])
+				if v3:
+					v3.shake = maxf(v3.shake, 0.12 if float(ev["mult"]) <= 1.0 else 0.22)
+			"block":
+				Tactics.push_ev(f, {"ev": "block", "from": mi})
+			"dodge":
+				Tactics.push_ev(f, {"ev": "dodge", "from": mi})
+				_say("%s dodges %s's blow." % [f["name"], m["name"]])
+			"miss", "cover":
+				Tactics.push_ev(m, {"ev": "miss"})
+			"recover":
+				Tactics.push_ev(m, {"ev": "open"})
+
+## the selected crew member rolls out of the line of whoever is winding up on them (V): i-frames mid-roll
+func dodge(i: int) -> void:
+	var m: Dictionary = crew[i]
+	if float(m["hp"]) <= 0.0 or float(m.get("dodge_t", 0.0)) > 0.0 or bool(m.get("downed", false)):
+		return
+	var away := Vector2(0, 1)
+	for o in crew:
+		if is_same(o.get("strike_on", null), m) and o.get("strike") != null and String(o["strike"]["state"]) in ["windup", "swing"]:
+			var d: Vector2 = Vector2(m["pos"]) - Vector2(o["pos"])
+			away = Vector2(-d.y, d.x).normalized() if d.length() > 0.01 else away
+			break
+	m["dodge_t"] = Strikes.DODGE_S
+	m["pos"] = _clamp_room(int(m["ship"]), m["room"], Vector2(m["pos"]) + away * Strikes.DODGE_M / Locomotion.TILE_M)
+	Tactics.push_ev(m, {"ev": "roll"})
 
 func _clamp_room(side: int, rn: String, p: Vector2) -> Vector2:
 	var tl: Array = lay[side]["tiles"][rn]
@@ -2988,6 +3019,24 @@ func _draw_overlay3d(font: Font) -> void:
 		var pc := Color(1, 1, 1, 0.45) if int(pm["team"]) == 0 else Color(1.0, 0.45, 0.4, 0.45)
 		cv.draw_line(fa, fb, pc, 1.0, true)
 		cv.draw_arc(fa, 4.0, 0, TAU, 12, pc, 1.0, true)
+	# strikes being read: the dodge sum over ours who are aimed at (not on Stretch), OPEN over a foe recovering
+	var tier := Downed.tier()
+	for i in crew.size():
+		var am: Dictionary = crew[i]
+		var sf = am.get("strike", null)
+		if sf == null or not shown(i) or float(am["hp"]) <= 0.0:
+			continue
+		var tgt = am.get("strike_on", null)
+		if String(sf["state"]) == "windup" and tgt != null and int(tgt["team"]) == 0 and int(sf["tick"]) >= int(sf["clock"]["lock"]):
+			var txt := Strikes.dodge_text(am, tier)
+			if txt != "":
+				var hp3: Vector2 = v3.world_to_screen(int(tgt["ship"]), v3.w3(int(tgt["ship"]), Vector2(tgt["pos"])) + Vector3(0, 2.9, 0))
+				var tw := font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 6).x
+				cv.draw_rect(Rect2(hp3 + Vector2(-tw * 0.5 - 3, -9), Vector2(tw + 6, 9)), Color(0.25, 0.02, 0.02, 0.85))
+				cv.draw_string(font, hp3 + Vector2(-tw * 0.5, -2), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 6, UI.CREAM)
+		elif String(sf["state"]) == "recovery" and int(am["team"]) == 1:
+			var op: Vector2 = v3.world_to_screen(int(am["ship"]), v3.w3(int(am["ship"]), Vector2(am["pos"])) + Vector3(0, 2.7, 0))
+			cv.draw_string(font, op + Vector2(-10, 0), "OPEN", HORIZONTAL_ALIGNMENT_LEFT, -1, 7, UI.GOLD)
 	# the downed: bleed-out bar with the time left and the reach sum for the nearest squadmate
 	for i in crew.size():
 		var dm: Dictionary = crew[i]

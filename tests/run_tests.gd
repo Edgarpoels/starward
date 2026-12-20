@@ -1282,6 +1282,7 @@ func _locomotion() -> void:
 
 	_no_stacking()
 	_readable_melee()
+	_strikes()
 
 func _no_stacking() -> void:
 	var LM = load("res://src/sim/Locomotion.gd")
@@ -1349,3 +1350,70 @@ func _readable_melee() -> void:
 	var spot := Vector2(3, 3) * 2.0 + Vector2(off.x, off.z)
 	var other := Vector2(3.2, 3) * 2.0 - Vector2(off.x, off.z)       # the foe's mirror place
 	check("a melee pair squares up at arm's length (1.1 m)", is_equal_approx(spot.distance_to(other), 1.1))
+
+
+## StrikeClock in the scenes (Strikes.gd): the same blow, replayed with fixed inputs
+func _strike_run(case: String) -> Dictionary:
+	var S = load("res://src/sim/Strikes.gd")
+	var dt := 1.0 / 30.0
+	var a := {"name": "V", "race": "human", "hp": 100.0, "pos": Vector2(0, 0), "face": Vector2(0, 1), "team": 1}
+	var t := {"name": "R", "hp": 100.0, "pos": Vector2(0, 0.55), "face": Vector2(0, -1), "team": 0, "stance": "guard" if case == "block" else "attack"}
+	var evs: Array = []
+	var locked := -1.0
+	var time := 0.0
+	for k in 120:
+		time += dt
+		if case == "door" and locked >= 0.0:
+			a["cover_m"] = 0.4
+		if case == "dodge" and locked >= 0.0:
+			t["dodge_t"] = 0.5
+		for e in S.engage(a, t, 10.0, dt, "core", [a], 0.5):
+			evs.append(String(e["ev"]))
+			if String(e["ev"]) == "lock":
+				locked = time
+				if case == "sidestep":
+					t["pos"] = Vector2(1.2, 0.55)              # steps 2.4 m off the line after the lock
+			if String(e["ev"]) == "hit":
+				t["hp"] = float(t["hp"]) - float(e["dmg"])
+		if "ready" in evs:
+			break
+	return {"evs": evs, "t": t, "a": a}
+
+func _strikes() -> void:
+	var S = load("res://src/sim/Strikes.gd")
+	var still: Dictionary = _strike_run("still")
+	check("replay: stand still and the blow lands", "hit" in still["evs"] and float(still["t"]["hp"]) < 100.0, str(still["evs"]))
+	check("…after a wind-up and an aim lock, never without", still["evs"].find("windup") < still["evs"].find("lock") and still["evs"].find("lock") < still["evs"].find("hit"))
+	var side: Dictionary = _strike_run("sidestep")
+	check("replay: step off the line after the lock and it misses", "miss" in side["evs"] and not "hit" in side["evs"], str(side["evs"]))
+	var door: Dictionary = _strike_run("door")
+	check("replay: a door shut in the way stops it", "cover" in door["evs"] and not "hit" in door["evs"], str(door["evs"]))
+	var blk: Dictionary = _strike_run("block")
+	check("a raised guard blocks it, at a cost in stamina", "block" in blk["evs"] and float(blk["t"].get("stamina", 100.0)) < 100.0)
+	var dg: Dictionary = _strike_run("dodge")
+	check("a roll's i-frames dodge it", "dodge" in dg["evs"])
+	check("then the attacker recovers: the punish window", "recover" in still["evs"] and "ready" in still["evs"])
+	# three attackers at most on one crew member
+	var t := {"hp": 100.0, "pos": Vector2(0, 0.55), "team": 0}
+	var foes: Array = []
+	for k in 4:
+		foes.append({"name": "F%d" % k, "race": "human", "hp": 100.0, "pos": Vector2(0, 0), "team": 1})
+	var started := 0
+	for f in foes:
+		for e in S.engage(f, t, 10.0, 1.0 / 30.0, "core", foes, 0.5):
+			if String(e["ev"]) == "windup":
+				started += 1
+	check("up to three may attack one crew member at once; a fourth waits", started == 3, str(started))
+	# from behind ×2, and poise breaks into a stagger
+	var att := {"pos": Vector2(0, 0)}
+	check("a blow from behind does ×2", S.behind(att, {"pos": Vector2(0, 0.55), "face": Vector2(0, 1)}) and not S.behind(att, {"pos": Vector2(0, 0.55), "face": Vector2(0, -1)}))
+	var tough := {"name": "R", "hp": 1000.0, "pos": Vector2(0, 0.55), "face": Vector2(0, -1), "team": 0}
+	var hitter := {"name": "V", "race": "vaurak", "hp": 100.0, "pos": Vector2(0, 0), "team": 1}
+	var staggered := false
+	for k in 30 * 12:
+		for e in S.engage(hitter, tough, 10.0, 1.0 / 30.0, "core", [hitter], 0.5):
+			if String(e["ev"]) == "hit" and bool(e["stagger"]):
+				staggered = true
+	check("enough heavy blows break poise into a stagger", staggered)
+	var aim := {"strike": {"state": "windup", "tick": 20, "move": {"half_angle": 0.45}, "clock": {"impact": 60}}}
+	check("the dodge sum shows on Core and not on Stretch", S.dodge_text(aim, "core").begins_with("contact in") and S.dodge_text(aim, "stretch") == "")

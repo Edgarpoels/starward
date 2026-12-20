@@ -19,6 +19,7 @@ const FighterSprites = preload("res://src/render/FighterSprites.gd")
 const Downed = preload("res://src/sim/Downed.gd")
 const Locomotion = preload("res://src/sim/Locomotion.gd")
 const RuinStone = preload("res://src/render/RuinStone.gd")
+const Strikes = preload("res://src/sim/Strikes.gd")
 const MAX_SQUAD := 8                         # X-COM: officers and fighters, picked in the briefing
 const UI = preload("res://src/scenes/ui_kit.gd")
 const TILT := preload("res://src/render/tiltshift.gdshader")
@@ -364,10 +365,15 @@ func go_to(tile: Vector2i) -> void:
 	if not L["walk"].has(tile):
 		return
 	var taken := {}
-	for k in party.size():
+	var order: Array = range(party.size())
+	if sel >= 0 and sel < party.size():
+		order.erase(sel)
+		order.push_front(sel)                     # the one you drive goes to the spot, the others round it
+	for n in order.size():
+		var k: int = order[n]
 		var p: Dictionary = party[k]
 		var goal := tile
-		if k > 0:
+		if n > 0:
 			var best := tile
 			var bd := INF
 			for dy in range(-2, 3):
@@ -399,6 +405,9 @@ func _place_cam(delta: float) -> void:
 	var dist := 34.0 / zoom
 	cam.position = focus + Vector3(cos(pr) * sin(yr), -sin(pr), cos(pr) * cos(yr)) * dist
 	cam.look_at(focus, Vector3.UP)
+	if shake > 0.0:                                # hit feel: a short shake on a heavy blow
+		cam.position += Vector3(randf_range(-1, 1), randf_range(-0.5, 0.5), randf_range(-1, 1)) * shake * 0.3
+		shake = maxf(0.0, shake - delta * 1.5)
 
 func screen_to_tile(p: Vector2) -> Vector2i:
 	var lp: Vector2 = (p - VIEW.position) * float(SS)
@@ -442,6 +451,37 @@ func _input(event: InputEvent) -> void:
 			KEY_G: throw_at(screen_to_tile(get_viewport().get_mouse_position() - global_position))
 			KEY_Q: yaw_i -= 1
 			KEY_E: yaw_i += 1
+			KEY_N: dodge()
+			KEY_0, KEY_QUOTELEFT: sel = -1
+			KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_7, KEY_8:
+				var k: int = event.keycode - KEY_1
+				sel = k if k < party.size() else sel      # Diablo-style: drive this one; the rest follow
+
+var sel := -1                                  # the crew member driven directly (1–8), -1: the whole squad
+var shake := 0.0
+
+## N: roll out of the line of whoever is winding up (the selected one, or everyone being aimed at)
+func dodge() -> void:
+	for k in party.size():
+		if sel >= 0 and k != sel:
+			continue
+		var p: Dictionary = party[k]
+		var m: Dictionary = p["m"]
+		if float(m["hp"]) <= 0.0 or float(m.get("dodge_t", 0.0)) > 0.0:
+			continue
+		var aimed := false
+		var away := Vector2(0, 1)
+		for o in fighters:
+			if is_same(o.get("strike_on", null), m) and o.get("strike") != null and String(o["strike"]["state"]) in ["windup", "swing"]:
+				var d: Vector2 = Vector2(p["pos"]) - Vector2(o["pos"])
+				away = Vector2(-d.y, d.x).normalized() if d.length() > 0.01 else away
+				aimed = true
+		if not aimed and sel < 0:
+			continue
+		m["dodge_t"] = Strikes.DODGE_S
+		var off: Vector2 = Vector2(p["pos"]) + away * Strikes.DODGE_M / Ship3D.TILE - Vector2(p["tile"])
+		p["pos"] = Vector2(p["tile"]) + off.limit_length(0.45)       # a roll stays on their tile
+		Tactics.push_ev(m, {"ev": "roll"})
 
 var said_t := {}
 func _say(text: String) -> void:
@@ -484,6 +524,8 @@ func _process(delta: float) -> void:
 	if moved:
 		_look()
 	_casualties(delta)
+	for fm in fighters:
+		Strikes.tick_timers(fm, delta)
 	_hazards(delta)
 	_traps(delta)
 	_locks_near()
@@ -1755,22 +1797,32 @@ func _combat(delta: float) -> void:
 			e2["hp"] = float(e2["hp"]) - dmg
 			dmg_acc[ei] = float(dmg_acc.get(ei, 0.0)) + dmg
 			Tactics.melee_reset(m)
+			m["strike"] = null
 		else:
-			# hand to hand: one readable blow at a time (wind-up, hit or miss, pause)
-			var sw: Dictionary = Tactics.melee_step(m, delta, Tactics.dps(m, e2, false, false, mods), ei, fighters.find(m) * 3 + 7, randf())
-			match String(sw.get("ev", "")):
-				"windup":
-					Tactics.push_ev(m, {"ev": "windup", "foe": ei})
-				"hit":
-					var hit := float(sw["dmg"])
-					e2["hp"] = float(e2["hp"]) - hit
-					Tactics.push_ev(m, {"ev": "strike", "foe": ei})
-					Tactics.push_ev(e2, {"ev": "hurt", "dmg": hit, "from": fighters.find(m)})
-					pops.append({"at": best["spr"].position + Vector3(0, 2.4, 0), "text": "-%d" % roundi(hit), "col": Color(1, 0.6, 0.4) if int(e2["team"]) == 0 else Color(1, 0.95, 0.75), "life": 1.0})
-					_say("%s hits %s (−%d)" % [m["name"], e2["name"], roundi(hit)])
-				"miss":
-					Tactics.push_ev(m, {"ev": "strike", "foe": ei})
-					Tactics.push_ev(e2, {"ev": "dodge" if randf() < 0.5 else "block", "from": fighters.find(m)})
+			# hand to hand through StrikeClock: wind-up with a glint, aim lock, one strike, recovery (punish window)
+			for ev in Strikes.engage(m, e2, Tactics.dps(m, e2, false, false, mods), delta, Downed.tier(), fighters, randf()):
+				match String(ev["ev"]):
+					"windup":
+						Tactics.push_ev(m, {"ev": "windup", "foe": ei, "impact_s": ev["impact_s"], "glint_s": ev["glint_s"], "move": ev["move"]})
+					"lock":
+						Tactics.push_ev(m, {"ev": "lock", "foe": ei})
+					"hit":
+						var hit := float(ev["dmg"])
+						e2["hp"] = float(e2["hp"]) - hit
+						Tactics.push_ev(e2, {"ev": "hurt", "dmg": hit, "from": fighters.find(m), "mult": ev["mult"], "stagger": ev["stagger"]})
+						var note := "" if float(ev["mult"]) <= 1.0 else (" ×2" if bool(ev["behind"]) else " ×1.6")
+						pops.append({"at": best["spr"].position + Vector3(0, 2.4, 0), "text": "-%d%s" % [roundi(hit), note], "col": Color(1, 0.6, 0.4) if int(e2["team"]) == 0 else Color(1, 0.95, 0.75), "life": 1.0})
+						_say("%s hits %s (−%d%s)%s" % [m["name"], e2["name"], roundi(hit), " from behind" if bool(ev["behind"]) else (" staggered" if note != "" else ""), " — staggered!" if bool(ev["stagger"]) else ""])
+						shake = maxf(shake, 0.1 if note == "" else 0.2)
+					"block":
+						Tactics.push_ev(e2, {"ev": "block", "from": fighters.find(m)})
+					"dodge":
+						Tactics.push_ev(e2, {"ev": "dodge", "from": fighters.find(m)})
+						_say("%s dodges %s's blow." % [e2["name"], m["name"]])
+					"miss", "cover":
+						Tactics.push_ev(m, {"ev": "miss"})
+					"recover":
+						Tactics.push_ev(m, {"ev": "open"})
 		if float(e2["hp"]) <= 0.0 and hp_before > 0.0:
 			e2["hp"] = 0.0
 			if int(e2["team"]) == 1:
@@ -2053,7 +2105,7 @@ func _draw() -> void:
 	for p in party:
 		var m: Dictionary = p["m"]
 		var rk := Tactics.rank_of(int(m.get("missions", 0)))
-		draw_string(font, Vector2(px, py + 7), String(m["name"]), HORIZONTAL_ALIGNMENT_LEFT, 36, 6, UI.CREAM)
+		draw_string(font, Vector2(px, py + 7), ("▶ " if party.find(p) == sel else "") + String(m["name"]), HORIZONTAL_ALIGNMENT_LEFT, 36, 6, UI.GOLD if party.find(p) == sel else UI.CREAM)
 		for c in rk:                                # one gold chevron per rank above Recruit
 			draw_colored_polygon(PackedVector2Array([Vector2(px + 38 + c * 4, py + 2), Vector2(px + 40 + c * 4, py + 5), Vector2(px + 42 + c * 4, py + 2)]), UI.GOLD)
 		var hp_max := 100.0 + float(Tactics.rank_bonus(int(m.get("missions", 0)))["hp"])
@@ -2109,6 +2161,25 @@ func _on_overlay_draw() -> void:
 			var pc := Color(1, 1, 1, 0.45) if int(um["team"]) == 0 else Color(1.0, 0.45, 0.4, 0.45)
 			overlay.draw_line(fa, fb, pc, 1.0, true)
 			overlay.draw_arc(fa, 4.0, 0, TAU, 12, pc, 1.0, true)
+		# strikes being read: the dodge sum over ours who are aimed at (not on Stretch), OPEN over a foe recovering
+		var font3 := get_theme_default_font()
+		for u in party + foes:
+			var am: Dictionary = u["m"]
+			var sf = am.get("strike", null)
+			if sf == null or float(am["hp"]) <= 0.0 or not (u["spr"] as Node3D).visible:
+				continue
+			var tgt = am.get("strike_on", null)
+			if String(sf["state"]) == "windup" and tgt != null and int(tgt["team"]) == 0 and int(sf["tick"]) >= int(sf["clock"]["lock"]):
+				var txt := Strikes.dodge_text(am, Downed.tier())
+				var ts = _spr_of(tgt)
+				if txt != "" and ts != null and not cam.is_position_behind((ts as Node3D).position):
+					var hp3: Vector2 = cam.unproject_position((ts as Node3D).position + Vector3(0, 2.9, 0)) / float(SS) + VIEW.position
+					var tw := font3.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 6).x
+					overlay.draw_rect(Rect2(hp3 + Vector2(-tw * 0.5 - 3, -9), Vector2(tw + 6, 9)), Color(0.25, 0.02, 0.02, 0.85))
+					overlay.draw_string(font3, hp3 + Vector2(-tw * 0.5, -2), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 6, UI.CREAM)
+			elif String(sf["state"]) == "recovery" and int(am["team"]) == 1 and not cam.is_position_behind((u["spr"] as Node3D).position):
+				var op: Vector2 = cam.unproject_position((u["spr"] as Node3D).position + Vector3(0, 2.7, 0)) / float(SS) + VIEW.position
+				overlay.draw_string(font3, op + Vector2(-10, 0), "OPEN", HORIZONTAL_ALIGNMENT_LEFT, -1, 7, UI.GOLD)
 		# the downed: a bleed-out bar with the time left, and the sum for the nearest squadmate to reach them
 		for p in party:
 			var dm: Dictionary = p["m"]

@@ -145,6 +145,7 @@ func _ready() -> void:
 
 ## step 7: the artefact, the clue, the archives, and the map kept between visits
 func _finds() -> void:
+	_heal_all()
 	var st = GameState.story
 	st.artefacts = []
 	rx.queue_free()
@@ -195,6 +196,7 @@ func _finds() -> void:
 
 ## step 9: the way out (the flight session's contract) and hostiles guarding the find
 func _exit_and_foes() -> void:
+	_heal_all()
 	var st = GameState.story
 	# a world with hostiles
 	var RG = load("res://src/sim/RuinGen.gd")
@@ -254,6 +256,7 @@ func _exit_and_foes() -> void:
 
 ## step 10: torches, the tracker, welded doors and cutting through them
 func _dark_and_welds() -> void:
+	_heal_all()
 	rx.queue_free()
 	await _frames(2)
 	GameState.ctx = {}
@@ -323,6 +326,7 @@ func _dark_and_welds() -> void:
 
 ## step 11: grenades (arcs, blast, friendly fire), the sentry's rounds, swarmers from vents
 func _kit() -> void:
+	_heal_all()
 	var L: Dictionary = rx.L
 	for p in rx.party:
 		(p["m"] as Dictionary)["stun"] = 0.0
@@ -384,6 +388,7 @@ func _kit() -> void:
 
 ## step 12: caches (value × rarity, kept in the save), high ground, the lift down, veterancy
 func _step12() -> void:
+	_heal_all()
 	var st = GameState.story
 	rx.queue_free()
 	await _frames(2)
@@ -429,7 +434,7 @@ func _step12() -> void:
 		p["pos"] = Vector2(p["tile"])
 	rx.take_lift()
 	GameState.goto_requested.disconnect(cb)
-	check("survivors of a won fight gain a mission", int(src.get("missions", 0)) == m0 + 1, "%d → %d" % [m0, int(src.get("missions", 0))])
+	check("survivors of a won fight gain a mission", int(src.get("missions", 0)) == m0 + 1, "%d → %d (hp %.0f, src %s, downed %s)" % [m0, int(src.get("missions", 0)), float(p0["m"]["hp"]), str(not src.is_empty()), str(p0["m"].get("downed", false))])
 	var r: Dictionary = GameState.ctx.get("ruin", {})
 	check("the lift reloads the ruin scene at level 2", went.has("RuinExplore") and int(r.get("level", 0)) == 2)
 	check("the way home is kept on the way down", (GameState.ctx.get("ruin_return", {}) as Dictionary).get("world", "") == "old_lantern_0")
@@ -453,6 +458,7 @@ func _step12() -> void:
 
 ## the painted rigs: one height in both modes, kept apart, the fallen stay down
 func _figures() -> void:
+	_heal_all()
 	var FS = load("res://src/render/FighterSprites.gd")
 	var RF = load("res://src/render/RigFighter3D.gd")
 	var rigs := 0
@@ -588,3 +594,14 @@ func _casualties() -> void:
 	check("names left out in the briefing stay behind", rx.party.size() == n0 - 2 and rx.torches.size() == n0 - 2)
 	s.crew = crew0
 	st.difficulty = tier0
+
+
+## each part starts with everyone fit (leaving a ruin writes the wounded back to the roster)
+func _heal_all() -> void:
+	var s = GameState.ship
+	for m in s.crew:
+		(m as Dictionary)["state"] = "ok"
+		(m as Dictionary)["hp"] = float((m as Dictionary).get("hp_max", 100.0))
+		(m as Dictionary)["recover_days"] = 0.0
+	if not s.cap.is_empty():
+		s.cap["state"] = "ok"
