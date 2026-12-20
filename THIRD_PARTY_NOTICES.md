@@ -43,3 +43,9 @@ UAL1's `DEF-` names. Our crew models are built in Blender on this skeleton.
 By Quaternius (https://quaternius.com), released under CC0 1.0 Universal (public domain
 dedication, https://creativecommons.org/publicdomain/zero/1.0/). No credit is required; we give
 it anyway.
+
+`assets/models/crew/*.glb` are built by `tools/blender/crew3d/make_crew3d.py` on the mannequin body,
+skeleton and animation clips of the Universal Animation Library and Universal Animation Library 2 by
+Quaternius (https://quaternius.com), released under CC0 1.0 Universal (public domain dedication).
+No attribution is required; we credit Quaternius with thanks. Source files: `art/ref/anim/quaternius/`
+on branch `claude/assets-cc0`.
