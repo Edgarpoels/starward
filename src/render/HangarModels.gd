@@ -35,9 +35,13 @@ const ORANGE := Color(0.95, 0.5, 0.15)
 const TAN := Color(0.62, 0.58, 0.48)
 const VIOLET := Color(0.72, 0.5, 1.0)
 const FED_BLUE := Color(0.16, 0.36, 0.78)
+const TYRE := Color(0.17, 0.17, 0.18)
 
 static var _mats := {}
 static var plating := 0.13     # plate texture repeats per metre for new materials (0 = plain)
+## Which painted plate set new materials use: "scout", "lander", "skiff", "grille" (Gemini
+## textures in assets/tex) or "" for the plain procedural plates.
+static var skin := "scout"
 
 ## the class fitted in each module group
 static func classes(modules: Array, table: Dictionary) -> Dictionary:
@@ -66,7 +70,7 @@ var _group := ""         # the group the next mesh belongs to
 # --- small helpers -------------------------------------------------------------
 
 static func mat(col: Color, metal: float = 0.25, rough: float = 0.6, glow: float = 0.0) -> StandardMaterial3D:
-	var k := "%s|%.2f|%.2f|%.2f|%.2f" % [col.to_html(), metal, rough, glow, plating]
+	var k := "%s|%.2f|%.2f|%.2f|%.2f|%s" % [col.to_html(), metal, rough, glow, plating, skin]
 	if not _mats.has(k):
 		var m := StandardMaterial3D.new()
 		m.albedo_color = col
@@ -89,17 +93,48 @@ static var _panel_tex: Array = []
 
 ## Plate seams, rivets and a little wear, laid on by triplanar mapping so the primitive
 ## parts and the hull need no UVs. scale = texture repeats per metre (4 plates per repeat).
-static func panelled(m: StandardMaterial3D, scale: float) -> void:
-	if _panel_tex.is_empty():
-		_panel_tex = _make_panels()
-	m.albedo_texture = _panel_tex[0]
+static func panelled(m: StandardMaterial3D, scale: float, kind: String = "-") -> void:
+	var t: Array = plates(skin if kind == "-" else kind)
+	m.albedo_texture = t[0]
 	m.normal_enabled = true
-	m.normal_texture = _panel_tex[1]
+	m.normal_texture = t[1]
 	m.normal_scale = 0.8
 	m.uv1_triplanar = true
 	m.uv1_triplanar_sharpness = 4.0
 	m.uv1_scale = Vector3.ONE * scale
 	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+
+static var _sets := {}
+
+## [albedo, normal] for a plate set; falls back to the procedural plates if the files are missing.
+static func plates(kind: String) -> Array:
+	if _panel_tex.is_empty():
+		_panel_tex = _make_panels()
+	if kind == "":
+		return _panel_tex
+	if not _sets.has(kind):
+		var a := "res://assets/tex/%s_albedo.jpg" % kind
+		var n := "res://assets/tex/%s_normal.png" % kind
+		_sets[kind] = [load(a), load(n)] if ResourceLoader.exists(a) and ResourceLoader.exists(n) else _panel_tex
+	return _sets[kind]
+
+## A material wrapped in one of the colour textures (tyre tread, hazard stripes), triplanar.
+static func textured(file: String, scale: float, normal: String = "", rough: float = 0.8) -> StandardMaterial3D:
+	var k := "tex|%s|%.3f" % [file, scale]
+	if not _mats.has(k):
+		var m := StandardMaterial3D.new()
+		m.albedo_texture = load("res://assets/tex/%s" % file)
+		if normal != "":
+			m.normal_enabled = true
+			m.normal_texture = load("res://assets/tex/%s" % normal)
+		m.roughness = rough
+		m.metallic = 0.1
+		m.uv1_triplanar = true
+		m.uv1_triplanar_sharpness = 4.0
+		m.uv1_scale = Vector3.ONE * scale
+		m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+		_mats[k] = m
+	return _mats[k]
 
 static func _make_panels() -> Array:
 	const N := 256
@@ -385,12 +420,10 @@ func _hrod(p: Node3D, a: Vector3, b: Vector3, r: float, r_end: float = -1.0) -> 
 ## all wearing the painted top-down art; rim windows glow blue astern and warm forward.
 func _hull(ship: Node3D) -> void:
 	_group = ""
-	if _panel_tex.is_empty():
-		_panel_tex = _make_panels()
 	_hull_mat = ShaderMaterial.new()
 	_hull_mat.shader = preload("res://src/render/hull_project.gdshader")
 	_hull_mat.set_shader_parameter("top_tex", load(TOP_ART))
-	_hull_mat.set_shader_parameter("panel_tex", _panel_tex[0])
+	_hull_mat.set_shader_parameter("panel_tex", plates(skin)[0])
 	_hull_mat.set_shader_parameter("rect", Vector4(HULL_C.x + ART_C.y * S, HULL_C.z - ART_C.x * S, 1544.0 * S, 1774.0 * S))
 	# the underside wears the lander poster's bottom view (crop 940 x 720 px, landing engine at 371, 336;
 	# 330 px to the rim), turned so the nose is up and mirrored to keep the cockpit pod to port
@@ -516,12 +549,10 @@ const VG_RED := Color(0.55, 0.2, 0.17)
 
 func _vanguard(ship: Node3D) -> void:
 	_group = ""
-	if _panel_tex.is_empty():
-		_panel_tex = _make_panels()
 	_hull_mat = ShaderMaterial.new()
 	_hull_mat.shader = preload("res://src/render/hull_project.gdshader")
 	_hull_mat.set_shader_parameter("top_tex", load(VG_ART))
-	_hull_mat.set_shader_parameter("panel_tex", _panel_tex[0])
+	_hull_mat.set_shader_parameter("panel_tex", plates(skin)[0])
 	_hull_mat.set_shader_parameter("side_col", Vector3(0.52, 0.4, 0.3))
 	_hull_mat.set_shader_parameter("rect", Vector4(HULL_C.x + (964.0 - 430.0) * VG_S, HULL_C.z - 265.0 * VG_S, 532.0 * VG_S, 965.0 * VG_S))
 	var c := HULL_C
@@ -819,13 +850,18 @@ func rbox(p: Node3D, at: Vector3, size: Vector3, col: Color, glow: float = 0.0) 
 
 ## a wheel: a cylinder whose axis runs sideways (along rover y)
 func rwheel(p: Node3D, at: Vector3, r: float, w: float, col: Color) -> MeshInstance3D:
-	return cyl(p, rv(at), r, r, w, col, Vector3(PI * 0.5, 0, 0), 0.0, 20)
+	var mi := cyl(p, rv(at), r, r, w, col, Vector3(PI * 0.5, 0, 0), 0.0, 20)
+	if col == TYRE:
+		mi.material_override = textured("tyre_albedo.jpg", 1.6, "tyre_normal.png", 0.9)
+	return mi
 
 ## Builds the TV with these modules into `root`, standing on the floor. Returns the holder.
 func build_rover(root: Node3D, modules: Array, table: Dictionary) -> Node3D:
 	parts.clear()
 	var keep := plating
+	var keep_skin := skin
 	plating = 0.5             # a small machine: small plates
+	skin = "lander"           # the olive bolted armour of the surface vehicles
 	var c: Dictionary = classes(modules, table)
 	var weapons := []
 	for id in modules:
@@ -846,7 +882,8 @@ func build_rover(root: Node3D, modules: Array, table: Dictionary) -> Node3D:
 	var xs := [1.15, 0.0, -1.15]
 	if wh >= 3:
 		for side in [-1.0, 1.0]:
-			rbox(holder, Vector3(0, 1.1 * side, 0.45), Vector3(3.3, 0.46, 0.9), Color(0.17, 0.17, 0.18))
+			var track := rbox(holder, Vector3(0, 1.1 * side, 0.45), Vector3(3.3, 0.46, 0.9), TYRE)
+			track.material_override = textured("tyre_albedo.jpg", 1.6, "tyre_normal.png", 0.9)
 			for k in 6:
 				rbox(holder, Vector3(-1.4 + k * 0.56, 1.1 * side, 0.92), Vector3(0.14, 0.48, 0.06), Color(0.34, 0.34, 0.35))
 			for x in xs:
@@ -855,7 +892,7 @@ func build_rover(root: Node3D, modules: Array, table: Dictionary) -> Node3D:
 		for x in xs:
 			for side in [-1.0, 1.0]:
 				var ww := 0.36 + 0.08 * (wh - 1)
-				rwheel(holder, Vector3(x, 1.1 * side, wr), wr, ww, Color(0.17, 0.17, 0.18))
+				rwheel(holder, Vector3(x, 1.1 * side, wr), wr, ww, TYRE)
 				rwheel(holder, Vector3(x, 1.1 * side + 0.02 * side, wr), wr * 0.55, ww + 0.02, Color(0.6, 0.6, 0.62) if wh == 1 else GOLD)
 				if wh == 2:       # deeper tread: lugs round the tyre
 					for k in 8:
@@ -946,6 +983,7 @@ func build_rover(root: Node3D, modules: Array, table: Dictionary) -> Node3D:
 		plume.rotation = Vector3.ZERO
 	_group = ""
 	plating = keep
+	skin = keep_skin
 	return holder
 
 func _rover_weapon(p: Node3D, at: Vector3, w: String) -> void:
