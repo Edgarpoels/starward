@@ -195,7 +195,11 @@ func _ready() -> void:
 		tv = _dry_spot(find_pos + Vector2(10, 10))
 		cam = rp
 		overview_t = 0.0
-		_msg("Back out of the ruins. The TV waits at the entrance.")
+		var got := String(GameState.ctx.get("ruin_artefact", ""))
+		var art := ""
+		if got != "":
+			art = ", artefact recovered: %s" % String(SurfaceLife.artefact_info(got).get("name", got))
+		_msg("Back out of the ruins: %d%% explored%s. The TV waits at the entrance." % [int(round(float(GameState.ctx.get("ruin_explored", 0.0)) * 100.0)), art])
 	else:
 		_msg("Landed on %s. %s" % [String(info["name"]).to_lower(), info["text"]])
 	hud = UI.label("", UI.CREAM, 8)
@@ -1120,7 +1124,7 @@ func _process(delta: float) -> void:
 			_launch()
 			return
 	elif "--enterruins" in OS.get_cmdline_user_args():   # demo: survey the ruin and go in
-		if t > 1.5 and find_kind == "ruin" and not said.has("ruin_in"):
+		if t > 1.5 and find_kind == "ruin" and not said.has("ruin_in") and not GameState.ctx.get("from_ruin", false):
 			said["ruin_in"] = true
 			tv = find_pos + Vector2(6, 6)
 			_find()
