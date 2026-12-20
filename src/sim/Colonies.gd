@@ -19,7 +19,7 @@ const FUEL_PER_PERSON := 0.002          # t of propellant a day per person when 
 const FUEL_USE_PER_PERSON := 0.0005     # t a day the colony burns itself (demand)
 const ORE_PER_PERSON := 0.001           # t of ore a day per person on a dry world
 const STORE_DAYS := 30.0                # the colony's tanks hold 30 days of surplus
-const SOL_INFLUENCE_LY := 6.0           # Sol's own sphere before any colonies
+const SOL_INFLUENCE_LY := 4.0           # Sol's own sphere before any colonies
 
 ## can a colony be founded on this world? {"ok", "kind", "why": [lines], "water": bool}
 static func suitability(b: Dictionary, surveyed_land: bool) -> Dictionary:
@@ -105,9 +105,10 @@ static func daily(c: Dictionary, day: float) -> Dictionary:
 ## what is waiting to be collected: the net supply since the last visit (Σ over the days), up to the store
 static func stock(c: Dictionary, day: float) -> float:
 	var d0 := float(c.get("last", c["day0"]))
+	var carry := float(c.get("carry", 0.0))
 	var days := maxf(0.0, day - d0)
 	if days <= 0.0:
-		return 0.0
+		return carry
 	# add up day by day (growth changes the rate), at most STORE_DAYS of the current rate
 	var total := 0.0
 	var step := maxf(1.0, days / 60.0)
@@ -117,7 +118,15 @@ static func stock(c: Dictionary, day: float) -> float:
 		total += float(daily(c, x + dt * 0.5)["net"]) * dt
 		x += dt
 	var cap := float(daily(c, day)["net"]) * STORE_DAYS
-	return maxf(0.0, minf(total, cap))
+	return maxf(0.0, minf(total + carry, cap))
+
+## take up to `room` tonnes; what is left stays in the colony's store
+static func collect(c: Dictionary, day: float, room: float) -> float:
+	var have := stock(c, day)
+	var got := clampf(room, 0.0, have)
+	c["last"] = day
+	c["carry"] = have - got
+	return got
 
 ## how far a colony's influence reaches: 2 ly plus 1.5 ly for every ×10 people
 static func influence_ly(c: Dictionary, day: float) -> float:
@@ -133,3 +142,11 @@ static func influence_value(colonies: Array, day: float) -> float:
 ## travel time for a freighter: t = d ÷ v (v in light years a day)
 static func freighter_days(dist_ly: float, ly_per_day: float = 2.0) -> float:
 	return dist_ly / ly_per_day
+
+## Sol's own sphere on the star map: the base plus a quarter of what its home-system colonies add
+static func sol_radius_ly(colonies: Array, day: float) -> float:
+	var r := SOL_INFLUENCE_LY
+	for c in colonies:
+		if String(c.get("star", "sol")) == "sol":
+			r += 0.25 * influence_ly(c, day)
+	return r

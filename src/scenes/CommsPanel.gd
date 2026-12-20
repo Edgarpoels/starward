@@ -8,6 +8,7 @@ extends PanelContainer
 const UI = preload("res://src/scenes/ui_kit.gd")
 const PlanetArt = preload("res://src/render/PlanetArt.gd")
 const Data = preload("res://src/sim/Data.gd")
+const Col = preload("res://src/sim/Colonies.gd")
 
 const EVENT_NAMES := {
 	"quake": "quakes recorded", "quake5": "quakes of magnitude 5+", "storm_drive": "storms driven through",
@@ -95,12 +96,12 @@ func _build() -> void:
 		c.queue_free()
 	_animated.clear()
 	var st = GameState.story
-	var x := 236.0
-	for tb in [["INBOX (%d new)" % st.unread(), "inbox"], ["QUESTS", "quests"], ["ARCHIVE", "archive"]]:
-		var b := _tab(tb[0], tb[1])
+	var x := 230.0
+	for tb in [["INBOX (%d new)" % st.unread(), "inbox", 84], ["QUESTS", "quests", 62], ["ARCHIVE", "archive", 64], ["COLONIES", "colonies", 72]]:
+		var b := _tab(tb[0], tb[1], tb[2])
 		b.position = Vector2(x, 12)
 		body.add_child(b)
-		x += 96.0
+		x += float(tb[2]) + 3.0
 	var cb := UI.button("Close", func(): visible = false, 48)
 	cb.add_theme_font_size_override("font_size", 8)
 	cb.position = Vector2(526, 12)
@@ -109,11 +110,13 @@ func _build() -> void:
 		_inbox()
 	elif page == "quests":
 		_quests()
+	elif page == "colonies":
+		_colonies()
 	else:
 		_archive()
 
-func _tab(text: String, id: String) -> Button:
-	var b := UI.button(text, func(): page = id; sel = 0; _build(), 92)
+func _tab(text: String, id: String, w := 92) -> Button:
+	var b := UI.button(text, func(): page = id; sel = 0; _build(), w)
 	b.add_theme_font_size_override("font_size", 8)
 	if page == id:
 		b.add_theme_stylebox_override("normal", UI.key(true))
@@ -149,7 +152,7 @@ func _draw_console() -> void:
 		ci.draw_arc(ANT, 3.0 + ph * 9.0, -PI * 0.8, -PI * 0.2, 8, Color(OK, 0.8 * (1.0 - ph)), 1.0)
 	# the inbox tab glows while there is unread mail
 	if GameState.story.unread() > 0:
-		ci.draw_rect(Rect2(234, 10, 96, 23), Color(UI.GOLD, 0.15 + 0.25 * a), false, 2.0)
+		ci.draw_rect(Rect2(228, 10, 88, 23), Color(UI.GOLD, 0.15 + 0.25 * a), false, 2.0)
 
 static func screen(ci: CanvasItem, r: Rect2, t := 0.0) -> void:
 	ci.draw_rect(r.grow(1.5), Color(0, 0, 0, 0.45))
@@ -569,7 +572,31 @@ func _seed_demo() -> void:
 	st.note("scan_ice_shell", 1.0)
 	st.send_mail("clue_flare_curves", "Earth Science Council", "Clue: the flares repeat", String(st.qdata.get("clue_mail", {}).get("flare_curves", "")))
 
+func _seed_colonies() -> void:
+	# --colonydemo: two colonies already growing, a kit aboard, and the ship in orbit of surveyed Mars
+	var s = GameState.ship
+	var st = GameState.story
+	st.day = 120.0
+	for d in [["moon", 10.0], ["europa", 60.0]]:
+		var b: Dictionary = GameState.galaxy.body(d[0])
+		st.colonies.append(Col.found(b, String(Col.suitability(b, true)["kind"]), d[1], "sol"))
+	s.colony_kits = 1
+	s.survey["mars"] = {"scan": true, "land": true}
+	s.location = "mars"
+	page = "colonies"
+
 func _demo() -> void:
+	if "--colonydemo" in OS.get_cmdline_user_args():
+		if _demo_step < 0:
+			_demo_step = 0
+			_seed_colonies()
+			_build()
+		elif _demo_step == 0 and t > 4.0:
+			_demo_step = 1
+			for c in body.get_children():
+				if c is Button and String(c.text).begins_with("Found a colony"):
+					c.pressed.emit()
+		return
 	var steps := [0.3, 2.8, 5.3, 8.0, 11.5, 14.0]
 	var n := 0
 	for s in steps:
@@ -585,3 +612,193 @@ func _demo() -> void:
 		3: page = "quests"; _build()
 		4: page = "archive"; _build()
 		5: page = "inbox"; sel = 2; _build()
+
+# --- COLONIES (plan §6): found one where you are, watch them grow, collect what they make --------------
+
+func _here_body() -> Dictionary:
+	var s = GameState.ship
+	if String(s.location) == "" or GameState.galaxy == null:
+		return {}
+	return GameState.galaxy.body(String(s.location))
+
+func _colony_of(id: String) -> Dictionary:
+	for c in GameState.story.colonies:
+		if String(c["id"]) == id:
+			return c
+	return {}
+
+func _star_of(b: Dictionary) -> String:
+	return String(b.get("star", "sol"))
+
+func _colonies() -> void:
+	var s = GameState.ship
+	var st = GameState.story
+	# the founding panel: this world, can a colony go here?
+	var top := Control.new()
+	top.position = SCR.position + Vector2(4, 4)
+	top.size = Vector2(SCR.size.x - 8, 62)
+	top.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var b := _here_body()
+	var su: Dictionary = Col.suitability(b, bool(s.survey.get(String(b.get("id", "")), {}).get("land", false))) if not b.is_empty() else {}
+	top.draw.connect(_draw_found.bind(top, b, su))
+	body.add_child(top)
+	_animated.append(top)
+	if not b.is_empty() and String(b.get("id", "")) != "earth":
+		_globe(top, b, Rect2(8, 8, 46, 46))
+	var already := not _colony_of(String(b.get("id", ""))).is_empty()
+	var fb := UI.button("Found a colony here (1 kit)", func():
+		var kind: String = su["kind"]
+		st.colonies.append(Col.found(b, kind, st.day, _star_of(b)))
+		s.colony_kits -= 1
+		st.note("colony")
+		st.send_mail("colony_" + String(b["id"]), "Colony Office", "Colony founded: " + String(b["name"]),
+			"%d settlers have landed on %s. Their %s will grow each day; come back to collect what it makes. Every colony widens Sol's sphere of influence." % [int(Col.SETTLERS), b["name"], String(Col.KIND[kind]["name"]).to_lower()])
+		GameState.say("Colony founded on %s." % b["name"])
+		GameState.notify()
+		_build(), 150)
+	fb.add_theme_font_size_override("font_size", 8)
+	fb.position = top.position + Vector2(top.size.x - 156, 40)
+	fb.disabled = su.is_empty() or not bool(su.get("ok", false)) or s.colony_kits <= 0 or already
+	if already:
+		fb.text = "A colony is already here"
+	body.add_child(fb)
+	# one card per colony
+	var sc := ScrollContainer.new()
+	sc.position = SCR.position + Vector2(4, 70)
+	sc.size = Vector2(SCR.size.x - 8, SCR.size.y - 74)
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	var list := VBoxContainer.new()
+	list.add_theme_constant_override("separation", 4)
+	sc.add_child(list)
+	body.add_child(sc)
+	if st.colonies.is_empty():
+		var l := UI.label("No colonies yet. Build a colony kit at the Spaceport workshop, land on a world and survey it, then found one here.", UI.PALE, 8)
+		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		l.custom_minimum_size = Vector2(500, 0)
+		list.add_child(l)
+	for i in range(st.colonies.size() - 1, -1, -1):     # newest first
+		list.add_child(_colony_card(st.colonies[i]))
+
+func _draw_found(c: Control, b: Dictionary, su: Dictionary) -> void:
+	var font := _font()
+	var s = GameState.ship
+	var st = GameState.story
+	c.draw_rect(Rect2(Vector2.ZERO, c.size), Color(GLOW, 0.05))
+	c.draw_rect(Rect2(Vector2.ZERO, c.size), Color(GLOW, 0.25), false, 1.0)
+	var x := 62.0
+	c.draw_string(font, Vector2(0, 12), "Colony kits: %d  ·  Sol's influence: %s" % [s.colony_kits, str(Col.influence_value(st.colonies, st.day))], HORIZONTAL_ALIGNMENT_RIGHT, c.size.x - 8, 7, UI.GOLD)
+	if b.is_empty() or String(b.get("id", "")) == "earth":
+		c.draw_string(font, Vector2(10, 16), "FOUND A COLONY", HORIZONTAL_ALIGNMENT_LEFT, -1, 8, GLOW)
+		c.draw_multiline_string(font, Vector2(10, 30), "Fly to a world, land and survey it, then open this tab in orbit. Open-air colonies need air, warmth and gravity that suit people; anywhere else with solid ground and a bearable temperature can take a domed colony.", HORIZONTAL_ALIGNMENT_LEFT, c.size.x - 170, 7, 3, UI.CREAM)
+		return
+	c.draw_string(font, Vector2(x, 16), "HERE: %s" % String(b.get("name", "")).to_upper(), HORIZONTAL_ALIGNMENT_LEFT, -1, 8, GLOW)
+	var y := 28.0
+	for line in su.get("why", []):
+		c.draw_string(font, Vector2(x, y), String(line), HORIZONTAL_ALIGNMENT_LEFT, c.size.x - x - 162, 6, UI.CREAM if su.get("ok", false) else UI.PALE)
+		y += 9.0
+
+func _colony_card(c: Dictionary) -> Control:
+	var card := Control.new()
+	card.custom_minimum_size = Vector2(SCR.size.x - 22, 84)
+	card.mouse_filter = Control.MOUSE_FILTER_PASS
+	card.draw.connect(_draw_colony.bind(card, c))
+	_animated.append(card)
+	var b: Dictionary = GameState.galaxy.body(String(c["id"])) if GameState.galaxy != null else {}
+	_globe(card, b, Rect2(8, 10, 44, 44))
+	var s = GameState.ship
+	var here := String(s.location) == String(c["id"]) or (String(c["star"]) != "sol" and String(s.star) == String(c["star"]))
+	var cb := UI.button("Collect", func():
+		var st = GameState.story
+		var got := 0.0
+		var what: String = Col.daily(c, st.day)["what"]
+		var room: float = (s.fuel_cap_t() - s.fuel_t) if what == "FUEL" else (s.cargo_cap_t() - s.cargo_mass_t())
+		got = Col.collect(c, st.day, room)
+		if what == "FUEL":
+			s.fuel_t += got
+		elif got > 0.0:
+			s.add_cargo(what, got, 0.8)
+		GameState.say("Collected %.1f t of %s from %s." % [got, "fuel" if what == "FUEL" else String(s.mineral_table.get(what, {}).get("name", what)).to_lower(), c["name"]] if got > 0.0 else "Nothing to collect yet, or no room aboard.")
+		GameState.notify()
+		_build(), 58)
+	cb.add_theme_font_size_override("font_size", 8)
+	cb.position = Vector2(card.custom_minimum_size.x - 64, 58)
+	cb.disabled = not here
+	cb.tooltip_text = "" if here else "Fly to %s to collect." % c["name"]
+	card.add_child(cb)
+	return card
+
+func _draw_colony(card: Control, c: Dictionary) -> void:
+	var font := _font()
+	var st = GameState.story
+	var day: float = st.day
+	var r := Rect2(Vector2.ZERO, card.size)
+	card.draw_rect(r, Color("#0e2028"))
+	card.draw_rect(r, BRASS, false, 1.0)
+	card.draw_circle(Vector2(30, 32), 25.0, Color(OK, 0.08 + 0.04 * sin(t * 2.0)))
+	var p: float = Col.population(c, day)
+	var k := float(c["k"])
+	var rate := float(c["r"])
+	card.draw_string(font, Vector2(0, 66), String(Col.KIND[String(c["kind"])]["name"]).replace(" colony", ""), HORIZONTAL_ALIGNMENT_CENTER, 60, 6, GLOW)
+	card.draw_string(font, Vector2(0, 76), "day %d" % int(float(c["day0"])), HORIZONTAL_ALIGNMENT_CENTER, 60, 6, UI.PALE)
+	# name, people, and a bar to the limit K
+	var x := 62.0
+	card.draw_string(font, Vector2(x, 13), String(c["name"]).to_upper(), HORIZONTAL_ALIGNMENT_LEFT, -1, 9, UI.GOLD)
+	card.draw_string(font, Vector2(x, 26), "%s people" % _thousands(p), HORIZONTAL_ALIGNMENT_LEFT, -1, 9, UI.CREAM)
+	var bar := Rect2(x + 90, 19, 120, 6)
+	card.draw_rect(bar, Color("#061016"))
+	card.draw_rect(Rect2(bar.position, Vector2(bar.size.x * p / k, bar.size.y)), OK)
+	card.draw_string(font, Vector2(bar.end.x + 4, 26), "of K = %s" % _thousands(k), HORIZONTAL_ALIGNMENT_LEFT, -1, 6, UI.PALE)
+	# the growth sum, by tier
+	var diff := String(st.difficulty)
+	var g: float = Col.growth_per_day(c, day)
+	var line := ""
+	if diff == "support":
+		line = "Grows %d%% a day while small: doubles about every %d days (70 ÷ %d)." % [int(rate * 100.0), int(Col.doubling_days(c)), int(rate * 100.0)]
+	elif diff == "stretch":
+		line = "P(t) = K ÷ (1 + (K − P₀)/P₀ · e^(−rt)) = %s ÷ (1 + %s · e^(−%s × %d)) = %s" % [_thousands(k), _thousands((k - Col.SETTLERS) / Col.SETTLERS), str(rate), int(day - float(c["day0"])), _thousands(p)]
+	else:
+		line = "Growth ΔP = r·P·(1 − P/K) = %s × %s × (1 − %s/%s) = +%.1f people a day" % [str(rate), _thousands(p), _thousands(p), _thousands(k), g]
+	card.draw_string(font, Vector2(x, 38), line, HORIZONTAL_ALIGNMENT_LEFT, card.size.x - x - 100, 6, UI.CREAM)
+	# supply and demand
+	var d: Dictionary = Col.daily(c, day)
+	var stock: float = Col.stock(c, day)
+	var sup := ""
+	if String(d["what"]) == "FUEL":
+		sup = "Fuel: makes %.2f t a day − uses %.2f t = %.2f t spare a day  ·  waiting: %.1f t (stores hold 30 days)" % [d["made"], d["used"], d["net"], stock]
+	else:
+		var nm := String(GameState.ship.mineral_table.get(String(d["what"]), {}).get("name", d["what"])).to_lower()
+		sup = "Dry world: digs %.2f t of %s a day  ·  waiting: %.1f t" % [d["net"], nm, stock]
+	card.draw_string(font, Vector2(x, 50), sup, HORIZONTAL_ALIGNMENT_LEFT, card.size.x - x - 100, 6, OK)
+	# distance and influence
+	var far := ""
+	if String(c["star"]) == "sol":
+		far = "In the Sol system: shuttles reach it in days. Influence reaches %.1f ly." % Col.influence_ly(c, day)
+	else:
+		var dist: float = GameState.galaxy.chart.dist_ly("sol", String(c["star"])) if GameState.galaxy != null else 0.0
+		far = "%.1f ly from Sol: a freighter at 2 ly a day takes %.1f days (t = d ÷ v). Influence reaches %.1f ly." % [dist, Col.freighter_days(dist), Col.influence_ly(c, day)]
+	card.draw_string(font, Vector2(x, 62), far, HORIZONTAL_ALIGNMENT_LEFT, card.size.x - x - 100, 6, UI.PALE)
+	# a small growth curve: the S shape of logistic growth, with today marked
+	var gr := Rect2(card.size.x - 96, 6, 88, 46)
+	card.draw_rect(gr, Color("#04080c"))
+	card.draw_rect(gr, Color(GLOW, 0.3), false, 1.0)
+	var span := maxf(200.0, (day - float(c["day0"])) * 1.4)
+	var pts := PackedVector2Array()
+	for i in 41:
+		var tt := float(c["day0"]) + span * i / 40.0
+		pts.append(Vector2(gr.position.x + 3 + (gr.size.x - 6) * i / 40.0, gr.end.y - 3 - (gr.size.y - 10) * Col.population(c, tt) / k))
+	card.draw_polyline(pts, Color(OK, 0.8), 1.0, true)
+	card.draw_line(Vector2(gr.position.x + 3, gr.position.y + 7), Vector2(gr.end.x - 3, gr.position.y + 7), Color(UI.GOLD, 0.35), 1.0)
+	card.draw_string(font, gr.position + Vector2(3, 6), "K", HORIZONTAL_ALIGNMENT_LEFT, -1, 5, UI.GOLD)
+	var nx := gr.position.x + 3 + (gr.size.x - 6) * (day - float(c["day0"])) / span
+	var ny := gr.end.y - 3 - (gr.size.y - 10) * p / k
+	card.draw_circle(Vector2(nx, ny), 2.0 + 0.8 * sin(t * 4.0), UI.DANGER)
+	card.draw_string(font, Vector2(gr.position.x, gr.end.y + 8), "people over time", HORIZONTAL_ALIGNMENT_CENTER, gr.size.x, 5, UI.PALE)
+
+func _thousands(x: float) -> String:
+	var n := int(round(x))
+	var s := str(absi(n))
+	var out := ""
+	while s.length() > 3:
+		out = "," + s.substr(s.length() - 3) + out
+		s = s.substr(0, s.length() - 3)
+	return ("-" if n < 0 else "") + s + out
