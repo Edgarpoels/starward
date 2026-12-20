@@ -13,6 +13,7 @@ const RoomProps = preload("res://src/render/RoomProps.gd")
 const Downed = preload("res://src/sim/Downed.gd")
 const Locomotion = preload("res://src/sim/Locomotion.gd")
 const Strikes = preload("res://src/sim/Strikes.gd")
+const StrikeClock = preload("res://src/sim/StrikeClock.gd")
 const CombatView3D = preload("res://src/render/CombatView3D.gd")
 const Gear = preload("res://src/sim/Gear.gd")
 const Tactics = preload("res://src/sim/Tactics.gd")
@@ -209,6 +210,7 @@ func _ready() -> void:
 			"human" if race in ["sol", "terran"] else race)
 		_set_gear(crew[crew.size() - 1], Gear.foe_gear(race, int(GameState.story.d("foe_gear")) > 0, Gear.era_tiers(String(c.get("id", "")))))
 		_tint(crew[crew.size() - 1], 0, CK.SEXES[i % 3])
+	_make_captain()
 	foe_charges = int(Gear.foe_extra(race, "charges"))
 	_ai_power()
 	sides[1]["target"] = "WEAPONS"
@@ -2034,6 +2036,7 @@ func _process(delta: float) -> void:
 		_side_step(side, delta)
 	_crew_step(delta)
 	_casualties(delta)
+	_captain_step()
 	_damage_pops(delta)
 	_reactor_restart(delta)
 	ai_t -= delta
@@ -2776,7 +2779,106 @@ func result_for(how: String) -> Dictionary:
 	for m in crew:
 		if int(m["team"]) == 0 and float(m["hp"]) < 50.0:
 			hurt += 1
-	return {"outcome": outcome, "how": how, "prize": outcome == "captured", "crew_hurt": hurt, "salvage_t": float(get_meta("salvage_t", 0.0)), "time_s": t}
+	# their captain: caught = a ransom or intel (more), got away in the pod = less
+	var reward_k := 1.0
+	if captain_state == "caught":
+		reward_k = 1.3
+	elif captain_state == "fled":
+		reward_k = 0.6
+	return {"outcome": outcome, "how": how, "prize": outcome == "captured", "crew_hurt": hurt, "salvage_t": float(get_meta("salvage_t", 0.0)), "time_s": t,
+		"captain": captain_state, "reward_k": reward_k}
+
+# --- their captain (owner: no bosses, just the captain, who can choose to flee) ------------------------
+var captain_i := -1
+var captain_state := ""          # "", "fleeing", "caught", "fled"
+var pod_tile := Vector2i(-1, -1)
+
+## the one on their bridge is the captain: tougher, steadier, better armed, with a signature move
+## (a chain hook: long, narrow, with a clear tell, so it can be sidestepped)
+func _make_captain() -> void:
+	for i in crew.size():
+		var m: Dictionary = crew[i]
+		if int(m["team"]) == 1 and String(m["room"]) == "BRIDGE":
+			captain_i = i
+			m["captain"] = true
+			m["name"] = "Captain " + String(m["name"]).split(" ")[0]
+			m["hp"] = 160.0
+			m["hp_max"] = 160.0
+			m["poise"] = 200.0
+			_set_gear(m, Gear.foe_gear(String(c["race"]), true, Gear.era_tiers(String(c.get("id", "")))))
+			break
+
+## the escape pod: the tile of their ship farthest from the boarding airlock (the stern)
+func _pod() -> Vector2i:
+	if pod_tile.x < 0:
+		var al := _airlock(1)
+		var best: Vector2i = lay[1]["walk"].keys()[0]
+		for tl in lay[1]["walk"]:
+			if Vector2(tl).distance_to(Vector2(al)) > Vector2(best).distance_to(Vector2(al)):
+				best = tl
+		pod_tile = best
+	return pod_tile
+
+## each frame: he runs when it goes badly (StrikeClock.captain_flees); ours next to him cut him off;
+## if he reaches the pod he is gone, and his crew give up
+func _captain_step() -> void:
+	if captain_i < 0 or done != "":
+		return
+	var m: Dictionary = crew[captain_i]
+	if float(m["hp"]) <= 0.0 or int(m["ship"]) != 1 or captain_state in ["caught", "fled"]:
+		return
+	if captain_state == "":
+		if float(m.get("stun", 0.0)) > 0.0 or bool(m.get("yield", false)):
+			return                                      # dazed or given up: not running anywhere
+		var total := 0
+		var left := 0
+		for o in crew:
+			if int(o["team"]) == 1 and not o.get("captain", false):
+				total += 1
+				if float(o["hp"]) > 0.0:
+					left += 1
+		var falling: bool = objective == "capture" and obj_t > 5.0
+		if StrikeClock.captain_flees(float(m["hp"]) / float(m.get("hp_max", 160.0)), float(left) / maxf(1.0, float(total)), falling):
+			captain_state = "fleeing"
+			m["strike"] = null
+			m["path"] = _path(1, m["tile"], _pod())
+			m["dest"] = Vector2(_pod())
+			m["to_room"] = String(lay[1]["walk"].get(_pod(), m["room"]))
+			m["move"] = 1.0
+			m["run"] = true
+			m["hold"] = true
+			_say("Their captain runs for the escape pod!")
+		return
+	# fleeing: caught by anyone of ours beside him, gone if he reaches the pod
+	for o in crew:
+		if int(o["team"]) == 0 and float(o["hp"]) > 0.0 and int(o["ship"]) == 1 and Vector2(o["pos"]).distance_to(Vector2(m["pos"])) <= 1.1:
+			captain_state = "caught"
+			m["path"] = []
+			m["move"] = 0.0
+			m["yield"] = true
+			m["stun"] = 9999.0
+			_say("%s cuts him off: their captain is caught (a ransom, and what he knows)." % o["name"])
+			return
+	if Vector2(m["pos"]).distance_to(Vector2(_pod())) < 0.2 or ((m["path"] as Array).is_empty() and float(m["move"]) <= 0.0):
+		captain_state = "fled"
+		m["fled"] = true                                # in the pod and away (no longer drawn)
+		m["stun"] = 9999.0
+		_say("Their captain got away in the pod. His crew give up.")
+		_finish("surrendered")
+
+## the chase sum for the nearest of ours: his time to the pod against yours to cut him off
+func chase_text() -> String:
+	if captain_state != "fleeing":
+		return ""
+	var m: Dictionary = crew[captain_i]
+	var his_m := Locomotion.path_left_m(m["pos"], m["path"])
+	var best := INF
+	for o in crew:
+		if int(o["team"]) == 0 and float(o["hp"]) > 0.0 and int(o["ship"]) == 1:
+			best = minf(best, Vector2(o["pos"]).distance_to(Vector2(_pod())) * Locomotion.TILE_M)
+	if is_inf(best):
+		return ""
+	return String(StrikeClock.catch_check(his_m, Locomotion.RUN_MS, best, Locomotion.RUN_MS)["text"])
 
 # --- enemy brain -------------------------------------------------------------
 
@@ -3037,6 +3139,20 @@ func _draw_overlay3d(font: Font) -> void:
 		elif String(sf["state"]) == "recovery" and int(am["team"]) == 1:
 			var op: Vector2 = v3.world_to_screen(int(am["ship"]), v3.w3(int(am["ship"]), Vector2(am["pos"])) + Vector3(0, 2.7, 0))
 			cv.draw_string(font, op + Vector2(-10, 0), "OPEN", HORIZONTAL_ALIGNMENT_LEFT, -1, 7, UI.GOLD)
+	# their captain running for the pod: a marker on him, the pod, and the chase sum
+	if captain_state == "fleeing" and captain_i >= 0:
+		var cm: Dictionary = crew[captain_i]
+		var pod_s: Vector2 = v3.world_to_screen(1, v3.w3(1, Vector2(_pod())) + Vector3(0, 0.2, 0))
+		cv.draw_arc(pod_s, 7.0 + 2.0 * sin(t * 6.0), 0, TAU, 16, UI.GOLD, 1.5, true)
+		cv.draw_string(font, pod_s + Vector2(-8, 14), "POD", HORIZONTAL_ALIGNMENT_LEFT, -1, 6, UI.GOLD)
+		if shown(captain_i):
+			var ch: Vector2 = v3.world_to_screen(1, v3.w3(1, Vector2(cm["pos"])) + Vector3(0, 3.0, 0))
+			cv.draw_colored_polygon(PackedVector2Array([ch + Vector2(-5, -8), ch + Vector2(5, -8), ch]), UI.GOLD)
+			var ctx := chase_text()
+			if ctx != "":
+				var tw := font.get_string_size(ctx, HORIZONTAL_ALIGNMENT_LEFT, -1, 6).x
+				cv.draw_rect(Rect2(ch + Vector2(-tw * 0.5 - 3, -20), Vector2(tw + 6, 9)), Color(0.02, 0.03, 0.05, 0.85))
+				cv.draw_string(font, ch + Vector2(-tw * 0.5, -13), ctx, HORIZONTAL_ALIGNMENT_LEFT, -1, 6, UI.GOLD)
 	# the downed: bleed-out bar with the time left and the reach sum for the nearest squadmate
 	for i in crew.size():
 		var dm: Dictionary = crew[i]

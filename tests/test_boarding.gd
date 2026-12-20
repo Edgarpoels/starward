@@ -58,6 +58,7 @@ func _ready() -> void:
 	await _figures()
 	await _one_ship()
 	await _casualties()
+	await _captain()
 	print("RESULT passes=%d fails=%d" % [passes, fails])
 	get_tree().quit(1 if fails > 0 else 0)
 
@@ -510,3 +511,41 @@ func _casualties() -> void:
 	for m in s.crew:
 		(m as Dictionary)["state"] = "ok"
 	st.difficulty = tier0
+
+
+## their captain: tougher, flees for the pod when it goes badly, can be cut off
+func _captain() -> void:
+	await _new_boarding("capture")
+	check("their bridge has a captain", cc.captain_i >= 0 and bool(cc.crew[cc.captain_i].get("captain", false)) and float(cc.crew[cc.captain_i]["hp"]) > 100.0)
+	var ci: int = cc.captain_i
+	for i in _foes():
+		if i != ci:
+			cc.crew[i]["hp"] = 0.0
+	for i in cc._my_crew():
+		cc.crew[i]["stun"] = 999.0
+		_place(i, 1, cc._room_near(1, cc._airlock(1)))
+	cc.crew[ci]["stun"] = 0.0
+	await _until(func(): return cc.captain_state != "", 90)
+	check("with his crew down he runs for the escape pod", cc.captain_state == "fleeing" and not (cc.crew[ci]["path"] as Array).is_empty(), "%s, path %d" % [cc.captain_state, (cc.crew[ci]["path"] as Array).size()])
+	check("…and the chase sum shows his time and ours", cc.chase_text().begins_with("he: "))
+	# cut him off: one of ours steps beside him
+	var me: int = cc._my_crew()[0]
+	cc.crew[me]["pos"] = Vector2(cc.crew[ci]["pos"]) + Vector2(0.5, 0)
+	await _frames(2)
+	check("one of ours beside him catches him", cc.captain_state == "caught" and bool(cc.crew[ci]["yield"]))
+	check("a caught captain is worth more", float(cc.result_for("captured")["reward_k"]) > 1.0)
+	# let him go: he reaches the pod and his crew give up, for less
+	await _new_boarding("capture")
+	ci = cc.captain_i
+	for i in _foes():
+		if i != ci:
+			cc.crew[i]["hp"] = 0.0
+	for i in cc._my_crew():
+		cc.crew[i]["stun"] = 999.0
+		_place(i, 0, "MEDBAY", i)                  # nobody of ours anywhere near him
+	cc.crew[ci]["stun"] = 0.0
+	var res := {}
+	enc.set_meta("res", null)
+	await _until(func(): return not is_instance_valid(cc) or String(cc.done) != "", 30 * 60)
+	check("if he reaches the pod the fight ends: they give up", is_instance_valid(cc) == false or String(cc.done) == "surrendered",
+		"" if not is_instance_valid(cc) else "%s / %s at %s, pod %s, path %d, move %.1f, stun %.0f" % [cc.done, cc.captain_state, str(cc.crew[ci]["pos"]), str(cc._pod()), (cc.crew[ci]["path"] as Array).size(), float(cc.crew[ci]["move"]), float(cc.crew[ci]["stun"])])

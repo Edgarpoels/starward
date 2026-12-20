@@ -139,6 +139,7 @@ func _ready() -> void:
 	await _step12()
 	await _figures()
 	await _casualties()
+	await _leader()
 	print("RESULT passes=%d fails=%d" % [passes, fails])
 	get_tree().quit(1 if fails > 0 else 0)
 
@@ -605,3 +606,53 @@ func _heal_all() -> void:
 		(m as Dictionary)["recover_days"] = 0.0
 	if not s.cap.is_empty():
 		s.cap["state"] = "ok"
+
+
+## a scavenger band's leader runs when it goes badly, and can be cut off
+func _leader() -> void:
+	_heal_all()
+	var RG = load("res://src/sim/RuinGen.gd")
+	var RR = load("res://src/sim/RuinRules.gd")
+	var w := ""
+	for k in 200:
+		var Lw: Dictionary = RG.generate("lead%d" % k, 10, "federation")
+		Lw["dist_ly"] = 40.0
+		RR.dress(Lw)
+		for fd in Lw["foes"]:
+			if bool(fd["elite"]) and String(fd["kind"]) != "guardian":
+				w = "lead%d" % k
+		if w != "":
+			break
+	check("a ruin with a scavenger band and a leader exists", w != "")
+	if w == "":
+		return
+	rx.queue_free()
+	await _frames(2)
+	GameState.ctx = {"ruin": {"world": w, "kind": "federation", "rooms": 10, "dist_ly": 40.0}}
+	rx = load("res://src/scenes/RuinExplore.tscn").instantiate()
+	add_child(rx)
+	await _frames(3)
+	var lf: Dictionary = rx._leader()
+	check("the band's leader is their captain", not lf.is_empty())
+	if lf.is_empty():
+		return
+	for f in rx.foes:
+		if not is_same(f, lf):
+			(f["m"] as Dictionary)["hp"] = 0.0
+	lf["aggro"] = true
+	for p in rx.party:
+		(p["m"] as Dictionary)["stun"] = 999.0
+	await _until(func(): return rx.leader_state != "", 60)
+	check("with his band down he runs for it", rx.leader_state == "fleeing" and not (lf["path"] as Array).is_empty(), rx.leader_state)
+	check("…and the chase sum shows his time and ours", rx.chase_text().begins_with("he: "))
+	var mu0: float = GameState.ship.credits
+	var p0: Dictionary = rx.party[0]
+	p0["pos"] = Vector2(lf["pos"]) + Vector2(0.5, 0)
+	await _frames(2)
+	check("one of ours beside him catches him, for a ransom", rx.leader_state == "caught" and GameState.ship.credits > mu0)
+
+func _until(cond: Callable, max_n: int) -> void:
+	for k in max_n:
+		if cond.call():
+			return
+		await _step()

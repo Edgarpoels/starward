@@ -874,7 +874,8 @@ func _update_crew(delta: float) -> void:
 	var ys := clampf(cos(deg_to_rad(28.0)) / cos(deg_to_rad(90.0 + PITCH)), 1.0, 1.45)
 	for i in cc.crew.size():
 		var m: Dictionary = cc.crew[i]
-		m["yield"] = gave_up and int(m["team"]) == 1
+		if not bool(m.get("captain", false)):
+			m["yield"] = gave_up and int(m["team"]) == 1      # their captain decides for himself: flee, or give up when caught
 		var ps = crew_spr[i]
 		var ring: MeshInstance3D = crew_ring[i]
 		if ps.get_parent() != vp:
@@ -926,7 +927,7 @@ func _update_crew(delta: float) -> void:
 		ps.tint = _room_tint(side, String(m.get("to_room", "")) if arriving else String(m.get("room", "")))
 		ps.selected = cc.is_selected(i)
 		ps.step(m, delta, p, cam)
-		ps.visible = crew_shown(i)
+		ps.visible = crew_shown(i) and not bool(m.get("fled", false))
 		ring.position = p + Vector3(0, 0.05, 0)
 		ring.visible = ps.visible and fly <= 0.0 and float(m["hp"]) > 0.0 and (ps.selected or (int(m["team"]) == 1 and cc.is_target(i)))
 		if ring.visible:

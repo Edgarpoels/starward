@@ -20,6 +20,7 @@ const Downed = preload("res://src/sim/Downed.gd")
 const Locomotion = preload("res://src/sim/Locomotion.gd")
 const RuinStone = preload("res://src/render/RuinStone.gd")
 const Strikes = preload("res://src/sim/Strikes.gd")
+const StrikeClock = preload("res://src/sim/StrikeClock.gd")
 const MAX_SQUAD := 8                         # X-COM: officers and fighters, picked in the briefing
 const UI = preload("res://src/scenes/ui_kit.gd")
 const TILT := preload("res://src/render/tiltshift.gdshader")
@@ -1691,6 +1692,9 @@ func _make_foes() -> void:
 		if bool(fd["elite"]):
 			m["name"] = "%s, the %s" % [m["name"], String(fd["trait"])]
 			m["hp"] = float(m["hp"]) * 1.5
+			m["hp_max"] = float(m["hp"])
+			if not guardian:
+				m["captain"] = true                       # the band's leader: he can choose to run
 		if dead.has(k):
 			m["hp"] = 0.0
 		var look := m.duplicate()
@@ -1717,7 +1721,7 @@ func _make_foes() -> void:
 
 func _guarded() -> bool:
 	for f in foes:
-		if float((f["m"] as Dictionary)["hp"]) > 0.0 and String(L["walk"].get(f["tile"], "")) == String(L["find"]["room"]):
+		if float((f["m"] as Dictionary)["hp"]) > 0.0 and not bool((f["m"] as Dictionary).get("yield", false)) and String(L["walk"].get(f["tile"], "")) == String(L["find"]["room"]):
 			return true
 	return false
 
@@ -1729,6 +1733,7 @@ func _sees(a: Vector2i, b: Vector2i, rng_tiles: float) -> bool:
 func _combat(delta: float) -> void:
 	if foes.is_empty() or leaving:
 		return
+	_leader_step()
 	var all: Array = []
 	for p in party:
 		all.append(p)
@@ -1742,7 +1747,7 @@ func _combat(delta: float) -> void:
 		m["move"] = 0.0 if (u["path"] as Array).is_empty() else 1.0
 	for u in all:
 		var m: Dictionary = u["m"]
-		if float(m["hp"]) <= 0.0 or float(m["stun"]) > 0.0:
+		if float(m["hp"]) <= 0.0 or float(m["stun"]) > 0.0 or bool(m.get("fleeing", false)) or bool(m.get("yield", false)):
 			continue
 		if m["act"] in ["fight", "close_in"]:
 			m["act"] = ""
@@ -1751,7 +1756,7 @@ func _combat(delta: float) -> void:
 		var bd := INF
 		for v in all:
 			var e: Dictionary = v["m"]
-			if int(e["team"]) == int(m["team"]) or float(e["hp"]) <= 0.0:
+			if int(e["team"]) == int(m["team"]) or float(e["hp"]) <= 0.0 or bool(e.get("yield", false)) or bool(e.get("fleeing", false)):
 				continue
 			var d := Vector2(u["pos"]).distance_to(Vector2(v["pos"]))
 			if d < bd and _sees(u["tile"], v["tile"], 7.0):
@@ -1844,7 +1849,7 @@ func _combat(delta: float) -> void:
 			_walk_unit(f, delta, 2.2)
 		f["spr"].y_stretch = clampf(cos(deg_to_rad(28.0)) / cos(deg_to_rad(90.0 + PITCH)), 1.0, 1.45)
 		f["spr"].step(m, delta, _spread_pos(f, delta), cam)
-		(f["spr"] as Node3D).visible = fog.now.has(Vector2i(f["tile"])) or float(m["hp"]) <= 0.0 and fog.seen.has(Vector2i(f["tile"]))
+		(f["spr"] as Node3D).visible = not bool(f.get("fled", false)) and (fog.now.has(Vector2i(f["tile"])) or float(m["hp"]) <= 0.0 and fog.seen.has(Vector2i(f["tile"])))
 	for u in all:
 		var ps = u["spr"]
 		var m: Dictionary = u["m"]
@@ -1960,6 +1965,85 @@ func _under_fire(m: Dictionary, delta: float) -> void:
 		m["under_fire"] = 3.0
 	m["hp_seen"] = float(m["hp"])
 	m["under_fire"] = maxf(0.0, float(m.get("under_fire", 0.0)) - delta)
+
+# --- the band's leader (owner: no bosses, just the captain, who can choose to flee) -------------------
+var leader_state := ""             # "", "fleeing", "caught", "fled"
+var leader_goal := Vector2i(-1, -1)
+
+func _leader() -> Dictionary:
+	for f in foes:
+		if bool((f["m"] as Dictionary).get("captain", false)):
+			return f
+	return {}
+
+## he runs when it goes badly (StrikeClock.captain_flees): for the room farthest from the squad
+func _leader_step() -> void:
+	var f := _leader()
+	if f.is_empty() or leader_state in ["caught", "fled"]:
+		return
+	var m: Dictionary = f["m"]
+	if float(m["hp"]) <= 0.0:
+		return
+	if leader_state == "":
+		if not bool(f.get("aggro", false)) or float(m["stun"]) > 0.0:
+			return
+		var total := 0
+		var left := 0
+		for o in foes:
+			if not is_same(o, f) and not bool(o.get("swarm", false)):
+				total += 1
+				if float((o["m"] as Dictionary)["hp"]) > 0.0:
+					left += 1
+		if not StrikeClock.captain_flees(float(m["hp"]) / float(m.get("hp_max", 150.0)), float(left) / maxf(1.0, float(total)), false):
+			return
+		var far := -1
+		for rn in L["rooms"]:
+			var c: Vector2i = L["console"][rn]
+			if not L["walk"].has(c):
+				continue
+			var dmin := INF
+			for p in party:
+				dmin = minf(dmin, float(RuinGen.path(L, p["tile"], c).size()))
+			if dmin > far and RuinGen.path(L, f["tile"], c).size() > 0:
+				far = int(dmin)
+				leader_goal = c
+		if leader_goal.x < 0:
+			return
+		leader_state = "fleeing"
+		m["fleeing"] = true
+		m["strike"] = null
+		f["path"] = RuinGen.path(L, f["tile"], leader_goal)
+		_say("Their leader runs for it! Cut him off, or let him go.")
+		return
+	for p in party:
+		if float((p["m"] as Dictionary)["hp"]) > 0.0 and Vector2(p["pos"]).distance_to(Vector2(f["pos"])) <= 1.1:
+			leader_state = "caught"
+			m["fleeing"] = false
+			m["yield"] = true
+			m["stun"] = 9999.0
+			f["path"] = []
+			GameState.ship.credits += 250.0
+			_say("%s cuts him off: their leader is caught (a ransom of 250 MU, and what he knows)." % (p["m"] as Dictionary)["name"])
+			return
+	if Vector2i(f["tile"]) == leader_goal and (f["path"] as Array).is_empty():
+		leader_state = "fled"
+		m["fleeing"] = false
+		m["hp"] = 0.0
+		(f["spr"] as Node3D).visible = false
+		f["fled"] = true
+		_say("Their leader got away. The rest lose heart.")
+
+## the chase sum: his time to where he is running against the nearest of ours
+func chase_text() -> String:
+	var f := _leader()
+	if leader_state != "fleeing" or f.is_empty():
+		return ""
+	var his := Locomotion.path_left_m(f["pos"], f["path"])
+	var best := INF
+	for p in party:
+		if float((p["m"] as Dictionary)["hp"]) > 0.0:
+			best = minf(best, float(RuinGen.path(L, p["tile"], leader_goal).size()) * Ship3D.TILE)
+	return "" if is_inf(best) else String(StrikeClock.catch_check(his, Locomotion.RUN_MS, best, Locomotion.RUN_MS)["text"])
 
 ## a live hostile in sight of the party
 func _threat_seen() -> bool:
@@ -2180,6 +2264,17 @@ func _on_overlay_draw() -> void:
 			elif String(sf["state"]) == "recovery" and int(am["team"]) == 1 and not cam.is_position_behind((u["spr"] as Node3D).position):
 				var op: Vector2 = cam.unproject_position((u["spr"] as Node3D).position + Vector3(0, 2.7, 0)) / float(SS) + VIEW.position
 				overlay.draw_string(font3, op + Vector2(-10, 0), "OPEN", HORIZONTAL_ALIGNMENT_LEFT, -1, 7, UI.GOLD)
+		# their leader running: a marker on him and the chase sum
+		var lf := _leader()
+		if leader_state == "fleeing" and not lf.is_empty() and (lf["spr"] as Node3D).visible and not cam.is_position_behind((lf["spr"] as Node3D).position):
+			var ch: Vector2 = cam.unproject_position((lf["spr"] as Node3D).position + Vector3(0, 3.0, 0)) / float(SS) + VIEW.position
+			overlay.draw_colored_polygon(PackedVector2Array([ch + Vector2(-5, -8), ch + Vector2(5, -8), ch]), UI.GOLD)
+			var ctx := chase_text()
+			if ctx != "":
+				var f4 := get_theme_default_font()
+				var tw := f4.get_string_size(ctx, HORIZONTAL_ALIGNMENT_LEFT, -1, 6).x
+				overlay.draw_rect(Rect2(ch + Vector2(-tw * 0.5 - 3, -20), Vector2(tw + 6, 9)), Color(0.02, 0.03, 0.05, 0.85))
+				overlay.draw_string(f4, ch + Vector2(-tw * 0.5, -13), ctx, HORIZONTAL_ALIGNMENT_LEFT, -1, 6, UI.GOLD)
 		# the downed: a bleed-out bar with the time left, and the sum for the nearest squadmate to reach them
 		for p in party:
 			var dm: Dictionary = p["m"]
