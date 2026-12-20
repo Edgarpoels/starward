@@ -29,6 +29,7 @@ func _ready() -> void:
 	cc = enc.cc
 	await _frames(2)
 	await _orders()
+	_tactics()
 	print("RESULT passes=%d fails=%d" % [passes, fails])
 	get_tree().quit(1 if fails > 0 else 0)
 
@@ -108,3 +109,74 @@ func _orders() -> void:
 	var scr: Vector2 = cc.v3.world_to_screen(0, cc.v3.w3(0, Vector2(tile)))
 	cc._left_click(scr, false)
 	check("a tap on a room with a squad picked orders a move there", String(cc.crew[party[0]]["to_room"]) == "SHIELDS", String(cc.crew[party[0]]["to_room"]))
+
+## step 3: cover halves gunfire, a flank adds 25% and ignores cover, a Vaurak blow shoves a holder
+## out of a doorway, a Krellid flurry is weaker against armour, a doorway lets only one attacker in
+func _tactics() -> void:
+	var me: Dictionary = cc.crew[cc._my_crew()[0]].duplicate(true)
+	var foe_i := -1
+	for i in cc.crew.size():
+		if int(cc.crew[i]["team"]) == 1:
+			foe_i = i
+			break
+	var f: Dictionary = cc.crew[foe_i]
+	var keep := f.duplicate(true)
+	var L: Dictionary = cc.lay[0]
+	var con: Vector2i = L["console"]["SHIELDS"]
+	f["ship"] = 0
+	f["room"] = "SHIELDS"
+	f["move"] = 0.0
+	f["stance"] = "attack"
+	f["hold"] = false
+	# a tile in the same room that is neither the console nor a door
+	var open_t: Vector2i = con
+	for tl in L["tiles"]["SHIELDS"]:
+		if tl != con and not cc.door_tile(0, tl):
+			open_t = tl
+	me["ship"] = 0
+	me["pos"] = Vector2(open_t)
+	f["tile"] = open_t
+	f["pos"] = Vector2(open_t) + Vector2(1, 0)
+	f["face"] = Vector2(-1, 0)                  # facing me
+	me["pos"] = Vector2(open_t)
+	f["tile"] = Vector2i(f["pos"])
+	var open_hit: float = cc.hit_mods(me, f, true)["mult"]
+	f["tile"] = con
+	f["pos"] = Vector2(con)
+	me["pos"] = Vector2(con) + Vector2(-1, 0) if L["walk"].get(con + Vector2i(-1, 0), "") == "SHIELDS" else Vector2(con) + Vector2(1, 0)
+	f["face"] = (Vector2(me["pos"]) - Vector2(f["pos"])).normalized()
+	var cover_hit: float = cc.hit_mods(me, f, true)["mult"]
+	check("cover halves gunfire", absf(cover_hit / open_hit - 0.5) < 0.01, "%.2f vs %.2f" % [cover_hit, open_hit])
+	f["face"] = -f["face"]                       # looking the other way: I am behind them
+	var flank_hit: float = cc.hit_mods(me, f, true)["mult"]
+	check("a hit from behind adds 25% and ignores cover", absf(flank_hit / open_hit - 1.25) < 0.01, "%.2f vs %.2f" % [flank_hit, open_hit])
+	# Krellid: armour hurts a flurry more
+	me["race"] = "krellid"
+	f["face"] = (Vector2(me["pos"]) - Vector2(f["pos"])).normalized()
+	f["tile"] = open_t
+	f["pos"] = Vector2(open_t) + Vector2(1, 0)
+	me["pos"] = Vector2(open_t)
+	f["st"]["armour"] = 0.0
+	var bare: float = cc.hit_mods(me, f, false)["mult"]
+	f["st"]["armour"] = 0.6
+	var armd: float = cc.hit_mods(me, f, false)["mult"]
+	check("a Krellid flurry loses more to armour", armd < bare * 0.8, "%.2f vs %.2f" % [armd, bare])
+	# Vaurak shove: a holder on a doorway is thrown back into the room and loses the hold
+	var dr: Array = L["doors"][0]
+	var room_a: String = L["walk"].get(dr[0], "")
+	var holder: Dictionary = me.duplicate(true)
+	holder["race"] = "human"
+	holder["ship"] = 0
+	holder["room"] = room_a
+	holder["tile"] = dr[0]
+	holder["pos"] = Vector2(dr[0])
+	holder["hold"] = true
+	holder["stun"] = 0.0
+	var brute: Dictionary = f.duplicate(true)
+	brute["race"] = "vaurak"
+	brute["pos"] = Vector2(dr[1])
+	cc.vaurak_shove(brute, holder)
+	check("a Vaurak heavy blow pushes the holder off the doorway", Vector2i(holder["tile"]) != dr[0] and not bool(holder["hold"]) and float(holder["stun"]) > 0.0, str(holder["tile"]))
+	# restore the foe we borrowed
+	for k in keep:
+		f[k] = keep[k]

@@ -673,6 +673,110 @@ func _pad_button(b: int) -> void:
 				_set_squad([mine[k]])
 	_build_keys()
 
+# --- step 3: cover, flanking, chokepoints and race traits (docs/boarding-ruins-plan.md §3) ---------
+const COVER := 0.5          # gunfire at someone in cover does half damage
+const FLANK := 1.25         # a blow or shot from the side or behind: +25%, and cover does not help
+
+## cover tiles: the room's console (they crouch behind it) and the tiles at its doors (the frame)
+func in_cover(side: int, tile: Vector2i) -> bool:
+	var L: Dictionary = lay[side]
+	var rn: String = L["walk"].get(tile, "")
+	if rn == "" or rn == "HALL":
+		return false
+	if L["console"].get(rn, Vector2i(-99, -99)) == tile:
+		return true
+	return door_tile(side, tile)
+
+func door_tile(side: int, tile: Vector2i) -> bool:
+	for dr in lay[side]["doors"]:
+		if dr[0] == tile or dr[1] == tile:
+			return true
+	return false
+
+## from the side or behind: the attacker is outside the 110° cone the target faces
+func flanked(m: Dictionary, f: Dictionary) -> bool:
+	var fw: Vector2 = Vector2(f.get("face", Vector2.RIGHT))
+	var d := Vector2(m["pos"]) - Vector2(f["pos"])
+	if fw.length() < 0.01 or d.length() < 0.01:
+		return false
+	return fw.normalized().dot(d.normalized()) < cos(deg_to_rad(55.0))
+
+## damage multiplier for one attacker on one target: cover, flanking, the doorway chokepoint and race
+func hit_mods(m: Dictionary, f: Dictionary, use_gun: bool) -> Dictionary:
+	var mult := 1.0
+	var fl := flanked(m, f)
+	var cov := use_gun and in_cover(int(f["ship"]), Vector2i(f["tile"])) and float(f["move"]) <= 0.0
+	if fl:
+		mult *= FLANK
+	elif cov:
+		mult *= COVER
+	# a doorway is a chokepoint: only the nearest attacker can reach a defender standing in it
+	if not use_gun and door_tile(int(f["ship"]), Vector2i(f["tile"])) and (String(f["stance"]) == "guard" or bool(f.get("hold", false))):
+		var fi := crew.find(f)
+		var mi := crew.find(m)
+		var best := mi
+		var bd := Vector2(m["pos"]).distance_to(Vector2(f["pos"]))
+		for j in crew.size():
+			var o: Dictionary = crew[j]
+			if j != mi and int(o["team"]) == int(m["team"]) and float(o["hp"]) > 0.0 and int(o.get("foe_i", -1)) == fi and String(o["act"]) in ["fight", "close_in"]:
+				var dj := Vector2(o["pos"]).distance_to(Vector2(f["pos"]))
+				if dj < bd - 0.01:
+					bd = dj
+					best = j
+		if best != mi:
+			mult = 0.0
+	# race: a Krellid flurry is many light blows (armour stops each one: ÷ (1 + 2 × armour) instead of ÷ (1 + armour));
+	# humans are drilled with guns (+10%)
+	var race := String(m["race"])
+	if race == "krellid" and not use_gun:
+		var arm := float(f["st"]["armour"])
+		mult *= (1.0 + arm) / (1.0 + 2.0 * arm) * 1.15
+	elif race in ["human", "terran", "sol"] and use_gun:
+		mult *= 1.1
+	return {"mult": mult, "flank": fl, "cover": cov and not fl}
+
+## traits that do more than damage: Vaurak shove a doorway holder out, Aethel stun pulse, Pyre heat lights fires
+func _race_trait(m: Dictionary, f: Dictionary, use_gun: bool, delta: float) -> void:
+	var race := String(m["race"])
+	if use_gun:
+		return
+	if race == "vaurak" and (bool(f.get("hold", false)) or door_tile(int(f["ship"]), Vector2i(f["tile"]))) and rng.randf() < 0.35 * delta:
+		vaurak_shove(m, f)
+	elif race == "aethel" and rng.randf() < 0.15 * delta:
+		var n := 0
+		for o in crew:
+			if int(o["team"]) != int(m["team"]) and float(o["hp"]) > 0.0 and int(o["ship"]) == int(m["ship"]) and Vector2(o["pos"]).distance_to(Vector2(m["pos"])) < 1.6:
+				o["stun"] = maxf(float(o["stun"]), 1.0)
+				n += 1
+		if n > 0:
+			_hint("aethel_pulse", "%s's crystal pulses: %d stunned for 1 s." % [m["name"], n])
+	elif race == "pyre" and rng.randf() < 0.06 * delta:
+		var r: Dictionary = sides[int(m["ship"])]["rooms"].get(String(m["room"]), {})
+		if not r.is_empty() and float(r["fire"]) <= 0.0 and float(r["o2"]) > 20.0:
+			r["fire"] = 0.2
+			_say("%s's heat sets %s alight!" % [m["name"], m["room"]])
+
+## the Vaurak heavy blow: the holder is knocked a tile back into their room, dazed, and loses the hold
+func vaurak_shove(m: Dictionary, f: Dictionary) -> void:
+	var side: int = f["ship"]
+	var L: Dictionary = lay[side]
+	var away := (Vector2(f["pos"]) - Vector2(m["pos"])).normalized()
+	var to := Vector2i((Vector2(f["tile"]) + away).round())
+	if L["walk"].get(to, "") != String(f["room"]):
+		var best: Vector2i = f["tile"]
+		var bd := -INF
+		for tl in L["tiles"].get(String(f["room"]), []):
+			var dd := (Vector2(tl) - Vector2(m["pos"])).length()
+			if dd > bd and dd < 3.0:
+				bd = dd
+				best = tl
+		to = best
+	f["tile"] = to
+	f["pos"] = Vector2(to)
+	f["hold"] = false
+	f["stun"] = maxf(float(f["stun"]), 0.8)
+	_say("%s's heavy blow throws %s back from the doorway!" % [m["name"], f["name"]])
+
 ## a foe that one of the picked squad is told to fight
 func is_target(i: int) -> bool:
 	for j in _squad():
@@ -1775,6 +1879,8 @@ func _walk(m: Dictionary, delta: float) -> void:
 	if float(sides[m["ship"]]["rooms"].get(m["room"], {"o2": 100.0})["o2"]) < 30.0:
 		step *= 0.7                                 # short of breath
 	step *= float(m["st"]["slow"]) if m.has("st") else 1.0
+	if String(m["race"]) == "sylvari":
+		step *= 1.25                                # Sylvari: light and quick on their feet
 	if bool(m.get("run", false)):
 		step *= 1.8                                 # boarding: they run to the airlock and from it
 	var path: Array = m["path"]
@@ -1826,6 +1932,8 @@ func _crew_step(delta: float) -> void:
 		if m["hp"] <= 0.0:
 			continue
 		m["act"] = ""
+		m["in_cover"] = false
+		m["flank"] = false
 		if float(m["move"]) > 0.0:
 			if float(m["fly"]) > 0.0:
 				m["fly"] = float(m["fly"]) - delta
@@ -1929,7 +2037,7 @@ func _crew_step(delta: float) -> void:
 		if float(r["o2"]) < 15.0 and float(m["air"]) > 0.0:
 			m["air"] = float(m["air"]) - delta              # the suit's own air
 			_hint("suit", "%s's suit is feeding them air (%d s left)." % [m["name"], int(m["air"])])
-		elif float(r["o2"]) < 15.0 and m["race"] != "aethel":
+		elif float(r["o2"]) < 15.0 and not m["race"] in ["aethel", "oort"]:      # Oort live in their suits
 			m["hp"] = float(m["hp"]) - 7.0 * delta
 			if m["hp"] <= 0.0:
 				_say("%s ran out of air%s." % [m["name"], " (rescued later)" if m["team"] == 0 else ""])
@@ -1969,7 +2077,14 @@ func _fight(m: Dictionary, f: Dictionary, foes: Array, r: Dictionary, delta: flo
 			m["door_hint_t"] = t
 			_hint("door", "%s holds the door: boarders coming through get no blow in for a moment. Guard stance (G) on a doorway is strong." % f["name"])
 		return
-	var dmg: float = Gear.dps(st, fst, use_gun, vacuum) * DEAL[m["stance"]] * TAKE[f["stance"]]
+	var hm := hit_mods(m, f, use_gun)
+	if float(hm["mult"]) <= 0.0:
+		m["act"] = "close_in" if not use_gun else "fight"     # waiting at the doorway behind a comrade
+		return
+	var dmg: float = Gear.dps(st, fst, use_gun, vacuum) * DEAL[m["stance"]] * TAKE[f["stance"]] * float(hm["mult"])
+	m["flank"] = bool(hm["flank"])
+	f["in_cover"] = bool(hm["cover"])
+	_race_trait(m, f, use_gun, delta)
 	if m["team"] == 1:
 		dmg *= float(GameState.story.d("boarder"))
 		dmg *= maxf(1.0, Gear.foe_extra(String(c["race"]), "claws")) if not use_gun else 1.0
@@ -2437,6 +2552,12 @@ func _draw_overlay3d(font: Font) -> void:
 			if float(m.get(k[0], 0.0)) > 0.0:
 				tag = k[1]
 				break
+		if bool(m.get("in_cover", false)) and String(m["act"]) in ["fight", "close_in", "held_ground", ""]:
+			# a small shield: in cover, gunfire does half
+			var sc := head + Vector2(10, 3)
+			cv.draw_colored_polygon(PackedVector2Array([sc + Vector2(-3, -3), sc + Vector2(3, -3), sc + Vector2(3, 1), sc + Vector2(0, 4), sc + Vector2(-3, 1)]), Color(0.5, 0.8, 1.0, 0.9))
+		if bool(m.get("flank", false)) and String(m["act"]) == "fight":
+			cv.draw_string(font, head + Vector2(-12, -10), "FLANK +25%", HORIZONTAL_ALIGNMENT_LEFT, -1, 6, Color(1.0, 0.8, 0.3))
 		if tag == "" and bool(m.get("hold", false)):
 			tag = "HOLD"
 		if tag == "" and m["act"] in ["fight", "grapple"] and m["stance"] != "attack":
