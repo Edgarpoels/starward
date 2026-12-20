@@ -61,7 +61,7 @@ func _ready() -> void:
 	globe_sp.visible = false
 	backdrop = load("res://assets/map/backdrop.jpg")
 	horizon = PlanetArt.horizon(b)
-	lander = load("res://assets/surface/lander_side.png")
+	lander = load("res://assets/surface/lander_pod_side.png")   # tools/surface/render_lander.gd --side
 	ship_tex = load(GameState.ship.sprite_path())
 	lander_top = load("res://assets/surface/lander_top.png")
 	ground_tex = PlanetArt.ground(b)
@@ -1299,7 +1299,14 @@ func _draw_cloud_life() -> void:
 	var x := 18.0
 	for f in cloud_life:
 		draw_set_transform(Vector2(x + 23.0, 214.0), 0.0, Vector2.ONE)
-		SurfaceLife.draw_cloud_life(self, String(f["draw"]), 12.0, t)
+		var tx := SurfaceLife.sprite("fauna", int(f.get("cell", -1))) if int(f.get("cell", -1)) >= 0 else null
+		if tx:
+			# the painting, fitted to a 26 px box and bobbing gently in the cloud deck
+			var k := 26.0 / maxf(tx.get_width(), tx.get_height())
+			draw_set_transform(Vector2(x + 23.0, 214.0 + sin(t * 1.5 + x) * 1.5), 0.0, Vector2(k, k))
+			draw_texture(tx, -Vector2(tx.get_width(), tx.get_height()) * 0.5)
+		else:
+			SurfaceLife.draw_cloud_life(self, String(f["draw"]), 12.0, t)
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 		draw_string(font, Vector2(x, 240), String(f["name"]), HORIZONTAL_ALIGNMENT_CENTER, 48, 6, UI.CREAM)
 		draw_string(font, Vector2(x, 248), String(f.get("temperament", "")), HORIZONTAL_ALIGNMENT_CENTER, 48, 6, UI.PALE)

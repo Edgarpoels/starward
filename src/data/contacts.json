@@ -1041,5 +1041,44 @@
    "id": "water_ice",
    "t": 6.0
   }
+ },
+ {
+  "id": "vaurak_breacher",
+  "race": "vaurak",
+  "name": "Vaurak breacher",
+  "sprite": "res://assets/ships/vaurak_middle.png",
+  "mass_t": 220,
+  "hull_mj": 320,
+  "shield_mj": 60,
+  "shield_mw": 3,
+  "top_speed": 60,
+  "accel": 5,
+  "turn_dps": 70,
+  "weapon": {
+   "kind": "bolt",
+   "name": "mass driver",
+   "mj": 10,
+   "speed": 260,
+   "cd": 1.8,
+   "range_m": 300,
+   "arc": 30,
+   "n": 1
+  },
+  "laser_mw": 0,
+  "missiles": 0,
+  "missile_mj": 0,
+  "crew": 12,
+  "reactor": 8,
+  "boarders": true,
+  "range_m": 260,
+  "trust": 30,
+  "talks": true,
+  "special": "ram",
+  "note": "A Clan frigate with an armoured ram prow and a boarding clamp. It charges you to board you.",
+  "salvage_mu": 2800,
+  "salvage": {
+   "id": "nickel_iron",
+   "t": 5.0
+  }
  }
 ]
