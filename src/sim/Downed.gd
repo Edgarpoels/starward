@@ -100,7 +100,7 @@ static func write_back(entries: Array, tr: String) -> Array:
 			if i >= 0 and ship.has_method("downed") and bool(m.get("downed", false)):
 				ship.downed(i, false, tr)
 			elif i >= 0 and ship.has_method("wound"):
-				ship.wound(i, left)
+				ship.wound(i, left, tr)
 			else:
 				src["state"] = "wounded"
 				src["hp"] = left
