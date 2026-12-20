@@ -450,8 +450,17 @@ func _gui_input(event: InputEvent) -> void:
 			zoom_to = clampf(zoom_to * 1.15, 0.6, 3.0)
 		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
 			zoom_to = clampf(zoom_to / 1.15, 0.6, 3.0)
+		elif event.button_index == MOUSE_BUTTON_LEFT and event.position.x >= 418.0 and event.position.y >= VIEW.end.y and not party.is_empty():
+			# tap a name in the party strip: drive that one (tap again for the whole squad)
+			var k := int((event.position.y - VIEW.end.y - 4.0) / minf(10.0, 72.0 / maxf(1.0, float(party.size()))))
+			if k >= 0 and k < party.size():
+				sel = -1 if sel == k else k
 		elif event.button_index in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT] and VIEW.has_point(event.position) and not map_open:
 			var tl := screen_to_tile(event.position)
+			if aiming_grenade:
+				aiming_grenade = false
+				throw_at(tl)
+				return
 			for k in foes.size():
 				if float((foes[k]["m"] as Dictionary)["hp"]) > 0.0 and fog.now.has(Vector2i(foes[k]["tile"])) and Vector2i(foes[k]["tile"]) == tl:
 					attack(k)
@@ -1485,6 +1494,25 @@ func _exit_mark() -> void:
 	exit_btn.position = Vector2(566, VIEW.position.y + 4)
 	exit_btn.add_theme_font_size_override("font_size", 8)
 	add_child(exit_btn)
+	_touch_bar()
+
+## touch (the APK has no keys): the same commands as buttons along the top bar
+var aiming_grenade := false
+func _touch_bar() -> void:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 2)
+	var cmds := [["MAP", func(): map_open = not map_open], ["DISARM", disarm_nearest], ["WELD", weld_nearest],
+		["SENTRY", deploy_sentry], ["GRENADE", func(): aiming_grenade = true; _say("Tap where the grenade should land.")],
+		["DODGE", dodge], ["LIFT", take_lift], ["SQUAD", func(): sel = -1], ["EXIT ⇧", exit_ruin]]
+	for c in cmds:
+		var b: Button = UI.button(String(c[0]), c[1], 36)
+		b.add_theme_font_size_override("font_size", 6)
+		b.custom_minimum_size = Vector2(36, 13)
+		b.focus_mode = Control.FOCUS_NONE
+		row.add_child(b)
+	row.position = Vector2(232, 2)
+	add_child(row)
+	exit_btn.visible = false                     # EXIT is the last button of the bar now
 
 ## EXIT: at the entrance the party leaves now; anywhere else they walk back to it first
 func exit_ruin() -> void:
@@ -2203,8 +2231,8 @@ func _draw() -> void:
 	draw_rect(Rect2(186, 7, 80, 5), Color(0, 0, 0, 0.7))
 	draw_rect(Rect2(186, 7, 80 * share, 5), UI.LOGO)
 	var kit := "grenades %d" % grenades_left + ("  ·  sentry %d rounds" % int(sentry["rounds"]) if not sentry.is_empty() else "")
-	draw_string(font, Vector2(470, 13), kit, HORIZONTAL_ALIGNMENT_LEFT, -1, 6, UI.CREAM)
-	draw_string(font, Vector2(272, 13), "M map · D disarm · W weld · S sentry · G grenade · X exit", HORIZONTAL_ALIGNMENT_LEFT, -1, 6, Color(UI.PALE, 0.8))
+	draw_string(font, Vector2(300, VIEW.end.y + 10), kit, HORIZONTAL_ALIGNMENT_LEFT, -1, 6, UI.CREAM)
+	# (the commands are buttons along this bar now: M D W S G N L, 0 for the squad, 1–8 to drive one)
 	var ly := VIEW.end.y + 10.0
 	draw_rect(Rect2(0, VIEW.end.y, 640, 360 - VIEW.end.y), Color(UI.INK, 0.95))
 	for l in log_lines:

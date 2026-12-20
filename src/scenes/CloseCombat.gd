@@ -599,15 +599,17 @@ func _build_keys() -> void:
 			_key("ALL", false, select_all, 34, not fin),
 			_key("HOLD", false, func(): order_hold(_squad()), 44, not fin and not _squad().is_empty()),
 			_key("RETREAT", false, func(): order_retreat(_squad()), 58, not fin and not _squad().is_empty()),
-			_key("BOARD", false, _board, 50, not fin),
-			_key("PAUSED" if paused else "PAUSE", paused, _toggle_pause, 52, not fin),
+			# touch: inside one ship there is nothing to board, so the picked crew member's DODGE and STANCE are here
+			_key("DODGE", false, func(): dodge(sel), 50, not fin and sel >= 0) if one_ship >= 0 else _key("BOARD", false, _board, 50, not fin),
+			_key("STANCE", false, func(): _cycle_stance(sel), 54, not fin and sel >= 0) if one_ship >= 0 else _key("PAUSED" if paused else "PAUSE", paused, _toggle_pause, 52, not fin),
+			_key("PAUSED" if paused else "PAUSE", paused, _toggle_pause, 52, not fin) if one_ship >= 0 else null,
 			_key("VENT " + sel_room, sides[0]["rooms"][sel_room]["vent"], _vent, 70, not fin) if sel_room != "" else _key("TURN " + v3.view_name(), true, toggle_view, 50),
 			_key(formation.to_upper(), false, toggle_formation, 50, not fin),
 			_key("OVERVIEW" if cam_auto else "ACTION CAM", not cam_auto, toggle_overview, 76),
 			UI.help(func(): TelemetryExplain.show_card("boarding", {})),
 			UI.help(_gear_card),
 			UI.help(_clash_card),
-		])
+		].filter(func(x): return x != null))
 	else:
 		keys_box = UI.row([
 			_key("MISSILE ×%d" % s.missiles, false, _fire_missile, 76, not fin and s.missiles > 0),
