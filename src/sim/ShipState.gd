@@ -78,7 +78,7 @@ func make_officer(nm: String, race: String, portrait: int, role: String) -> Dict
 	for r in SKILLS:
 		sk[r] = {"level": 1, "xp": 0.0}
 	var o := {"name": nm, "race": race, "portrait": portrait, "role": role, "skills": sk, "level": 1, "xp": 0.0,
-		"state": "ok", "hp_max": HP_BASE, "hp": HP_BASE, "recover_days": 0.0, "wage": WAGE_OFFICER, "hired_day": 0.0}
+		"state": "ok", "hp_max": HP_BASE, "hp": HP_BASE, "recover_days": 0.0, "wage": WAGE_OFFICER, "hired_day": 0.0, "missions": 0}
 	return o
 
 func max_level(race: String, skill_name: String) -> int:
@@ -120,7 +120,7 @@ func _ensure_skills(c: Dictionary) -> void:
 	# the squad fields (20 Dec): older saves get them here
 	if not (c["skills"] as Dictionary).has("Combat"):
 		c["skills"]["Combat"] = {"level": 1, "xp": 0.0}
-	for k in [["state", "ok"], ["hp_max", HP_BASE], ["recover_days", 0.0], ["hired_day", 0.0]]:
+	for k in [["state", "ok"], ["hp_max", HP_BASE], ["recover_days", 0.0], ["hired_day", 0.0], ["missions", 0]]:
 		if not c.has(k[0]):
 			c[k[0]] = k[1]
 	if not c.has("hp"):
