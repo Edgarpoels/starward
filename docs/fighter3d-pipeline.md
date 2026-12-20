@@ -5,20 +5,19 @@ To's *Rain Hollow*. Everything here is free: the skeleton and the animation clip
 CC0 **Universal Animation Library** (UAL), and the models are built in Blender. No paid tools,
 no Tripo, no Mixamo.
 
-Watch it working: `docs/fighter3d-standin.mp4` (recorded from `tests/demo_fighter3d.tscn`).
+Watch it working: `docs/fighter3d-base.mp4` (recorded from `tests/demo_fighter3d.tscn`).
 
 ## The pieces
 
 | file | what it is |
 |---|---|
-| `assets/models/standin/mannequin.glb` | the UAL mannequin, its skeleton and 14 clips, packed into one 1.5 MB file |
-| `tools/anim/pack_standin.py` | builds that file from the UAL sources (standard library Python only) |
+| `assets/models/base/mannequin.glb` | the UAL mannequin, its skeleton and 17 clips, packed into one 2.0 MB file |
+| `tools/anim/pack_base.py` | builds that file from the UAL sources (standard library Python only) |
 | `src/render/Fighter3D.gd` | plays any GLB on this skeleton: walk/run blend, retimed blows, reactions, hand socket, crew tint |
-| `tests/test_fighter3d.gd` | 62 checks (loads, bones, no foot slide, contact on the impact tick, socket, two fighters apart) |
+| `tests/test_fighter3d.gd` | 75 checks (loads, bones, UAL2 clips really move, loop choice, foot lock, contact on the impact tick, socket, two fighters apart) |
 | `tests/demo_fighter3d.tscn` | the recorded demo |
 
-The folder is still called `standin` because the mannequin was first meant as a stand-in. It is
-now the base for every crew member: the skeleton is final.
+The mannequin is the base for every crew member: its skeleton is final.
 
 ## The route: our Blender model on the Quaternius skeleton
 
@@ -77,25 +76,45 @@ Blender can also do steps 1 and 5 without the window, as a script (`/opt/bl/bin/
   (hips, hands, feet, toes, head) to bone names; `clips` maps our roles to clip names. A clip role
   can list alternatives, and an alternative can be a list of clips played end to end (the hook is
   `Melee_Hook` then `Melee_Hook_Rec`).
-- **`MOVE_CLIP`**: which clip each StrikeClock move plays (maul and lunge use the sword swing for
-  now).
+- **`MOVE_CLIP`**: which clip each StrikeClock move plays. Now: **hook** = `Melee_Hook` then
+  `Melee_Hook_Rec` (a swinging, lunging hook: of all the UAL swings its hand reaches furthest,
+  1.4 m ahead); **blade** = `Sword_Attack`; **maul** = the first swing of `Sword_Heavy_Combo`
+  (seconds 0 to 0.95, written `Sword_Heavy_Combo@0-0.95`); **lunge** = `Sword_Dash` (a low sword
+  thrust). A clip role can name part of a clip with `@from-to`. Godot drops `_Loop` from clip
+  names on import; the table matches with or without it.
 - **`CONTACT_OVERRIDE`**: the contact time in seconds when "the striking hand furthest ahead" is
   not the blow (a kick, a two-handed overhead). Leave it empty and it is measured.
 - **`STRIKE_HAND`**: which hand lands the blow when it is not the right one (the jab is the left).
 - To use **more UAL clips** (UAL1 and UAL2 have about 90 between them: kicks, shield, pistol,
-  crouch…), add them to `CLIPS` in `tools/anim/pack_standin.py`, run
-  `python3 tools/anim/pack_standin.py ~/ual assets/models/standin/mannequin.glb` (with
+  crouch…), add them to `CLIPS` in `tools/anim/pack_base.py`, run
+  `python3 tools/anim/pack_base.py ~/ual assets/models/base/mannequin.glb` (with
   `UAL2_Standard.glb` in `~/ual` too), re-import, and name them in `RIGS`.
 
 ## How the timing works
 
-- **Walking without sliding.** Every clip is made "in place". When a model loads, Fighter3D plays
-  the walk and run in its head and measures how fast the planted foot moves backwards (a straight
-  line fitted to the ball of the foot while it is down). That is the speed the clip was drawn for.
-  It then plays the loop at *ground speed ÷ that speed*: walking at 1.4 m/s, the UAL walk (drawn
-  for 1.04 m/s) plays at 1.35×. Idle blends into walk up to 1.4 m/s and walk into run up to 3.5
-  m/s (the numbers from `Locomotion.gd`); walk and run share one phase so the feet stay in step
-  through the blend.
+- **Which loop at which speed.** Every clip is made "in place". When a model loads, Fighter3D
+  plays each loop in its head and measures how fast the planted foot moves backwards (a straight
+  line fitted to the ball of the foot while it is down): the speed the loop was drawn for. The UAL
+  loops measure **Walk 1.04 m/s, Jog_Fwd 5.66 m/s, Sprint 8.41 m/s**. There are three speed bands,
+  and each plays the loop drawn closest to its speed:
+
+  | band | full at | loop | plays at |
+  |---|---|---|---|
+  | walk | 1.4 m/s | Walk (always) | 1.35× |
+  | run | 3.5 m/s | Jog_Fwd (2.2 m/s off, against 2.5 for a fast walk and 4.9 for the sprint) | 0.62× |
+  | sprint | 6.0 m/s | Jog_Fwd again (0.3 m/s off; Sprint is 2.4 off) | 1.06× |
+
+  Idle blends into walk up to 1.4 m/s, walk into run up to 3.5, run into sprint up to 6.0 (walk
+  and run speeds from `Locomotion.gd`; 6.0 is ours). Every loop plays at *ground speed ÷ its drawn
+  speed*, and they share one phase so the feet stay in step through a blend. The Sprint clip only
+  wins above about 7 m/s; a crew sprint drawn for 6 m/s would replace the jog in that band.
+- **Foot lock.** On top of that, a foot whose ball comes within 4 cm of the floor (and is not
+  skimming past mid-swing) is pinned where it touched down: Fighter3D shifts the whole foot back
+  to that point and re-solves the leg with its own two-bone IK (hip, knee, ankle, worked out with
+  the cosine rule on the skeleton's pose, knee kept in the plane it bends in, foot keeping the
+  angle the clip gives it). It lets go above 5.5 cm, and what is left of the shift fades out in the
+  air in about 0.1 s. The test measures the slide of a planted foot at 1.4 and 3.5 m/s: under
+  1 mm with the lock (5.5 cm and 3 cm without). The lock is off while a blow or a fall plays.
 - **Blows on StrikeClock's tick** (the "two clocks" method from video-to-animations).
   StrikeClock decides when a blow lands (the impact tick) and when the fighter is ready again. The
   clip has its own contact frame: the moment the striking hand is furthest forward. Fighter3D
@@ -103,8 +122,9 @@ Blender can also do steps 1 and 5 without the window, as a script (`/opt/bl/bin/
   (as long as StrikeClock's `hit_at`) plays at its real speed, so the blow itself stays sharp; the
   rest of the clip before that is stretched, eased in and out, over the wind-up, which is the
   anticipation the player reads. Everything after contact is spread over the recovery. The test
-  checks, on the posed skeleton, that the hand is furthest out within one tick of impact for the
-  hook, blade, maul and lunge, and for a quicker (Stretch) wind-up.
+  checks, on the posed skeleton, that the hand is furthest out within one tick of impact (it is on
+  the very tick: 73, 48, 71 and 60) for the hook, blade, maul and lunge, and for a quicker
+  (Stretch) wind-up.
 - **Reactions** follow StrikeClock's events: `hit` plays the flinch, `block` finishes the guard
   (raised at the attacker's `commit`, when the aim locks), `dodge` the roll; `knock_down()` ends
   lying down and `get_up()` stands again.
@@ -117,22 +137,20 @@ Blender can also do steps 1 and 5 without the window, as a script (`/opt/bl/bin/
 
 ## Known rough edges
 
-- The UAL walk is not quite symmetric: its left foot is drawn for 0.99 m/s, its right for
-  1.08 m/s. One playback rate leaves up to about 5 cm of slide on one foot per step (it would be
-  about 20 cm without the fix). Foot IK would remove it; not done yet.
-- The UAL jog (`Jog_Fwd_Loop`) is drawn with a very quick foot (about 5.7 m/s while planted), so
-  at 3.5 m/s it plays at about 0.6× and looks a little slow. A run made for 3.5 m/s, or
-  `Sprint_Loop`, would suit better.
-- `Melee_Hook` is a lunging punch, not a thrown hook; StrikeClock's hook has 6.5 m reach. For now
-  it reads as a heavy punch at close range.
+- The UAL jog is drawn with a very quick planted foot (5.66 m/s), so at 3.5 m/s it plays at
+  0.62× and its strides look long and floaty. A run drawn for about 3.5 m/s would look better.
+- The maul is cut out of a combo: after the first swing it fades back to idle over 0.3 s rather
+  than ending on a pose of its own.
+- `Melee_Hook` is a swinging punch with a lunge; StrikeClock's hook has 6.5 m reach (a thrown
+  hook). For a thrown hook, `OverhandThrow` in UAL2 would fit better.
 - Not tried on a phone, in the web export or in an APK. The mannequin is light (5,700 triangles,
   no textures), but a 20k-triangle crew with shadows on a phone needs checking on the device.
 
 ## Checks
 
 ```
-godot --headless --path . --script tests/test_fighter3d.gd      # RESULT passes=62 fails=0
+godot --headless --path . --script tests/test_fighter3d.gd      # RESULT passes=75 fails=0
 VK_ICD_FILENAMES=/opt/lavapipe/lvp_icd.json xvfb-run -a godot --path . --write-movie /tmp/f3d/out.png \
   --fixed-fps 30 res://tests/demo_fighter3d.tscn -- --quit-after-show
-ffmpeg -framerate 30 -i /tmp/f3d/out%08d.png -c:v libx264 -pix_fmt yuv420p -crf 26 docs/fighter3d-standin.mp4
+ffmpeg -framerate 30 -i /tmp/f3d/out%08d.png -c:v libx264 -pix_fmt yuv420p -crf 26 docs/fighter3d-base.mp4
 ```

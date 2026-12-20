@@ -1,9 +1,10 @@
 extends Node3D
 ## Two rigged fighters on a lit deck, at the boarding game's diorama angle:
 ##   godot --path . res://tests/demo_fighter3d.tscn [-- --quit-after-show]
-## One walks in (speeding up, then slowing to a stop), squares up and throws a StrikeClock
-## "hook" at the other, who blocks the first and takes the second.
-## Recording (30 fps, as in docs/fighter3d-standin.mp4):
+## Ours walks in, breaks into a short run, slows to a stop and squares up. Exchange one: our hook,
+## the foe reads the tell and blocks. Exchange two: the foe's maul lands, ours goes down and gets
+## up. Every blow is a StrikeClock move; feet are held by the foot lock.
+## Recording (30 fps, as in docs/fighter3d-base.mp4):
 ##   godot --path . --write-movie /tmp/f3d/out.png --fixed-fps 30 res://tests/demo_fighter3d.tscn -- --quit-after-show
 
 const F = preload("res://src/render/Fighter3D.gd")
@@ -11,7 +12,7 @@ const SC = preload("res://src/sim/StrikeClock.gd")
 
 const PITCH := 52.0                 # degrees down, as CombatView3D
 const YAW := 35.0
-const ACCEL := 1.6                  # m/s², speeding up and slowing down
+const ACCEL := 2.6                  # m/s², speeding up and slowing down
 
 var a: Node3D                       # our crew member (teal)
 var b: Node3D                       # the foe (red)
@@ -27,6 +28,11 @@ var spark_t := 9.0
 var label: Label
 var quit_after := false
 var stop_at := Vector3(-0.35, 0, 0)
+var travelled := 0.0
+var swinger: Node3D
+var victim: Node3D
+var cam: Camera3D
+var cam_c := Vector3.ZERO
 
 func _ready() -> void:
 	quit_after = "--quit-after-show" in OS.get_cmdline_user_args()
@@ -34,7 +40,7 @@ func _ready() -> void:
 	a = F.new()
 	a.manual = true
 	a.tint = Color(0.2, 0.72, 0.78)
-	a.position = Vector3(-5.4, 0, 2.0)
+	a.position = Vector3(-9.6, 0, 3.0)
 	add_child(a)
 	a.face_towards(stop_at)
 	b = F.new()
@@ -82,7 +88,7 @@ func _stage() -> void:
 	# deck: plates with dark seams
 	var floor_mi := MeshInstance3D.new()
 	var pm := PlaneMesh.new()
-	pm.size = Vector2(16, 12)
+	pm.size = Vector2(30, 16)
 	floor_mi.mesh = pm
 	var sm := ShaderMaterial.new()
 	var sh := Shader.new()
@@ -101,22 +107,29 @@ void fragment() {
 	floor_mi.material_override = sm
 	add_child(floor_mi)
 	# a back wall and a few crates, for scale (crates 0.9 m)
-	var wall := _box(Vector3(16, 3.0, 0.3), Vector3(0, 1.5, -3.2), Color(0.18, 0.2, 0.25))
+	var wall := _box(Vector3(26, 3.0, 0.3), Vector3(0, 1.5, -3.2), Color(0.18, 0.2, 0.25))
 	add_child(wall)
 	for p in [Vector3(4.2, 0.45, -2.2), Vector3(5.2, 0.45, -2.0), Vector3(4.6, 1.35, -2.1), Vector3(-4.5, 0.45, -2.3)]:
 		add_child(_box(Vector3(0.9, 0.9, 0.9), p, Color(0.42, 0.33, 0.2)))
-	var strip := _box(Vector3(16, 0.08, 0.05), Vector3(0, 2.4, -3.03), Color(0.3, 0.9, 1.0))
+	var strip := _box(Vector3(26, 0.08, 0.05), Vector3(0, 2.4, -3.03), Color(0.3, 0.9, 1.0))
 	(strip.material_override as StandardMaterial3D).emission_enabled = true
 	(strip.material_override as StandardMaterial3D).emission = Color(0.3, 0.9, 1.0)
 	add_child(strip)
-	var cam := Camera3D.new()
+	cam = Camera3D.new()
 	cam.fov = 30.0
-	var c := Vector3(-0.6, 0.8, 0.5)
+	add_child(cam)
+
+## the diorama camera, easing after the action
+func _place_cam(delta: float) -> void:
+	var want := a.position.lerp(b.position, 0.45) if phase in ["idle", "walk"] else a.position.lerp(b.position, 0.5)
+	want.y = 0.8
+	if cam_c == Vector3.ZERO:
+		cam_c = want
+	cam_c = cam_c.lerp(want, 1.0 - exp(-delta * 2.5))
 	var yr := deg_to_rad(YAW)
 	var pr := deg_to_rad(PITCH)
-	cam.position = c + Vector3(cos(pr) * sin(yr), sin(pr), cos(pr) * cos(yr)) * 10.5
-	add_child(cam)
-	cam.look_at(c, Vector3.UP)
+	cam.position = cam_c + Vector3(cos(pr) * sin(yr), sin(pr), cos(pr) * cos(yr)) * 10.5
+	cam.look_at(cam_c, Vector3.UP)
 
 func _box(size: Vector3, pos: Vector3, col: Color) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
@@ -187,7 +200,8 @@ func _process(delta: float) -> void:
 		"walk":
 			var d := Vector2(stop_at.x - a.position.x, stop_at.z - a.position.z)
 			var dist := d.length()
-			var v := minf(a.speed + ACCEL * delta, minf(F.WALK_SPEED, sqrt(2.0 * ACCEL * maxf(dist - 0.02, 0.0))))
+			var cruise := F.WALK_SPEED if travelled < 2.0 else F.RUN_SPEED     # walk, then a short run
+			var v := minf(minf(a.speed + ACCEL * delta, cruise), sqrt(2.0 * ACCEL * maxf(dist - 0.02, 0.0)))
 			if dist < 0.03 or v < 0.02 and phase_t > 1.0:
 				v = 0.0
 				_goto("square")
@@ -195,26 +209,42 @@ func _process(delta: float) -> void:
 			if dist > 0.0:
 				var step := minf(v * delta, dist)
 				a.position += Vector3(d.x, 0, d.y) / dist * step
-			txt = "walk in: %.2f m/s, walk clip at %.2fx (stride speed %.2f m/s)" % [v, a.walk_playback_rate(), a.info["stride"]["walk"]]
+				travelled += step
+			var wr: float = a.band_w["run"]
+			var bd := "walk" if wr < 0.5 else "run"
+			txt = "%s %.2f m/s: %s at %.2fx" % [bd, v, a.band_clip(bd), a.band_rate(bd)]
+			if wr > 0.0 and wr < 1.0:
+				txt += " (%d%% %s)" % [roundi(100 * wr), a.band_clip("run")]
+			txt += ", feet locked"
 		"square":
 			a.set_ground_speed(0.0)
 			var want := atan2(b.position.x - a.position.x, b.position.z - a.position.z)
 			a.heading = lerp_angle(a.heading, want, 1.0 - exp(-delta * 8.0))
 			txt = "square up"
 			if phase_t > 0.6:
-				_swing()
+				_swing(a, b, "hook")
 		"swing":
 			txt = _strike_step()
 		"pause":
 			txt = "ready"
-			if phase_t > 0.5:
-				_swing()
+			if phase_t > 0.6:
+				_swing(b, a, "maul")
+		"down":
+			txt = "knocked down"
+			if phase_t > 0.4:
+				a.get_up()
+				_goto("getup")
+		"getup":
+			txt = "getting up"
+			if not a.is_busy() and phase_t > 0.5:
+				_goto("end")
 		"end":
-			txt = "hit"
-			if phase_t > 1.2 and quit_after:
+			txt = "ready"
+			if phase_t > 1.0 and quit_after:
 				get_tree().quit()
 	a.step(delta)
 	b.step(delta)
+	_place_cam(delta)
 	spark_t += delta
 	var k := clampf(1.0 - spark_t / 0.18, 0.0, 1.0)
 	spark.visible = k > 0.0
@@ -223,43 +253,47 @@ func _process(delta: float) -> void:
 	spark_light.light_energy = 4.0 * k
 	label.text = txt
 
-func _swing() -> void:
-	var m := SC.move("hook")
-	strike = SC.start("foe", m, a.heading)
-	strike_t0 = a.clock + get_process_delta_time()    # tick 0 is the pose of this frame's step
-	a.attack(m, strike_t0)
+func _swing(who: Node3D, at: Node3D, id: String) -> void:
+	var m := SC.move(id)
+	swinger = who
+	victim = at
+	who.face_towards(at.position)
+	strike = SC.start("target", m, who.heading)
+	strike_t0 = who.clock + get_process_delta_time()   # tick 0 is the pose of this frame's step
+	who.attack(m, strike_t0)
 	swings += 1
 	_goto("swing")
 
 func _strike_step() -> String:
-	var want_tick := int(floor((a.clock + get_process_delta_time() - strike_t0) * SC.HZ + 1e-6))
+	var want_tick := int(floor((swinger.clock + get_process_delta_time() - strike_t0) * SC.HZ + 1e-6))
 	var c: Dictionary = strike["clock"]
-	var blocking: bool = swings == 1 and b.act.get("kind", "") == "guard"
+	var blocking: bool = victim.act.get("kind", "") == "guard"
 	while strike["tick"] <= want_tick and strike["state"] not in ["ready", "cancelled"]:
-		var rel := b.position - a.position
-		SC.step(strike, {"target": {"id": "foe", "x": rel.x, "z": rel.z, "radius": 0.4, "height": 1.8, "blocking": blocking}})
+		var rel := victim.position - swinger.position
+		SC.step(strike, {"target": {"id": "target", "x": rel.x, "z": rel.z, "radius": 0.4, "height": 1.8, "blocking": blocking}})
 		for e in strike["events"]:
 			match e["kind"]:
 				"commit":
 					if swings == 1:
-						b.raise_guard()                 # the foe reads the tell and covers up
+						victim.raise_guard()            # the foe reads the tell and covers up
 						blocking = true
 				"block":
-					print("frame %d block tick %d" % [Engine.get_frames_drawn(), e["tick"]])
-					b.on_strike_event(e, "target")
-					_flash(a.hand_world_position(), Color(0.5, 0.85, 1.0))
+					victim.on_strike_event(e, "target")
+					_flash(swinger.hand_world_position(), Color(0.5, 0.85, 1.0))
 				"hit":
-					print("frame %d hit tick %d" % [Engine.get_frames_drawn(), e["tick"]])
-					b.on_strike_event(e, "target")
-					_flash(a.hand_world_position(), Color(1.0, 0.8, 0.4))
+					if strike["move"]["id"] == "maul":
+						victim.knock_down()             # a heavy blow puts them on the floor
+					else:
+						victim.on_strike_event(e, "target")
+					_flash(swinger.hand_world_position(), Color(1.0, 0.8, 0.4))
 				"miss":
-					b.lower_guard()
+					victim.lower_guard()
 		strike["events"].clear()
 	if strike["tick"] <= c["lock"]:
-		a.heading = strike["heading"]
+		swinger.heading = strike["heading"]
 	var tk: int = strike["tick"]
 	if strike["state"] == "ready":
-		b.lower_guard()
-		_goto("pause" if swings == 1 else "end")
+		victim.lower_guard()
+		_goto("pause" if swings == 1 else "down")
 	var stage := "wind-up (aiming)" if tk < c["lock"] else ("wind-up, LOCKED" if tk < c["impact"] else ("strike: " + str(strike["outcome"]) if tk < c["recover"] else "recovery"))
-	return "hook  tick %d / impact %d / ready %d   %s" % [tk, c["impact"], c["ready"], stage]
+	return "%s  tick %d / impact %d / ready %d   %s" % [strike["move"]["id"], tk, c["impact"], c["ready"], stage]
