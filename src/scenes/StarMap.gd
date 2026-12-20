@@ -339,6 +339,17 @@ func _wormhole(w: Dictionary) -> void:
 	var other: String = chart.wormhole_other(w, _here())
 	_arrive(other, float(w["days"]), "Through the %s." % w["name"])
 
+## allies ask for their lost relics, and pay when you bring one home (src/sim/AllyQuests.gd)
+const AllyQuests = preload("res://src/sim/AllyQuests.gd")
+func _ally_quests() -> void:
+	var st = GameState.story
+	for race in AllyQuests.complete(st, GameState.ship):
+		GameState.say("The %s thank you for bringing their relic home: %d MU, and their standing rises (+%d)." % [race.capitalize(), int(AllyQuests.REWARD_MU), int(AllyQuests.REWARD_STANDING)])
+	for race in Diplomacy.RACES:
+		var q: Dictionary = AllyQuests.offer(st, GameState.galaxy, race)
+		if not q.is_empty():
+			GameState.say(AllyQuests.text(GameState.galaxy, race, q))
+
 ## an ally's cartographers send their charts the first time you travel as their ally
 func _share_ally_charts() -> void:
 	for race in Diplomacy.RACES:
@@ -365,6 +376,7 @@ func _arrive(to: String, days: float, msg: String) -> void:
 		var ch: Array = Diplomacy.charted(st, chart, owner)
 		GameState.say("Frontier charted: %s, on the %s border (%d of %d). The Union's cartographers pay 600 MU." % [chart.star(to)["name"], owner.capitalize(), int(ch[0]), int(ch[1])])
 	_share_ally_charts()
+	_ally_quests()
 	if not st.flag("first_jump"):
 		st.set_flag("first_jump")
 	GameState.save_game(1)
