@@ -825,15 +825,54 @@ const LICENCES := {
 		"need": {"wins": 3, "captures": 1}},
 	"craft": {"name": "Shipwright's licence", "text": "Refine 20 t of ore and build 3 parts at the Spaceport workshop.",
 		"need": {"refined_t": 20, "built": 3}},
-	"science": {"name": "Survey Corps licence", "text": "Fully survey 3 worlds: scan from orbit, analyse, and land.",
-		"need": {"full_surveys": 3}},
+	"science": {"name": "Survey Corps licence", "text": "Fully survey 5 worlds: scan from orbit, analyse, and land.",
+		"need": {"full_surveys": 5}},
 }
+## The peaceful road (owner, 19 Dec): artefacts on far-off worlds carry the old designs. Each one
+## found adds ARTEFACT_XP to its track, and two of a track's artefacts earn its licence without a fight.
+const ARTEFACT_DESIGNS := {
+	"vaurak_blade": "combat", "pyre_shard": "combat", "forebear_core": "combat",
+	"krell_chime": "craft", "sylvari_seed": "craft", "oort_beacon": "craft",
+	"aethel_lens": "science", "star_disc": "science", "first_probe": "science",
+}
+const ARTEFACT_XP := 100.0
+const ARTEFACTS_FOR_LICENCE := 2
+var test_artefacts: Array = []    # tests only: artefacts found when there is no GameState
 var track_xp: Dictionary = {"craft": 0.0, "combat": 0.0, "science": 0.0}
 var deeds: Dictionary = {}        # counters for the licence quests
 var licences: Array = []          # tracks whose licence is earned
 
+func found_artefacts() -> Array:
+	var gs := _gs()
+	if gs and gs.get("story"):
+		return gs.story.artefacts
+	return test_artefacts
+
+## artefacts found that carry this track's designs
+func design_count(tr: String) -> int:
+	var n := 0
+	for a in found_artefacts():
+		if ARTEFACT_DESIGNS.get(String(a), "") == tr:
+			n += 1
+	return n
+
+## experience that counts towards the tier: earned XP plus the designs from artefacts
+func tier_xp(tr: String) -> float:
+	return float(track_xp.get(tr, 0.0)) + ARTEFACT_XP * design_count(tr)
+
+## a licence is earned by its quest or by finding two of the track's artefacts
+func has_licence(tr: String) -> bool:
+	return tr in licences or design_count(tr) >= ARTEFACTS_FOR_LICENCE
+
+func artefact_names(tr: String) -> String:
+	var names := []
+	for a in ARTEFACT_DESIGNS:
+		if ARTEFACT_DESIGNS[a] == tr:
+			names.append(String(a).replace("_", " "))
+	return ", ".join(names)
+
 func track_tier(tr: String) -> int:
-	var v := float(track_xp.get(tr, 0.0))
+	var v := tier_xp(tr)
 	var t := 1
 	for k in TIER_XP.size():
 		if v >= TIER_XP[k]:
@@ -846,7 +885,7 @@ func tier_name(tr: String) -> String:
 ## XP to the next tier, or -1 at the top
 func xp_to_next(tr: String) -> float:
 	var t := track_tier(tr)
-	return -1.0 if t >= TIER_XP.size() else TIER_XP[t] - float(track_xp.get(tr, 0.0))
+	return -1.0 if t >= TIER_XP.size() else TIER_XP[t] - tier_xp(tr)
 
 func _gs() -> Node:
 	var ml := Engine.get_main_loop()
@@ -871,7 +910,7 @@ func gain(tr: String, amount: float) -> void:
 	track_xp[tr] = snappedf(float(track_xp[tr]) + amount * k, 0.1)
 	if track_tier(tr) > before:
 		_tell("%s experience: you are now %s (tier %d). %s" % [TRACKS[tr]["name"], tier_name(tr), track_tier(tr),
-			"Class 3 upgrades are open in this track." if track_tier(tr) == 2 else ("Class 4-5 upgrades are open." if tr in licences else "Class 4-5 open once you hold the %s." % LICENCES[tr]["name"])])
+			"Class 3 upgrades are open in this track." if track_tier(tr) == 2 else ("Class 4-5 upgrades are open." if has_licence(tr) else "Class 4-5 open once you hold the %s." % LICENCES[tr]["name"])])
 
 ## count something towards the licence quests
 func deed(key: String, n: float = 1.0) -> void:
@@ -917,9 +956,9 @@ func lock_reason(id: String) -> String:
 	var cls := int(m.get("class", 1))
 	var need := tier_for_class(cls)
 	if track_tier(tr) < need:
-		return "Needs %s tier %d (%s): %d XP more. Gain it as you %s." % [TRACKS[tr]["name"], need, TRACKS[tr]["tiers"][need - 1], int(ceilf(TIER_XP[need - 1] - float(track_xp[tr]))), TRACKS[tr]["how"]]
-	if cls >= 4 and not tr in licences:
-		return "Needs the %s: %s (%s)" % [LICENCES[tr]["name"], LICENCES[tr]["text"], licence_progress(tr)]
+		return "Needs %s tier %d (%s): %d XP more. Gain it as you %s, or from artefacts on far-off worlds." % [TRACKS[tr]["name"], need, TRACKS[tr]["tiers"][need - 1], int(ceilf(TIER_XP[need - 1] - tier_xp(tr))), TRACKS[tr]["how"]]
+	if cls >= 4 and not has_licence(tr):
+		return "Needs the %s: %s (%s) Or find %d artefacts with its designs (%d/%d: %s)." % [LICENCES[tr]["name"], LICENCES[tr]["text"], licence_progress(tr), ARTEFACTS_FOR_LICENCE, mini(design_count(tr), ARTEFACTS_FOR_LICENCE), ARTEFACTS_FOR_LICENCE, artefact_names(tr)]
 	return ""
 
 ## personal weapons and armour (Outfitter tiers 1-8): 1-3 anyone, 4-5 Combat tier 2, 6-8 Combat tier 3 + licence
@@ -931,7 +970,7 @@ func gear_lock_reason(id: String) -> String:
 	var need := 1 if t <= 3 else (2 if t <= 5 else 3)
 	if track_tier("combat") < need:
 		return "Needs Combat tier %d (%s)." % [need, TRACKS["combat"]["tiers"][need - 1]]
-	if t >= 6 and not "combat" in licences:
+	if t >= 6 and not has_licence("combat"):
 		return "Needs the %s." % LICENCES["combat"]["name"]
 	return ""
 

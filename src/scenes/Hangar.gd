@@ -399,11 +399,15 @@ func _build_ui() -> void:
 	rb.position = Vector2(390, 24)
 	rb.size = Vector2(244, 306)
 	add_child(rb)
+	var dsc := ScrollContainer.new()      # long texts (a locked part's reason) scroll, not spill
+	dsc.position = Vector2(396, 26)
+	dsc.size = Vector2(234, 152)
+	dsc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	add_child(dsc)
 	detail = VBoxContainer.new()
-	detail.position = Vector2(396, 26)
-	detail.size = Vector2(232, 150)
+	detail.custom_minimum_size = Vector2(226, 0)
 	detail.add_theme_constant_override("separation", 2)
-	add_child(detail)
+	dsc.add_child(detail)
 	var sc := ScrollContainer.new()
 	sc.position = Vector2(394, 180)
 	sc.size = Vector2(238, 148)
@@ -503,13 +507,13 @@ func _fitted_id(g: String) -> String:
 			return String(id)
 	return ""
 
-## empty when the part can be bought; otherwise why not (weapon tiers unlock with
-## experience and quests: the ship answers through tier_lock_reason() once it has one)
+## empty when the part can be fitted; otherwise why not (class 3+ unlocks with the
+## track's experience tier, class 4-5 also with its licence quest: ShipState.lock_reason)
 func _lock_reason(id: String) -> String:
 	var s = GameState.ship
-	if s.has_method("tier_lock_reason"):
-		return String(s.tier_lock_reason(id))
-	return ""
+	if id == "" or id == "std" or not s.has_method("lock_reason"):
+		return ""
+	return String(s.lock_reason(id))
 
 func _fill_detail() -> void:
 	for c in detail.get_children():
@@ -534,7 +538,12 @@ func _fill_detail() -> void:
 			row = HBoxContainer.new()
 			row.add_theme_constant_override("separation", 2)
 		row.set_meta("fam", String(m["group"]))
-		row.add_child(_class_button(tag % int(m["class"]), sel, func(): _try(id if id != fitted else "")))
+		var cb := _class_button(tag % int(m["class"]), sel, func(): _try(id if id != fitted else ""))
+		var why := _lock_reason(id)
+		if why != "" and id != fitted:          # can still be tried on, but not fitted
+			cb.modulate = Color(0.6, 0.6, 0.6)
+			cb.tooltip_text = "Locked: " + why
+		row.add_child(cb)
 	detail.add_child(row)
 	if preview == "" or preview == "std":
 		var tip := "Pick a class above to try it on: the ship shows the part, and the numbers below show the change."
@@ -543,19 +552,20 @@ func _fill_detail() -> void:
 		detail.add_child(_wrap(tip, UI.CREAM))
 		return
 	var m: Dictionary = s.module_table[preview]
-	detail.add_child(_wrap(String(m.get("text", "")), UI.CREAM))
 	var cost: float = float(m["price"]) - s.trade_in(preview)
 	if _slot() >= 0:                  # trades in whatever that hardpoint holds
 		cost = float(m["price"]) - (roundf(float(s.module_table[fitted]["price"]) * 0.5) if fitted != "" else 0.0)
+	# the fit button sits under the classes so a long text never pushes it out of the panel
 	var lock := _lock_reason(preview)
-	var fit_text := "Fit it: %s" % TelemetryExplain.mu(cost)
-	if lock != "":
-		fit_text = "Locked: %s" % lock
+	var fit_text := "Fit it: %s" % TelemetryExplain.mu(cost) if lock == "" else "Locked"
 	var fb := UI.button(fit_text, func(): _fit(preview), 150)
 	fb.disabled = lock != "" or cost > s.credits
 	if lock == "" and cost > s.credits:
 		fb.tooltip_text = "Not enough MU yet: exploring, surveys and contracts pay."
 	detail.add_child(UI.row([fb, UI.help(func(): TelemetryExplain.show_card("upgrade", {"module": m, "ship_t": s.total_mass_t()}))]))
+	if lock != "":
+		detail.add_child(_wrap(lock, UI.GOLD))
+	detail.add_child(_wrap(String(m.get("text", "")), UI.CREAM))
 
 func _class_button(text: String, selected: bool, cb: Callable) -> Button:
 	var b := UI.button(("▶" if selected else "") + text, cb, 34)
@@ -592,7 +602,8 @@ func _fit(id: String) -> void:
 			snd.play("click", 0.0)
 		preview = ""
 	else:
-		GameState.say("Not enough MU.")
+		var why := _lock_reason(id)
+		GameState.say(("Locked: " + why) if why != "" else "Not enough MU.")
 	GameState.notify()
 	_refresh()
 

@@ -114,7 +114,8 @@ func _process(delta: float) -> void:
 		for a in OS.get_cmdline_user_args():
 			if a.begins_with("--hangardemo"):          # --hangardemo=ship|lander|rover  (add --hangarpreview=<module id>)
 				hangar_demo_done = true
-				GameState.ship.unlock_all()
+				if not "--hangarlocked" in OS.get_cmdline_user_args():   # --hangarlocked: a new captain's tiers
+					GameState.ship.unlock_all()
 				GameState.ship.credits = 90000.0
 				for id in ["thruster_2", "laser_2", "missile_1", "deflector_1", "fuel_tank", "chute_1", "wheels_2", "drill_2"]:
 					GameState.ship.install(id)
@@ -744,14 +745,16 @@ func _yard() -> void:
 ## Experience (owner, 19 Dec): three tracks, three tiers, a licence quest each. MU buys a part;
 ## the tier and the licence say whether the yard may fit it.
 func _experience_section(s) -> void:
-	_text("Experience  ·  class 1-2 for anyone, class 3 needs tier 2, class 4-5 need tier 3 and the track's licence quest.", UI.GOLD)
+	_text("Experience  ·  class 1-2 for anyone, class 3 needs tier 2, class 4-5 need tier 3 and the track's licence. Fight, craft or survey for it, or find artefacts on far-off worlds: each carries old designs (+%d XP), and %d of a track's artefacts earn its licence." % [int(s.ARTEFACT_XP), s.ARTEFACTS_FOR_LICENCE], UI.GOLD)
 	for tr in s.TRACKS:
 		var to_next: float = s.xp_to_next(tr)
 		var lic: Dictionary = s.LICENCES[tr]
-		var line := "%s: %s (tier %d), %d XP%s  ·  %s %s" % [s.TRACKS[tr]["name"], s.tier_name(tr), s.track_tier(tr), int(s.track_xp[tr]),
+		var arts: int = s.design_count(tr)
+		var line := "%s: %s (tier %d), %d XP%s%s  ·  %s %s" % [s.TRACKS[tr]["name"], s.tier_name(tr), s.track_tier(tr), int(s.tier_xp(tr)),
+			(" (%d from artefacts)" % int(s.ARTEFACT_XP * arts)) if arts > 0 else "",
 			("  (%d to the next tier)" % int(ceilf(to_next))) if to_next > 0.0 else "  (top tier)",
-			lic["name"], "✓ earned" if tr in s.licences else "— quest: %s (%s)" % [lic["text"], s.licence_progress(tr)]]
-		_text(line, UI.CREAM if tr in s.licences else UI.PALE)
+			lic["name"], "✓ earned" if s.has_licence(tr) else "— quest: %s (%s), or artefacts %d/%d (%s)" % [lic["text"], s.licence_progress(tr), mini(arts, s.ARTEFACTS_FOR_LICENCE), s.ARTEFACTS_FOR_LICENCE, s.artefact_names(tr)]]
+		_text(line, UI.CREAM if s.has_licence(tr) else UI.PALE)
 
 ## Two weapon hardpoints: what each holds, a swap, and every weapon class with a button per hardpoint
 func _hardpoints_section(s) -> void:

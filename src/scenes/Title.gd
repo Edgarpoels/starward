@@ -123,6 +123,7 @@ func _fight(cid: String) -> void:
 	GameState.new_game()
 	GameState.set_difficulty("core")
 	var s = GameState.ship
+	s.unlock_all()                # Battle Practice: a fair, fixed fit, whatever your experience
 	s.credits = 30000.0
 	# the practice ship is fitted to suit the opponent, so every fight is a fair one
 	var lv := 2
