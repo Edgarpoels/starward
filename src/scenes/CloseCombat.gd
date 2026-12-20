@@ -227,7 +227,7 @@ func _ready() -> void:
 	if "--iso" in OS.get_cmdline_user_args():
 		iso = true
 	_setup_objective()
-	if has_meta("params") and not "--diorama" in OS.get_cmdline_user_args():
+	if has_meta("params") and not bool((get_meta("params") as Dictionary).get("diorama", false)) and not "--diorama" in OS.get_cmdline_user_args():
 		one_ship = 1 if boarding else 0
 	if not "--2d" in OS.get_cmdline_user_args():
 		v3 = CombatView3D.new()

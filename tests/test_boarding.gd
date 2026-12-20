@@ -37,8 +37,9 @@ func _ready() -> void:
 	add_child(enc)
 	await _frames(2)
 	enc._go_hostile()
-	enc._start_close(true)
-	cc = enc.cc
+	# the order tests walk our own deck, so they use the two-ship view ({diorama: true})
+	cc = load("res://src/scenes/Boarding.gd").start(enc, {"side": "attack", "objective": "capture", "diorama": true})
+	enc.cc = cc
 	cc.rng.seed = rng_seed                     # the same rolls every run
 	await _frames(2)
 	await _orders()
