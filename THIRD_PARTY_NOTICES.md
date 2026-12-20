@@ -29,3 +29,11 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+## Quaternius Universal Animation Library (CC0)
+
+`assets/models/crew/*.glb` are built by `tools/blender/crew3d/make_crew3d.py` on the mannequin body,
+skeleton and animation clips of the Universal Animation Library and Universal Animation Library 2 by
+Quaternius (https://quaternius.com), released under CC0 1.0 Universal (public domain dedication).
+No attribution is required; we credit Quaternius with thanks. Source files: `art/ref/anim/quaternius/`
+on branch `claude/assets-cc0`.
