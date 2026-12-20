@@ -734,7 +734,7 @@ func _dist_from_sol() -> float:
 # --- step 10: briefing, darkness, the motion tracker, welded doors ----------------------------------
 ## the short briefing before going in (Myth): what we are here for and what is known
 func _brief() -> void:
-	if "--ruintest" in OS.get_cmdline_user_args():
+	if GameState.test_mode("--ruintest"):
 		briefed = true
 		return
 	var v := VBoxContainer.new()
@@ -1344,7 +1344,7 @@ func _squad_report() -> bool:
 	for r in report_rows:
 		if String(r["result"]) != "ok":
 			hurt = true
-	if not hurt or "--ruintest" in OS.get_cmdline_user_args():
+	if not hurt or GameState.test_mode("--ruintest"):
 		return true
 	var v := VBoxContainer.new()
 	v.add_child(UI.label("SQUAD REPORT", UI.GOLD, 11))
@@ -1448,7 +1448,7 @@ func _leave_now() -> void:
 	var rr: Dictionary = GameState.ctx.get("ruin_return", {})
 	if rr.is_empty():
 		_say("Out of the ruins.")
-		if not "--ruindemo" in OS.get_cmdline_user_args() and not "--ruintest" in OS.get_cmdline_user_args():
+		if not "--ruindemo" in OS.get_cmdline_user_args() and not GameState.test_mode("--ruintest"):
 			GameState.goto("Title")
 		return
 	if rr.has("world"):

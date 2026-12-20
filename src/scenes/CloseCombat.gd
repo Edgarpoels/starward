@@ -271,7 +271,7 @@ func _ready() -> void:
 var briefing: Control
 func _brief(force: bool = false) -> void:
 	var args := OS.get_cmdline_user_args()
-	if not force and "--boardtest" in args or "--smoke" in args or "--shots" in args or (enc and enc.autopilot):
+	if not force and GameState.test_mode("--boardtest") or "--smoke" in args or "--shots" in args or (enc and enc.autopilot):
 		return
 	paused = true
 	var v := VBoxContainer.new()
@@ -2628,7 +2628,7 @@ func _show_report(rows: Array) -> void:
 	for r in rows:
 		if String(r["result"]) != "ok":
 			hurt = true
-	if not hurt or enc == null or "--boardtest" in OS.get_cmdline_user_args():
+	if not hurt or enc == null or GameState.test_mode("--boardtest"):
 		return
 	var v := VBoxContainer.new()
 	v.add_child(UI.label("SQUAD REPORT", UI.GOLD, 11))

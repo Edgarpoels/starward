@@ -30,6 +30,7 @@ func _frames(n: int) -> void:
 		await _step()
 
 func _ready() -> void:
+	GameState.testing = true                   # however this suite is launched (with or without its -- flag)
 	# pick a world whose ruin has both a puzzle lock and a key lock
 	var RG = load("res://src/sim/RuinGen.gd")
 	var RR = load("res://src/sim/RuinRules.gd")

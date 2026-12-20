@@ -104,8 +104,18 @@ func show_history(id: String) -> void:
 func say(text: String) -> void:
 	toast.emit(text)
 
+## the scene test suites set this (however they are launched), so scenes skip briefings and report panels
+## and saves go to the test slot
+var testing := false
+
+## true under a test suite, or when the given command-line flag was passed
+func test_mode(flag: String = "") -> bool:
+	return testing or (flag != "" and flag in OS.get_cmdline_user_args())
+
 func save_path(slot: int) -> String:
 	# any demo, test or recording flag (they all start with --) uses the test slot
+	if testing:
+		return "user://saves/test_slot_%d.json" % slot
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--"):
 			return "user://saves/test_slot_%d.json" % slot

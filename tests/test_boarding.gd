@@ -32,6 +32,7 @@ func _frames(n: int) -> void:
 		await _step()
 
 func _ready() -> void:
+	GameState.testing = true                   # however this suite is launched (with or without its -- flag)
 	GameState.ctx = {"contact": "vaurak_early"}
 	enc = load("res://src/scenes/Encounter.tscn").instantiate()
 	add_child(enc)
