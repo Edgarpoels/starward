@@ -1732,7 +1732,7 @@ func _enter_ship(side: int) -> void:
 			if int(crew[i]["team"]) == 0 and String(crew[i]["name"]) in picked and who.size() < cap_n:
 				who.append(i)
 	for i in crew.size():
-		if int(crew[i]["team"]) == team and float(crew[i]["hp"]) > 0.0 and who.size() < cap_n and String(crew[i].get("role", "")) != "captain":
+		if int(crew[i]["team"]) == team and float(crew[i]["hp"]) > 0.0 and who.size() < cap_n and String(crew[i].get("role", "")) != "captain" and not bool(crew[i].get("captain", false)):
 			who.append(i)
 	if who.size() < cap_n:                          # a small crew: the captain comes too
 		for i in crew.size():
@@ -2512,6 +2512,39 @@ func _swing(m: Dictionary, f: Dictionary, rate: float, delta: float) -> void:
 				Tactics.push_ev(m, {"ev": "miss"})
 			"recover":
 				Tactics.push_ev(m, {"ev": "open"})
+
+## autopilot and demos on our own ship: every couple of seconds each idle defender goes for the nearest
+## boarder that has fewer than three of ours on it already (StrikeClock.MAX_ATTACKERS)
+func _auto_repel() -> void:
+	if t - float(get_meta("repel_t", -9.0)) < 1.5:
+		return
+	set_meta("repel_t", t)
+	var on := {}
+	for j in _my_crew():
+		var oj: Dictionary = crew[j]
+		if int(oj["ship"]) == 0 and float(oj["hp"]) > 0.0 and String(oj.get("act", "")) in ["fight", "close_in"]:
+			on[int(oj.get("foe_i", -1))] = int(on.get(int(oj.get("foe_i", -1)), 0)) + 1
+	for j in _my_crew():
+		var d: Dictionary = crew[j]
+		if int(d["ship"]) != 0 or float(d["hp"]) <= 0.0 or bool(d.get("downed", false)) or float(d["move"]) > 0.0 \
+				or String(d.get("act", "")) in ["fight", "close_in", "grapple"] or bool(d.get("hold", false)):
+			continue
+		var best := -1
+		var bd := INF
+		for i in crew.size():
+			var b: Dictionary = crew[i]
+			if int(b["team"]) != 1 or float(b["hp"]) <= 0.0 or int(b["ship"]) != 0 or float(b["fly"]) > 0.0 or bool(b.get("yield", false)):
+				continue
+			if int(on.get(i, 0)) >= StrikeClock.MAX_ATTACKERS:
+				continue
+			var dd := Vector2(b["pos"]).distance_to(Vector2(d["pos"]))
+			if dd < bd:
+				bd = dd
+				best = i
+		if best >= 0:
+			on[best] = int(on.get(best, 0)) + 1
+			d["focus"] = best
+			_move(j, 0, String(crew[best]["room"]))
 
 ## the selected crew member rolls out of the line of whoever is winding up on them (V): i-frames mid-roll
 func dodge(i: int) -> void:
@@ -3986,6 +4019,11 @@ func _demo_hd2d() -> void:
 	hd_step += 1
 
 func _demo() -> void:
+	if one_ship == 0 or objective == "defend":
+		_auto_repel()                                   # defending our ship: keep going for the boarders
+		if offer:
+			_accept()
+		return
 	if t > 7.5 and not has_meta("zoomed"):
 		set_meta("zoomed", true)
 		set_zoom(2.6, sides[0]["rooms"]["SHIELDS"]["rect"].get_center())
@@ -4028,15 +4066,8 @@ func _demo() -> void:
 						over += 1
 				if over < (4 if enc.dead else 2):
 					_board()
-			# boarders in your ship? send your engineer to fight them; fire? vent it
-			for i in crew.size():
-				var m: Dictionary = crew[i]
-				if m["team"] == 1 and m["hp"] > 0.0 and m["ship"] == 0 and float(m["move"]) <= 0.0 and not get_meta("fought", false):
-					set_meta("fought", true)
-					for j in _my_crew():
-						if crew[j]["room"] != "BRIDGE" and crew[j]["ship"] == 0 and float(crew[j]["move"]) <= 0.0 and sel < 0:
-							_select(j)
-							_click_room(0, m["room"])
+			# boarders in your ship? idle defenders keep going for the nearest one; fire? vent it
+			_auto_repel()
 			for rn in sides[0]["rooms"]:
 				var r: Dictionary = sides[0]["rooms"][rn]
 				if float(r["fire"]) > 0.4 and not r["vent"] and not _manned(0, rn) and not get_meta("vented", false):

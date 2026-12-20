@@ -59,6 +59,7 @@ func _ready() -> void:
 	await _one_ship()
 	await _casualties()
 	await _captain()
+	await _autopilot_defend()
 	print("RESULT passes=%d fails=%d" % [passes, fails])
 	get_tree().quit(1 if fails > 0 else 0)
 
@@ -548,3 +549,31 @@ func _captain() -> void:
 	await _until(func(): return not is_instance_valid(cc) or String(cc.done) != "", 30 * 60)
 	check("if he reaches the pod the fight ends: they give up", is_instance_valid(cc) == false or String(cc.done) == "surrendered",
 		"" if not is_instance_valid(cc) else "%s / %s at %s, pod %s, path %d, move %.1f, stun %.0f" % [cc.done, cc.captain_state, str(cc.crew[ci]["pos"]), str(cc._pod()), (cc.crew[ci]["path"] as Array).size(), float(cc.crew[ci]["move"]), float(cc.crew[ci]["stun"])])
+
+
+## the autopilot on defence keeps sending idle defenders at the boarders (it used to send one, once, and stall)
+func _autopilot_defend() -> void:
+	await _new_boarding_defend()
+	enc.autopilot = true
+	cc.ai_t = 0.0
+	var most := [0]                          # (a lambda can't assign to an outer variable: keep it in an array)
+	await _until(func():
+		var n := 0
+		for j in cc._my_crew():
+			if String(cc.crew[j].get("act", "")) in ["fight", "close_in"] or int(cc.crew[j].get("focus", -1)) >= 0:
+				n += 1
+		most[0] = maxi(int(most[0]), n)
+		var up := 0
+		for i in _foes():
+			if int(cc.crew[i]["ship"]) == 0 and float(cc.crew[i]["hp"]) > 0.0:
+				up += 1
+		return up == 0 or String(cc.done) != "", 30 * 120)
+	check("autopilot: more than one defender goes for the boarders", int(most[0]) >= 2, str(most[0]))
+	var left := 0
+	if is_instance_valid(cc):
+		for i in _foes():
+			if int(cc.crew[i]["ship"]) == 0 and float(cc.crew[i]["hp"]) > 0.0:
+				left += 1
+	check("autopilot: the boarders are dealt with instead of the fight stalling", not is_instance_valid(cc) or left == 0 or String(cc.done) != "", "%d left" % left)
+	if is_instance_valid(enc):
+		enc.autopilot = false
