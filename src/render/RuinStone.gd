@@ -369,3 +369,57 @@ static func fill_light(parent: Node) -> DirectionalLight3D:
 	d.shadow_enabled = false
 	parent.add_child(d)
 	return d
+
+## calm the env kit's floor and wall materials for a style (the placeholder textures carry a strong
+## lattice that fights the figures): softer relief, a bigger repeat, a darker, flatter tone.
+## Changes the cached kit materials once, so ruins and boarding both get it. --busykit skips it.
+static func calm_kit(style: String) -> void:
+	if "--busykit" in OS.get_cmdline_user_args():
+		return
+	for slot in ["floor", "wall"]:
+		var m := preload("res://src/render/EnvMaterials.gd").material(style, slot) as StandardMaterial3D
+		if m == null or m.has_meta("calm"):
+			continue
+		m.set_meta("calm", true)
+		if m.albedo_texture:                         # half the texture's contrast: the lattice lines fade into the plate
+			var img := m.albedo_texture.get_image()
+			if img:
+				img = img.duplicate()
+				if img.is_compressed():
+					img.decompress()
+				img.clear_mipmaps()
+				img.adjust_bcs(1.0, 0.5, 0.85)
+				img.generate_mipmaps()
+				m.albedo_texture = ImageTexture.create_from_image(img)
+		m.normal_scale *= 0.3                        # the lattice relief catches every lamp: keep a hint of it
+		m.uv1_scale = m.uv1_scale * 0.5              # half as many lattice lines per metre
+		var g := 0.62 if slot == "wall" else 0.75    # walls sit behind the figures: darker still
+		m.albedo_color = Color(m.albedo_color.r * g, m.albedo_color.g * g, m.albedo_color.b * g * 1.04)
+		if slot == "wall":                           # matte walls: no glints off the lattice behind a fighter
+			m.roughness_texture = null
+			m.roughness = 0.8
+
+## Low walls for a view that looks down from far off (boarding): every kit wall, corner, doorway frame
+## and door leaf at cap × full height (0.6 = 1.5 m), the wall dressing above that height hidden, and
+## the cutaway told to raise walls no higher. Nothing tall left at the screen edges to lean over a figure.
+static func low_kit(info: Dictionary, cap: float) -> void:
+	if info.is_empty():
+		return
+	info["max_h"] = cap
+	preload("res://src/render/EnvKit.gd").set_wall_height(info, cap)
+	for n in info.get("nodes", []):
+		var mmi := n as MultiMeshInstance3D
+		if mmi == null:
+			continue
+		if String(mmi.name) in ["pipe_run", "cable_bundle"]:
+			mmi.visible = false
+		elif String(mmi.name) in ["wall_corner", "doorway"]:
+			var mm := mmi.multimesh
+			for k in mm.instance_count:
+				var tf := mm.get_instance_transform(k)
+				mm.set_instance_transform(k, Transform3D(tf.basis.scaled(Vector3(1, cap, 1)), tf.origin))
+	for k in info.get("doors", {}):
+		for i in 2:
+			var leaf = info["doors"][k][i]
+			if leaf is Node3D:
+				(leaf as Node3D).scale.y = cap

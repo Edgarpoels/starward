@@ -269,7 +269,7 @@ static func cutaway(info: Dictionary, focus: Vector3, cam_pos: Vector3, delta: f
 		var v := Vector3(tf.origin.x - focus.x, 0.0, tf.origin.z - focus.z)
 		var along := v.dot(to_cam)
 		var lateral := (v - to_cam * along).length()
-		var want := CUT_H if (along > 0.6 and along < 10.0 and lateral < 8.0) else 1.0
+		var want := CUT_H if (along > 0.6 and along < 10.0 and lateral < 8.0) else float(info.get("max_h", 1.0))
 		var h := lerpf(float(w["h"]), want, k)
 		if absf(h - float(w["h"])) < 0.002 and absf(h - want) < 0.002:
 			continue

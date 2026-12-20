@@ -133,10 +133,11 @@ func setup(combat, view_rect: Rect2, _unused: Rect2 = Rect2()) -> void:
 		ship.build(cc.lay[side], _deck_key(side), side)
 		var ek := _envkit_style(side)                     # the env kit's deck for this race (--oldkit: the old ship kit)
 		if ek != "":
+			RuinStone.calm_kit(ek)
 			kit_info[side] = EnvKit.dress_deck(ship, cc.lay[side], ek)
 			RuinStone.grime(ship, cc.lay[side])
-			if int(cc.one_ship) != side:
-				EnvKit.set_wall_height(kit_info[side], 0.5)   # the diorama has no cutaway: half-height walls
+			# low walls seen from far off: half height in the diorama (no cutaway), 1.5 m on a boarded deck
+			RuinStone.low_kit(kit_info[side], 0.6 if int(cc.one_ship) == side else 0.5)
 			if (cc.lay[side].get("drops", {}) as Dictionary).size() > 0:
 				EnvKit.pit(ship, ek, cc.lay[side]["drops"])
 		ships.append(ship)

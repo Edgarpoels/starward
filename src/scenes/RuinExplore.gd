@@ -189,6 +189,7 @@ func _build_3d() -> void:
 	deck.build(L, "R", 0)
 	var envkit := _envkit_style()                     # the env kit (assets/env) in place of the ship kit / stone (--oldkit: before)
 	if envkit != "":
+		RuinStone.calm_kit(envkit)
 		kit_info = EnvKit.dress_deck(deck, L, envkit)
 		RuinStone.grime(deck, L)
 		if not (L.get("drops", {}) as Dictionary).is_empty():
