@@ -7,6 +7,7 @@ extends Control
 ## CloseCombat still runs the fight in its 2D "logic" pixels; this class converts.
 
 const Ship3D = preload("res://src/render/Ship3D.gd")
+const EnvKit = preload("res://src/render/EnvKit.gd")
 const PixelSprite3D = preload("res://src/render/PixelSprite3D.gd")
 const FighterSprites = preload("res://src/render/FighterSprites.gd")
 const Locomotion = preload("res://src/sim/Locomotion.gd")
@@ -130,6 +131,9 @@ func setup(combat, view_rect: Rect2, _unused: Rect2 = Rect2()) -> void:
 		if side == 1:
 			ship.race = String(cc.c.get("race", ""))          # a hull built from that race's painting, if there is one
 		ship.build(cc.lay[side], _deck_key(side), side)
+		var ek := _envkit_style(side)                     # opt-in: the env kit's deck for this race (--envkit)
+		if ek != "":
+			EnvKit.set_wall_height(EnvKit.dress_deck(ship, cc.lay[side], ek), 0.5)   # no cutaway here: half-height walls
 		ships.append(ship)
 	# side by side, same scale, middles level: ours on the left (nose right), theirs on the right (nose left)
 	var w0 := float(cc.lay[0]["W"]) * Ship3D.TILE
@@ -1158,3 +1162,14 @@ func refresh(delta: float) -> void:
 	_step_fx(delta)
 	_step_crates()
 	_update_crew(delta)
+
+## "--envkit": each deck in its race's env-kit style (ours terran, theirs their race), or
+## "--envkit=<style>" for both; "" = off (the ship kit, as before)
+func _envkit_style(side: int) -> String:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--envkit="):
+			return a.substr(9)
+		if a == "--envkit":
+			var r := "terran" if side == 0 else String(cc.c.get("race", "derelict")).to_lower()
+			return r if EnvKit.available(r) else "derelict"
+	return ""
