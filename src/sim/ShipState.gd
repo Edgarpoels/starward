@@ -825,8 +825,8 @@ const LICENCES := {
 		"need": {"wins": 3, "captures": 1}},
 	"craft": {"name": "Shipwright's licence", "text": "Refine 20 t of ore and build 3 parts at the Spaceport workshop.",
 		"need": {"refined_t": 20, "built": 3}},
-	"science": {"name": "Survey Corps licence", "text": "Fully survey 3 worlds: scan from orbit, analyse, and land.",
-		"need": {"full_surveys": 3}},
+	"science": {"name": "Survey Corps licence", "text": "Fully survey 5 worlds: scan from orbit, analyse, and land.",
+		"need": {"full_surveys": 5}},
 }
 ## The peaceful road (owner, 19 Dec): artefacts on far-off worlds carry the old designs. Each one
 ## found adds ARTEFACT_XP to its track, and two of a track's artefacts earn its licence without a fight.
