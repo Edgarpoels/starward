@@ -1770,7 +1770,7 @@ func board_odds() -> Dictionary:
 		mine.append(Gear.power(Gear.stats(m["gear"], rc)))
 	mine.sort()
 	mine.reverse()
-	var party := mini(4, mine.size())
+	var party := mini(8, mine.size())                  # squads of up to 8 (boarding chat, 20 Dec)
 	var strength := 0.0
 	for i in party:
 		strength += float(mine[i])
