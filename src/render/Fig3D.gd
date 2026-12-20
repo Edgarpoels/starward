@@ -42,6 +42,18 @@ var key := ""
 
 ## the model for this body: assets/models/crew/<key>.glb named after the art folders, as RigSprite3D.key_for
 ## works it out (human_<caste>_<sex> by their post, <race>_<sex> for the other species); "" → the mannequin
+const ENEMY_DIR := "res://assets/models/enemy/%s.glb"
+
+## their side's own outfit, when the owner's painted one exists: assets/models/enemy/<race>.glb, the
+## captain captain_<race>.glb (else <race>.glb); "" → the crew model of the species, faction-tinted
+static func enemy_path(m: Dictionary) -> String:
+	var r := String(m.get("race", "human"))
+	if r in ["terran", "sol"]:
+		r = "human"
+	if bool(m.get("captain", false)) and ResourceLoader.exists(ENEMY_DIR % ("captain_" + r)):
+		return ENEMY_DIR % ("captain_" + r)
+	return ENEMY_DIR % r if ResourceLoader.exists(ENEMY_DIR % r) else ""
+
 static func model_key(m: Dictionary) -> String:
 	var k := String(m.get("model", ""))
 	if k == "":
@@ -77,10 +89,15 @@ func setup(m: Dictionary, colours: Dictionary) -> void:
 	fig = F3.new()
 	fig.manual = true                                  # stepped with the scene's own (fixed) time
 	fig.model_path = CREW_DIR % key if key != "" else MANNEQUIN
+	var own_outfit := ""
+	if team != 0:
+		own_outfit = enemy_path(m)
+		if own_outfit != "":
+			fig.model_path = own_outfit                  # the owner's painted enemy outfit: no faction paint over it
 	var col: Color = colours.get("uniform", m.get("col", Color(0.6, 0.6, 0.6))) if team == 0 else colours.get("skin", Color(0.75, 0.3, 0.25))
 	fig.tint = col
 	add_child(fig)
-	if team != 0 and fig.model != null:
+	if team != 0 and fig.model != null and own_outfit == "":
 		_faction_look()
 	if fig.model != null:
 		_rim(Color(1.0, 0.85, 0.6) if team == 0 else FACTION.get(race if race != "terran" else "human", FACTION["human"]).lightened(0.3))
