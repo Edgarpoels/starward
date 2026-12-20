@@ -834,7 +834,7 @@ const TIER_XP := [0.0, 150.0, 450.0]
 const GROUP_TRACK := {
 	"laser": "combat", "missile": "combat", "deflector": "combat", "armour": "combat", "thruster": "combat",
 	"lens": "combat", "capacitor": "combat",
-	"scanner": "science", "radar": "science",
+	"scanner": "science", "radar": "science", "medbay": "science",
 	"engine": "craft", "tank": "craft", "shield": "craft", "chute": "craft", "cargo": "craft", "gravdrive": "craft",
 	"drill": "craft", "wheels": "craft", "rv_motor": "craft", "rv_susp": "craft", "rv_jets": "craft",
 	"rv_float": "craft", "rv_mortar": "craft", "rv_net": "craft", "rv_laser": "craft", "rv_sonic": "craft",

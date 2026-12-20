@@ -310,6 +310,9 @@ func _ready() -> void:
 			GameState.ship.credits = maxf(keep, 20000.0)
 		if arg.begins_with("--door="):
 			current._open.call_deferred(arg.substr(7))
+			if "--medbaycard" in OS.get_cmdline_user_args():     # the medbay's maths card, for a crew member 45 HP down
+				GameState.ship.wound(5, 55.0, String(GameState.story.difficulty))
+				current._medbay_card.call_deferred(GameState.ship)
 		if arg.begins_with("--endingdemo="):
 			GameState.ctx = {"ending": arg.substr(13)}
 			_goto("Ending")

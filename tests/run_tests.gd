@@ -1220,6 +1220,14 @@ func _squad() -> void:
 	s.wound(5, 40.0, "core")
 	check("squad: recover days = HP missing ÷ heal rate", near(float(s.crew[5]["recover_days"]), snappedf(60.0 / hr, 0.1), 0.01) and s.deployable().size() == 7, str(s.crew[5]["recover_days"]))
 	check("squad: Stretch heals slower", s.heal_rate("stretch") < hr)
+	# the MEDBAY ship upgrade (Yard): heal rate ×1.5, so the same wound takes 1 ÷ 1.5 of the days
+	var mb = ShipScript.new()
+	check("medbay: sold at the Yard as a class 2 module", mb.module_table.has("medbay") and int(mb.module_table["medbay"]["class"]) == 2 and mb.lock_reason("medbay") == "")
+	mb.credits = 10000.0
+	check("medbay: can be fitted", mb.install("medbay") and "medbay" in mb.modules)
+	check("medbay: heal rate ×1.5", near(mb.heal_rate("core"), hr * 1.5, 0.001), "%.2f vs %.2f" % [mb.heal_rate("core"), hr])
+	mb.wound(6, 40.0, "core")
+	check("medbay: 60 HP missing heals in 60 ÷ (1.5 × rate) days", near(float(mb.crew[6]["recover_days"]), snappedf(60.0 / (hr * 1.5), 0.1), 0.01), str(mb.crew[6]["recover_days"]))
 	var c0: float = s.credits
 	var r: Dictionary = s.crew_tick(30.0, "core")
 	check("squad: the medbay heals in time", String(s.crew[5]["state"]) == "ok" and (r["healed"] as Array).size() == 1)

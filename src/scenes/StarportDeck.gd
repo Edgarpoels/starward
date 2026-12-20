@@ -627,7 +627,7 @@ const YARD_GROUPS := [
 	["thruster", "Combat thrusters", "standard"], ["lens", "Laser focusing mirror", "none"], ["capacitor", "Laser capacitor bank", "none"],
 	["engine", "Landing engine", "450 kN"], ["tank", "Fuel tank", "30 t"], ["shield", "Heat shield", "600 kW/m²"],
 	["chute", "Parachute", "none"], ["radar", "Landing radar", "sees 900 m"], ["armour", "Hull armour", "standard"],
-	["cargo", "Cargo hold", "20 t"], ["scanner", "Rover scanner", "standard"], ["drill", "Rover drill", "steel bit"],
+	["cargo", "Cargo hold", "20 t"], ["medbay", "Medbay", "bunks only"], ["scanner", "Rover scanner", "standard"], ["drill", "Rover drill", "steel bit"],
 	["wheels", "TV wheels", "grip 0.65"], ["rv_motor", "TV motor", "6 kN"], ["rv_susp", "TV suspension", "lands from 4 m/s"],
 	["rv_jets", "TV jump jets", "6 kN"], ["rv_float", "TV pontoons", "none"], ["rv_mortar", "TV seismic mortar", "none"],
 	["rv_net", "TV specimen net", "none"], ["rv_laser", "TV cutting laser", "none"], ["rv_sonic", "TV sonic pulse", "none"]]
@@ -741,7 +741,10 @@ func _yard() -> void:
 			parts.append(bt)
 			if why_locked != "":
 				lbl.text += "\nLocked: " + why_locked
-			parts.append(UI.help(func(): TelemetryExplain.show_card("upgrade", {"module": nxt, "ship_t": s.total_mass_t()})))
+			if String(gr[0]) == "medbay":
+				parts.append(UI.help(func(): _medbay_card(s)))
+			else:
+				parts.append(UI.help(func(): TelemetryExplain.show_card("upgrade", {"module": nxt, "ship_t": s.total_mass_t()})))
 		panel_box.add_child(UI.row(parts))
 	var rc: float = s.repair_cost()
 	var rb := UI.button("Repair hull (%s)" % TelemetryExplain.mu(rc), func():
@@ -750,6 +753,27 @@ func _yard() -> void:
 		_refresh())
 	rb.disabled = rc <= 0.0
 	panel_box.add_child(rb)
+
+## The medbay's maths card, worked out for your own crew: recovery days = HP missing ÷ heal rate.
+func _medbay_card(s) -> void:
+	var tier: String = String(GameState.story.difficulty)
+	var now: float = s.heal_rate(tier)
+	var base: float = now / (1.5 if ("medbay" in s.outfit or "medbay" in s.modules) else 1.0)
+	var fitted: float = base * 1.5
+	var missing := 50.0
+	var who := "a crew member 50 HP down"
+	for c in s.crew:
+		var m: float = float(c.get("hp_max", 100.0)) - float(c.get("hp", 100.0))
+		if m > 0.5:
+			missing = m
+			who = "%s (%d HP down)" % [String(c.get("name", "crew")), int(m)]
+			break
+	TelemetryExplain.show_custom("Medbay", "recovery days = HP missing ÷ heal rate", [
+		"Heal rate now: %.1f HP a day (5 + 2 × your Medicine officer's level%s)." % [base, ", ×0.6 on Stretch" if tier == "stretch" else ""],
+		"With the medbay: %.1f × 1.5 = %.1f HP a day." % [base, fitted],
+		"For %s: %d ÷ %.1f = %.1f days now, %d ÷ %.1f = %.1f days with the medbay." % [who, int(missing), base, missing / base, int(missing), fitted, missing / fitted],
+		"Crew in the medbay can't be sent into a fight, so faster healing means a stronger squad sooner.",
+	])
 
 ## Experience (owner, 19 Dec): three tracks, three tiers, a licence quest each. MU buys a part;
 ## the tier and the licence say whether the yard may fit it.
