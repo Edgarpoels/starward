@@ -339,6 +339,16 @@ func _wormhole(w: Dictionary) -> void:
 	var other: String = chart.wormhole_other(w, _here())
 	_arrive(other, float(w["days"]), "Through the %s." % w["name"])
 
+## an ally's cartographers send their charts the first time you travel as their ally
+func _share_ally_charts() -> void:
+	for race in Diplomacy.RACES:
+		var got: Array = Diplomacy.share_charts(GameState.story, chart, race)
+		if not got.is_empty():
+			var names := []
+			for id in got:
+				names.append(String(chart.star(id)["name"]))
+			GameState.say("The %s send their charts as allies: %d frontier gate%s marked (%s)." % [race.capitalize(), got.size(), "" if got.size() == 1 else "s", ", ".join(names)])
+
 func _arrive(to: String, days: float, msg: String) -> void:
 	var s = GameState.ship
 	var st = GameState.story
@@ -354,6 +364,7 @@ func _arrive(to: String, days: float, msg: String) -> void:
 		var owner := String(chart.star(to).get("owner", ""))
 		var ch: Array = Diplomacy.charted(st, chart, owner)
 		GameState.say("Frontier charted: %s, on the %s border (%d of %d). The Union's cartographers pay 600 MU." % [chart.star(to)["name"], owner.capitalize(), int(ch[0]), int(ch[1])])
+	_share_ally_charts()
 	if not st.flag("first_jump"):
 		st.set_flag("first_jump")
 	GameState.save_game(1)

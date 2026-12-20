@@ -462,6 +462,11 @@ func _story() -> void:
 	var chd := ChartScript.new()
 	var kf: Array = DP.charted(sd0, chd, "vaurak")
 	check("the Vaurak have frontier wormholes to chart", int(kf[1]) >= 1 and int(kf[0]) == 0, str(kf))
+	check("no charts from a race that is not allied", DP.share_charts(sd0, chd, "vaurak").is_empty())
+	sd0.stand("vaurak", 200.0)
+	var shared: Array = DP.share_charts(sd0, chd, "vaurak")
+	var kf2: Array = DP.charted(sd0, chd, "vaurak")
+	check("allies share their charts: every Vaurak frontier gate marked, once", shared.size() == int(kf[1]) and int(kf2[0]) == int(kf2[1]) and DP.share_charts(sd0, chd, "vaurak").is_empty(), "%s %s" % [str(shared), str(kf2)])
 	# ship classes and danger zones (plan §4)
 	var chz := ChartScript.new()
 	check("danger rises with distance from Sol: Sol 1, Spur 2, Sagittarius 3, Scutum 4, Core 5",
