@@ -692,6 +692,14 @@ var tactics_said := false
 var dodge_said_t := -10.0
 var demo_throttle := 1.0         # the test pilot can aim without full thrust
 var pilot_extend := false        # the test pilot is extending after a pass
+var pilot_extend_r := 0.0
+# passes, not hugging (owner, 20 Dec): after a clash both ships break off, extend and come round again
+const RESTITUTION := 0.7
+var disengage_t := 0.0           # no new collision while the two ships separate
+var their_extend_r := 0.0        # the enemy extends past this range before turning back (0 = not extending)
+var near_t := 0.0                # how long the two ships have stayed within 1.5 hull lengths
+var max_close_s := 0.0
+var passes := 0
 var tactic := "orbit"
 var tactic_t := 0.0
 var tactic_side := 1.0
@@ -1262,8 +1270,32 @@ func _my_radius_m() -> float:
 func _their_radius_m() -> float:
 	return them_h / PX_PER_M * 0.35
 
+## both ships break off after a clash (or a stand-off at close range) and extend before the next pass
+func _break_off(why: String) -> void:
+	disengage_t = 1.8
+	pilot_extend = true
+	var big: bool = StarChartS.class_of(String(c.get("id", ""))) == "battleship" or float(c.get("mass_t", 0.0)) > 500.0
+	pilot_extend_r = (900.0 if big else 650.0) + rng.randf_range(0.0, 150.0)
+	their_extend_r = (900.0 if big else 600.0) + rng.randf_range(0.0, 150.0)
+	near_t = 0.0
+	passes += 1
+	if why == "stalemate" and t - float(get_meta("brk_said", -10.0)) > 10.0:
+		set_meta("brk_said", t)
+		_say("Too close to fight well: both ships break off to come round for another pass.")
+
 func _ship_collide(delta: float) -> void:
 	crash_cd = maxf(0.0, crash_cd - delta)
+	disengage_t = maxf(0.0, disengage_t - delta)
+	# anti-stalemate: staying inside 1.5 hull lengths for 3 s forces a break-off
+	if outcome == "" and cc == null and hostile:
+		var len_m := 2.0 * maxf(_my_radius_m(), _their_radius_m())
+		if _rel(me["p"], them["p"]).length() < 1.5 * len_m and not dead and grab_t < 0.0:
+			near_t += delta
+			max_close_s = maxf(max_close_s, near_t)
+			if near_t > 3.0:
+				_break_off("stalemate")
+		else:
+			near_t = 0.0
 	if outcome != "" or cc != null:
 		return
 	var rel: Vector2 = _rel(me["p"], them["p"])
@@ -1278,9 +1310,11 @@ func _ship_collide(delta: float) -> void:
 	var gap := touch - rel.length()
 	me["p"] = _wrap(Vector2(me["p"]) - n * gap * m2 / (m1 + m2))
 	them["p"] = _wrap(Vector2(them["p"]) + n * gap * m1 / (m1 + m2))
-	if float(res["vn"]) <= 0.0 or crash_cd > 0.0:
+	if float(res["vn"]) <= 0.0 or crash_cd > 0.0 or disengage_t > 0.0:
 		return
+	res = Collide.elastic(m1, me["v"], m2, them["v"], n, RESTITUTION)
 	crash_cd = 0.5
+	_break_off("clash")
 	me["v"] = res["v1"]
 	them["v"] = res["v2"]
 	var e: float = res["e_mj"]
@@ -1835,7 +1869,7 @@ func _start_close(boarding: bool = false) -> void:
 	grab_t = -1.0
 	_close_plan()
 	_say("Boarding pods are in! The fight moves inside." if boarding else "Locked together! Neither ship can flee now.")
-	cc = Boarding.start(self, {"side": "attack" if boarding else "defend", "contact": c, "party": GameState.ship.crew.size(),
+	cc = Boarding.start(self, {"side": "attack" if boarding else "defend", "objective": "capture" if boarding else "defend", "contact": c, "party": GameState.ship.crew.size(),
 		"their_crew": int(c.get("crew", 0)), "ship_state": {"hull": GameState.ship.hull, "their_hull": float(them["hull"]) / maxf(1.0, float(c["hull_mj"]))}})
 	keys_box.visible = false
 	if hail_box:
@@ -1847,6 +1881,16 @@ func _start_close(boarding: bool = false) -> void:
 ## the boarding hand-off (docs/boarding-ruins-plan.md §4): the boarding mode reports back here
 const Boarding = preload("res://src/scenes/Boarding.gd")
 func boarding_done(result: Dictionary) -> void:
+	# what the boarding brought back: salvage cut from her hull, and crew who need the medbay
+	var st_t := float(result.get("salvage_t", 0.0))
+	if st_t > 0.0 and not (c.get("salvage", {}) as Dictionary).is_empty():
+		var got: float = GameState.ship.add_cargo(String(c["salvage"]["id"]), st_t, 0.7)
+		if got > 0.0:
+			_say("The boarding party cut %.1f t of %s from her hull." % [got, String(c["salvage"]["id"]).replace("_", " ")])
+	if int(result.get("crew_hurt", 0)) > 0:
+		_say("%d of the crew came back hurt: the medbay will see to them." % int(result["crew_hurt"]))
+	if String(result.get("outcome", "")) in ["rescued", "salvaged", "retreated"] and String(result.get("how", "")) in ["", "broke"]:
+		_say({"rescued": "The prisoners are aboard. The party pulls back across.", "salvaged": "Salvage aboard. The party pulls back across.", "retreated": "The party pulls back across."}[String(result["outcome"])])
 	# the boarding scene's own word ("won", "captured", "surrendered", "lost", "broke") wins; else map the outcome
 	var how := String(result.get("how", ""))
 	if not how in ["won", "captured", "surrendered", "lost", "broke"]:
@@ -1920,6 +1964,12 @@ func _their_ai(delta: float) -> void:
 		# boarders fight first; once your shields are down or your hull hurt, they come alongside to grapple, jinking
 		want = to.normalized() * clampf((r - 40.0) * 0.5, -15.0, top) + me["v"] * (1.0 - far)
 		want += to.normalized().orthogonal() * sin(t * 1.3) * 28.0 * (1.0 - far)
+	elif hostile and their_extend_r > 0.0:
+		# breaking off after a clash: run out, then turn for another pass
+		want = -to.normalized() * top + to.normalized().orthogonal() * top * 0.3 * tactic_side
+		if r > their_extend_r:
+			their_extend_r = 0.0
+			dstate = "in"
 	elif hostile:
 		want = _doctrine_want(to, r, top, far, delta)
 	else:
@@ -1936,8 +1986,9 @@ func _their_ai(delta: float) -> void:
 	var touch_m := _my_radius_m() + _their_radius_m()
 	var closing_v: float = Vector2(them["v"] - me["v"]).dot(to.normalized())
 	var tc: float = (r - touch_m) / maxf(1.0, closing_v)            # seconds to contact
-	if closing_v > 5.0 and grab_t < 0.0 and ((tc < 2.5 and r < 450.0) or r < touch_m * 3.0):
-		want = to.normalized().orthogonal() * top * tactic_side - to.normalized() * closing_v
+	if closing_v > 5.0 and grab_t < 0.0 and (tc < 1.5 or r < touch_m * 2.0):
+		# rule of the road: each ship turns to its own right, so a head-on pair passes side by side
+		want = to.normalized().orthogonal() * top - to.normalized() * closing_v
 	want = want.limit_length(top)
 	var dv: Vector2 = want - them["v"]
 	var w: Dictionary = c["weapon"]
@@ -2461,7 +2512,7 @@ func _demo() -> void:
 ## The test pilot dogfights (owner, 19 Dec: "think WWII dogfight"): each race's weakness decides
 ## where it wants to be (on their tail, inside their turn, or outside their gun range); it dodges
 ## shots by pushing sideways (a = F ÷ m), aims its nose with a lead, and fires when the nose is on.
-const PILOT_RANGE := {"sol": 220.0, "terran": 200.0, "krellid": 260.0, "sylvari": 200.0, "vaurak": 240.0, "aethel": 220.0, "oort": 200.0, "pyre": 270.0}
+const PILOT_RANGE := {"sol": 120.0, "terran": 200.0, "krellid": 260.0, "sylvari": 200.0, "vaurak": 240.0, "aethel": 220.0, "oort": 200.0, "pyre": 270.0}
 
 func _pilot_dogfight(r: float) -> void:
 	var s = GameState.ship
@@ -2483,8 +2534,12 @@ func _pilot_dogfight(r: float) -> void:
 	# a crash hurts us as much as them (½ μ v²): if contact is under 3 s away, sheer off to pass beside them
 	var touch_p := _my_radius_m() + _their_radius_m()
 	var closing_p: float = Vector2(Vector2(me["v"]) - Vector2(them["v"])).dot(to.normalized())
-	if threat == Vector2.ZERO and closing_p > 25.0 and (r - touch_p) / closing_p < 2.5 and r < 500.0 and grab_t < 0.0:
-		threat = Vector2(them["v"]) - Vector2(me["v"])
+	if threat == Vector2.ZERO and closing_p > 25.0 and (r - touch_p) / closing_p < 1.3 and grab_t < 0.0:
+		demo_dir = to.normalized().orthogonal()        # rule of the road: turn to your own right and pass side by side
+		demo_throttle = 1.0
+		if r < LASER_MAX_M and absf(angle_difference(float(me["head"]), to.angle())) < AIM_CONE:
+			_fire_laser()                              # a last shot as you pass
+		return
 	if threat != Vector2.ZERO:
 		var side := threat.orthogonal().normalized()
 		if side.dot(Vector2.from_angle(float(me["head"]))) < 0.0:
@@ -2512,14 +2567,14 @@ func _pilot_dogfight(r: float) -> void:
 		power = "weapons" if r < LASER_MAX_M else "balanced"
 	elif race in ["sylvari", "aethel"]:
 		power = "weapons" if r < LASER_MAX_M else "balanced"
-	if r > 700.0:
-		pilot_extend = false
+	if pilot_extend:
+		# extend away on a curve, then come round for the next pass
+		demo_dir = -to.normalized() + to.normalized().orthogonal() * 0.35 * tactic_side
+		if r > maxf(pilot_extend_r, want_r * 1.35):
+			pilot_extend = false
+	elif r > 700.0:
 		# run in on a lane beside them, never straight down their throat (cross the T, no head-on crash)
 		demo_dir = aim + aim.normalized().orthogonal() * 250.0 * tactic_side
-	elif pilot_extend:
-		demo_dir = -to                                  # extend away, then come round
-		if r > want_r * 1.35:
-			pilot_extend = false
 	elif race in ["krellid", "terran"] and in_their_arc and r < 650.0:
 		var side: Vector2 = their_fwd.orthogonal() * (1.0 if their_fwd.orthogonal().dot(from_them) >= 0.0 else -1.0)
 		var spot: Vector2 = Vector2(them["p"]) + (side - their_fwd * 0.6).normalized() * want_r
@@ -2528,13 +2583,11 @@ func _pilot_dogfight(r: float) -> void:
 		demo_dir = want_v - Vector2(me["v"])            # swing out of the fan, onto the beam
 		if off < AIM_CONE * 1.5 and r < LASER_MAX_M:
 			demo_dir = aim                              # a snap shot as the nose crosses
-	elif String(_doctrine()["style"]) == "boom":
-		demo_dir = aim                                  # pirates make passes: meet each one nose-on, don't chase
-		demo_throttle = 0.0 if r < 520.0 or closing > 40.0 else 0.5
 	else:
 		demo_dir = aim                                  # guns on: nose on them, throttle for range
 		if r < want_r * 0.55 and closing > 20.0:
 			pilot_extend = true                         # overshooting: break off
+			pilot_extend_r = want_r * 1.35
 		elif r > want_r + 40.0:
 			demo_throttle = 1.0 if closing < 70.0 else 0.2
 		elif r < want_r - 40.0:
@@ -2556,7 +2609,7 @@ func _auto(delta: float) -> void:
 	if outcome != "":
 		if auto_t > 2.0 and not has_meta("left"):
 			set_meta("left", true)
-			print("AUTO encounter %s %s after %d s (first shot at %.1f s, their hull %d%%): %s  hull %d" % [c["id"], outcome, int(t), first_shot_t, int(100.0 * float(them["hull"]) / maxf(1.0, float(c["hull_mj"]))), log_lines.back() if log_lines.size() else "", int(GameState.ship.hull)])
+			print("AUTO encounter %s %s after %d s (first shot at %.1f s, their hull %d%%, passes %d, longest close %.1f s): %s  hull %d" % [c["id"], outcome, int(t), first_shot_t, int(100.0 * float(them["hull"]) / maxf(1.0, float(c["hull_mj"]))), passes, max_close_s, log_lines.back() if log_lines.size() else "", int(GameState.ship.hull)])
 			if "--fightlog" in OS.get_cmdline_user_args():
 				for ln in log_lines:
 					print("  log: ", ln)

@@ -144,3 +144,63 @@ One isometric diorama camera (the current HD-2D one): pitch fixed at about 52°,
 - **Into boarding:** Encounter shows the BOARD button when `them.shield <= 0` and range ≤ `POD_RANGE`, or when we are dead in space and they board. It then calls `Boarding.start(...)` with the contact, both crews and gear, and damaged rooms from hull hits. Space time freezes.
 - **Out of boarding:** `Boarding.finish(result)` returns to Encounter, which applies the outcome (prize, dead in space, repelled, or lost), and resumes the space fight if it isn't over.
 - The fight session owns the space side and the BOARD button. This session owns everything between `start` and `finish`.
+
+## Feel (owner's references, 20 Dec): mood and mechanics only
+The owner's references are *Aliens*, *Myth II* and *Diablo 2*. We take the **feel and the mechanics** only: no names,
+characters, art, music or levels. Starward keeps its own look, and the maths stays in the scene by tier.
+
+| Feel | What we build | Maths in the scene | Step |
+|---|---|---|---|
+| Diablo: a way home | EXIT at the ruin entrance, and a recall button that walks the party back to it | — | 9 (now) |
+| Diablo: champion packs | guardian constructs (Forebear) and scavengers of the local race (Federation) in about a third of ruins, guarding the find, with a named trait per pack | clash time = health ÷ damage per second | 9 (now) |
+| Diablo: light radius | the party's sight radius in the fog (6 tiles) | grid distance | done (5) |
+| Diablo: click to move, automap | click to walk; the map (M) fills in as you explore | scale bar | done (5) |
+| Aliens: motion tracker | a radar with pings that speed up as contacts close, plus callouts ("Movement! 12 m and closing") | time to contact = d ÷ v | 10 |
+| Aliens: darkness | dark ruins, torch and helmet-light cones, red emergency lamps on dead ships | — | 10 |
+| Aliens: welding doors | seal (exists) or weld a door; the enemy cuts through | time to cut = door strength ÷ cutting rate | 10 |
+| Myth: briefing | a short screen before boarding or a ruin: the objective and what is known of the map | — | 10 |
+| Aliens: sentry guns | deployable sentries with limited rounds | rounds ÷ fire rate = seconds of cover | 11 |
+| Aliens: vents | swarms that come through vents on some decks | — | 11 |
+| Myth: grenades and charges | arcs that bounce; knock-back and debris; friendly fire | range = v² sin 2θ ÷ g | 11 |
+| Myth: high ground | raised platforms in ruins and catwalks on ships give gun range | range bonus by height | 12 |
+| Myth: veterancy | survivors gain ranks that carry over; linked to the Combat track | XP to the next rank | 12 |
+| Diablo: loot colours | common (white), rare (blue), Forebear (gold), Federation (teal) | value × rarity | 12 |
+| Diablo: deeper levels | lifts or stairs to deeper levels; deeper is harder | danger by depth | 12 |
+
+## Status (built 20 Dec, branch claude/boarding-hd2d)
+All eight steps are built. Clips: `docs/boarding-step4.mp4`, `docs/ruins-step5.mp4`, `docs/ruins-step6.mp4`,
+`docs/ruins-step7.mp4`, and all of them joined in `docs/boarding-ruins-overview.mp4`.
+
+**Steps 9–12 (Feel):** EXIT and hostiles (`docs/ruins-step9-guardians.mp4`), the briefing, darkness,
+tracker and welds (`docs/ruins-step10.mp4`), the sentry, grenades and vents (`docs/ruins-step11.mp4`), and
+step 12 (`docs/ruins-step12.mp4`):
+- **High ground:** a 1.2 m dais gives guns +1 square of range per metre above the target and ×1.15 damage when firing down.
+- **Veterancy:** crew who win a fight, in a ruin or a boarding, gain a mission. Ranks are Recruit, Trained (2), Veteran (5) and Elite (9); each rank adds +5% damage and +5 health. Ranks show as gold chevrons in the ruin HUD.
+- **Loot colours:** caches pay 200 MU × rarity (common ×1 in a white beam, rare ×3 in a blue one).
+- **Deeper levels:** a lift in the find room goes down to levels 2 and 3. Each level is bigger and as hard as 3 ly further from Sol, and is saved under its own key (`world|L2`). EXIT on a deep level goes up the lift.
+- The demo flag `--ruindeep` takes the lift after the find.
+
+**Tests:**
+- `tests/run_tests.gd`: the ruin generator, fog of war, traps, hazards, puzzles, locks, finds and archives.
+- `tests/test_boarding.tscn`: orders, cover and flanking, objectives. Run it as a scene so the autoloads are present.
+- `tests/test_ruins.tscn`: traps, locks, puzzles, keys, thin air, artefacts, archives, saving.
+
+```
+godot --headless --path . --fixed-fps 30 res://tests/test_boarding.tscn -- --boardtest
+godot --headless --path . --fixed-fps 30 res://tests/test_ruins.tscn -- --ruintest
+```
+
+**Demos:**
+- `-- --fightdemo --contact=vaurak_early --closedemo --hd2ddemo --nokillcam`: boarding, ending in a bridge capture.
+- `-- --ruindemo [--ruinkind=federation] [--ruinrooms=8] [--ruinworld=<id>]`: a ruin.
+
+**Hand-offs still with other sessions:**
+- **Fight session:** add `boarding_done(result)` to `Encounter` and call `Boarding.start(enc, {...})` from the BOARD button once shields are at 0. Until then the old `close_done` path works.
+- **Rover/flight session:** an "Enter ruins" button at a ruin find. It sets `GameState.ctx["ruin"] = {world, kind, rooms, clue}` and opens `RuinExplore`, plus a way back to the rover.
+
+**Owner checks (not possible in the cloud):**
+- web build and APK;
+- frame rate on a phone (boarding and ruins);
+- touch: tap to select and order, the ALL / HOLD / RETREAT buttons, the puzzle buttons;
+- a real controller (stick cursor, A/B/X/Y);
+- how the Gemini crew sheets look at the ruin zoom.

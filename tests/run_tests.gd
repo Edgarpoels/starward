@@ -23,8 +23,15 @@ func _init() -> void:
 	_ecology()
 	_terrain()
 	_colonies()
+	_station_prices()
 	_ruins()
 	_ruin_rules()
+	_ruin_finds()
+	_ruin_foes()
+	_ruin_foe_bands()
+	_tracker_weld()
+	_sentry_throw()
+	_step12()
 	print("RESULT passes=%d fails=%d" % [passes, fails])
 	quit(1 if fails > 0 else 0)
 
@@ -479,6 +486,10 @@ func _story() -> void:
 	check("crash: kinetic energy is conserved (elastic)", absf(ke0 - ke1) < 0.05)
 	check("crash: damage E = ½ μ v², μ = m1 m2 ÷ (m1 + m2)", absf(float(cr["e_mj"]) - 0.5 * (80.0 * 180.0 / 260.0) * 1600.0 / 1000.0) < 1e-6)
 	check("crash: the lighter ship is thrown further", absf(Vector2(cr["v1"]).x - 30.0) > absf(Vector2(cr["v2"]).x + 10.0))
+	var cr7: Dictionary = CO.elastic(80.0, Vector2(30, 5), 180.0, Vector2(-10, 0), Vector2.RIGHT, 0.7)
+	var vrel_after: float = (Vector2(cr7["v1"]) - Vector2(cr7["v2"])).dot(Vector2.RIGHT)
+	check("crash: with restitution 0.7 they bounce apart at 0.7 of the closing speed", absf(vrel_after + 0.7 * 40.0) < 1e-3, str(vrel_after))
+	check("crash: the sideways speed is kept, so they slide past each other", is_equal_approx(Vector2(cr7["v1"]).y, 5.0))
 	check("crash: ships moving apart do not collide", float(CO.elastic(80.0, Vector2(-5, 0), 180.0, Vector2(5, 0), Vector2.RIGHT)["e_mj"]) == 0.0)
 	var sk: Dictionary = CO.soak(60.0, 10.0)
 	check("crash: shields soak first but are mostly wiped out", is_equal_approx(float(sk["soak"]), 10.0) and float(sk["shield_left"]) <= 18.0 + 1e-6 and float(sk["hull_mj"]) == 0.0)
@@ -925,3 +936,165 @@ func _station_prices() -> void:
 	check("prices: Support says it in words", "better price" in P.note(st, "oort", 84.0, "MU a tonne"))
 	st.difficulty = "stretch"
 	check("prices: Stretch adds where the stance comes from", "attitude" in P.note(st, "oort", 84.0, "MU a tonne"))
+
+## step 7: one find per ruin, in the deepest room; artefacts not found before come first; archives need the language
+func _ruin_finds() -> void:
+	var RG = load("res://src/sim/RuinGen.gd")
+	var RR = load("res://src/sim/RuinRules.gd")
+	var Ship = load("res://src/sim/ShipState.gd")
+	var one_ok := true
+	var deep_ok := true
+	for seed in ["a", "b", "c", "d"]:
+		for kind in ["forebear", "federation"]:
+			var L: Dictionary = RG.generate(seed, 12, kind)
+			RR.dress(L)
+			if not L.has("find") or not L["rooms"].has(L["find"]["room"]):
+				one_ok = false
+				continue
+			# the deepest room: no room is further from the entrance (all locks open)
+			for lk in L["locks"]:
+				RR.open_lock(L, lk)
+			var far: int = RG.path(L, L["console"]["R1"], L["find"]["tile"]).size()
+			for rn in L["rooms"]:
+				if RG.path(L, L["console"]["R1"], L["console"][rn]).size() > far + 0:
+					deep_ok = false
+	check("every ruin holds one find", one_ok)
+	check("the find is in the room furthest from the entrance", deep_ok)
+	var L2: Dictionary = RG.generate("tau_ceti_2", 12, "federation")
+	RR.dress(L2)
+	var first: String = RR.artefact_for(L2, [])
+	var second: String = RR.artefact_for(L2, [first])
+	check("an artefact already found is not found twice", first != "" and second != "" and first != second)
+	check("Federation ruins hold race artefacts, Forebear ruins Forebear ones", RR.FEDERATION_FINDS.has(first))
+	var all_found: Array = RR.FEDERATION_FINDS.duplicate()
+	check("with every artefact found, the vault holds salvage", RR.artefact_for(L2, all_found) == "")
+	check("Federation ruins have archive terminals", not L2["terminals"].is_empty())
+	var e := {"race": "krellid"}
+	check("an archive in Krellid is read in full by a Krellid crew member", RR.can_read(e, ["terran", "krellid"], {}))
+	check("…or with half their words learned", RR.can_read(e, ["terran"], {"krellid": 0.55}))
+	check("…and only in part without", not RR.can_read(e, ["terran"], {"krellid": 0.2}))
+	# artefacts feed the experience tracks (the peaceful road)
+	var sh = Ship.new()
+	sh.test_artefacts = []
+	var before: float = sh.tier_xp("science")
+	sh.test_artefacts.append("aethel_lens")
+	check("a science artefact adds 100 science experience", is_equal_approx(sh.tier_xp("science") - before, 100.0))
+	sh.test_artefacts.append("star_disc")
+	check("two science artefacts earn the science licence", sh.has_licence("science"))
+
+
+## step 9: hostiles in about a third of ruins, never at the entrance, a pack guarding the find
+func _ruin_foes() -> void:
+	var RG = load("res://src/sim/RuinGen.gd")
+	var RR = load("res://src/sim/RuinRules.gd")
+	var with_foes := 0
+	var n := 0
+	var entrance_ok := true
+	var guard_ok := true
+	var kind_ok := true
+	for k in 60:
+		var w := "world_%d" % k
+		var kind := "forebear" if k % 2 == 0 else "federation"
+		var L: Dictionary = RG.generate(w, 10, kind)
+		RR.dress(L)
+		n += 1
+		if L["foes"].is_empty():
+			continue
+		with_foes += 1
+		var guards := 0
+		for f in L["foes"]:
+			if String(f["room"]) == "R1":
+				entrance_ok = false
+			if String(f["room"]) == String(L["find"]["room"]):
+				guards += 1
+			if (kind == "forebear") != (String(f["kind"]) == "guardian"):
+				kind_ok = false
+		if guards < 2:
+			guard_ok = false
+	var share := float(with_foes) / float(n)
+	check("about a third of ruins have hostiles", share > 0.2 and share < 0.47, "%d of %d" % [with_foes, n])
+	check("never in the entrance room", entrance_ok)
+	check("a pack of two or more guards the find", guard_ok)
+	check("Forebear ruins have guardians, Federation ruins scavengers", kind_ok)
+	var a: Dictionary = RG.generate("world_3", 10, "federation")
+	RR.dress(a)
+	var b: Dictionary = RG.generate("world_3", 10, "federation")
+	RR.dress(b)
+	check("the same world has the same hostiles every visit", str(a["foes"]) == str(b["foes"]))
+
+## packs grow with distance from Sol: near 1–2, no elite, no Hard-hitting; far up to 4 with an elite
+func _ruin_foe_bands() -> void:
+	var RG = load("res://src/sim/RuinGen.gd")
+	var RR = load("res://src/sim/RuinRules.gd")
+	var near_ok := true
+	var far_max := 0
+	var far_elite := true
+	for k in 80:
+		for d in [2.0, 13.0]:
+			var L: Dictionary = RG.generate("w%d" % k, 10, "forebear")
+			L["dist_ly"] = d
+			RR.dress(L)
+			if L["foes"].is_empty():
+				continue
+			if d < 5.0:
+				if L["foes"].size() > 2:
+					near_ok = false
+				for f in L["foes"]:
+					if bool(f["elite"]) or String(f["trait"]) == "Hard-hitting":
+						near_ok = false
+			else:
+				far_max = maxi(far_max, L["foes"].size())
+				var has_elite := false
+				for f in L["foes"]:
+					if bool(f["elite"]):
+						has_elite = true
+				if not has_elite:
+					far_elite = false
+	check("near Sol: 1–2 foes, no elite, never Hard-hitting", near_ok)
+	check("far out: packs of up to 4 and more, led by an elite", far_max >= 4 and far_elite, "max %d" % far_max)
+	check("danger bands: under 5 ly, 5–10 ly, over 10 ly", RR.danger_band(2.0) == 0 and RR.danger_band(7.0) == 1 and RR.danger_band(12.0) == 2)
+
+## step 10: tracker and welding maths
+func _tracker_weld() -> void:
+	var T = load("res://src/sim/Tactics.gd")
+	check("time to contact = distance ÷ closing speed (12 m at 3 m/s = 4 s)", is_equal_approx(T.time_to_contact(12.0, 3.0), 4.0))
+	check("a contact that is not closing has no time to contact", T.time_to_contact(12.0, -1.0) < 0.0)
+	check("tracker pings quicken as contacts close", T.ping_period(2.0) < T.ping_period(20.0))
+	check("cut time = strength ÷ rate (60 ÷ 4 = 15 s)", is_equal_approx(T.cut_time(60.0, 4.0), 15.0))
+
+## step 11: sentry cover time and throws
+func _sentry_throw() -> void:
+	var T = load("res://src/sim/Tactics.gd")
+	check("a sentry's cover = rounds ÷ fire rate (60 ÷ 4 = 15 s)", is_equal_approx(T.sentry_seconds(60.0, 4.0), 15.0))
+	check("range = v² sin 2θ ÷ g (12 m/s at 45° on Earth ≈ 14.7 m)", absf(T.throw_range(12.0, 45.0, 9.81) - 14.68) < 0.05)
+	var th: float = T.throw_angle(10.0, 12.0, 9.81)
+	check("the angle found lands the throw where aimed", th > 0.0 and absf(T.throw_range(12.0, th, 9.81) - 10.0) < 0.01)
+	check("too far to reach gives no angle", T.throw_angle(30.0, 12.0, 9.81) < 0.0)
+	check("on the Moon (g = 1.62) the same throw goes 6 times further", absf(T.max_range(12.0, 1.62) / T.max_range(12.0, 9.81) - 6.06) < 0.05)
+	check("the blast is strongest at the centre and nothing beyond its radius", T.blast(0.0) > T.blast(1.0) and T.blast(2.0) == 0.0)
+
+## step 12: high ground, ranks, rarity, deeper levels
+func _step12() -> void:
+	var T = load("res://src/sim/Tactics.gd")
+	var RG = load("res://src/sim/RuinGen.gd")
+	var RR = load("res://src/sim/RuinRules.gd")
+	check("from a 1.2 m dais a 6-square gun reaches 7.2 squares", is_equal_approx(T.high_range(6.0, 1.2, 0.0), 7.2) and is_equal_approx(T.high_range(6.0, 0.0, 1.2), 6.0))
+	check("ranks by missions survived: 0 Recruit, 2 Trained, 5 Veteran, 9 Elite", T.rank_name(0) == "Recruit" and T.rank_name(2) == "Trained" and T.rank_name(5) == "Veteran" and T.rank_name(12) == "Elite")
+	check("missions to the next rank (3 → Veteran at 5: 2 to go)", T.to_next_rank(3) == 2 and T.to_next_rank(9) == 0)
+	check("each rank adds 5% damage and 5 health", is_equal_approx(T.rank_bonus(5)["dmg"], 1.1) and is_equal_approx(T.rank_bonus(5)["hp"], 10.0))
+	check("a rare cache is worth 3 × 200 = 600 MU", is_equal_approx(RR.cache_value(1), 600.0) and is_equal_approx(RR.cache_value(0), 200.0))
+	var L: Dictionary = RG.generate("deep_w", 10, "forebear")
+	RR.dress(L)
+	check("level 1 has a lift down in the find's room", not L["lift"].is_empty() and String(L["walk"][L["lift"]["tile"]]) == String(L["find"]["room"]))
+	var L3: Dictionary = RG.generate("deep_w|L3", 12, "forebear")
+	L3["level"] = 3
+	RR.dress(L3)
+	check("the deepest level has no lift further down", L3["lift"].is_empty())
+	var hi := 0
+	var ca := 0
+	for k in 10:
+		var Lk: Dictionary = RG.generate("h%d" % k, 12, "forebear")
+		RR.dress(Lk)
+		hi += Lk["high"].size()
+		ca += Lk["caches"].size()
+	check("ruins have daises and loot caches", hi > 0 and ca > 0)

@@ -13,9 +13,21 @@ func check(label: String, ok: bool, detail: String = "") -> void:
 		fails += 1
 		print("FAIL ", label, "  ", detail)
 
+const DT := 1.0 / 30.0
+var rng_seed := 7
+
+## a fixed 1/30 s step, whatever the machine's speed: the tests drive the scene's _process
+## themselves (its own processing is switched off), so every run sees the same deltas
+func _step() -> void:
+	for nd in [rx]:
+		if is_instance_valid(nd) and nd.is_inside_tree():
+			nd.set_process(false)
+			nd._process(DT)
+	await get_tree().process_frame
+
 func _frames(n: int) -> void:
 	for k in n:
-		await get_tree().process_frame
+		await _step()
 
 func _ready() -> void:
 	# pick a world whose ruin has both a puzzle lock and a key lock
@@ -119,5 +131,318 @@ func _ready() -> void:
 	await _frames(150)
 	var used: float = a0 - float(p0["m"]["air"])
 	check("in thin air the suits lose about 2 s of air every second", used > 8.0 and used < 12.0, "%.1f s used in 5 s" % used)
+	await _finds()
+	await _exit_and_foes()
+	await _dark_and_welds()
+	await _kit()
+	await _step12()
 	print("RESULT passes=%d fails=%d" % [passes, fails])
 	get_tree().quit(1 if fails > 0 else 0)
+
+
+## step 7: the artefact, the clue, the archives, and the map kept between visits
+func _finds() -> void:
+	var st = GameState.story
+	st.artefacts = []
+	rx.queue_free()
+	await _frames(2)
+	rx = load("res://src/scenes/RuinExplore.tscn").instantiate()
+	rx.setup({"world": "archive_0", "kind": "federation", "rooms": 12, "clue": "forebears"})
+	add_child(rx)
+	await _frames(3)
+	var L: Dictionary = rx.L
+	var p0: Dictionary = rx.party[0]
+	for lk in L["locks"]:
+		lk["open"] = true
+	p0["path"] = []
+	p0["tile"] = L["find"]["tile"]
+	p0["pos"] = Vector2(L["find"]["tile"])
+	await _frames(3)
+	check("walking onto the find takes the artefact", st.artefacts.size() == 1 and bool(L["find"]["taken"]))
+	check("the clue ruins give their clue at the heart of the ruin", st.has_clue("forebears"))
+	# an archive terminal: a mail in COMMS, in part without the language
+	var tid: String = L["terminals"].keys()[0]
+	var mails0: int = st.mail.size()
+	p0["tile"] = L["terminals"][tid]["tile"]
+	p0["pos"] = Vector2(p0["tile"])
+	await _frames(3)
+	check("reading an archive terminal adds a Federation entry to COMMS", st.mail.size() == mails0 + 1 and String(st.mail[0]["from"]) == "Federation archive")
+	# the map is kept: leave and come back
+	var seen_before: int = rx.fog.seen.size()
+	var opened: int = 0
+	for lk in L["locks"]:
+		if bool(lk["open"]):
+			opened += 1
+	rx._save_state()
+	rx.queue_free()
+	await _frames(2)
+	rx = load("res://src/scenes/RuinExplore.tscn").instantiate()
+	rx.setup({"world": "archive_0", "kind": "federation", "rooms": 12})
+	add_child(rx)
+	await _frames(3)
+	check("coming back, the map shows what was seen before", rx.fog.seen.size() >= seen_before)
+	var opened2 := 0
+	for lk in rx.L["locks"]:
+		if bool(lk["open"]):
+			opened2 += 1
+	check("…the doors opened stay open and the artefact stays taken", opened2 == opened and bool(rx.L["find"]["taken"]))
+	var d: Dictionary = st.to_dict()
+	check("the ruin's state goes into the save game", d.has("ruins") and (d["ruins"] as Dictionary).has("archive_0") and d.has("archives"))
+
+
+## step 9: the way out (the flight session's contract) and hostiles guarding the find
+func _exit_and_foes() -> void:
+	var st = GameState.story
+	# a world with hostiles
+	var RG = load("res://src/sim/RuinGen.gd")
+	var RR = load("res://src/sim/RuinRules.gd")
+	var w := ""
+	for k in 40:
+		var Lw: Dictionary = RG.generate("w%d" % k, 8, "forebear")
+		RR.dress(Lw)
+		if Lw["foes"].size() >= 2:
+			w = "w%d" % k
+			break
+	check("a seeded world with hostiles exists", w != "")
+	rx.queue_free()
+	await _frames(2)
+	GameState.ctx = {"ruin": {"world": w, "kind": "forebear", "rooms": 8},
+		"ruin_return": {"scene": "RoverSurface", "site": Vector2(12, 34), "world": "old_lantern_0"}}
+	rx = load("res://src/scenes/RuinExplore.tscn").instantiate()
+	add_child(rx)
+	await _frames(3)
+	var L: Dictionary = rx.L
+	check("the rover's hand-off opens that world's ruin", rx.world == w and rx.foes.size() >= 2)
+	# the find is guarded while any of the pack stands
+	var p0: Dictionary = rx.party[0]
+	for lk in L["locks"]:
+		lk["open"] = true
+	for f in rx.foes:
+		(f["m"] as Dictionary)["stun"] = 999.0             # held still for the test
+	p0["path"] = []
+	p0["tile"] = L["find"]["tile"]
+	p0["pos"] = Vector2(L["find"]["tile"])
+	await _frames(3)
+	check("the find cannot be taken while its guardians stand", not bool(L["find"]["taken"]))
+	for f in rx.foes:
+		(f["m"] as Dictionary)["hp"] = 0.0
+	await _frames(3)
+	check("with the guardians down the find is taken", bool(L["find"]["taken"]))
+	rx._save_state()
+	check("fallen hostiles are remembered", (st.ruins[w]["foes_down"] as Array).size() == rx.foes.size())
+	# EXIT away from the entrance: a recall (they walk back), then out by the agreed return
+	var went := []
+	var cb := func(n): went.append(n)
+	GameState.goto_requested.connect(cb)
+	for p in rx.party:
+		(p["m"] as Dictionary)["stun"] = 0.0
+	rx.exit_ruin()
+	check("EXIT away from the entrance walks the party back first", rx.recalling and not rx.leaving)
+	for p in rx.party:
+		p["path"] = []
+		p["tile"] = L["tiles"]["R1"][0]
+		p["pos"] = Vector2(p["tile"])
+	await _frames(3)
+	check("at the entrance they leave for the rover", went.has("RoverSurface"))
+	check("the return carries the site and from_ruin", GameState.ctx.get("from_ruin", false) and GameState.ctx.get("site", Vector2.ZERO) == Vector2(12, 34))
+	check("the ship is put back over the world it came from", String(GameState.ship.location) == "old_lantern_0")
+	GameState.goto_requested.disconnect(cb)
+
+
+## step 10: torches, the tracker, welded doors and cutting through them
+func _dark_and_welds() -> void:
+	rx.queue_free()
+	await _frames(2)
+	GameState.ctx = {}
+	var w := ""
+	var RG = load("res://src/sim/RuinGen.gd")
+	var RR = load("res://src/sim/RuinRules.gd")
+	for k in 40:
+		var Lw: Dictionary = RG.generate("w%d" % k, 8, "forebear")
+		Lw["dist_ly"] = 12.0
+		RR.dress(Lw)
+		if Lw["foes"].size() >= 2:
+			w = "w%d" % k
+			break
+	rx = load("res://src/scenes/RuinExplore.tscn").instantiate()
+	rx.setup({"world": w, "kind": "forebear", "rooms": 8, "dist_ly": 12.0})
+	add_child(rx)
+	await _frames(3)
+	var L: Dictionary = rx.L
+	check("every one of the party carries a torch and a helmet light", rx.torches.size() == rx.party.size() and rx.torches[0][0] is SpotLight3D)
+	# weld the door next to the leader: the way through it is gone until it is cut or opened
+	var p0: Dictionary = rx.party[0]
+	var dr: Array = L["doors"][0]
+	for lk in L["locks"]:
+		lk["open"] = true
+	RR.apply_locks(L)
+	for p in rx.party:
+		p["path"] = []
+		p["tile"] = dr[0]
+		p["pos"] = Vector2(dr[0])
+	rx.weld_nearest()
+	var key: String = rx.welds.keys()[0] if not rx.welds.is_empty() else ""
+	check("W welds the nearest door", key != "")
+	if key != "":
+		var wd: Array = rx.welds[key]["door"]
+		check("a welded door is no longer a way through", not (L["adj"][wd[0]] as Array).has(wd[1]))
+		# a guardian at the far side cuts through in about strength ÷ rate = 60 ÷ 4 = 15 s
+		var f: Dictionary = rx.foes[0]
+		for g in rx.foes:
+			(g["m"] as Dictionary)["stun"] = 0.0
+		f["aggro"] = true
+		(f["m"] as Dictionary)["hp"] = 120.0             # (an earlier check may have left this world's guardians down)
+		f["path"] = []
+		f["tile"] = wd[1]
+		f["pos"] = Vector2(wd[1])
+		for g in range(1, rx.foes.size()):
+			(rx.foes[g]["m"] as Dictionary)["hp"] = 0.0
+		# keep the party still and out of the fight so only the cutting is timed
+		for p in rx.party:
+			(p["m"] as Dictionary)["stun"] = 999.0
+		var t0: float = rx.t
+		var through := -1.0
+		for k in 30 * 22:
+			await _step()
+			if not rx.welds.has(key):
+				through = rx.t - t0
+				break
+		check("a guardian cuts through a weld in about 60 ÷ 4 = 15 s", through > 13.0 and through < 17.5, "%.1f s" % through)
+	# the tracker: a moving hostile within 30 m shows, and the callout gives the time to contact
+	rx.track.clear()
+	var g2: Dictionary = rx.foes[0]
+	(g2["m"] as Dictionary)["hp"] = 100.0
+	g2["aggro"] = true
+	g2["path"] = [g2["tile"]]
+	await _frames(10)
+	check("the motion tracker picks up a moving contact", rx.track.has(0))
+
+
+## step 11: grenades (arcs, blast, friendly fire), the sentry's rounds, swarmers from vents
+func _kit() -> void:
+	var L: Dictionary = rx.L
+	for p in rx.party:
+		(p["m"] as Dictionary)["stun"] = 0.0
+		(p["m"] as Dictionary)["hp"] = 100.0
+		p["path"] = []
+	var f: Dictionary = rx.foes[0]
+	(f["m"] as Dictionary)["hp"] = 120.0
+	(f["m"] as Dictionary)["stun"] = 999.0
+	# put the foe 4 squares from the leader, one of ours next to the foe (to be caught by the blast)
+	var p0: Dictionary = rx.party[0]
+	var tiles: Array = L["walk"].keys()
+	var ft: Vector2i = f["tile"]
+	var near_t := ft
+	var far_t := ft
+	for tl in tiles:
+		var d := Vector2(tl).distance_to(Vector2(ft))
+		if d > 0.5 and d < 1.2:
+			near_t = tl
+		if d > 3.5 and d < 5.0:
+			far_t = tl
+	p0["tile"] = far_t
+	p0["pos"] = Vector2(far_t)
+	var p1: Dictionary = rx.party[1]
+	p1["tile"] = near_t
+	p1["pos"] = Vector2(near_t)
+	var fh: float = f["m"]["hp"]
+	var ph: float = p1["m"]["hp"]
+	rx.throw_at(ft)
+	check("a throw uses up a grenade", rx.grenades_left == 2)
+	await _frames(60)
+	check("the blast hurts the foe it lands on", float(f["m"]["hp"]) < fh)
+	check("…and one of ours standing next to it (friendly fire)", float(p1["m"]["hp"]) < ph)
+	var before: int = rx.grenades_left
+	var far_away := Vector2i(-1, -1)
+	for tl in tiles:
+		if Vector2(tl).distance_to(Vector2(p0["tile"])) * 2.0 > 1.1 * rx.Tactics.max_range(rx.Tactics.THROW_V, rx.g_ms2):
+			far_away = tl
+	if far_away.x >= 0:
+		rx.throw_at(far_away)
+		check("a target beyond v² ÷ g is out of reach (no grenade used)", rx.grenades_left == before)
+	# the sentry: rounds ÷ fire rate seconds of shooting, then dry
+	(f["m"] as Dictionary)["hp"] = 5000.0
+	p0["tile"] = far_t
+	p0["pos"] = Vector2(far_t)
+	rx.deploy_sentry()
+	check("S sets a sentry down with 60 rounds", not rx.sentry.is_empty() and int(rx.sentry["rounds"]) == 60)
+	if rx._sees(rx.sentry["tile"], f["tile"], 6.0):
+		await _frames(30 * 17)
+		check("the sentry fires for about 15 s and runs dry", int(rx.sentry["rounds"]) == 0)
+	# vents: once the pack is roused, swarmers come
+	if not (L.get("vents", []) as Array).is_empty():
+		f["aggro"] = true
+		(f["m"] as Dictionary)["hp"] = 5000.0
+		rx.swarm_t = 0.1
+		var n0: int = rx.foes.size()
+		await _frames(10)
+		check("a roused pack brings swarmers through the vents", rx.foes.size() > n0)
+
+
+## step 12: caches (value × rarity, kept in the save), high ground, the lift down, veterancy
+func _step12() -> void:
+	var st = GameState.story
+	rx.queue_free()
+	await _frames(2)
+	GameState.ctx = {"ruin": {"world": "w0", "kind": "forebear", "rooms": 8, "dist_ly": 12.0},
+		"ruin_return": {"scene": "RoverSurface", "site": Vector2(5, 6), "world": "old_lantern_0"}}
+	rx = load("res://src/scenes/RuinExplore.tscn").instantiate()
+	add_child(rx)
+	await _frames(3)
+	var L: Dictionary = rx.L
+	var p0: Dictionary = rx.party[0]
+	for f in rx.foes:
+		(f["m"] as Dictionary)["stun"] = 999.0
+	# a cache: walk onto it, the money is CACHE_MU × the rarity multiplier
+	check("caches are placed in the ruin", (L["caches"] as Array).size() > 0)
+	var c: Dictionary = L["caches"][0]
+	var mu0: float = GameState.ship.credits
+	p0["path"] = []
+	p0["tile"] = c["tile"]
+	p0["pos"] = Vector2(c["tile"])
+	await _frames(3)
+	var want: float = rx.RuinRules.cache_value(int(c["rarity"]))
+	check("a cache pays 200 × its rarity", bool(c["taken"]) and is_equal_approx(GameState.ship.credits - mu0, want), "%.0f vs %.0f" % [GameState.ship.credits - mu0, want])
+	check("taken caches are kept in the save", (st.ruins["w0"].get("caches", []) as Array).has(0))
+	# high ground: a dais tile lifts whoever stands on it
+	var hk: Array = (L["high"] as Dictionary).keys()
+	if not hk.is_empty():
+		check("a dais lifts a sprite 1.2 m", is_equal_approx(rx._h(hk[0]), 1.2))
+	check("level 1 is kept under the world's own key", rx.save_key == "w0" and rx.level == 1)
+	# veterancy: a fight won adds a mission to each survivor's record
+	var src: Dictionary = p0["src"]
+	var m0 := int(src.get("missions", 0))
+	rx.foes_beaten = 2
+	# the lift: from beside it, down to level 2, which counts as 3 ly further out
+	check("level 1 has a lift down", not (L["lift"] as Dictionary).is_empty())
+	for f in rx.foes:
+		(f["m"] as Dictionary)["hp"] = 0.0
+	var went := []
+	var cb := func(n): went.append(n)
+	GameState.goto_requested.connect(cb)
+	for p in rx.party:
+		p["path"] = []
+		p["tile"] = L["lift"]["tile"]
+		p["pos"] = Vector2(p["tile"])
+	rx.take_lift()
+	GameState.goto_requested.disconnect(cb)
+	check("survivors of a won fight gain a mission", int(src.get("missions", 0)) == m0 + 1, "%d → %d" % [m0, int(src.get("missions", 0))])
+	var r: Dictionary = GameState.ctx.get("ruin", {})
+	check("the lift reloads the ruin scene at level 2", went.has("RuinExplore") and int(r.get("level", 0)) == 2)
+	check("the way home is kept on the way down", (GameState.ctx.get("ruin_return", {}) as Dictionary).get("world", "") == "old_lantern_0")
+	rx.queue_free()
+	await _frames(2)
+	rx = load("res://src/scenes/RuinExplore.tscn").instantiate()
+	add_child(rx)
+	await _frames(3)
+	check("level 2 has its own save key", rx.save_key == "w0|L2" and rx.level == 2)
+	check("level 2 is as hard as 3 ly further out", is_equal_approx(float(rx.L["dist_ly"]), 15.0), str(rx.L["dist_ly"]))
+	check("level 2 is bigger", (rx.L["rooms"] as Dictionary).size() >= (L["rooms"] as Dictionary).size())
+	check("coming down, the party starts in level 2's entrance (the lift foot)", String(rx.L["walk"].get(rx.party[0]["tile"], "")) == "R1")
+	# EXIT from level 2 takes the lift back up, arriving at level 1's lift
+	went.clear()
+	GameState.goto_requested.connect(cb)
+	rx._leave()
+	GameState.goto_requested.disconnect(cb)
+	var r2: Dictionary = GameState.ctx.get("ruin", {})
+	check("leaving level 2 goes back up to level 1, at its lift", went.has("RuinExplore") and int(r2.get("level", 0)) == 1 and String(r2.get("arrive", "")) == "lift")
