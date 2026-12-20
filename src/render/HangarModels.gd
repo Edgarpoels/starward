@@ -36,6 +36,8 @@ const TAN := Color(0.62, 0.58, 0.48)
 const VIOLET := Color(0.72, 0.5, 1.0)
 const FED_BLUE := Color(0.16, 0.36, 0.78)
 const TYRE := Color(0.17, 0.17, 0.18)
+const OLIVE := Color(0.45, 0.45, 0.32)
+const OLIVE_D := Color(0.3, 0.31, 0.24)
 
 static var _mats := {}
 static var plating := 0.13     # plate texture repeats per metre for new materials (0 = plain)
@@ -848,6 +850,30 @@ static func rvs(s: Vector3) -> Vector3:
 func rbox(p: Node3D, at: Vector3, size: Vector3, col: Color, glow: float = 0.0) -> MeshInstance3D:
 	return box(p, rv(at), rvs(size), col, Vector3.ZERO, glow)
 
+## A painted face tile (assets/tex/rover/<tile>.jpg) laid flat on the rover: centre and
+## directions in rover coordinates, size = (width, height) in metres. flip mirrors it.
+func tface(p: Node3D, at: Vector3, size: Vector2, normal: Vector3, up: Vector3, tile: String, flip: bool = false) -> MeshInstance3D:
+	var q := QuadMesh.new()
+	q.size = size
+	var k := "rv_tile|" + tile + ("|f" if flip else "")
+	if not _mats.has(k):
+		var m := StandardMaterial3D.new()
+		m.albedo_texture = load("res://assets/tex/rover/%s.jpg" % tile)
+		m.albedo_color = Color(0.78, 0.78, 0.78)     # painted with its own light; keep the hangar lamps from bleaching it
+		m.roughness = 0.92
+		m.metallic = 0.0
+		m.metallic_specular = 0.2
+		m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+		if flip:
+			m.uv1_scale = Vector3(-1, 1, 1)
+			m.uv1_offset = Vector3(1, 0, 0)
+		_mats[k] = m
+	var n := rv(normal).normalized()
+	var u := rv(up).normalized()
+	var mi := _add(p, q, rv(at), _mats[k])
+	mi.basis = Basis(u.cross(n).normalized(), u, n)
+	return mi
+
 ## a wheel: a cylinder whose axis runs sideways (along rover y)
 func rwheel(p: Node3D, at: Vector3, r: float, w: float, col: Color) -> MeshInstance3D:
 	var mi := cyl(p, rv(at), r, r, w, col, Vector3(PI * 0.5, 0, 0), 0.0, 20)
@@ -908,27 +934,35 @@ func build_rover(root: Node3D, modules: Array, table: Dictionary) -> Node3D:
 				cyl(holder, rv(Vector3(x, 0.92 * side, wr + 0.2 + leg_h * 0.5)), 0.12, 0.12, leg_h * 0.8, GOLD if su >= 3 else Color(0.6, 0.6, 0.62))
 	# body, cab, lights, ore bin, solar panel
 	_group = ""
-	rbox(body, Vector3(0, 0, 0.78), Vector3(3.2, 1.9, 0.42), WHITE)
-	rbox(body, Vector3(0.95, 0, 1.25), Vector3(1.05, 1.5, 0.55), WHITE)
-	rbox(body, Vector3(1.48, 0, 1.28), Vector3(0.03, 1.3, 0.38), Color(0.18, 0.3, 0.38), 0.3)
-	rbox(body, Vector3(1.62, 0.6, 0.85), Vector3(0.08, 0.2, 0.12), Color(1.0, 0.95, 0.6), 2.0)
-	rbox(body, Vector3(1.62, -0.6, 0.85), Vector3(0.08, 0.2, 0.12), Color(1.0, 0.95, 0.6), 2.0)
-	rbox(body, Vector3(-0.85, 0, 1.12), Vector3(1.25, 1.6, 0.3), GOLD)
-	rbox(body, Vector3(0.15, 0, 1.58), Vector3(0.7, 2.1, 0.05), Color(0.16, 0.24, 0.5), 0.2)
-	rbox(body, Vector3(0.55, 0.62, 1.95), Vector3(0.1, 0.1, 0.9), DARK)
-	rbox(body, Vector3(0.6, 0.62, 2.45), Vector3(0.28, 0.4, 0.2), WHITE)
+	# Gemini blueprint BP-ROVER-2: olive armoured cab and a dump bed of rock, each face
+	# wrapped in its painted tile from ROVER-TEX (assets/tex/rover)
+	rbox(body, Vector3(0, 0, 0.78), Vector3(3.2, 1.9, 0.42), OLIVE_D)
+	rbox(body, Vector3(-0.95, 0, 1.37), Vector3(1.05, 1.6, 0.8), OLIVE)
+	tface(body, Vector3(-1.48, 0, 1.37), Vector2(1.6, 0.8), Vector3(-1, 0, 0), Vector3(0, 0, 1), "cab_front")
+	tface(body, Vector3(-0.95, 0.805, 1.37), Vector2(1.05, 0.8), Vector3(0, 1, 0), Vector3(0, 0, 1), "cab_side", true)
+	tface(body, Vector3(-0.95, -0.805, 1.37), Vector2(1.05, 0.8), Vector3(0, -1, 0), Vector3(0, 0, 1), "cab_side")
+	tface(body, Vector3(-0.95, 0, 1.775), Vector2(1.6, 1.05), Vector3(0, 0, 1), Vector3(-1, 0, 0), "cab_top")
+	rbox(body, Vector3(0.7, 0, 1.27), Vector3(1.7, 1.8, 0.6), OLIVE)
+	tface(body, Vector3(0.7, 0.905, 1.27), Vector2(1.7, 0.6), Vector3(0, 1, 0), Vector3(0, 0, 1), "bed_side", true)
+	tface(body, Vector3(0.7, -0.905, 1.27), Vector2(1.7, 0.6), Vector3(0, -1, 0), Vector3(0, 0, 1), "bed_side")
+	tface(body, Vector3(1.555, 0, 1.27), Vector2(1.8, 0.6), Vector3(1, 0, 0), Vector3(0, 0, 1), "bed_back")
+	tface(body, Vector3(0.7, 0, 1.575), Vector2(1.8, 1.7), Vector3(0, 0, 1), Vector3(-1, 0, 0), "bed_top")
+	for side in [-1.0, 1.0]:      # headlights
+		rbox(body, Vector3(-1.62, 0.55 * side, 0.95), Vector3(0.06, 0.16, 0.1), Color(1.0, 0.95, 0.6), 2.0)
+	rbox(body, Vector3(-0.75, 0.45, 2.05), Vector3(0.1, 0.1, 0.6), DARK)
+	rbox(body, Vector3(-0.75, 0.45, 2.45), Vector3(0.28, 0.4, 0.2), OLIVE)
 	# scanner: a dish on the camera mast, bigger at class 2, glowing at class 3 (deep scan)
 	var sc: int = c.get("scanner", 1)
 	_group = "scanner"
 	if sc >= 2:
-		var dish := cyl(body, rv(Vector3(0.6, 0.62, 2.75)), 0.2 + 0.15 * sc, 0.06, 0.18, WHITE if sc == 2 else BLUE, Vector3.ZERO, 0.0 if sc == 2 else 1.2)
+		var dish := cyl(body, rv(Vector3(-0.75, 0.45, 2.75)), 0.2 + 0.15 * sc, 0.06, 0.18, WHITE if sc == 2 else BLUE, Vector3.ZERO, 0.0 if sc == 2 else 1.2)
 		dish.rotation = Vector3(0, 0, -0.6)
-	# motor: a housing at the back, bigger per class, gold fins at class 3
+	# motor: a housing at the back (under the dump bed), bigger per class, gold fins at class 3
 	var mo: int = c.get("rv_motor", 1)
 	_group = "rv_motor"
-	rbox(body, Vector3(-1.5, 0, 0.62), Vector3(0.35 + 0.12 * mo, 0.7 + 0.25 * mo, 0.34 + 0.06 * mo), DARK)
+	rbox(body, Vector3(1.5, 0, 0.62), Vector3(0.35 + 0.12 * mo, 0.7 + 0.25 * mo, 0.34 + 0.06 * mo), DARK)
 	for k in mo + 1:
-		rbox(body, Vector3(-1.72 - 0.06 * mo, -0.35 + 0.7 * k / maxf(1.0, mo), 0.62), Vector3(0.05, 0.05, 0.4), GOLD if mo >= 3 else Color(0.6, 0.6, 0.62))
+		rbox(body, Vector3(1.72 + 0.06 * mo, -0.35 + 0.7 * k / maxf(1.0, mo), 0.62), Vector3(0.05, 0.05, 0.4), GOLD if mo >= 3 else Color(0.6, 0.6, 0.62))
 	# jump jets on the flanks: bigger pods and nozzles per class
 	var jt: int = c.get("rv_jets", 1)
 	_group = "rv_jets"
@@ -952,7 +986,8 @@ func build_rover(root: Node3D, modules: Array, table: Dictionary) -> Node3D:
 	var dr: int = c.get("drill", 1)
 	_group = "drill"
 	var piv := Vector3(-1.55, 0, 1.05)
-	rbox(body, piv + Vector3(-0.45, 0, 0.2), Vector3(0.9, 0.2, 0.2), Color(0.92, 0.75, 0.3))
+	var drill_arm := rbox(body, piv + Vector3(-0.45, 0, 0.2), Vector3(0.9, 0.2, 0.2), Color(0.92, 0.75, 0.3))
+	drill_arm.material_override = textured("hazard_albedo.jpg", 2.5)     # yellow-and-black arm, as on the blueprint
 	rbox(body, piv + Vector3(-0.95, 0, -0.35), Vector3(0.18, 0.18, 1.0), Color(0.6, 0.6, 0.62))
 	var tip := piv + Vector3(-0.95, 0, -1.05)
 	var head := tip + Vector3(0, 0, 0.55)    # class 4-5 heads are longer: centre them above the floor
