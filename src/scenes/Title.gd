@@ -120,6 +120,11 @@ func _practice() -> void:
 	add_child(picker)
 
 func _fight(cid: String) -> void:
+	practice_setup(cid, practice_hull, practice_planet, practice_ally)
+	GameState.goto("Encounter")
+
+## Battle Practice's fixed, fair fit for a contact (also used by tests/test_fight_flow.gd)
+static func practice_setup(cid: String, practice_hull: String = "", practice_planet: bool = true, practice_ally: bool = false) -> void:
 	GameState.new_game()
 	GameState.set_difficulty("core")
 	var s = GameState.ship
@@ -148,7 +153,6 @@ func _fight(cid: String) -> void:
 	GameState.ctx = {"contact": cid, "practice": true, "planet": practice_planet and not "--deep" in OS.get_cmdline_user_args()}
 	if practice_ally:
 		GameState.ctx["ally"] = "oort"
-	GameState.goto("Encounter")
 
 func _start(id: String) -> void:
 	GameState.new_game()

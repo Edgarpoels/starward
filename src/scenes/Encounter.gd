@@ -46,6 +46,8 @@ const PLANET_R := 120.0         # metres
 const PLANET_G := 42.0          # m/s² at the planet's surface; falls off as 1/r²
 const TOP_SPEED := 190.0        # m/s; only a slingshot round the planet beats it
 const ENEMY_TURN_K := 2.4      # enemy turn rate scaled so they feel as nimble as the player
+const CRUISE_K := 0.3            # a fighting enemy never drops below this share of its top speed
+const PILOT_CRUISE_K := 0.18     # the test pilot jinks sideways if it drops below this share
 const ENEMY_K := 2.2            # enemy push and top speed scaled to the same feel
 const AIM_CONE := 0.32          # radians either side of the nose the laser can reach
 const WARP_S := 3.0             # hold G this long to warp out
@@ -703,6 +705,10 @@ var their_sling := false
 var tactics_said := false
 var dodge_said_t := -10.0
 var demo_throttle := 1.0         # the test pilot can aim without full thrust
+var pilot_evade_t := -9.0         # when the test pilot last dodged or sidestepped a crash
+var sim_dt := 1.0 / 60.0          # this frame's fight time step (after PACE)
+var jink_t := 0.0                 # the test pilot slides sideways this long when it gets too slow
+var jink_side := 1.0
 var pilot_extend := false        # the test pilot is extending after a pass
 var pilot_extend_r := 0.0
 # passes, not hugging (owner, 20 Dec): after a clash both ships break off, extend and come round again
@@ -712,6 +718,15 @@ var their_extend_r := 0.0        # the enemy extends past this range before turn
 var near_t := 0.0                # how long the two ships have stayed within 1.5 hull lengths
 var max_close_s := 0.0
 var passes := 0
+# standstill watch: either ship below STILL_K of its top speed, in range, for over STILL_S seconds
+const STILL_K := 0.15
+const STILL_S := 1.0
+const STILL_RANGE_M := 600.0
+var still_t := {"me": 0.0, "them": 0.0}      # length of the current slow spell
+var still_total := 0.0                        # seconds of standstill beyond the first STILL_S of each spell
+var still_spells: Array = []                  # {who, at, len, why} for --stilltrace
+var still_i := {"me": -1, "them": -1}         # index of each ship's open spell in still_spells
+var my_top_now := TOP_SPEED
 var tactic := "orbit"
 var tactic_t := 0.0
 var tactic_side := 1.0
@@ -750,7 +765,7 @@ func _doctrine_want(to: Vector2, r: float, top: float, far: float, delta: float)
 					_say("They turn for another charge!")
 			# extending: dive past the planet if one is near, for the speed
 			var tp: Vector2 = them["p"]
-			if has_planet and tp.length() < PLANET_R * 9.0:
+			if has_planet and tp.length() < PLANET_R * 9.0 and (_sling_point(tp, tactic_side) - tp).length() > 150.0:
 				if not their_sling:
 					their_sling = true
 					_say("They dive past the planet to pick up speed: a slingshot!")
@@ -761,8 +776,9 @@ func _doctrine_want(to: Vector2, r: float, top: float, far: float, delta: float)
 			return to.normalized() * clampf((r - rng_m * 0.9) * 0.3, -15.0, 25.0) + mv * 0.3
 		"kite":
 			# hold off at their laser reach and slide sideways; back away if you close
-			var side := to.normalized().orthogonal() * 25.0 * tactic_side
-			return to.normalized() * clampf((r - rng_m * 0.85) * 0.5, -top, top) + side
+			# (mostly sideways: a kiting ship circles at its range rather than backing off and stalling)
+			var side := to.normalized().orthogonal() * top * 0.6 * tactic_side
+			return to.normalized() * clampf((r - rng_m * 0.85) * 0.5, -top * 0.6, top * 0.6) + side
 		"fade":
 			var hull_k := float(them["hull"]) / maxf(1.0, float(c["hull_mj"]))
 			if dstate != "heal" and hull_k < 0.55:
@@ -1260,7 +1276,12 @@ func _bumps(delta: float) -> void:
 			continue
 		var v: Vector2 = who["v"]
 		if v.dot(n) < 0.0:
-			who["v"] = (v - 1.6 * v.dot(n) * n) * 0.7
+			# the bounce takes the speed into the surface; the sideways part mostly survives, so a ship
+			# pressed on the planet can still slide round it and build up orbit speed (v² / r ≥ g)
+			var vn: Vector2 = v.dot(n) * n
+			# (resting on the surface is not an impact: only a real knock, over 15 m/s, scrubs speed)
+			who["v"] = (v - vn) * (0.9 if vn.length() > 15.0 else 1.0) + n * maxf(vn.length() * 0.6, 25.0 if hit == "the planet" else 0.0)
+			# (off the planet you always bounce clear at 25 m/s or more: nobody rests on the surface)
 		if outcome != "" or bump_cd > 0.0:
 			continue
 		bump_cd = 0.6
@@ -1327,6 +1348,8 @@ func _ship_collide(delta: float) -> void:
 		return
 	if float(res["vn"]) <= 0.0 or crash_cd > 0.0 or disengage_t > 0.0:
 		return
+	if "--crashlog" in OS.get_cmdline_user_args():
+		print("CRASH t %.1f vn %.0f my_v %s their_v %s pd %.0f/%.0f evade %.1f jink %.1f ext %s dstate %s ex_r %.0f slow? %s" % [t, float(res["vn"]), str(Vector2(me["v"]).round()), str(Vector2(them["v"]).round()), Vector2(me["p"]).length(), Vector2(them["p"]).length(), t - pilot_evade_t, jink_t, pilot_extend, dstate, their_extend_r, Vector2(them["v"]).length() < 50.0])
 	res = Collide.elastic(m1, me["v"], m2, them["v"], n, RESTITUTION)
 	crash_cd = 0.5
 	_break_off("clash")
@@ -1436,6 +1459,7 @@ func _process(delta: float) -> void:
 		queue_redraw()
 		return
 	delta *= PACE
+	sim_dt = delta
 	if hail_in > 0.0:
 		hail_in -= delta
 		if hail_in <= 0.0 and outcome == "" and not hostile:
@@ -1466,6 +1490,9 @@ func _process(delta: float) -> void:
 	elif outcome == "" and demo_dir != Vector2.ZERO:
 		# the test pilots steer by a wanted direction: turn to it, push along the nose
 		var dir := demo_dir.normalized()
+		# (a dodge, a crash sidestep or a close fight wins over the planet: up close it is the other ship that matters)
+		if autopilot and has_planet and t - pilot_evade_t > 0.2 and _rel(me["p"], them["p"]).length() > 400.0:
+			dir = _round_planet(Vector2(me["p"]), dir, _rel(me["p"], them["p"]))
 		me["head"] = _turn_to(float(me["head"]), dir.angle(), deg_to_rad(_my_turn()) * delta)
 		fwd = Vector2.from_angle(float(me["head"]))
 		thrust_k = maxf(0.0, fwd.dot(dir)) * demo_throttle
@@ -1485,6 +1512,7 @@ func _process(delta: float) -> void:
 			me["v"] -= fwd * _my_acc() * 0.4 * delta
 		if Input.is_key_pressed(KEY_X) and me["v"].length() > 1.0:
 			me["v"] -= me["v"].normalized() * minf(me["v"].length(), _my_acc() * 0.6 * delta)
+		_player_drift(delta)
 		if Input.is_key_pressed(KEY_SPACE) and s.slot_group(0) == "laser":
 			_fire_laser(0)                                   # hold Space: hardpoint 1
 		if Input.is_key_pressed(KEY_E) and s.slot_group(1) == "laser":
@@ -1524,6 +1552,7 @@ func _process(delta: float) -> void:
 	me["p"] = _wrap(me["p"] + me["v"] * delta)
 	_bumps(delta)
 	_ship_collide(delta)
+	my_top_now = top
 	for ck in ["cd", "cd2", "mcd", "mcd2"]:
 		me[ck] = maxf(0.0, float(me.get(ck, 0.0)) - delta)
 	if me["up"]:
@@ -1551,8 +1580,119 @@ func _process(delta: float) -> void:
 		_say("Contact broken at %d m. %s" % [int(r), "You got away." if hostile else "You go your separate ways."])
 		_keys()
 	_boarding_step(delta, r)
+	_still_step(delta, r)
 	info.text = _readout(r)
 	queue_redraw()
+
+## Will the two hulls touch soon enough that this ship must sidestep now? `to` points at the
+## other ship, `rv` is its velocity relative to us. The closest approach of a straight-line pass
+## (t = −to·rv ÷ |rv|², miss = |to + rv t|) must clear the hulls; the warning is the time this ship
+## needs to swing its nose 90° and push sideways by one hull width (s = ½at², so t = √(2s ÷ a)).
+func _crash_coming(to: Vector2, rv: Vector2, touch: float, turn_dps: float, acc: float) -> bool:
+	var rv2 := rv.length_squared()
+	if rv2 < 25.0:
+		return false
+	var tca := -to.dot(rv) / rv2
+	if tca <= 0.0:
+		return false                                   # already opening
+	var miss := (to + rv * tca).length()
+	if miss > touch * 1.6:
+		return false                                   # a clear pass: no swerve needed
+	var need := 90.0 / maxf(30.0, turn_dps) + sqrt(2.0 * touch / maxf(1.0, acc)) + 0.3
+	return tca < clampf(need, 1.0, 3.0)
+
+## A still ship is an easy target (owner, 20 Dec). If you sit nearly still within their reach,
+## a hint comes after DRIFT_HINT_S; after DRIFT_S the station-keeping thrusters ease you sideways,
+## across their line of fire, until you are moving again. Holding X (brake) keeps you still on purpose.
+const DRIFT_HINT_S := 1.5
+const DRIFT_S := 2.5
+const DRIFT_ACC := 15.0           # m/s²: a gentle nudge, about a quarter of your main push
+var player_still_t := 0.0
+var drift_hint_t := -99.0
+var drifting := false
+func _player_drift(delta: float) -> void:
+	var to: Vector2 = _rel(me["p"], them["p"])
+	var v: Vector2 = me["v"]
+	var slow_v := STILL_K * my_top_now
+	if not hostile or outcome != "" or to.length() > STILL_RANGE_M or my_dead_t > 0.0 or v.length() > slow_v * (1.6 if drifting else 1.0):
+		player_still_t = 0.0
+		drifting = false
+		return
+	player_still_t += delta
+	if player_still_t > DRIFT_HINT_S and t - drift_hint_t > 20.0:
+		drift_hint_t = t
+		_say("A still ship is an easy target: keep moving (W), or slide across their line of fire.")
+	if player_still_t > DRIFT_S and not Input.is_key_pressed(KEY_X):
+		if not drifting:
+			drifting = true
+			_say("Station-keeping thrusters ease you sideways (%d m/s²): a moving ship is harder to hit." % int(DRIFT_ACC))
+		var side := to.normalized().orthogonal()
+		if v.dot(side) < 0.0:
+			side = -side                               # carry on the way you already drift
+		me["v"] = v + side * DRIFT_ACC * delta
+
+## Near the world, drop the part of a course that points into it and go round instead
+## (the side that heads towards `to`).
+func _round_planet(p: Vector2, dir: Vector2, to: Vector2) -> Vector2:
+	if p.length() > PLANET_R * 3.0:
+		return dir
+	var inward := -p.normalized()
+	var k := dir.dot(inward)
+	if k <= 0.0:
+		return dir
+	var tang := inward.orthogonal() * (1.0 if inward.orthogonal().dot(to) >= 0.0 else -1.0)
+	return (dir - inward * k + tang * k).normalized()
+
+## Turning back the way you came: swing round on an arc (the wanted course bent towards
+## the side it lies on) instead of braking to a stop and reversing. Speed is kept through the turn.
+## `to_other` points at the other ship: close in, the arc always bends away from it, never across its bow.
+func _curve_turn(v: Vector2, want: Vector2, top: float, to_other: Vector2 = Vector2.ZERO) -> Vector2:
+	if v.length() < top * 0.2 or want.length() < 1.0:
+		return want
+	if want.normalized().dot(v.normalized()) > -0.2:
+		return want
+	var perp := v.normalized().orthogonal()
+	if to_other != Vector2.ZERO and to_other.length() < 600.0:
+		if perp.dot(to_other) > 0.0:
+			perp = -perp
+	elif perp.dot(want) < 0.0:
+		perp = -perp
+	return (perp + want.normalized() * 0.5).normalized() * maxf(want.length(), top * CRUISE_K)
+
+## What a ship was doing, for the standstill log.
+func _still_why(who: String) -> String:
+	if who == "them":
+		if ram_state != "": return "ram " + ram_state
+		if their_extend_r > 0.0: return "extend"
+		if grab_t >= 0.0: return "grapple"
+		return "doctrine " + String(_doctrine()["style"]) + "/" + dstate
+	if pilot_extend: return "extend"
+	if disengage_t > 0.0: return "after bounce"
+	return "pilot" if autopilot else "player"
+
+## Counts the time either ship sits nearly still within reach of the other (the owner's
+## "standstill"). A spell under STILL_S is a turn-round, not parking, so it is free.
+func _still_step(delta: float, r: float) -> void:
+	if not hostile or outcome != "" or cc != null or dead or my_dead_t > 0.0 or stun_t > 0.0:
+		for k in still_t:
+			still_t[k] = 0.0
+			still_i[k] = -1
+		return
+	var their_top := float(c["top_speed"]) * ENEMY_K
+	var tops := {"me": my_top_now, "them": their_top}
+	for who in ["me", "them"]:
+		var v: Vector2 = (me if who == "me" else them)["v"]
+		if r < STILL_RANGE_M and v.length() < STILL_K * float(tops[who]):
+			still_t[who] = float(still_t[who]) + delta
+			if float(still_t[who]) > STILL_S:
+				still_total += delta
+				if int(still_i[who]) < 0:
+					still_i[who] = still_spells.size()
+					still_spells.append({"who": who, "at": t, "len": 0.0, "why": _still_why(who)})
+				still_spells[int(still_i[who])]["len"] = float(still_t[who])
+		else:
+			still_t[who] = 0.0
+			still_i[who] = -1
 
 # --- boarding, the Black Flag / X4 way -------------------------------------------------
 
@@ -1985,7 +2125,9 @@ func _ram_ai(delta: float, to: Vector2, r: float) -> bool:
 			if ram_t > 1.0:
 				ram_dir = aimp.normalized()
 			them["head"] = _turn_to(float(them["head"]), ram_dir.angle(), deg_to_rad(float(c["turn_dps"]) * ENEMY_TURN_K * 1.5) * delta)
-			them["v"] = Vector2(them["v"]) * maxf(0.0, 1.0 - 1.5 * delta)
+			# it creeps forward down its own charge line while the prow charges (no dead stop, and the line stays true)
+			var creep: float = float(c["top_speed"]) * ENEMY_K * CRUISE_K * 0.6
+			them["v"] = Vector2(them["v"]).lerp(ram_dir * creep, minf(1.0, 1.5 * delta))
 			them["p"] = _wrap(Vector2(them["p"]) + Vector2(them["v"]) * delta)
 			if "--ramtrace" in OS.get_cmdline_user_args() and fmod(ram_t, 0.5) < delta:
 				print("RAM spool t %.1f r %.0f off-path %.0f clear %.0f my_v %.0f" % [ram_t, r, Ram.miss_distance(Vector2(them["p"]), ram_dir, Vector2(them["p"]) + to), Ram.clear_distance(2.0 * _my_radius_m(), 2.0 * _their_radius_m()), Vector2(me["v"]).length()])
@@ -2007,7 +2149,12 @@ func _ram_ai(delta: float, to: Vector2, r: float) -> bool:
 			return true
 		"recover":
 			ram_t -= delta
-			them["v"] = Vector2(them["v"]) * maxf(0.0, 1.0 - 0.8 * delta)
+			# the overshoot bleeds off into a slow drift (still a fat target, but moving)
+			var drift_min: float = float(c["top_speed"]) * ENEMY_K * CRUISE_K * 0.6
+			var rv: Vector2 = Vector2(them["v"]) * maxf(0.0, 1.0 - 0.8 * delta)
+			if rv.length() < drift_min:
+				rv = (rv if rv.length() > 1.0 else ram_dir) .normalized() * drift_min
+			them["v"] = rv
 			them["head"] = _turn_to(float(them["head"]), to.angle(), deg_to_rad(float(c["turn_dps"]) * ENEMY_TURN_K * 0.5) * delta)
 			them["p"] = _wrap(Vector2(them["p"]) + Vector2(them["v"]) * delta)
 			if ram_t <= 0.0:
@@ -2073,9 +2220,12 @@ func _their_ai(delta: float) -> void:
 	var far := clampf((r - 700.0) / 600.0, 0.0, 1.0)
 	top += 170.0 * far
 	acc += 40.0 * far
-	if has_planet and (them["p"] as Vector2).length() < PLANET_R * 2.2:     # keep clear of the world
+	# keep clear of the world: inside R·√(g ÷ a) its pull beats their engines (a = GM/r², whatever their mass)
+	var trap_r: float = PLANET_R * sqrt(PLANET_G / maxf(0.1, acc))
+	if has_planet and (them["p"] as Vector2).length() < maxf(PLANET_R * 2.2, trap_r * 1.3):
 		them["v"] += (them["p"] as Vector2).normalized() * acc * 0.8 * delta
 	var want: Vector2
+	var grappling := false
 	stun_t -= delta
 	if stun_t > 0.0:
 		want = Vector2.ZERO              # drifting, dead in space
@@ -2083,6 +2233,7 @@ func _their_ai(delta: float) -> void:
 		want = -to.normalized() * 60.0
 	elif hostile and bool(c["boarders"]) and (not me["up"] or float(me["shield"]) < 2.0):
 		# boarders fight first; once your shields are down or your hull hurt, they come alongside to grapple, jinking
+		grappling = true
 		want = to.normalized() * clampf((r - 40.0) * 0.5, -15.0, top) + me["v"] * (1.0 - far)
 		want += to.normalized().orthogonal() * sin(t * 1.3) * 28.0 * (1.0 - far)
 	elif hostile and their_extend_r > 0.0:
@@ -2095,9 +2246,29 @@ func _their_ai(delta: float) -> void:
 		want = _doctrine_want(to, r, top, far, delta)
 	else:
 		want = to.normalized() * clampf((r - 300.0) * 0.2, -20.0, 20.0 + 150.0 * far) + me["v"]
+	# never park: a still ship is an easy target, so a fighting ship keeps at least CRUISE_K of its
+	# top speed. Holding range becomes circling at that range (the radial part is kept, the rest goes sideways).
+	var slow := false
+	if hostile and outcome == "" and stun_t <= 0.0 and not grappling and want.length() < top * CRUISE_K:
+		var cruise := top * CRUISE_K
+		var radial: float = clampf(want.dot(to.normalized()), -cruise, cruise)
+		want = to.normalized() * radial + to.normalized().orthogonal() * tactic_side * sqrt(cruise * cruise - radial * radial)
+		if acc < 15.0:
+			# a heavy, sluggish ship can't chase a course that swings round as you circle it: it
+			# carries on along its own line at cruise and lets its guns turn instead
+			var vv: Vector2 = them["v"]
+			want = (vv.normalized() if vv.length() > 3.0 else Vector2.from_angle(float(them["head"]))) * cruise
+	slow = hostile and not grappling and stun_t <= 0.0 and Vector2(them["v"]).length() < top * CRUISE_K
+	if slow and acc < 15.0 and outcome == "":
+		# sluggish and slow: build speed along her own line first, whatever the wanted course says
+		var vv2: Vector2 = them["v"]
+		var own: Vector2 = vv2.normalized() if vv2.length() > 3.0 else Vector2.from_angle(float(them["head"]))
+		want = own * top * CRUISE_K * 1.2          # straight on until she is back up to cruise
+	if not grappling and stun_t <= 0.0:
+		want = _curve_turn(Vector2(them["v"]), want, top, to)
 	# on the run-in, go round the world, not through it: drop the inward part of the course near the planet
 	var tp: Vector2 = them["p"]
-	if has_planet and tp.length() < PLANET_R * 4.0:
+	if has_planet and tp.length() < maxf(PLANET_R * 4.0, trap_r * 1.6):
 		var inward := -tp.normalized()
 		var k := want.dot(inward)
 		if k > 0.0:
@@ -2107,7 +2278,7 @@ func _their_ai(delta: float) -> void:
 	var touch_m := _my_radius_m() + _their_radius_m()
 	var closing_v: float = Vector2(them["v"] - me["v"]).dot(to.normalized())
 	var tc: float = (r - touch_m) / maxf(1.0, closing_v)            # seconds to contact
-	if closing_v > 5.0 and grab_t < 0.0 and (tc < 1.5 or r < touch_m * 2.0):
+	if grab_t < 0.0 and (_crash_coming(to, Vector2(me["v"]) - Vector2(them["v"]), touch_m, float(c["turn_dps"]) * ENEMY_TURN_K, acc) or (closing_v > 5.0 and r < touch_m * 1.3)):
 		# rule of the road: each ship turns to its own right, so a head-on pair passes side by side
 		want = to.normalized().orthogonal() * top - to.normalized() * closing_v
 	want = want.limit_length(top)
@@ -2118,10 +2289,13 @@ func _their_ai(delta: float) -> void:
 	var aims_always: bool = String(_doctrine()["style"]) in ["turret", "kite", "duel", "fade", "shy"] and dstate != "heal"
 	if hostile and outcome == "" and r < float(w.get("range_m", 0.0)) * 1.1 and (dv.length() < 25.0 or aims_always):
 		face = aim                       # point the guns
+	if slow and dv.length() > 4.0:
+		face = dv.angle()                # too slow: get moving first; the guns fire as the nose crosses
 	them["head"] = _turn_to(float(them["head"]), face, deg_to_rad(float(c["turn_dps"]) * ENEMY_TURN_K) * delta)
 	var fwd := Vector2.from_angle(float(them["head"]))
 	var main := maxf(0.0, fwd.dot(dv.normalized())) if dv.length() > 0.5 else 0.0
-	them["v"] += fwd * minf(acc * main * delta, dv.length()) + dv.limit_length(acc * 0.25 * delta)
+	# side thrusters: stronger while they are below cruise, so a ship that keeps its guns on you still slides
+	them["v"] += fwd * minf(acc * main * delta, dv.length()) + dv.limit_length(acc * (0.6 if slow else 0.25) * delta)
 	var tsp: float = (them["v"] as Vector2).length()
 	if has_planet and (them["p"] as Vector2).length() < PLANET_R * 4.0:
 		pass                             # near the planet its pull may take them past top speed (a slingshot)
@@ -2646,7 +2820,7 @@ func _demo() -> void:
 ## The test pilot dogfights (owner, 19 Dec: "think WWII dogfight"): each race's weakness decides
 ## where it wants to be (on their tail, inside their turn, or outside their gun range); it dodges
 ## shots by pushing sideways (a = F ÷ m), aims its nose with a lead, and fires when the nose is on.
-const PILOT_RANGE := {"sol": 120.0, "terran": 200.0, "krellid": 260.0, "sylvari": 200.0, "vaurak": 240.0, "aethel": 220.0, "oort": 200.0, "pyre": 270.0}
+const PILOT_RANGE := {"sol": 120.0, "terran": 200.0, "krellid": 260.0, "sylvari": 200.0, "vaurak": 240.0, "aethel": 220.0, "oort": 200.0, "pyre": 180.0}
 
 func _pilot_dogfight(r: float) -> void:
 	var s = GameState.ship
@@ -2665,6 +2839,7 @@ func _pilot_dogfight(r: float) -> void:
 			var lean: float = rel_me.dot(ram_dir.orthogonal()) + 0.3 * Vector2(me["v"]).dot(ram_dir.orthogonal())
 			ram_dodge = 1.0 if lean >= 0.0 else -1.0
 		demo_dir = ram_dir.orthogonal() * ram_dodge
+		pilot_evade_t = t
 		demo_throttle = 1.0
 		if ram_state == "spool" and absf(angle_difference(float(me["head"]), (-rel_me).angle())) < AIM_CONE:
 			_fire_laser()
@@ -2687,8 +2862,9 @@ func _pilot_dogfight(r: float) -> void:
 	# a crash hurts us as much as them (½ μ v²): if contact is under 3 s away, sheer off to pass beside them
 	var touch_p := _my_radius_m() + _their_radius_m()
 	var closing_p: float = Vector2(Vector2(me["v"]) - Vector2(them["v"])).dot(to.normalized())
-	if threat == Vector2.ZERO and closing_p > 25.0 and (r - touch_p) / closing_p < 1.3 and grab_t < 0.0:
+	if threat == Vector2.ZERO and grab_t < 0.0 and _crash_coming(to, Vector2(them["v"]) - Vector2(me["v"]), touch_p, _my_turn(), _my_acc()):
 		demo_dir = to.normalized().orthogonal()        # rule of the road: turn to your own right and pass side by side
+		pilot_evade_t = t
 		demo_throttle = 1.0
 		if r < LASER_MAX_M and absf(angle_difference(float(me["head"]), to.angle())) < AIM_CONE:
 			_fire_laser()                              # a last shot as you pass
@@ -2698,6 +2874,7 @@ func _pilot_dogfight(r: float) -> void:
 		if side.dot(Vector2.from_angle(float(me["head"]))) < 0.0:
 			side = -side
 		demo_dir = side
+		pilot_evade_t = t
 		if t - dodge_said_t > 6.0:
 			dodge_said_t = t
 			var a: float = _my_acc()
@@ -2720,20 +2897,35 @@ func _pilot_dogfight(r: float) -> void:
 		power = "weapons" if r < LASER_MAX_M else "balanced"
 	elif race in ["sylvari", "aethel"]:
 		power = "weapons" if r < LASER_MAX_M else "balanced"
-	if pilot_extend:
+	var my_sp: float = Vector2(me["v"]).length()
+	if jink_t > 0.0:
+		jink_t -= sim_dt
+	elif not pilot_extend and r < 650.0 and my_sp < my_top_now * PILOT_CRUISE_K:
+		jink_t = 0.8                                    # a still ship is an easy target: slide out sideways
+		var drift_side: float = Vector2(me["v"]).dot(to.normalized().orthogonal())
+		if absf(drift_side) > 3.0:
+			jink_side = signf(drift_side)               # keep the slide you already have; don't undo it
+	if jink_t > 0.0:
+		demo_dir = to.normalized().orthogonal() * jink_side + to.normalized() * 0.3
+		demo_throttle = 1.0
+	elif pilot_extend:
 		# extend away on a curve, then come round for the next pass
-		demo_dir = -to.normalized() + to.normalized().orthogonal() * 0.35 * tactic_side
+		demo_dir = _curve_turn(Vector2(me["v"]), -to.normalized() + to.normalized().orthogonal() * 0.35 * tactic_side, my_top_now, to)
+		demo_throttle = 1.0
 		if r > maxf(pilot_extend_r, want_r * 1.35):
 			pilot_extend = false
+			pilot_extend_r = 0.0
 	elif r > 700.0:
 		# run in on a lane beside them, never straight down their throat (cross the T, no head-on crash)
 		demo_dir = aim + aim.normalized().orthogonal() * 250.0 * tactic_side
+		demo_throttle = 1.0
 	elif race in ["krellid", "terran"] and in_their_arc and r < 650.0:
 		var side: Vector2 = their_fwd.orthogonal() * (1.0 if their_fwd.orthogonal().dot(from_them) >= 0.0 else -1.0)
 		var spot: Vector2 = Vector2(them["p"]) + (side - their_fwd * 0.6).normalized() * want_r
 		to_spot = _rel(me["p"], spot)
 		var want_v: Vector2 = Vector2(them["v"]) + to_spot.normalized() * clampf(to_spot.length() * 0.9, 0.0, 170.0)
 		demo_dir = want_v - Vector2(me["v"])            # swing out of the fan, onto the beam
+		demo_throttle = 1.0
 		if off < AIM_CONE * 1.5 and r < LASER_MAX_M:
 			demo_dir = aim                              # a snap shot as the nose crosses
 	else:
@@ -2748,7 +2940,7 @@ func _pilot_dogfight(r: float) -> void:
 		else:
 			demo_throttle = 0.35 if closing < 0.0 else 0.0
 	if "--pilottrace" in OS.get_cmdline_user_args() and fmod(t, 2.0) < 0.017:
-		print("TRACE t %.0f r %.0f off %.2f ext %s spot %.0f my_v %.0f their_v %.0f throttle %.1f dir %s hull %d/%d sh %d" % [t, r, off, pilot_extend, to_spot.length(), Vector2(me["v"]).length(), Vector2(them["v"]).length(), demo_throttle, str(demo_dir.round()), int(GameState.ship.hull), int(them["hull"]), int(them["shield"])])
+		print("TRACE pd %.0f/%.0f t %.0f r %.0f off %.2f ext %s spot %.0f my_v %.0f their_v %.0f throttle %.1f dir %s hull %d/%d sh %d" % [Vector2(me["p"]).length(), Vector2(them["p"]).length(), t, r, off, pilot_extend, to_spot.length(), Vector2(me["v"]).length(), Vector2(them["v"]).length(), demo_throttle, str(demo_dir.round()), int(GameState.ship.hull), int(them["hull"]), int(them["shield"])])
 	# 3. fire when the nose is on and they are in reach
 	if r < LASER_MAX_M and off < AIM_CONE:
 		_fire_laser()
@@ -2763,6 +2955,10 @@ func _auto(delta: float) -> void:
 		if auto_t > 2.0 and not has_meta("left"):
 			set_meta("left", true)
 			print("AUTO encounter %s %s after %d s (first shot at %.1f s, their hull %d%%, passes %d, longest close %.1f s): %s  hull %d" % [c["id"], outcome, int(t), first_shot_t, int(100.0 * float(them["hull"]) / maxf(1.0, float(c["hull_mj"]))), passes, max_close_s, log_lines.back() if log_lines.size() else "", int(GameState.ship.hull)])
+			print("AUTO still %.1f s of %.1f s fighting (%.1f%%), spells %d" % [still_total, hostile_t, 100.0 * still_total / maxf(1.0, hostile_t), still_spells.size()])
+			if "--stilltrace" in OS.get_cmdline_user_args():
+				for sp in still_spells:
+					print("  STILL %s at %.1f s for %.1f s: %s" % [sp["who"], float(sp["at"]), float(sp["len"]), sp["why"]])
 			if "--fightlog" in OS.get_cmdline_user_args():
 				for ln in log_lines:
 					print("  log: ", ln)
