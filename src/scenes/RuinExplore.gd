@@ -20,6 +20,7 @@ const Downed = preload("res://src/sim/Downed.gd")
 const Locomotion = preload("res://src/sim/Locomotion.gd")
 const RuinStone = preload("res://src/render/RuinStone.gd")
 const Strikes = preload("res://src/sim/Strikes.gd")
+const SpaceMood = preload("res://src/render/SpaceMood.gd")
 const StrikeClock = preload("res://src/sim/StrikeClock.gd")
 const MAX_SQUAD := 8                         # X-COM: officers and fighters, picked in the briefing
 const UI = preload("res://src/scenes/ui_kit.gd")
@@ -156,8 +157,11 @@ func _build_3d() -> void:
 	e.background_mode = Environment.BG_COLOR
 	e.background_color = Color(0.01, 0.012, 0.02)
 	e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	e.ambient_light_color = Color(0.45, 0.5, 0.65) if kind == "federation" else Color(0.4, 0.45, 0.6)
-	e.ambient_light_energy = 0.16                 # dark: the party's torches do the work
+	e.ambient_light_color = Color8(72, 80, 108)    # dark and cold (Rain Hollow, in space): the lamps make the pools
+	e.ambient_light_energy = 0.22
+	e.fog_enabled = true                          # haze gathering in the distance
+	e.fog_light_color = Color(0.05, 0.06, 0.1)
+	e.fog_density = 0.012
 	e.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	e.glow_enabled = true
 	e.glow_intensity = 0.8
@@ -174,6 +178,10 @@ func _build_3d() -> void:
 	if stone:
 		RuinStone.dress(deck, L)                       # stone floors and walls in place of the ship kit
 	RuinStone.pits(deck, L)                            # breaches, shafts and channels under the gantries
+	if not "--nomood" in OS.get_cmdline_user_args():
+		var mood = SpaceMood.new()                     # lamp pools, flicker and strobes, the glow layer, rain in space
+		vp.add_child(mood)
+		mood.setup(deck, L, String(L.get("theme", "temple" if kind == "forebear" else "derelict")), OS.has_feature("mobile") or OS.has_feature("web"))
 	# Forebear halls glow teal and violet like their crystals; Federation decks are cold light with amber emergency lamps
 	var k := 0
 	for rn in deck.room_lights:
@@ -419,6 +427,8 @@ func _place_cam(delta: float) -> void:
 	var dist := 34.0 / zoom
 	cam.position = focus + Vector3(cos(pr) * sin(yr), -sin(pr), cos(pr) * cos(yr)) * dist
 	cam.look_at(focus, Vector3.UP)
+	if not "--nocut" in OS.get_cmdline_user_args():
+		RuinStone.cutaway(deck, focus, cam.global_position, delta)   # walls in front of the squad lower
 	if shake > 0.0:                                # hit feel: a short shake on a heavy blow
 		cam.position += Vector3(randf_range(-1, 1), randf_range(-0.5, 0.5), randf_range(-1, 1)) * shake * 0.3
 		shake = maxf(0.0, shake - delta * 1.5)
@@ -890,6 +900,7 @@ func _make_torches() -> void:
 		om.light_energy = 0.7
 		om.light_color = Color(0.85, 0.9, 1.0)
 		vp.add_child(om)
+		om.visible = not (OS.has_feature("mobile") or OS.has_feature("web"))    # phones: the torch cones only (fewer real lights)
 		torches.append([sp, om])
 
 func _torches() -> void:

@@ -96,6 +96,7 @@ static func dress(deck: Node3D, L: Dictionary) -> void:
 			if not walls.has(w):
 				walls[w] = []
 			(walls[w] as Array).append(Transform3D(basis, Vector3(e.x, Ship3D.WALL_H * 0.5, e.y)))
+	var cut: Array = []
 	for w in walls:
 		var bm := BoxMesh.new()
 		bm.size = Vector3(Ship3D.TILE + 0.3, Ship3D.WALL_H, 0.3)
@@ -107,9 +108,49 @@ static func dress(deck: Node3D, L: Dictionary) -> void:
 		mm.instance_count = tf.size()
 		for k in tf.size():
 			mm.set_instance_transform(k, tf[k])
+			cut.append({"mm": mm, "i": k, "tf": tf[k], "h": 1.0})
 		var mi := MultiMeshInstance3D.new()
 		mi.multimesh = mm
 		deck.add_child(mi)
+	deck.set_meta("cut_walls", cut)
+
+# --- cutaway: walls between the camera and the squad lower, so nobody is ever hidden ----------------
+const CUT_H := 0.18               # a lowered wall keeps a low sill, so the room still reads
+## every wall, whichever way it was built (stone multimesh rows, or the ship kit's wall pieces)
+static func cut_walls(deck: Node3D) -> Array:
+	if deck.has_meta("cut_walls"):
+		return deck.get_meta("cut_walls")
+	var cut: Array = []
+	for c in deck.get_children():
+		if String(c.scene_file_path).ends_with("wall_segment.glb"):
+			cut.append({"node": c, "h": 1.0})
+	deck.set_meta("cut_walls", cut)
+	return cut
+
+## lower the walls in front of the focus (on the camera's side, within reach of the view), raise the rest
+static func cutaway(deck: Node3D, focus: Vector3, cam_pos: Vector3, delta: float) -> void:
+	var to_cam := Vector3(cam_pos.x - focus.x, 0.0, cam_pos.z - focus.z)
+	if to_cam.length() < 0.01:
+		return
+	to_cam = to_cam.normalized()
+	var k := 1.0 - exp(-delta * 8.0)
+	for w in cut_walls(deck):
+		var pos: Vector3 = (w["tf"] as Transform3D).origin if w.has("tf") else (w["node"] as Node3D).position
+		var v := Vector3(pos.x - focus.x, 0.0, pos.z - focus.z)
+		var along := v.dot(to_cam)
+		var lateral := (v - to_cam * along).length()
+		var front := along > 0.6 and along < 10.0 and lateral < 8.0
+		var want := CUT_H if front else 1.0
+		var h := lerpf(float(w["h"]), want, k)
+		if absf(h - float(w["h"])) < 0.002 and absf(h - want) < 0.002:
+			continue
+		w["h"] = h
+		if w.has("tf"):
+			var tf: Transform3D = w["tf"]
+			var b := tf.basis.scaled(Vector3(1, h, 1))
+			(w["mm"] as MultiMesh).set_instance_transform(int(w["i"]), Transform3D(b, Vector3(tf.origin.x, Ship3D.WALL_H * 0.5 * h, tf.origin.z)))
+		else:
+			(w["node"] as Node3D).scale.y = h
 
 ## tiles nothing may stand a prop on: doorways, consoles, the find, keys, caches, traps, vents, daises,
 ## the lift, where hostiles start, and the whole entrance room (where the party arrives)
