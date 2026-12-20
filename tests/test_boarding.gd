@@ -31,6 +31,7 @@ func _ready() -> void:
 	await _orders()
 	_tactics()
 	await _objectives()
+	await _briefing()
 	print("RESULT passes=%d fails=%d" % [passes, fails])
 	get_tree().quit(1 if fails > 0 else 0)
 
@@ -297,3 +298,12 @@ func _objectives() -> void:
 	# the result handed back
 	var res: Dictionary = cc.result_for("captured")
 	check("the result carries outcome, prize, crew hurt and salvage", res.has("outcome") and res.has("prize") and res.has("crew_hurt") and res.has("salvage_t"))
+
+
+## step 10: the briefing holds the fight until BEGIN
+func _briefing() -> void:
+	await _new_boarding("capture")
+	cc._brief(true)
+	check("the briefing pauses the boarding", cc.paused and cc.briefing != null)
+	cc._begin()
+	check("BEGIN starts it", not cc.paused and cc.briefing == null)

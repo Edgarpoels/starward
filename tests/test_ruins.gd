@@ -121,6 +121,7 @@ func _ready() -> void:
 	check("in thin air the suits lose about 2 s of air every second", used > 8.0 and used < 12.0, "%.1f s used in 5 s" % used)
 	await _finds()
 	await _exit_and_foes()
+	await _dark_and_welds()
 	print("RESULT passes=%d fails=%d" % [passes, fails])
 	get_tree().quit(1 if fails > 0 else 0)
 
@@ -232,3 +233,72 @@ func _exit_and_foes() -> void:
 	check("the return carries the site and from_ruin", GameState.ctx.get("from_ruin", false) and GameState.ctx.get("site", Vector2.ZERO) == Vector2(12, 34))
 	check("the ship is put back over the world it came from", String(GameState.ship.location) == "old_lantern_0")
 	GameState.goto_requested.disconnect(cb)
+
+
+## step 10: torches, the tracker, welded doors and cutting through them
+func _dark_and_welds() -> void:
+	rx.queue_free()
+	await _frames(2)
+	GameState.ctx = {}
+	var w := ""
+	var RG = load("res://src/sim/RuinGen.gd")
+	var RR = load("res://src/sim/RuinRules.gd")
+	for k in 40:
+		var Lw: Dictionary = RG.generate("w%d" % k, 8, "forebear")
+		Lw["dist_ly"] = 12.0
+		RR.dress(Lw)
+		if Lw["foes"].size() >= 2:
+			w = "w%d" % k
+			break
+	rx = load("res://src/scenes/RuinExplore.tscn").instantiate()
+	rx.setup({"world": w, "kind": "forebear", "rooms": 8, "dist_ly": 12.0})
+	add_child(rx)
+	await _frames(3)
+	var L: Dictionary = rx.L
+	check("every one of the party carries a torch and a helmet light", rx.torches.size() == rx.party.size() and rx.torches[0][0] is SpotLight3D)
+	# weld the door next to the leader: the way through it is gone until it is cut or opened
+	var p0: Dictionary = rx.party[0]
+	var dr: Array = L["doors"][0]
+	for lk in L["locks"]:
+		lk["open"] = true
+	RR.apply_locks(L)
+	for p in rx.party:
+		p["path"] = []
+		p["tile"] = dr[0]
+		p["pos"] = Vector2(dr[0])
+	rx.weld_nearest()
+	var key: String = rx.welds.keys()[0] if not rx.welds.is_empty() else ""
+	check("W welds the nearest door", key != "")
+	if key != "":
+		var wd: Array = rx.welds[key]["door"]
+		check("a welded door is no longer a way through", not (L["adj"][wd[0]] as Array).has(wd[1]))
+		# a guardian at the far side cuts through in about strength ÷ rate = 60 ÷ 4 = 15 s
+		var f: Dictionary = rx.foes[0]
+		for g in rx.foes:
+			(g["m"] as Dictionary)["stun"] = 0.0
+		f["aggro"] = true
+		(f["m"] as Dictionary)["hp"] = 120.0             # (an earlier check may have left this world's guardians down)
+		f["path"] = []
+		f["tile"] = wd[1]
+		f["pos"] = Vector2(wd[1])
+		for g in range(1, rx.foes.size()):
+			(rx.foes[g]["m"] as Dictionary)["hp"] = 0.0
+		# keep the party still and out of the fight so only the cutting is timed
+		for p in rx.party:
+			(p["m"] as Dictionary)["stun"] = 999.0
+		var t0: float = rx.t
+		var through := -1.0
+		for k in 30 * 22:
+			await get_tree().process_frame
+			if not rx.welds.has(key):
+				through = rx.t - t0
+				break
+		check("a guardian cuts through a weld in about 60 ÷ 4 = 15 s", through > 13.0 and through < 17.5, "%.1f s" % through)
+	# the tracker: a moving hostile within 30 m shows, and the callout gives the time to contact
+	rx.track.clear()
+	var g2: Dictionary = rx.foes[0]
+	(g2["m"] as Dictionary)["hp"] = 100.0
+	g2["aggro"] = true
+	g2["path"] = [g2["tile"]]
+	await _frames(10)
+	check("the motion tracker picks up a moving contact", rx.track.has(0))

@@ -70,3 +70,22 @@ static func hit_mods(L: Dictionary, crew: Array, m: Dictionary, f: Dictionary, u
 ## damage per second one fighter does to another (the [?] clash card shows this working)
 static func dps(m: Dictionary, f: Dictionary, use_gun: bool, vacuum: bool, mods: Dictionary) -> float:
 	return Gear.dps(m["st"], f["st"], use_gun, vacuum) * float(DEAL.get(String(m.get("stance", "attack")), 1.0)) * float(TAKE.get(String(f.get("stance", "attack")), 1.0)) * float(mods.get("mult", 1.0)) * CLASH
+
+# --- step 10: the motion tracker and welded doors --------------------------------------------------
+const TRACKER_M := 30.0     # the tracker's range (metres)
+const WELD_STRENGTH := 60.0 # a welded door's strength (cutting units)
+const CUT_RATE := {"guardian": 4.0, "scavenger": 6.0, "boarder": 3.0}   # units per second
+
+## seconds until a contact d metres away, closing at v m/s, reaches you (time = distance ÷ speed); -1 if not closing
+static func time_to_contact(d: float, v: float) -> float:
+	if v <= 0.05:
+		return -1.0
+	return d / v
+
+## a tracker ping gets faster as the contact closes: one ping every 0.2 s at 0 m, every 1.2 s at full range
+static func ping_period(d: float) -> float:
+	return 0.2 + clampf(d / TRACKER_M, 0.0, 1.0)
+
+## seconds to cut through a welded door (time = strength ÷ cutting rate)
+static func cut_time(strength: float, rate: float) -> float:
+	return strength / maxf(0.01, rate)

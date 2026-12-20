@@ -67,6 +67,14 @@ var foes: Array = []                       # hostiles: {m, spr, tile, pos, path,
 var fighters: Array = []                   # every fighter's dict (party first, then foes), for the shared rules
 var bolts: Array = []
 var dmg_acc := {}
+var torches: Array = []                    # per party member: [spot (torch), omni (helmet light)]
+var welds := {}                            # "ax,ay|bx,by" -> {door: [a, b], hp, cutter}
+var weld_marks := {}
+var track := {}                            # foe index -> {d (m), v (m/s closing), ping}
+var track_sweep := 0.0
+var callout_t := -99.0
+var briefing: Control
+var briefed := false
 var demo_i := 0
 var demo_t := 0.0
 
@@ -95,8 +103,10 @@ func _ready() -> void:
 	_load_state()
 	_build_3d()
 	_make_party()
+	_make_torches()
 	_make_foes()
 	_look()
+	_brief()
 	_say("%s RUINS. Click a spot to walk there. M: map. Q / E: turn. Wheel: zoom." % ("FOREBEAR" if kind == "forebear" else "FEDERATION"))
 
 # --- the diorama ---------------------------------------------------------------------------
@@ -113,7 +123,7 @@ func _build_3d() -> void:
 	e.background_color = Color(0.01, 0.012, 0.02)
 	e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	e.ambient_light_color = Color(0.45, 0.5, 0.65) if kind == "federation" else Color(0.4, 0.45, 0.6)
-	e.ambient_light_energy = 0.4
+	e.ambient_light_energy = 0.16                 # dark: the party's torches do the work
 	e.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	e.glow_enabled = true
 	e.glow_intensity = 0.8
@@ -121,7 +131,7 @@ func _build_3d() -> void:
 	vp.add_child(env)
 	var sun := DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-58, -35, 0)
-	sun.light_energy = 0.35
+	sun.light_energy = 0.08
 	sun.shadow_enabled = true
 	vp.add_child(sun)
 	deck = Ship3D.new()
@@ -135,7 +145,7 @@ func _build_3d() -> void:
 			lt.light_color = [Color(0.5, 1.0, 0.9), Color(0.75, 0.6, 1.0)][k % 2]
 		else:
 			lt.light_color = [Color(0.85, 0.92, 1.0), Color(1.0, 0.7, 0.35)][k % 2]
-		lt.light_energy = 1.2
+		lt.light_energy = 0.45                         # dim old lamps and crystal glow
 		k += 1
 	_props()
 	_lock_marks()
@@ -361,6 +371,7 @@ func _input(event: InputEvent) -> void:
 			KEY_M: map_open = not map_open
 			KEY_D: disarm_nearest()
 			KEY_X: exit_ruin()
+			KEY_W: weld_nearest()
 			KEY_Q: yaw_i -= 1
 			KEY_E: yaw_i += 1
 
@@ -377,6 +388,12 @@ func _say(text: String) -> void:
 
 # --- every frame -----------------------------------------------------------------------------
 func _process(delta: float) -> void:
+	if not briefed:
+		_place_cam(delta)
+		if "--ruindemo" in OS.get_cmdline_user_args() and t > 2.0:
+			begin()
+		t += delta
+		return
 	t += delta
 	var moved := false
 	for p in party:
@@ -412,6 +429,9 @@ func _process(delta: float) -> void:
 	_finds(delta)
 	_exit_check()
 	_combat(delta)
+	_torches()
+	_tracker(delta)
+	_cutting(delta)
 	for pp in pops:
 		pp["life"] = float(pp["life"]) - delta
 	pops = pops.filter(func(pp): return float(pp["life"]) > 0.0)
@@ -661,6 +681,218 @@ func _dist_from_sol() -> float:
 	if GameState.galaxy and GameState.galaxy.chart and GameState.ship:
 		return float(GameState.galaxy.chart.dist_ly("sol", String(GameState.ship.star)))
 	return 8.0
+
+# --- step 10: briefing, darkness, the motion tracker, welded doors ----------------------------------
+## the short briefing before going in (Myth): what we are here for and what is known
+func _brief() -> void:
+	if "--ruintest" in OS.get_cmdline_user_args():
+		briefed = true
+		return
+	var v := VBoxContainer.new()
+	v.add_child(UI.label("BRIEFING — %s ruins, %s" % [kind.capitalize(), world.replace("_", " ")], UI.GOLD, 11))
+	var lines: Array = [
+		"Objective: reach the heart of the ruin (the deepest room), take what it holds, and get back to the entrance.",
+		"Known: the entrance. Scans suggest about %d rooms. Sensors: %s." % [L["rooms"].size(), "MOVEMENT deeper in (%s)" % ("guardian machines" if kind == "forebear" else "scavengers") if not foes.is_empty() else "nothing moving"],
+		"It is dark in there: the torches light the way. Traps show once someone is within 2 squares (D disarms).",
+		"W welds the nearest door shut; anything that wants through must cut it (time = strength ÷ cutting rate).",
+		"X brings everyone back to the entrance. M shows the map.",
+	]
+	for l in lines:
+		var lb := UI.label(String(l), UI.CREAM, 9)
+		lb.autowrap_mode = TextServer.AUTOWRAP_WORD
+		lb.custom_minimum_size = Vector2(440, 0)
+		v.add_child(lb)
+	v.add_child(UI.button("BEGIN", begin, 90))
+	var pc := PanelContainer.new()
+	pc.add_child(v)
+	pc.position = Vector2(80, 60)
+	add_child(pc)
+	briefing = pc
+
+func begin() -> void:
+	briefed = true
+	if briefing:
+		briefing.queue_free()
+		briefing = null
+
+## each of the party carries a torch (a cone where they face) and a small helmet light
+func _make_torches() -> void:
+	for p in party:
+		var sp := SpotLight3D.new()
+		sp.spot_range = 10.0
+		sp.spot_angle = 30.0
+		sp.light_energy = 3.0
+		sp.light_color = Color(1.0, 0.95, 0.8)
+		sp.shadow_enabled = false
+		vp.add_child(sp)
+		var om := OmniLight3D.new()
+		om.omni_range = 2.6
+		om.light_energy = 0.7
+		om.light_color = Color(0.85, 0.9, 1.0)
+		vp.add_child(om)
+		torches.append([sp, om])
+
+func _torches() -> void:
+	for k in party.size():
+		var p: Dictionary = party[k]
+		var m: Dictionary = p["m"]
+		var at: Vector3 = (p["spr"] as Node3D).position
+		var f := Vector2(m["face"])
+		var sp: SpotLight3D = torches[k][0]
+		var om: OmniLight3D = torches[k][1]
+		var on: bool = float(m["hp"]) > 0.0
+		sp.visible = on
+		sp.position = at + Vector3(0, 1.5, 0)
+		var aim := at + Vector3(f.x, 0, f.y) * 4.0 + Vector3(0, 0.2, 0)
+		if aim.distance_to(sp.position) > 0.1:
+			sp.look_at(aim, Vector3.UP)
+		om.position = at + Vector3(0, 2.0, 0)
+
+## the motion tracker (Aliens): contacts that move, through walls, up to 30 m; pings quicken as they close;
+## the callout gives the time to contact = distance ÷ closing speed
+func _tracker(delta: float) -> void:
+	track_sweep = fposmod(track_sweep + delta * 2.4, TAU)
+	if foes.is_empty() or party.is_empty():
+		return
+	var me: Vector2 = party[0]["pos"]
+	var nearest := -1
+	var nd := INF
+	for k in foes.size():
+		var f: Dictionary = foes[k]
+		var m: Dictionary = f["m"]
+		var moving := not (f["path"] as Array).is_empty()
+		var d := Vector2(f["pos"]).distance_to(me) * RuinGen.TILE_M
+		if float(m["hp"]) <= 0.0 or d > Tactics.TRACKER_M or not (moving or bool(f["aggro"])):
+			track.erase(k)
+			continue
+		var tr: Dictionary = track.get(k, {"d": d, "v": 0.0, "ping": 0.0})
+		var v_now := (float(tr["d"]) - d) / maxf(delta, 0.001)
+		tr["v"] = lerpf(float(tr["v"]), v_now, 1.0 - exp(-delta * 3.0))
+		tr["d"] = d
+		tr["ping"] = float(tr["ping"]) - delta
+		if float(tr["ping"]) <= 0.0:
+			tr["ping"] = Tactics.ping_period(d)
+			if k == nearest or nearest < 0:
+				Sound.play("click", -18.0)
+		track[k] = tr
+		if d < nd:
+			nd = d
+			nearest = k
+	if nearest >= 0 and t - callout_t > 3.5:
+		var tr2: Dictionary = track[nearest]
+		var v := float(tr2["v"])
+		if v > 0.3:
+			callout_t = t
+			var ttc := Tactics.time_to_contact(nd, v)
+			match _tier():
+				"support": _say("Movement! %d m and closing." % int(nd))
+				"stretch": _say("Movement! %d m, closing at %.1f m/s: t = d ÷ v = %d ÷ %.1f = %.0f s." % [int(nd), v, int(nd), v, ttc])
+				_: _say("Movement! %d m and closing at %.1f m/s — contact in about %.0f s." % [int(nd), v, ttc])
+
+func _draw_tracker() -> void:
+	if foes.is_empty():
+		return
+	var c := Vector2(VIEW.end.x - 46, VIEW.end.y - 46)
+	var r := 38.0
+	overlay.draw_circle(c, r, Color(0.02, 0.08, 0.05, 0.8))
+	overlay.draw_arc(c, r, 0, TAU, 40, Color(0.3, 1.0, 0.5, 0.8), 1.5, true)
+	overlay.draw_arc(c, r * 0.5, 0, TAU, 30, Color(0.3, 1.0, 0.5, 0.3), 1.0, true)
+	overlay.draw_line(c, c + Vector2(cos(track_sweep), sin(track_sweep)) * r, Color(0.3, 1.0, 0.5, 0.5), 1.0)
+	var me: Vector2 = party[0]["pos"]
+	var yr := deg_to_rad(yaw)
+	for k in track:
+		var f: Dictionary = foes[k]
+		var rel: Vector2 = (Vector2(f["pos"]) - me) * RuinGen.TILE_M / Tactics.TRACKER_M * r
+		rel = rel.rotated(yr)                      # turn with the camera: up on the tracker is up on screen
+		var tr: Dictionary = track[k]
+		var blink := clampf(1.0 - float(tr["ping"]) / maxf(0.01, Tactics.ping_period(float(tr["d"]))), 0.0, 1.0)
+		overlay.draw_circle(c + rel, 2.5 + 2.0 * (1.0 - blink), Color(0.5, 1.0, 0.6, 1.0 - blink * 0.6))
+	var font := get_theme_default_font()
+	var near := INF
+	for k in track:
+		near = minf(near, float(track[k]["d"]))
+	overlay.draw_string(font, c + Vector2(-r, r + 9), "TRACKER" + ("  %d m" % int(near) if near < INF else ""), HORIZONTAL_ALIGNMENT_LEFT, -1, 6, Color(0.5, 1.0, 0.6))
+
+## W: weld the door nearest the leader (within 2 squares) shut, or cut a weld of ours open again
+func weld_nearest() -> void:
+	var me: Vector2i = party[0]["tile"]
+	var best: Array = []
+	var bd := 3
+	for dr in L["doors"]:
+		var locked := false
+		for lk in L["locks"]:
+			if not bool(lk["open"]) and ((lk["door"][0] == dr[0] and lk["door"][1] == dr[1]) or (lk["door"][0] == dr[1] and lk["door"][1] == dr[0])):
+				locked = true
+		if locked:
+			continue
+		var d := mini(RuinGen.manhattan(me, dr[0]), RuinGen.manhattan(me, dr[1]))
+		if d < bd:
+			bd = d
+			best = dr
+	if best.is_empty():
+		_say("No door within 2 squares to weld.")
+		return
+	var key := "%d,%d|%d,%d" % [best[0].x, best[0].y, best[1].x, best[1].y]
+	if welds.has(key):
+		_unweld(key)
+		_say("Weld cut open again.")
+		return
+	welds[key] = {"door": best, "hp": Tactics.WELD_STRENGTH, "cutter": -1}
+	(L["adj"][best[0]] as Array).erase(best[1])
+	(L["adj"][best[1]] as Array).erase(best[0])
+	var mi := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = Vector3(0.3, 1.4, 1.4) if best[0].x != best[1].x else Vector3(1.4, 1.4, 0.3)
+	bm.material = _glow(Color(1.0, 0.55, 0.2), 1.4)
+	mi.mesh = bm
+	mi.position = ((deck as Node3D).tile3(Vector2(best[0])) + (deck as Node3D).tile3(Vector2(best[1]))) * 0.5 + Vector3(0, 0.7, 0)
+	vp.add_child(mi)
+	weld_marks[key] = mi
+	_say("Door welded shut: strength %d. A guardian cuts %d a second: %d ÷ %d = %d s to get through." % [int(Tactics.WELD_STRENGTH), int(Tactics.CUT_RATE["guardian"]), int(Tactics.WELD_STRENGTH), int(Tactics.CUT_RATE["guardian"]), int(Tactics.cut_time(Tactics.WELD_STRENGTH, Tactics.CUT_RATE["guardian"]))])
+
+func _unweld(key: String) -> void:
+	var w: Dictionary = welds[key]
+	var a: Vector2i = w["door"][0]
+	var b: Vector2i = w["door"][1]
+	if not (L["adj"][a] as Array).has(b):
+		L["adj"][a].append(b)
+	if not (L["adj"][b] as Array).has(a):
+		L["adj"][b].append(a)
+	welds.erase(key)
+	if weld_marks.has(key):
+		(weld_marks[key] as Node3D).queue_free()
+		weld_marks.erase(key)
+
+## hostiles who cannot reach the party go to a welded door and cut it (strength ÷ rate seconds)
+func _cutting(delta: float) -> void:
+	for key in welds.keys():
+		var w: Dictionary = welds[key]
+		var cutting := false
+		for k in foes.size():
+			var f: Dictionary = foes[k]
+			var m: Dictionary = f["m"]
+			if float(m["hp"]) <= 0.0 or not bool(f["aggro"]):
+				continue
+			var at_door := Vector2i(f["tile"]) == Vector2i(w["door"][0]) or Vector2i(f["tile"]) == Vector2i(w["door"][1])
+			if at_door:
+				cutting = true
+				if int(w["cutter"]) != k:
+					w["cutter"] = k
+					var rate: float = Tactics.CUT_RATE.get(String(L["foes"][int(f["i"])]["kind"]), 4.0)
+					_say("%s is cutting through the weld: %d ÷ %d = %d s." % [m["name"], int(w["hp"]), int(rate), int(Tactics.cut_time(float(w["hp"]), rate))])
+				w["hp"] = float(w["hp"]) - float(Tactics.CUT_RATE.get(String(L["foes"][int(f["i"])]["kind"]), 4.0)) * delta
+			elif (f["path"] as Array).is_empty():
+				# no way to the party: go to whichever side of the weld they can reach
+				for side_t in w["door"]:
+					var pth: Array = RuinGen.path(L, f["tile"], side_t)
+					if not pth.is_empty():
+						f["path"] = pth
+						break
+		if weld_marks.has(key):
+			(weld_marks[key] as MeshInstance3D).scale = Vector3.ONE * clampf(float(w["hp"]) / Tactics.WELD_STRENGTH, 0.15, 1.0)
+		if float(w["hp"]) <= 0.0:
+			_unweld(key)
+			_say("They're through the door!")
 
 # --- step 9: the way out (Diablo-style recall to the entrance) -------------------------------------
 func _exit_mark() -> void:
@@ -1111,6 +1343,10 @@ func _demo(delta: float) -> void:
 	if bool(L["find"]["taken"]) and not recalling:
 		exit_ruin()
 		return
+	# the tracker shows them coming: weld the nearest door once, to show it (they will cut through)
+	if not track.is_empty() and not has_meta("welded_once"):
+		set_meta("welded_once", true)
+		weld_nearest()
 	# hostiles in sight: fight them first (the find is guarded)
 	for k in foes.size():
 		var fm: Dictionary = foes[k]["m"]
@@ -1218,6 +1454,8 @@ func _on_overlay_draw() -> void:
 			var sp2: Vector2 = cam.unproject_position(w2) / float(SS) + VIEW.position + Vector2(4, -6 - (1.0 - float(pp["life"])) * 14.0)
 			overlay.draw_string_outline(font, sp2, String(pp["text"]), HORIZONTAL_ALIGNMENT_LEFT, -1, 9, 3, Color(0, 0, 0, minf(1.0, float(pp["life"]) * 2.0)))
 			overlay.draw_string(font, sp2, String(pp["text"]), HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color(pp["col"], minf(1.0, float(pp["life"]) * 2.0)))
+	if briefed:
+		_draw_tracker()
 	if map_open:
 		_draw_map(font)
 

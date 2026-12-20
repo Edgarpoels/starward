@@ -25,6 +25,7 @@ func _init() -> void:
 	_ruin_finds()
 	_ruin_foes()
 	_ruin_foe_bands()
+	_tracker_weld()
 	print("RESULT passes=%d fails=%d" % [passes, fails])
 	quit(1 if fails > 0 else 0)
 
@@ -807,3 +808,11 @@ func _ruin_foe_bands() -> void:
 	check("near Sol: 1–2 foes, no elite, never Hard-hitting", near_ok)
 	check("far out: packs of up to 4 and more, led by an elite", far_max >= 4 and far_elite, "max %d" % far_max)
 	check("danger bands: under 5 ly, 5–10 ly, over 10 ly", RR.danger_band(2.0) == 0 and RR.danger_band(7.0) == 1 and RR.danger_band(12.0) == 2)
+
+## step 10: tracker and welding maths
+func _tracker_weld() -> void:
+	var T = load("res://src/sim/Tactics.gd")
+	check("time to contact = distance ÷ closing speed (12 m at 3 m/s = 4 s)", is_equal_approx(T.time_to_contact(12.0, 3.0), 4.0))
+	check("a contact that is not closing has no time to contact", T.time_to_contact(12.0, -1.0) < 0.0)
+	check("tracker pings quicken as contacts close", T.ping_period(2.0) < T.ping_period(20.0))
+	check("cut time = strength ÷ rate (60 ÷ 4 = 15 s)", is_equal_approx(T.cut_time(60.0, 4.0), 15.0))

@@ -253,6 +253,45 @@ func _ready() -> void:
 			sent += 1
 		_say("Boarding party (%d) cutting in to their %s!" % [sent, tgt])
 	_build_keys()
+	if v3:
+		_brief()
+
+## the short briefing before a boarding (Myth): the objective, their crew, what we know; the fight waits
+var briefing: Control
+func _brief(force: bool = false) -> void:
+	var args := OS.get_cmdline_user_args()
+	if not force and "--boardtest" in args or "--smoke" in args or "--shots" in args or (enc and enc.autopilot):
+		return
+	paused = true
+	var v := VBoxContainer.new()
+	var ob: Array = objective_text()
+	v.add_child(UI.label("BRIEFING — %s" % ("DEFEND THE SHIP" if objective == "defend" else "BOARDING ACTION"), UI.GOLD, 11))
+	var race := String(c.get("race", "")).capitalize()
+	var lines: Array = [
+		"Objective: %s." % String(ob[0]).to_lower().capitalize(),
+		"Their crew: %d %s aboard the %s. They give up when their morale breaks." % [_alive(1), race if race != "" else "crew", c["name"]],
+		"Drag a box round your crew to make a squad; right-click to move or attack. H holds, R retreats, T changes formation.",
+		"Cover (consoles, door frames) halves gunfire. Hits from the side or behind do 25%% more. One defender can hold a doorway.",
+		"Space pauses; orders still work while paused.",
+	]
+	for l in lines:
+		var lb := UI.label(String(l), UI.CREAM, 9)
+		lb.autowrap_mode = TextServer.AUTOWRAP_WORD
+		lb.custom_minimum_size = Vector2(440, 0)
+		v.add_child(lb)
+	v.add_child(UI.button("BEGIN", _begin, 90))
+	var pc := PanelContainer.new()
+	pc.add_child(v)
+	pc.position = Vector2(90, 60)
+	add_child(pc)
+	briefing = pc
+
+func _begin() -> void:
+	if briefing:
+		briefing.queue_free()
+		briefing = null
+	paused = false
+	_build_keys()
 
 func _load_sprites() -> void:
 	for n in ["uniform", "skin", "fixed", "hair0", "hair1", "hair3"]:
@@ -967,7 +1006,8 @@ func _seal() -> void:
 		_say("No door seal kits left (Outfitter), and no blast doors.")
 		return
 	sides[0]["rooms"][rn]["seal"] = 20.0
-	_say("%s: doors of %s sealed for 20 s%s. Boarders must cut through." % [crew[sel]["name"], rn, " from the bridge" if blast else ""])
+	_say("%s: doors of %s sealed%s. Strength %d ÷ their cutting rate %d a second = %d s to cut through." % [crew[sel]["name"], rn, " from the bridge" if blast else "",
+		int(Tactics.WELD_STRENGTH), int(Tactics.CUT_RATE["boarder"]), int(Tactics.cut_time(Tactics.WELD_STRENGTH, Tactics.CUT_RATE["boarder"]))])
 
 func _gear_card() -> void:
 	TelemetryExplain.show_custom("Boarding physics", "F = Δp × A      m₁v₁ = m₂v₂      damage = weapon × strength ÷ (1 + armour)", [
@@ -1842,6 +1882,8 @@ func _process(delta: float) -> void:
 	for sh in shots:
 		sh["life"] = float(sh["life"]) - delta
 	shots = shots.filter(func(x): return float(x["life"]) > 0.0)
+	if briefing and ("--hd2ddemo" in OS.get_cmdline_user_args() or "--fightdemo" in OS.get_cmdline_user_args()) and rt > 2.5:
+		_begin()
 	if v3 and "--hd2ddemo" in OS.get_cmdline_user_args():
 		_demo_hd2d()
 	elif "--fightdemo" in OS.get_cmdline_user_args() or (enc and enc.autopilot):
