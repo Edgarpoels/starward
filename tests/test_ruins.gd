@@ -45,7 +45,7 @@ func _ready() -> void:
 			world = w
 			break
 	rx = load("res://src/scenes/RuinExplore.tscn").instantiate()
-	rx.setup({"world": world, "kind": "forebear", "rooms": 14})
+	rx.setup({"world": world, "kind": "forebear", "rooms": 14, "gen": "bsp"})
 	add_child(rx)
 	await _frames(3)
 	var L: Dictionary = rx.L
@@ -140,6 +140,7 @@ func _ready() -> void:
 	await _figures()
 	await _casualties()
 	await _leader()
+	await _space_floors()
 	print("RESULT passes=%d fails=%d" % [passes, fails])
 	get_tree().quit(1 if fails > 0 else 0)
 
@@ -212,7 +213,7 @@ func _exit_and_foes() -> void:
 	check("a seeded world with hostiles exists", w != "")
 	rx.queue_free()
 	await _frames(2)
-	GameState.ctx = {"ruin": {"world": w, "kind": "forebear", "rooms": 8},
+	GameState.ctx = {"ruin": {"world": w, "kind": "forebear", "rooms": 8, "gen": "bsp"},
 		"ruin_return": {"scene": "RoverSurface", "site": Vector2(12, 34), "world": "old_lantern_0"}}
 	rx = load("res://src/scenes/RuinExplore.tscn").instantiate()
 	add_child(rx)
@@ -393,7 +394,7 @@ func _step12() -> void:
 	var st = GameState.story
 	rx.queue_free()
 	await _frames(2)
-	GameState.ctx = {"ruin": {"world": "w0", "kind": "forebear", "rooms": 8, "dist_ly": 12.0},
+	GameState.ctx = {"ruin": {"world": "w0", "kind": "forebear", "rooms": 8, "dist_ly": 12.0, "gen": "bsp"},
 		"ruin_return": {"scene": "RoverSurface", "site": Vector2(5, 6), "world": "old_lantern_0"}}
 	rx = load("res://src/scenes/RuinExplore.tscn").instantiate()
 	add_child(rx)
@@ -507,7 +508,7 @@ func _casualties() -> void:
 	(s.crew[1] as Dictionary)["state"] = "wounded"
 	rx.queue_free()
 	await _frames(2)
-	GameState.ctx = {"ruin": {"world": "w3", "kind": "forebear", "rooms": 8, "dist_ly": 4.0}}
+	GameState.ctx = {"ruin": {"world": "w3", "kind": "forebear", "rooms": 8, "dist_ly": 4.0, "gen": "bsp"}}
 	rx = load("res://src/scenes/RuinExplore.tscn").instantiate()
 	add_child(rx)
 	await _frames(3)
@@ -584,7 +585,7 @@ func _casualties() -> void:
 	await _frames(2)
 	for m in s.crew:
 		(m as Dictionary)["state"] = "ok"
-	GameState.ctx = {"ruin": {"world": "w3", "kind": "forebear", "rooms": 8, "dist_ly": 4.0}}
+	GameState.ctx = {"ruin": {"world": "w3", "kind": "forebear", "rooms": 8, "dist_ly": 4.0, "gen": "bsp"}}
 	rx = load("res://src/scenes/RuinExplore.tscn").instantiate()
 	add_child(rx)
 	await _frames(3)
@@ -628,7 +629,7 @@ func _leader() -> void:
 		return
 	rx.queue_free()
 	await _frames(2)
-	GameState.ctx = {"ruin": {"world": w, "kind": "federation", "rooms": 10, "dist_ly": 40.0}}
+	GameState.ctx = {"ruin": {"world": w, "kind": "federation", "rooms": 10, "dist_ly": 40.0, "gen": "bsp"}}
 	rx = load("res://src/scenes/RuinExplore.tscn").instantiate()
 	add_child(rx)
 	await _frames(3)
@@ -656,3 +657,29 @@ func _until(cond: Callable, max_n: int) -> void:
 		if cond.call():
 			return
 		await _step()
+
+
+## SpaceDungeon floors (the Rain Hollow port) as ruins: each theme loads, is whole, and plays
+func _space_floors() -> void:
+	_heal_all()
+	for th in ["temple", "derelict", "mine", "brig", "station"]:
+		rx.queue_free()
+		await _frames(2)
+		GameState.ctx = {"ruin": {"world": "sd_" + th, "kind": "forebear" if th == "temple" else "federation", "rooms": 10, "dist_ly": 6.0, "theme": th}}
+		rx = load("res://src/scenes/RuinExplore.tscn").instantiate()
+		add_child(rx)
+		await _frames(3)
+		var L: Dictionary = rx.L
+		check("%s: a SpaceDungeon floor, entered at its airlock" % th, String(L.get("theme", "")) == th and String(L["roles"].get("R1", "")) == "airlock")
+		for lk in L["locks"]:
+			rx.RuinRules.open_lock(L, lk)            # with the puzzles solved
+		var reach: Dictionary = rx.RuinGen.reachable(L, L["console"]["R1"])
+		check("%s: the find and the lift can be reached from the entrance" % th, reach.has(Vector2i(L["find"]["tile"])) and (L["lift"].is_empty() or reach.has(Vector2i(L["lift"]["tile"]))))
+		if th != "temple":
+			check("%s: gantries cross the drops" % th, not (L["gantry"] as Dictionary).is_empty() and not (L["drops"] as Dictionary).is_empty())
+	# the party can walk it: across a gantry if there is one
+	var L2: Dictionary = rx.L
+	var p0: Dictionary = rx.party[0]
+	var far: Vector2i = L2["console"][L2["rooms"].keys()[-1]]
+	rx.go_to(far)
+	check("a path across the floor", not (p0["path"] as Array).is_empty())

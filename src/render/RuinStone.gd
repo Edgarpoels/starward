@@ -156,15 +156,32 @@ static func place_corner_props(L: Dictionary) -> Array:
 			if rng.randf() < 0.45 or busy.has(c) or not L["walk"].has(c):
 				continue
 			var pr: Array = CORNER[rng.randi() % CORNER.size()]
+			if bool(pr[2]) and not _can_block(L, c):
+				continue                                # it would cut something off: no prop here
 			out.append({"tile": c, "prop": pr})
 			if bool(pr[2]):
-				L["walk"].erase(c)                   # it stands in the way: off the walking grid
-				(L["tiles"][rn] as Array).erase(c)
-				if L.has("adj"):
-					L["adj"].erase(c)
-					for t2 in L["adj"]:
-						(L["adj"][t2] as Array).erase(c)
+				_block(L, rn, c)                     # it stands in the way: off the walking grid
 	return out
+
+static func _block(L: Dictionary, rn: String, c: Vector2i) -> void:
+	L["walk"].erase(c)
+	(L["tiles"][rn] as Array).erase(c)
+	if L.has("adj"):
+		L["adj"].erase(c)
+		for t2 in L["adj"]:
+			(L["adj"][t2] as Array).erase(c)
+
+## would taking this tile off the grid leave every walkable tile reachable from the entrance?
+static func _can_block(L: Dictionary, c: Vector2i) -> bool:
+	var RG = load("res://src/sim/RuinGen.gd")
+	var trial := {"walk": L["walk"].duplicate(), "adj": {}}
+	trial["walk"].erase(c)
+	for t in L["adj"]:
+		if t != c:
+			trial["adj"][t] = (L["adj"][t] as Array).filter(func(x): return x != c)
+	var start: Vector2i = L["console"]["R1"]
+	var reach: Dictionary = RG.reachable(trial, start)
+	return reach.size() == (trial["walk"] as Dictionary).size()
 
 ## one prop: a cut-out standing upright and turning to the camera, its foot on the floor, a soft shadow under it
 static func prop(parent: Node, file_h: Array, at: Vector3, blob: Texture2D) -> Node3D:
@@ -199,3 +216,67 @@ static func prop(parent: Node, file_h: Array, at: Vector3, blob: Texture2D) -> N
 	root.add_child(sh)
 	parent.add_child(root)
 	return root
+
+
+## the drops (SpaceDungeon floors): a hull breach shows the stars far below, a reactor shaft glows
+## orange, a coolant channel cyan, a slaver drop shaft red. The walls Ship3D puts along their edges
+## are the gantries' parapets.
+const PIT_GLOW := {"derelict": Color(0.25, 0.35, 0.9), "station": Color(1.0, 0.5, 0.15), "mine": Color(0.2, 0.9, 1.0), "brig": Color(0.9, 0.15, 0.1)}
+static func pits(deck: Node3D, L: Dictionary) -> void:
+	var drops: Dictionary = L.get("drops", {})
+	if drops.is_empty():
+		return
+	var col: Color = PIT_GLOW.get(String(L.get("theme", "")), Color(0.3, 0.3, 0.4))
+	var dark := StandardMaterial3D.new()
+	dark.albedo_color = Color(0.01, 0.012, 0.02)
+	dark.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	var glow := StandardMaterial3D.new()
+	glow.albedo_color = col * 0.15
+	glow.emission_enabled = true
+	glow.emission = col
+	glow.emission_energy_multiplier = 0.35
+	if String(L.get("theme", "")) == "derelict":
+		glow.emission_texture = _stars()            # a hull breach: open space far below
+		glow.emission_energy_multiplier = 1.2
+		glow.uv1_triplanar = true
+		glow.uv1_world_triplanar = true
+		glow.uv1_scale = Vector3(0.12, 0.12, 0.12)
+	glow.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	var tls: Array = drops.keys()
+	for part in [["walls", dark], ["glow", glow]]:
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		if part[0] == "walls":
+			var bm := BoxMesh.new()
+			bm.size = Vector3(Ship3D.TILE, 0.1, Ship3D.TILE)
+			bm.material = part[1]
+			mm.mesh = bm
+		else:
+			var pm := PlaneMesh.new()
+			pm.size = Vector2(Ship3D.TILE, Ship3D.TILE)
+			pm.material = part[1]
+			mm.mesh = pm
+		mm.instance_count = tls.size()
+		for k in tls.size():
+			var y := -0.06 if part[0] == "walls" else -6.0
+			mm.set_instance_transform(k, Transform3D(Basis(), deck.tile3(Vector2(tls[k])) + Vector3(0, y, 0)))
+		var mi := MultiMeshInstance3D.new()
+		mi.multimesh = mm
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		deck.add_child(mi)
+		if part[0] == "walls":
+			mi.visible = false                  # open to the drop: only the far glow shows
+
+
+static var _star_tex: Texture2D
+static func _stars() -> Texture2D:
+	if _star_tex == null:
+		var img := Image.create(128, 128, false, Image.FORMAT_RGB8)
+		img.fill(Color(0.01, 0.015, 0.04))
+		var rng := RandomNumberGenerator.new()
+		rng.seed = 4242
+		for k in 70:
+			var b := rng.randf_range(0.4, 1.0)
+			img.set_pixel(rng.randi() % 128, rng.randi() % 128, Color(b, b, b * 1.1))
+		_star_tex = ImageTexture.create_from_image(img)
+	return _star_tex

@@ -112,11 +112,19 @@ func _ready() -> void:
 			params["world"] = a.substr(12)
 		elif a.begins_with("--ruinrooms="):
 			params["rooms"] = int(a.substr(12))
+		elif a.begins_with("--ruintheme="):
+			params["theme"] = a.substr(12)
 	kind = String(params.get("kind", "forebear"))
 	world = String(params.get("world", "tau_ceti_2"))
 	level = int(params.get("level", 1))
 	save_key = world if level <= 1 else "%s|L%d" % [world, level]
-	L = RuinGen.generate(save_key, int(params.get("rooms", 12)) + 2 * (level - 1), kind)
+	# SpaceDungeon floors (the Rain Hollow port): temple for Forebear sites, derelict for Federation wrecks,
+	# or the site's own theme (mine, brig, station); gen "bsp" keeps the old generator
+	L = {}
+	if String(params.get("gen", "")) != "bsp" and not "--oldruins" in OS.get_cmdline_user_args():
+		L = RuinGen.from_space(save_key, int(params.get("rooms", 12)) + 2 * (level - 1), kind, String(params.get("theme", "")), level)
+	if L.is_empty():
+		L = RuinGen.generate(save_key, int(params.get("rooms", 12)) + 2 * (level - 1), kind)
 	L["level"] = level
 	L["dist_ly"] = _dist_from_sol() + 3.0 * (level - 1)       # each level down is as hard as 3 ly further out
 	g_ms2 = _gravity()
@@ -165,6 +173,7 @@ func _build_3d() -> void:
 	deck.build(L, "R", 0)
 	if stone:
 		RuinStone.dress(deck, L)                       # stone floors and walls in place of the ship kit
+	RuinStone.pits(deck, L)                            # breaches, shafts and channels under the gantries
 	# Forebear halls glow teal and violet like their crystals; Federation decks are cold light with amber emergency lamps
 	var k := 0
 	for rn in deck.room_lights:
@@ -265,7 +274,7 @@ func _fog_mesh() -> void:
 	m.cull_mode = BaseMaterial3D.CULL_DISABLED
 	qm.material = m
 	fog_mm.mesh = qm
-	fog_tiles = L["walk"].keys()
+	fog_tiles = L["walk"].keys() + (L.get("drops", {}) as Dictionary).keys()     # drops too: no peeking at the layout
 	fog_mm.instance_count = fog_tiles.size()
 	for k in fog_tiles.size():
 		fog_mm.set_instance_transform(k, Transform3D(Basis(), (deck as Node3D).tile3(Vector2(fog_tiles[k])) + Vector3(0, Ship3D.WALL_H + 0.05, 0)))
@@ -278,6 +287,10 @@ func _fog_mesh() -> void:
 func _paint_fog() -> void:
 	for k in fog_tiles.size():
 		var st: int = fog.state(fog_tiles[k])
+		if not L["walk"].has(fog_tiles[k]):               # a drop: as clear as the clearest floor beside it
+			st = 0
+			for dv in RuinGen.DIRS:
+				st = maxi(st, fog.state(Vector2i(fog_tiles[k]) + dv))
 		fog_mm.set_instance_color(k, Color(0, 0, 0, [1.0, 0.55, 0.0][st]))
 	# props stand on tiles off the grid: they show once a tile next to them has been seen
 	for sp in stone_props:
@@ -1347,7 +1360,8 @@ func _go_level(n: int, arrive: String) -> void:
 	leaving = true
 	var keep: Dictionary = GameState.ctx.get("ruin_return", {})
 	GameState.ctx = {"ruin": {"world": world, "kind": kind, "rooms": int(params.get("rooms", 12)), "level": n, "arrive": arrive,
-		"dist_ly": _dist_from_sol() if not params.has("dist_ly") else float(params["dist_ly"]), "g": g_ms2 / 9.81, "clue": params.get("clue", "")}}
+		"dist_ly": _dist_from_sol() if not params.has("dist_ly") else float(params["dist_ly"]), "g": g_ms2 / 9.81, "clue": params.get("clue", ""),
+		"gen": params.get("gen", ""), "theme": params.get("theme", "")}}
 	if not keep.is_empty():
 		GameState.ctx["ruin_return"] = keep
 	var carry := {}                                   # health and the downed go down (or up) the lift with them
