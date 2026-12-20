@@ -21,6 +21,7 @@ const Locomotion = preload("res://src/sim/Locomotion.gd")
 const RuinStone = preload("res://src/render/RuinStone.gd")
 const Strikes = preload("res://src/sim/Strikes.gd")
 const SpaceMood = preload("res://src/render/SpaceMood.gd")
+const EnvKit = preload("res://src/render/EnvKit.gd")
 const StrikeClock = preload("res://src/sim/StrikeClock.gd")
 const MAX_SQUAD := 8                         # X-COM: officers and fighters, picked in the briefing
 const UI = preload("res://src/scenes/ui_kit.gd")
@@ -177,9 +178,13 @@ func _build_3d() -> void:
 	deck = Ship3D.new()
 	vp.add_child(deck)
 	deck.build(L, "R", 0)
-	if stone:
+	var envkit := _envkit_style()                     # opt-in: the env kit (assets/env) in place of the ship kit / stone
+	if envkit != "":
+		EnvKit.dress_deck(deck, L, envkit)
+	elif stone:
 		RuinStone.dress(deck, L)                       # stone floors and walls in place of the ship kit
-	RuinStone.pits(deck, L)                            # breaches, shafts and channels under the gantries
+	if envkit == "":
+		RuinStone.pits(deck, L)                        # breaches, shafts and channels under the gantries
 	if not "--nomood" in OS.get_cmdline_user_args():
 		var mood = SpaceMood.new()                     # lamp pools, flicker and strobes, the glow layer, rain in space
 		vp.add_child(mood)
@@ -223,6 +228,15 @@ func _build_3d() -> void:
 	overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	overlay.draw.connect(_on_overlay_draw)
 	add_child(overlay)
+
+## "--envkit" (the floor's own theme) or "--envkit=<style>": try the env kit here; "" = off
+func _envkit_style() -> String:
+	for a in OS.get_cmdline_user_args():
+		if a == "--envkit":
+			return String(L.get("theme", "temple" if kind == "forebear" else "derelict"))
+		if a.begins_with("--envkit="):
+			return a.substr(9)
+	return ""
 
 func _glow(col: Color, e: float) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
@@ -430,7 +444,10 @@ func _place_cam(delta: float) -> void:
 	cam.position = focus + Vector3(cos(pr) * sin(yr), -sin(pr), cos(pr) * cos(yr)) * dist
 	cam.look_at(focus, Vector3.UP)
 	if not "--nocut" in OS.get_cmdline_user_args():
-		RuinStone.cutaway(deck, focus, cam.global_position, delta)   # walls in front of the squad lower
+		if deck.has_meta("env_info"):
+			EnvKit.cutaway(deck.get_meta("env_info"), focus, cam.global_position, delta)
+		else:
+			RuinStone.cutaway(deck, focus, cam.global_position, delta)   # walls in front of the squad lower
 	if shake > 0.0:                                # hit feel: a short shake on a heavy blow
 		cam.position += Vector3(randf_range(-1, 1), randf_range(-0.5, 0.5), randf_range(-1, 1)) * shake * 0.3
 		shake = maxf(0.0, shake - delta * 1.5)
