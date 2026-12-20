@@ -36,7 +36,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 # the two files share the same rest pose, so a rename is a full retarget.
 CLIPS_UAL1 = ["Idle_Loop", "Walk_Loop", "Jog_Fwd_Loop", "Sprint_Loop", "Sword_Attack", "Sword_Idle",
               "Hit_Chest", "Punch_Jab", "Punch_Enter", "Pistol_Aim_Neutral", "Pistol_Shoot", "Roll"]
-CLIPS_UAL2 = ["Melee_Hook", "Melee_Hook_Rec", "Sword_Block", "Hit_Knockback", "LayToIdle"]
+CLIPS_UAL2 = ["Melee_Hook", "Melee_Hook_Rec", "Sword_Block", "Hit_Knockback", "LayToIdle",
+              "Sword_Heavy_Combo", "Sword_Dash"]
 INPLACE = {"Walk_Loop", "Jog_Fwd_Loop", "Sprint_Loop"}
 
 
@@ -88,7 +89,7 @@ class View:
         if cr < h:
             rgb = _resize(rgb, cr / h)
             mask = _resize(mask.astype(np.float32), cr / h) > 0.5
-        er = max(1, rgb.shape[0] // 180)
+        er = max(2, rgb.shape[0] // 180)  # edge pixels carry keying fringe (green or magenta)
         band = mask & ~_erode(mask, 4 * er)  # green/blue spill from keying sits near the edge
         mx = np.maximum(rgb[..., 0], rgb[..., 2])
         rgb = rgb.copy()
@@ -518,6 +519,30 @@ def curl_fingers(rig, body, deg=50.0, thumb_deg=15.0):
     bpy.context.view_layer.update()
 
 
+def _head_core(mask, lm):
+    """Above the neck keep only the run holding the head's centre: horns, antennae or loose locks
+    that stand apart from the head are painted on, not fitted (fitting them made a pointed head).
+    Returns the row of the top of the head itself (the crown the model's crown is mapped to)."""
+    if lm["neck"] is None:
+        return lm["top"]
+    r0 = lm["neck"]
+    xs = np.nonzero(mask[max(0, r0 - 3):r0 + 1])[1]
+    if len(xs) == 0:
+        return lm["top"]
+    c = xs.mean()
+    crown = None
+    for r in range(r0, -1, -1):
+        rr = [ab for ab in runs(mask[r]) if ab[0] <= c + 1 < ab[1] + 2]
+        if crown is None and not rr:
+            crown = r + 1
+        if crown is not None or not rr:
+            mask[r] = False
+            continue
+        mask[r, :rr[0][0]] = False
+        mask[r, rr[0][1]:] = False
+    return crown if crown is not None else lm["top"]
+
+
 def rebuild_body(body, rig, voxel=0.008, target_tris=12000):
     """Make the 102-piece mannequin one smooth closed skin: voxel remesh, smooth, decimate, then
     copy the skin weights from the original surface (nearest point, barycentric)."""
@@ -632,6 +657,7 @@ def fit(args, rig, body, front, side):
 
     # registration of the front picture: legs' centre column -> x = 0
     lf = landmarks(front.mask)
+    crown = _head_core(front.mask, lf)
     front.setup(height, lf["cx"] + 0.5)
 
     # arm angle: best overlap of the model's front silhouette with the picture
@@ -671,7 +697,7 @@ def fit(args, rig, body, front, side):
     lm = landmarks(sm)
     zrow = lambda r: (front.bottom - r) * front.s
     src = [0.0, zrow(lm["crotch"]), zrow(lm["neck"]), height]
-    dst = [0.0, zrow(lf["crotch"]), zrow(lf["neck"]), height]
+    dst = [0.0, zrow(lf["crotch"]), zrow(lf["neck"]), zrow(crown)]
     print("vertical landmarks model", np.round(src, 3), "-> picture", np.round(dst, 3))
     allp[:, 2] = np.interp(allp[:, 2], src, dst)
 
@@ -707,12 +733,23 @@ def fit(args, rig, body, front, side):
         ov[..., 1] = sm * 255
         Image.fromarray(ov).save(os.path.join(args.work, "fit_%s.png" % nm))
 
-    # back to the rest pose (T-pose): inverse of each vertex's skinning matrix
-    Minv = np.linalg.inv(M)
-    R = np.einsum("vij,vj->vi", Minv, np.concatenate([P2, np.ones((nP, 1))], 1))[:, :3]
+    # back to the rest pose (T-pose). Only the arms are turned (about the upper arm's head), so each
+    # bone's pose is its turn about the WARPED shoulder pivot: that keeps the shoulder where the fit
+    # put it when the rest body is posed again (turning about the mannequin's old pivot instead
+    # threw the arms out and gave pointed shoulders).
+    Dn = np.zeros_like(D)
+    for i, n in enumerate(bones):
+        Rm = D[i][:3, :3]
+        Dn[i] = np.eye(4)
+        if np.abs(Rm - np.eye(3)).max() > 1e-6:
+            piv = J2[2 * bones.index("DEF-upper_arm.%s" % n[-1])]
+            Dn[i][:3, :3] = Rm
+            Dn[i][:3, 3] = piv - Rm @ piv
+    Mn = np.einsum("vb,bij->vij", Wt, Dn)
+    R = np.einsum("vij,vj->vi", np.linalg.inv(Mn), np.concatenate([P2, np.ones((nP, 1))], 1))[:, :3]
     Jr = []
     for i, n in enumerate(bones):
-        Di = np.linalg.inv(D[i])
+        Di = np.linalg.inv(Dn[i])
         for k in range(2):
             Jr.append((Di @ np.append(J2[2 * i + k], 1.0))[:3])
     Jr = np.array(Jr)
@@ -797,6 +834,7 @@ def texture(args, body, F, views):
     N /= np.maximum(np.linalg.norm(N, axis=1, keepdims=True), 1e-12)
 
     front, side, back = views
+    n_body = F.get("n_body", len(P))
     # (view, horizontal comp, sign of horizontal, camera direction (towards camera), depth comp, depth sign)
     cams = [(front, 0, 1, np.array([0, -1, 0.]), 1, 1),
             (back, 0, -1, np.array([0, 1, 0.]), 1, -1),
@@ -826,9 +864,13 @@ def texture(args, body, F, views):
         w, col = vis(X, N)
         if view is front:
             w = w * 1.5  # the front picture is usually the best one
+        if view is not side and n_body < len(P):  # a tail is painted from the side pictures only
+            w = np.where(tris[f].min(1) >= n_body, 0.0, w)
         acc += w[:, None] * col
         wsum += w
         w2, col2 = vis(P, vn)
+        if view is not side:
+            w2[n_body:] = 0.0
         vacc += w2[:, None] * col2
         vw += w2
     # vertex colours for texels nobody sees: diffuse along the mesh
@@ -938,6 +980,9 @@ def main():
     ap.add_argument("--tris", type=int, default=12000, help="target triangle count")
     ap.add_argument("--check", default=None, help="write a check sheet PNG here")
     ap.add_argument("--work", default=None, help="folder for the baked texture and debug pictures")
+    ap.add_argument("--tail", action="store_true", help="the figure has a tail (Vaurak): cut it out of the "
+                    "pictures for the body fit, add a tube on 4 bones (Tail.01-04) with a baked sway")
+    ap.add_argument("--no-clips", action="store_true", help="export mesh + skin only (no animations)")
     args = ap.parse_args(argv)
     if not args.work:
         import tempfile
@@ -952,13 +997,32 @@ def main():
     rig, body = load_quaternius(args.quaternius)
     curl_fingers(rig, body, args.curl)
     rebuild_body(body, rig, voxel=args.voxel, target_tris=args.tris)
+    T = None
+    if args.tail:
+        import tail
+        tinfo = tail.cut_tail(front, side, back)
     F = fit(args, rig, body, front, side)
+    if args.tail:
+        T = tail.build_tail(tinfo, front, side, args.height)
+        if T is not None:
+            tail.add_tail_mesh(body, T)
+            F["n_body"] = len(F["P"])
+            F["P"] = np.concatenate([F["P"], T["V"]])
+            F["R"] = np.concatenate([F["R"], T["V"]])
     lb = landmarks(back.mask)
     back.setup(args.height, lb["cx"] + 0.5)
     tex = texture(args, body, F, (front, side, back))
     apply_fit(rig, body, F)
+    if T is not None:
+        tail.add_tail_bones(rig, T)
+        tail.bake_sway(rig, T)
     make_material(body, tex)
+    if args.no_clips:
+        for a in list(bpy.data.actions):
+            bpy.data.actions.remove(a)
     export(rig, body, args.out)
+    import slim_glb
+    slim_glb.slim(args.out, no_anims=args.no_clips)
     ntri = len(body.data.loop_triangles)
     print("wrote %s  %.2f MB  %d triangles  %d bones  %d clips  arm angle %d" % (
         args.out, os.path.getsize(args.out) / 1e6, ntri, len(rig.data.bones), len(bpy.data.actions), args.arm_angle))
