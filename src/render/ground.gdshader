@@ -24,6 +24,51 @@ uniform vec4 liq = vec4(1.0, 1.0, 1.0, 0.0);   // the liquid's colour; a = how m
 uniform float water_on = 0.0;            // 1: textured water (any liquid but lava)
 uniform vec2 flow = vec2(1.0, 0.0);      // the way the river runs, in grid directions
 uniform vec4 gmod = vec4(1.0);           // the world's ground colour, already in the vertex colours
+uniform vec2 cald = vec2(-1.0);          // a lava lake in the caldera: its centre (site fraction)
+uniform float cald_r = 0.06;             // and its radius (site fraction)
+uniform float site_m = 512.0;            // the site's width in metres
+
+float hash(vec2 p) {
+	return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+}
+
+float vnoise(vec2 p) {
+	vec2 i = floor(p);
+	vec2 f = fract(p);
+	vec2 u = f * f * (3.0 - 2.0 * f);
+	return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), u.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x), u.y);
+}
+
+float fbm(vec2 p) {
+	return vnoise(p) * 0.55 + vnoise(p * 2.1 + 3.7) * 0.3 + vnoise(p * 4.3 + 9.1) * 0.15;
+}
+
+// molten rock in the caldera: slow churning lava, plates of cooling crust with glowing
+// cracks between them, and a dark solid rim. Glowing rock makes its own light.
+vec3 lava_lake(vec2 g, vec3 ground, float shade) {
+	float d = distance(g, cald) / cald_r;
+	if (d > 1.35) {
+		return ground;
+	}
+	vec2 m = g * site_m;                       // metres
+	float pulse = 0.85 + 0.15 * sin(TIME * 2.3 + fbm(m * 0.05) * 6.0);
+	float n = fbm(m * 0.09 + vec2(TIME * 0.05, -TIME * 0.03));
+	vec3 molten = mix(vec3(0.55, 0.06, 0.02), vec3(1.0, 0.42, 0.06), smoothstep(0.3, 0.75, n));
+	molten = mix(molten, vec3(1.0, 0.85, 0.45), smoothstep(0.72, 0.9, n) * pulse);
+	// crust plates drift slowly; more of them towards the cooler edge
+	float pl = fbm(m * 0.06 + vec2(TIME * 0.012, TIME * 0.008));
+	float crust = smoothstep(0.64 - 0.3 * d, 0.7 - 0.3 * d, pl);
+	float crack = 1.0 - smoothstep(0.0, 0.03, abs(pl - (0.64 - 0.3 * d)));
+	vec3 rock = vec3(0.13, 0.11, 0.1) * shade;
+	vec3 lake = mix(molten * pulse, rock, crust);
+	lake += vec3(1.0, 0.45, 0.1) * crack * pulse * 0.9;
+	// the rim: solid dark rock, with hot cracks running out from the lake
+	float rim = smoothstep(0.9, 1.05, d);
+	float vein = 1.0 - smoothstep(0.0, 0.05, abs(vnoise(m * 0.22) - 0.5) * 0.7);
+	vec3 edge = mix(rock, vec3(1.0, 0.35, 0.08) * pulse, vein * (1.0 - smoothstep(1.0, 1.3, d)) * 0.8);
+	vec3 c = mix(lake, edge, rim);
+	return mix(c, ground, smoothstep(1.15, 1.35, d));
+}
 
 varying vec4 vcol;
 
@@ -65,6 +110,9 @@ void fragment() {
 		c = mix(c, texture(t_salt, tuv).rgb * lit, a.a);
 		c = mix(c, texture(t_beach, tuv).rgb * lit, a.r);
 		c = mix(c, texture(t_seabed, tuv).rgb * lit, l.b);
+		if (cald.x >= 0.0) {
+			c = lava_lake(g, c, dot(lit, vec3(0.333)));
+		}
 		COLOR = vec4(c, base.a * vcol.a);
 	}
 }

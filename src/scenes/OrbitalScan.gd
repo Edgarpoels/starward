@@ -61,7 +61,7 @@ func _ready() -> void:
 	globe_sp.visible = false
 	backdrop = load("res://assets/map/backdrop.jpg")
 	horizon = PlanetArt.horizon(b)
-	lander = load("res://assets/surface/lander_side.png")
+	lander = load("res://assets/surface/lander_pod_side.png")   # tools/surface/render_lander.gd --side
 	ship_tex = load(GameState.ship.sprite_path())
 	lander_top = load("res://assets/surface/lander_top.png")
 	ground_tex = PlanetArt.ground(b)
