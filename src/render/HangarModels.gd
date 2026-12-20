@@ -303,6 +303,7 @@ func build_ship(root: Node3D, modules: Array, table: Dictionary, hull_id: String
 	_thrusters(ship, int(c.get("thruster", 1)))
 	_gravdrive(ship, int(c.get("gravdrive", 0)))
 	_deflector(ship, int(c.get("deflector", 0)))
+	_medbay(ship, int(c.get("medbay", 0)))
 	var hp := hardpoints(modules, table)
 	var caps_done := false
 	for i in HARDPOINTS:
@@ -762,6 +763,23 @@ func _gravdrive(p: Node3D, cls: int) -> void:
 	for k in n:
 		var a := TAU * k / n
 		box(p, grav_at + Vector3(cos(a) * r, 0.45, sin(a) * r), Vector3(0.7, 0.9, 0.7), DARK, Vector3(0, -a, 0))
+
+## medbay: a small white pod on the aft quarter of the rim, a red cross on its outer face
+## and a softly lit window (planning chat, 20 Dec)
+func _medbay(p: Node3D, cls: int) -> void:
+	_group = "medbay"
+	if cls < 1:
+		return
+	var a := PI * 0.72
+	var at := rim(a, -1.5) + Vector3(0, 3.4, 0)
+	var out := Vector3(cos(a), 0, sin(a))
+	var side := Vector3(-sin(a), 0, cos(a))
+	box(p, at, Vector3(4.4, 3.0, 3.4), WHITE, Vector3(0, -a, 0))
+	cyl(p, at + Vector3(0, 1.6, 0), 1.6, 2.0, 0.4, WHITE)                      # a rounded roof
+	var face := at + out * 2.25
+	box(p, face, Vector3(0.1, 1.7, 0.5), RED, Vector3(0, -a, 0), 0.4)          # the red cross
+	box(p, face, Vector3(0.1, 0.5, 1.7), RED, Vector3(0, -a, 0), 0.4)
+	ball(p, at + side * 1.72 + Vector3(0, 0.3, 0), 0.5, Color(1.0, 0.95, 0.8), 1.4, Vector3(0.3, 0.9, 1.8))   # the lit window
 
 ## deflector: glowing emitters round the rim and a faint bubble, stronger per class
 func _deflector(p: Node3D, cls: int) -> void:
