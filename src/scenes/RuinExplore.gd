@@ -74,6 +74,8 @@ var recalling := false                      # EXIT pressed away from the entranc
 var leaving := false
 var exit_btn: Button
 var foes: Array = []                       # hostiles: {m, spr, tile, pos, path, aggro, repath}
+var kit_info := {}                         # the env kit's walls (cutaway), when the kit is in use
+var fill: DirectionalLight3D
 var stone := false                         # Forebear stone art (assets/ruins) in use
 var stone_props: Array = []                # [{tile, prop, node}] corner props (the big ones block their tile)
 var fighters: Array = []                   # every fighter's dict (party first, then foes), for the shared rules
@@ -185,9 +187,12 @@ func _build_3d() -> void:
 	deck = Ship3D.new()
 	vp.add_child(deck)
 	deck.build(L, "R", 0)
-	var envkit := _envkit_style()                     # opt-in: the env kit (assets/env) in place of the ship kit / stone
+	var envkit := _envkit_style()                     # the env kit (assets/env) in place of the ship kit / stone (--oldkit: before)
 	if envkit != "":
-		EnvKit.dress_deck(deck, L, envkit)
+		kit_info = EnvKit.dress_deck(deck, L, envkit)
+		RuinStone.grime(deck, L)
+		if not (L.get("drops", {}) as Dictionary).is_empty():
+			EnvKit.pit(deck, envkit, L["drops"])
 	elif stone:
 		RuinStone.dress(deck, L)                       # stone floors and walls in place of the ship kit
 	if envkit == "":
@@ -198,7 +203,8 @@ func _build_3d() -> void:
 		if String(L.get("theme", "")) == "ship":
 			mood.pool_att = 1.1
 			mood.halls_lit = true
-			SpaceMood.darken(deck, SpaceMood.DECK_TINT.get(String(L["race"]), SpaceMood.DECK_TINT["terran"]))
+			if kit_info.is_empty():
+				SpaceMood.darken(deck, SpaceMood.DECK_TINT.get(String(L["race"]), SpaceMood.DECK_TINT["terran"]))
 		mood.setup(deck, L, String(L.get("race", "")) if String(L.get("theme", "")) == "ship" else String(L.get("theme", "temple" if kind == "forebear" else "derelict")), OS.has_feature("mobile") or OS.has_feature("web"))
 	# Forebear halls glow teal and violet like their crystals; Federation decks are cold light with amber emergency lamps
 	var k := 0
@@ -215,6 +221,7 @@ func _build_3d() -> void:
 	_find_marks()
 	_exit_mark()
 	_extras_marks()
+	fill = RuinStone.fill_light(vp)
 	_fog_mesh()
 	cam = Camera3D.new()
 	cam.fov = 30.0
@@ -242,12 +249,17 @@ func _build_3d() -> void:
 
 ## "--envkit" (the floor's own theme) or "--envkit=<style>": try the env kit here; "" = off
 func _envkit_style() -> String:
-	for a in OS.get_cmdline_user_args():
-		if a == "--envkit":
-			return String(L.get("theme", "temple" if kind == "forebear" else "derelict"))
+	var args := OS.get_cmdline_user_args()
+	if "--oldkit" in args:
+		return ""                                     # the ship kit / stone, for comparison
+	for a in args:
 		if a.begins_with("--envkit="):
 			return a.substr(9)
-	return ""
+	# the default: the floor's own style (a ship interior: its race's deck)
+	var th := String(L.get("theme", "temple" if kind == "forebear" else "derelict"))
+	if th == "ship":
+		th = String(L.get("race", "terran"))
+	return th if EnvKit.available(th) else ""
 
 func _glow(col: Color, e: float) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
@@ -312,7 +324,7 @@ func _fog_mesh() -> void:
 	fog_tiles = L["walk"].keys() + (L.get("drops", {}) as Dictionary).keys()     # drops too: no peeking at the layout
 	fog_mm.instance_count = fog_tiles.size()
 	for k in fog_tiles.size():
-		fog_mm.set_instance_transform(k, Transform3D(Basis(), (deck as Node3D).tile3(Vector2(fog_tiles[k])) + Vector3(0, Ship3D.WALL_H + 0.05, 0)))
+		fog_mm.set_instance_transform(k, Transform3D(Basis(), (deck as Node3D).tile3(Vector2(fog_tiles[k])) + Vector3(0, (2.6 if not kit_info.is_empty() else Ship3D.WALL_H + 0.05), 0)))
 		fog_mm.set_instance_color(k, Color(0, 0, 0, 1))
 	var mi := MultiMeshInstance3D.new()
 	mi.multimesh = fog_mm
@@ -454,9 +466,13 @@ func _place_cam(delta: float) -> void:
 	var dist := 34.0 / zoom
 	cam.position = focus + Vector3(cos(pr) * sin(yr), -sin(pr), cos(pr) * cos(yr)) * dist
 	cam.look_at(focus, Vector3.UP)
+	if fill:
+		fill.global_transform.basis = cam.global_transform.basis      # the fill shines from where we look
 	if not "--nocut" in OS.get_cmdline_user_args():
 		if deck.has_meta("env_info"):
 			EnvKit.cutaway(deck.get_meta("env_info"), focus, cam.global_position, delta)
+		elif not kit_info.is_empty():
+			EnvKit.cutaway(kit_info, focus, cam.global_position, delta)   # the kit's walls sink into their sills
 		else:
 			RuinStone.cutaway(deck, focus, cam.global_position, delta)   # walls in front of the squad lower
 	if shake > 0.0:                                # hit feel: a short shake on a heavy blow

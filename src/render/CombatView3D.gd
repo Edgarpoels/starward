@@ -131,9 +131,14 @@ func setup(combat, view_rect: Rect2, _unused: Rect2 = Rect2()) -> void:
 		if side == 1:
 			ship.race = String(cc.c.get("race", ""))          # a hull built from that race's painting, if there is one
 		ship.build(cc.lay[side], _deck_key(side), side)
-		var ek := _envkit_style(side)                     # opt-in: the env kit's deck for this race (--envkit)
+		var ek := _envkit_style(side)                     # the env kit's deck for this race (--oldkit: the old ship kit)
 		if ek != "":
-			EnvKit.set_wall_height(EnvKit.dress_deck(ship, cc.lay[side], ek), 0.5)   # no cutaway here: half-height walls
+			kit_info[side] = EnvKit.dress_deck(ship, cc.lay[side], ek)
+			RuinStone.grime(ship, cc.lay[side])
+			if int(cc.one_ship) != side:
+				EnvKit.set_wall_height(kit_info[side], 0.5)   # the diorama has no cutaway: half-height walls
+			if (cc.lay[side].get("drops", {}) as Dictionary).size() > 0:
+				EnvKit.pit(ship, ek, cc.lay[side]["drops"])
 		ships.append(ship)
 	# side by side, same scale, middles level: ours on the left (nose right), theirs on the right (nose left)
 	var w0 := float(cc.lay[0]["W"]) * Ship3D.TILE
@@ -161,6 +166,7 @@ func setup(combat, view_rect: Rect2, _unused: Rect2 = Rect2()) -> void:
 		if not "--brightdeck" in OS.get_cmdline_user_args():
 			_mood()
 	_door_marks()
+	fill = RuinStone.fill_light(vp)
 	cam = Camera3D.new()
 	cam.fov = 30.0
 	cam.far = 500.0
@@ -205,7 +211,7 @@ func _make_fog() -> void:
 	fog_tiles = L["walk"].keys()
 	fog_mm.instance_count = fog_tiles.size()
 	for k in fog_tiles.size():
-		fog_mm.set_instance_transform(k, Transform3D(Basis(), w3(only, Vector2(fog_tiles[k])) + Vector3(0, Ship3D.WALL_H + 0.05, 0)))
+		fog_mm.set_instance_transform(k, Transform3D(Basis(), w3(only, Vector2(fog_tiles[k])) + Vector3(0, (2.6 if kit_info.has(only) else Ship3D.WALL_H + 0.05), 0)))
 	var mi := MultiMeshInstance3D.new()
 	mi.multimesh = fog_mm
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -214,6 +220,8 @@ func _make_fog() -> void:
 
 ## the deck in the dark (Rain Hollow, in space): the white kit takes the race's hull colour, lamps in the
 ## race's colours with flicker and strobes, the glow layer, drips, steam, sparks and scorch marks
+var fill: DirectionalLight3D
+var kit_info := {}                # side -> EnvKit.dress_deck info (walls for the cutaway)
 var mood: Node3D
 var key_light: OmniLight3D
 func _mood() -> void:
@@ -221,7 +229,8 @@ func _mood() -> void:
 	if race in ["sol", "human"]:
 		race = "terran"
 	var ship: Node3D = ships[only]
-	SpaceMood.darken(ship, SpaceMood.DECK_TINT.get(race, SpaceMood.DECK_TINT["terran"]))
+	if not kit_info.has(only):
+		SpaceMood.darken(ship, SpaceMood.DECK_TINT.get(race, SpaceMood.DECK_TINT["terran"]))   # the old white kit only
 	# a soft key light that follows the fight, so faces and weapons read (no shadows: it is cheap)
 	key_light = OmniLight3D.new()
 	key_light.light_color = Color(1.0, 0.92, 0.82)
@@ -650,12 +659,17 @@ func _place_cam(delta: float) -> void:
 		shake = maxf(0.0, shake - delta * 1.5)
 	cam.position = c + dir * dist
 	cam.look_at(c, Vector3.UP)
+	if fill:
+		fill.global_transform.basis = cam.global_transform.basis
 	if key_light:
 		var tc := (cam.global_position - c)
 		tc.y = 0.0
 		key_light.position = c + tc.normalized() * 1.5 + Vector3(0, 3.2, 0)    # above and a little towards us
 	if only >= 0 and not "--nocut" in OS.get_cmdline_user_args():
-		RuinStone.cutaway(ships[only], c - (ships[only] as Node3D).position, cam.global_position - (ships[only] as Node3D).position, delta)
+		if kit_info.has(only):
+			EnvKit.cutaway(kit_info[only], c - (ships[only] as Node3D).position, cam.global_position - (ships[only] as Node3D).position, delta)
+		else:
+			RuinStone.cutaway(ships[only], c - (ships[only] as Node3D).position, cam.global_position - (ships[only] as Node3D).position, delta)
 
 ## what zoom 1 shows: both ships side by side; turned 90° (one ship behind the other) only the nearer ship
 func _fit_box(c: Vector3) -> AABB:
@@ -1166,10 +1180,14 @@ func refresh(delta: float) -> void:
 ## "--envkit": each deck in its race's env-kit style (ours terran, theirs their race), or
 ## "--envkit=<style>" for both; "" = off (the ship kit, as before)
 func _envkit_style(side: int) -> String:
-	for a in OS.get_cmdline_user_args():
+	var args := OS.get_cmdline_user_args()
+	if "--oldkit" in args:
+		return ""                                     # the old ship kit, for comparison
+	for a in args:
 		if a.begins_with("--envkit="):
 			return a.substr(9)
-		if a == "--envkit":
-			var r := "terran" if side == 0 else String(cc.c.get("race", "derelict")).to_lower()
-			return r if EnvKit.available(r) else "derelict"
-	return ""
+	# the default: each deck in its race's style (ours terran, theirs their race)
+	var r := "terran" if side == 0 else String(cc.c.get("race", "derelict")).to_lower()
+	if r in ["sol", "human"]:
+		r = "terran"
+	return r if EnvKit.available(r) else ("derelict" if EnvKit.available("derelict") else "")

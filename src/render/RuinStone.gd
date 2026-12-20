@@ -321,3 +321,51 @@ static func _stars() -> Texture2D:
 			img.set_pixel(rng.randi() % 128, rng.randi() % 128, Color(b, b, b * 1.1))
 		_star_tex = ImageTexture.create_from_image(img)
 	return _star_tex
+
+
+## floor grime (with the env kit): soft dark blotches of different sizes and strengths over about a
+## third of the floor tiles, so the one floor piece stops reading as a repeated grid. One MultiMesh.
+static func grime(deck: Node3D, L: Dictionary) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(String(L.get("seed", "")) + "|grime")
+	var spots: Array = []
+	for tl in L["walk"]:
+		if rng.randf() < 0.35 and not (L.get("gantry", {}) as Dictionary).has(tl):
+			spots.append(tl)
+	if spots.is_empty():
+		return
+	var qm := QuadMesh.new()
+	qm.size = Vector2(1, 1)
+	qm.orientation = PlaneMesh.FACE_Y
+	var m := StandardMaterial3D.new()
+	m.albedo_texture = load("res://src/render/SpaceMood.gd").halo_tex()
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.vertex_color_use_as_albedo = true
+	m.roughness = 1.0
+	qm.material = m
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = true
+	mm.mesh = qm
+	mm.instance_count = spots.size()
+	for k in spots.size():
+		var tl: Vector2i = spots[k]
+		var sz := rng.randf_range(1.0, 3.0)
+		var at: Vector3 = deck.tile3(Vector2(tl)) + Vector3(rng.randf_range(-0.7, 0.7), 0.015 + 0.001 * (k % 7), rng.randf_range(-0.7, 0.7))
+		mm.set_instance_transform(k, Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(sz, 1, sz * rng.randf_range(0.6, 1.0))), at))
+		var dk := rng.randf_range(0.02, 0.08)
+		mm.set_instance_color(k, Color(dk, dk * 0.95, dk * 0.85, rng.randf_range(0.25, 0.55)))
+	var mi := MultiMeshInstance3D.new()
+	mi.multimesh = mm
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	deck.add_child(mi)
+
+## a low cool fill from the camera's side, so the front half of a room never falls to black
+## (the compatibility renderer has no GI); no shadows, so it costs almost nothing
+static func fill_light(parent: Node) -> DirectionalLight3D:
+	var d := DirectionalLight3D.new()
+	d.light_color = Color(0.55, 0.62, 0.8)
+	d.light_energy = 0.22
+	d.shadow_enabled = false
+	parent.add_child(d)
+	return d
