@@ -13,6 +13,7 @@ func _init() -> void:
 	_parts_show()
 	_handling_moves()
 	_hulls()
+	_lander_pod()
 	_drills()
 	print("RESULT passes=%d fails=%d" % [passes, fails])
 	quit(1 if fails > 0 else 0)
@@ -46,6 +47,32 @@ func _drills() -> void:
 			n[c] = _count("drill", [id], s.module_table, true)
 	check("drill 4 head differs from 3", n.get(4, 0) > n.get(3, 0), str(n))
 	check("drill 5 head differs from 4", n.get(5, 0) > n.get(4, 0), str(n))
+
+## the lander bay shows the pod from BP-LANDER-3, and every lander part changes it
+func _lander_pod() -> void:
+	var s = ShipScript.new()
+	var shape := {}
+	for g in ["engine", "shield", "chute", "radar", "tank"]:
+		var root := Node3D.new()
+		var m := Models.new()
+		m.build_lander(root, [], s.module_table)
+		var base: int = m.parts.get(g, []).size()
+		var base_n := _mesh_count(root)
+		root.free()
+		if g != "chute":
+			check("lander pod has a standard %s" % g, base > 0, str(base))
+		for id in s.module_table:
+			if String(s.module_table[id].get("group", "")) != g:
+				continue
+			var r2 := Node3D.new()
+			var m2 := Models.new()
+			m2.build_lander(r2, [id], s.module_table)
+			var n: int = m2.parts.get(g, []).size()
+			check("lander pod shows %s" % id, n > 0 and (n != base or _mesh_count(r2) != base_n), "%d parts, %d standard" % [n, base])
+			shape[id] = n
+			r2.free()
+	check("lander: twin bells at class 4", shape.get("engine_4", 0) > shape.get("heavy_thrusters", 0))
+	check("lander: more tank capsules per class", shape.get("tank_3", 0) > shape.get("fuel_tank", 0))
 
 ## every hull builds its own model, and the Vanguard shows every ship upgrade on its own frame
 func _hulls() -> void:
