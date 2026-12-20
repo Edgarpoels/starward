@@ -2203,7 +2203,7 @@ func _ram_ai(delta: float, to: Vector2, r: float) -> bool:
 			if ram_t <= 0.0 or (to.dot(ram_dir) < -60.0):
 				ram_state = "recover"
 				ram_t = Ram.RECOVER_S
-				_say("The breacher overshoots! %d s while it turns and cools: hit its flank and stern." % int(Ram.RECOVER_S))
+				_say("The %s overshoots! %d s while it turns and cools: hit its flank and stern." % [String(c["name"]), int(Ram.RECOVER_S)])
 				if "--ramtrace" in OS.get_cmdline_user_args():
 					print("RAM MISS at t %.0f" % t)
 			return true
