@@ -1,0 +1,143 @@
+extends RefCounted
+## Ship interiors for boarding, made like the ruin dungeons but laid out as a ship (owner, 20 Dec):
+## big enough to be real (the lander fits in the hangar), generated once per ship from its seed, so a
+## ship always has the same deck. Same layout shape as the ruins (rooms / walk / doors / HALL), so the
+## ruin renderer and the fight rules work on it as they are.
+##
+## One tile = 2 m. A broad spine corridor (3 tiles = 6 m) runs bow to stern: the bridge at the bow,
+## engineering at the stern, rooms on both sides opening onto the spine. The hangar takes the lander
+## (14 m across its legs) with room to spare: at least 9 × 9 tiles (18 × 18 m).
+
+const TILE_M := 2.0
+const SPINE := 3                     # corridor width in tiles
+const HANGAR := Vector2i(10, 9)      # 20 × 18 m
+const LANDER_M := 14.0
+
+## the rooms each race fits besides the common ones (upper band, lower band)
+const COMMON_UP := ["HANGAR", "WEAPONS", "SHIELDS"]
+const COMMON_DOWN := ["AIRLOCK", "MEDBAY", "O2", "REACTOR", "POD"]
+const RACE_ROOMS := {
+	"terran": [["LAB", "QUARTERS"], ["CARGO"]],
+	"vaurak": [["BRIG", "MESS"], ["CARGO", "ARMOURY"]],
+	"krellid": [["HATCHERY"], ["RESIN STORE", "QUARTERS"]],
+	"sylvari": [["GARDEN"], ["QUARTERS", "SEED VAULT"]],
+	"aethel": [["SANCTUM"], ["CRYSTAL VAULT"]],
+	"oort": [["ICE HOLD"], ["QUARTERS", "CARGO"]],
+	"pyre": [["FORGE"], ["ARMOURY", "CARGO"]],
+}
+const DEPTH := {"HANGAR": 9, "AIRLOCK": 3, "POD": 3}
+
+static func generate(seed_text: String, race: String = "terran") -> Dictionary:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash("ship|" + seed_text)
+	if not RACE_ROOMS.has(race):
+		race = "terran"
+	var up: Array = COMMON_UP.duplicate()
+	var down: Array = COMMON_DOWN.duplicate()
+	up.append_array(RACE_ROOMS[race][0])
+	down.append_array(RACE_ROOMS[race][1])
+	# shuffle within each band, but keep the hangar first (forward, near the airlock) and the pods aft
+	var up_rest := up.slice(1)
+	_shuffle(up_rest, rng)
+	up = [up[0]] + up_rest
+	var down_mid := down.filter(func(r): return r != "AIRLOCK" and r != "POD")
+	_shuffle(down_mid, rng)
+	down = ["AIRLOCK"] + down_mid + ["POD"]
+	var widths := {}
+	for r in up + down:
+		widths[r] = HANGAR.x if r == "HANGAR" else (3 if r in ["AIRLOCK", "POD"] else rng.randi_range(4, 6))
+	var len_up := 0
+	for r in up:
+		len_up += int(widths[r])
+	var len_down := 0
+	for r in down:
+		len_down += int(widths[r])
+	var band := maxi(len_up, len_down)
+	var band_h := HANGAR.y               # rows in each side band
+	var H := 1 + band_h + SPINE + band_h + 1
+	var bow := 7                         # bridge length
+	var stern := 8                       # engineering length
+	var W := 1 + bow + band + stern + 1
+	var mid := 1 + band_h + 1            # the spine's middle row
+	var L := {"W": W, "H": H, "T": 16.0, "o": Vector2.ZERO, "rooms": {}, "halls": [], "walk": {}, "adj": {}, "doors": [],
+		"nb": {}, "console": {}, "cdir": {}, "tiles": {}, "kind": "ship", "names": {}, "seed": seed_text,
+		"theme": "ship", "race": race, "roles": {}, "gantry": {}, "drops": {}}
+	var put_room := func(name: String, r: Rect2i) -> void:
+		var id := "R1" if name == "AIRLOCK" else name    # the airlock is the entrance (R1), as in the ruins
+		L["rooms"][id] = r
+		L["names"][id] = name
+		var tl: Array = []
+		for y in range(r.position.y, r.end.y):
+			for x in range(r.position.x, r.end.x):
+				L["walk"][Vector2i(x, y)] = id
+				tl.append(Vector2i(x, y))
+		L["tiles"][id] = tl
+		L["console"][id] = Vector2i(r.position.x + r.size.x / 2, r.position.y + r.size.y / 2)
+	# the spine
+	var x0 := 1 + bow
+	var x1 := x0 + band
+	for y in range(mid - 1, mid + 2):
+		for x in range(x0, x1):
+			L["walk"][Vector2i(x, y)] = "HALL"
+	# bow: the bridge; stern: engineering
+	put_room.call("BRIDGE", Rect2i(1, mid - 3, bow, 7))
+	L["doors"].append([Vector2i(x0 - 1, mid), Vector2i(x0, mid)])
+	put_room.call("ENGINES", Rect2i(x1, mid - 4, stern, 9))
+	L["doors"].append([Vector2i(x1 - 1, mid), Vector2i(x1, mid)])
+	# the side bands: rooms along the spine, each door in the middle of its spine side
+	for side in [-1, 1]:
+		var list: Array = up if side < 0 else down
+		var x := x0
+		var used := 0
+		for r in list:
+			used += int(widths[r])
+		var spare := band - used                     # spread any spare length between the rooms
+		for k in list.size():
+			var id: String = list[k]
+			var w: int = widths[id]
+			var d: int = DEPTH.get(id, rng.randi_range(5, band_h))
+			var rect: Rect2i
+			if side < 0:
+				rect = Rect2i(x, mid - 2 - d + 1, w, d)
+			else:
+				rect = Rect2i(x, mid + 2, w, d)
+			put_room.call(id, rect)
+			var dx := x + w / 2
+			if side < 0:
+				L["doors"].append([Vector2i(dx, mid - 2), Vector2i(dx, mid - 1)])
+				if id == "HANGAR":
+					L["doors"].append([Vector2i(dx - 3, mid - 2), Vector2i(dx - 3, mid - 1)])   # a second, wide way in
+			else:
+				L["doors"].append([Vector2i(dx, mid + 2), Vector2i(dx, mid + 1)])
+			x += w
+			if spare > 0 and k < list.size() - 1:
+				var gap := spare / (list.size() - 1 - k)
+				x += gap
+				spare -= gap
+	L["roles"] = {"R1": "airlock", "BRIDGE": "captain", "POD": "pod", "HANGAR": "hangar"}
+	_finish(L)
+	return L
+
+static func _shuffle(a: Array, rng: RandomNumberGenerator) -> void:
+	for i in range(a.size() - 1, 0, -1):
+		var j := rng.randi_range(0, i)
+		var tmp = a[i]
+		a[i] = a[j]
+		a[j] = tmp
+
+## adjacency as in RuinGen: within one space, or through a door
+static func _finish(L: Dictionary) -> void:
+	var RG = load("res://src/sim/RuinGen.gd")
+	RG._finish(L)
+
+## a quick check: every room reachable from the airlock, the hangar takes the lander
+static func check(L: Dictionary) -> Dictionary:
+	var RG = load("res://src/sim/RuinGen.gd")
+	var reach: Dictionary = RG.reachable(L, L["console"]["R1"])
+	var all := true
+	for rn in L["rooms"]:
+		if not reach.has(L["console"][rn]):
+			all = false
+	var hg: Rect2i = L["rooms"]["HANGAR"]
+	return {"connected": all, "hangar_m": Vector2(hg.size) * TILE_M, "lander_fits": minf(hg.size.x, hg.size.y) * TILE_M >= LANDER_M + 2.0,
+		"length_m": float(L["W"]) * TILE_M, "beam_m": float(L["H"]) * TILE_M}

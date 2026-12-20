@@ -19,6 +19,7 @@ const FighterSprites = preload("res://src/render/FighterSprites.gd")
 const Downed = preload("res://src/sim/Downed.gd")
 const Locomotion = preload("res://src/sim/Locomotion.gd")
 const RuinStone = preload("res://src/render/RuinStone.gd")
+const ShipLayout = preload("res://src/sim/ShipLayout.gd")
 const Strikes = preload("res://src/sim/Strikes.gd")
 const SpaceMood = preload("res://src/render/SpaceMood.gd")
 const StrikeClock = preload("res://src/sim/StrikeClock.gd")
@@ -115,6 +116,10 @@ func _ready() -> void:
 			params["rooms"] = int(a.substr(12))
 		elif a.begins_with("--ruintheme="):
 			params["theme"] = a.substr(12)
+		elif a.begins_with("--shipinterior="):
+			params["gen"] = "ship"                        # preview a ship interior: --shipinterior=<race>
+			params["race"] = a.substr(15)
+			params["kind"] = "federation"
 	kind = String(params.get("kind", "forebear"))
 	world = String(params.get("world", "tau_ceti_2"))
 	level = int(params.get("level", 1))
@@ -122,7 +127,9 @@ func _ready() -> void:
 	# SpaceDungeon floors (the Rain Hollow port): temple for Forebear sites, derelict for Federation wrecks,
 	# or the site's own theme (mine, brig, station); gen "bsp" keeps the old generator
 	L = {}
-	if String(params.get("gen", "")) != "bsp" and not "--oldruins" in OS.get_cmdline_user_args():
+	if String(params.get("gen", "")) == "ship":
+		L = ShipLayout.generate(save_key, String(params.get("race", "terran")))   # a ship's interior (boarding preview)
+	elif String(params.get("gen", "")) != "bsp" and not "--oldruins" in OS.get_cmdline_user_args():
 		L = RuinGen.from_space(save_key, int(params.get("rooms", 12)) + 2 * (level - 1), kind, String(params.get("theme", "")), level)
 	if L.is_empty():
 		L = RuinGen.generate(save_key, int(params.get("rooms", 12)) + 2 * (level - 1), kind)
@@ -183,7 +190,11 @@ func _build_3d() -> void:
 	if not "--nomood" in OS.get_cmdline_user_args():
 		var mood = SpaceMood.new()                     # lamp pools, flicker and strobes, the glow layer, rain in space
 		vp.add_child(mood)
-		mood.setup(deck, L, String(L.get("theme", "temple" if kind == "forebear" else "derelict")), OS.has_feature("mobile") or OS.has_feature("web"))
+		if String(L.get("theme", "")) == "ship":
+			mood.pool_att = 1.1
+			mood.halls_lit = true
+			SpaceMood.darken(deck, SpaceMood.DECK_TINT.get(String(L["race"]), SpaceMood.DECK_TINT["terran"]))
+		mood.setup(deck, L, String(L.get("race", "")) if String(L.get("theme", "")) == "ship" else String(L.get("theme", "temple" if kind == "forebear" else "derelict")), OS.has_feature("mobile") or OS.has_feature("web"))
 	# Forebear halls glow teal and violet like their crystals; Federation decks are cold light with amber emergency lamps
 	var k := 0
 	for rn in deck.room_lights:
