@@ -1416,4 +1416,4 @@ func _strikes() -> void:
 				staggered = true
 	check("enough heavy blows break poise into a stagger", staggered)
 	var aim := {"strike": {"state": "windup", "tick": 20, "move": {"half_angle": 0.45}, "clock": {"impact": 60}}}
-	check("the dodge sum shows on Core and not on Stretch", S.dodge_text(aim, "core").begins_with("contact in") and S.dodge_text(aim, "stretch") == "")
+	check("the dodge sum shows on Core and not on Stretch", S.dodge_text(aim, "core").contains(" m ÷ 3.5 = ") and S.dodge_text(aim, "stretch") == "")

@@ -149,4 +149,7 @@ static func dodge_text(m_att: Dictionary, tier: String) -> String:
 	var mv: Dictionary = f["move"]
 	var off := 0.4 + Locomotion.ARM_M * tan(float(mv["half_angle"]))     # out of the blow's cone
 	var h: Dictionary = SC.dodge_hint(f, off, Locomotion.RUN_MS)
-	return String(h["text"]) + ("  — dodge now!" if tier == "support" and bool(h["can"]) else "")
+	# short, so it fits over one head: "0.8 m ÷ 3.5 = 0.23 s < 0.58 s" (the time to step out against the time to contact)
+	var ok: bool = h["can"]
+	return "%.1f m ÷ %.1f = %.2f s %s %.2f s%s" % [off, Locomotion.RUN_MS, float(h["need_s"]), "<" if ok else ">", float(h["contact_s"]),
+		("  dodge!" if tier == "support" and ok else "") if ok else "  too slow"]

@@ -82,7 +82,47 @@ func setup(m: Dictionary, colours: Dictionary) -> void:
 	add_child(fig)
 	if team != 0 and fig.model != null:
 		_faction_look()
+	if fig.model != null:
+		_rim(Color(1.0, 0.85, 0.6) if team == 0 else FACTION.get(race if race != "terran" else "human", FACTION["human"]).lightened(0.3))
+	_contact_shadow()
 	atk_t = 0.4 + float(absi(String(m["name"]).hash()) % 10) * 0.12
+
+## fighters above the local noise (Rain Hollow): a restrained rim of light on every edge, warm for
+## ours and in the faction colour for theirs, so faces and silhouettes read on a dark deck
+func _rim(col: Color) -> void:
+	for n in fig.model.find_children("*", "MeshInstance3D", true, false):
+		var mi := n as MeshInstance3D
+		if mi.mesh == null:
+			continue
+		for i in mi.mesh.get_surface_count():
+			var src := mi.get_active_material(i)
+			if src is StandardMaterial3D:
+				var mat := (src as StandardMaterial3D).duplicate() as StandardMaterial3D
+				mat.rim_enabled = true
+				mat.rim = 0.55
+				mat.rim_tint = 0.6
+				mat.emission_enabled = true               # and a whisper of the colour, so the silhouette never sinks
+				mat.emission = col
+				mat.emission_energy_multiplier = 0.07
+				mi.set_surface_override_material(i, mat)
+
+## a small soft shadow right under the feet, so they stand on the deck rather than float over it
+func _contact_shadow() -> void:
+	var sh := MeshInstance3D.new()
+	var qm := QuadMesh.new()
+	qm.size = Vector2(0.9, 0.6)
+	qm.orientation = PlaneMesh.FACE_Y
+	sh.mesh = qm
+	sh.position.y = 0.035
+	var sm := StandardMaterial3D.new()
+	sm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	sm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	sm.albedo_texture = load("res://src/render/PixelSprite3D.gd")._blob()
+	sm.albedo_color = Color(0, 0, 0, 0.65)
+	sm.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	sh.material_override = sm
+	sh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(sh)
 
 static func strike_len() -> float:
 	return 0.55

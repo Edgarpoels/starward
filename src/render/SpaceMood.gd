@@ -42,6 +42,10 @@ func setup(deck: Node3D, L: Dictionary, theme: String, on_phone: bool) -> void:
 	for rn in deck.room_lights:
 		var lt: OmniLight3D = deck.room_lights[rn]
 		var col: Color = pal[k % pal.size()]
+		if halls_lit and L["rooms"].has(rn):
+			# decks: the lamp goes on the room's back wall, so its glow never sits over the fight below
+			var r0: Rect2i = L["rooms"][rn]
+			lt.position = Vector3((r0.position.x + r0.size.x * 0.5) * TILE, 2.0, r0.position.y * TILE + 0.45)
 		lt.light_color = col
 		lt.light_energy = 1.8
 		lt.omni_attenuation = pool_att
@@ -312,5 +316,5 @@ static func darken(root: Node, tint: Color) -> void:
 			if src is StandardMaterial3D:
 				var m := (src as StandardMaterial3D).duplicate() as StandardMaterial3D
 				m.albedo_color = m.albedo_color * k
-				m.emission_energy_multiplier *= 0.5
+				m.emission_energy_multiplier *= 0.3           # the fittings' own glow must not out-shine the fight
 				mi.set_surface_override_material(i, m)

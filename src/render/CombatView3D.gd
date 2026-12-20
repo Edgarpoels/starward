@@ -100,6 +100,8 @@ func setup(combat, view_rect: Rect2, _unused: Rect2 = Rect2()) -> void:
 	if int(cc.one_ship) >= 0 and not "--brightdeck" in OS.get_cmdline_user_args():
 		e.ambient_light_color = Color8(72, 80, 108)   # inside one ship: dark and cold, the lamps make the pools
 		e.ambient_light_energy = 0.4
+		e.glow_intensity = 0.35                  # less bloom: lamps glow, they don't wash the fight out
+		e.glow_hdr_threshold = 1.2
 		e.fog_enabled = true
 		e.fog_light_color = Color(0.05, 0.06, 0.1)
 		e.fog_density = 0.01
@@ -209,12 +211,20 @@ func _make_fog() -> void:
 ## the deck in the dark (Rain Hollow, in space): the white kit takes the race's hull colour, lamps in the
 ## race's colours with flicker and strobes, the glow layer, drips, steam, sparks and scorch marks
 var mood: Node3D
+var key_light: OmniLight3D
 func _mood() -> void:
 	var race := "terran" if only == 0 else String(cc.c.get("race", "terran"))
 	if race in ["sol", "human"]:
 		race = "terran"
 	var ship: Node3D = ships[only]
 	SpaceMood.darken(ship, SpaceMood.DECK_TINT.get(race, SpaceMood.DECK_TINT["terran"]))
+	# a soft key light that follows the fight, so faces and weapons read (no shadows: it is cheap)
+	key_light = OmniLight3D.new()
+	key_light.light_color = Color(1.0, 0.92, 0.82)
+	key_light.light_energy = 0.9
+	key_light.omni_range = 8.0
+	key_light.omni_attenuation = 1.4
+	vp.add_child(key_light)
 	mood = SpaceMood.new()
 	mood.pool_att = 1.1
 	mood.halls_lit = true                              # wider pools than the ruins: the deck plan must still read
@@ -636,6 +646,10 @@ func _place_cam(delta: float) -> void:
 		shake = maxf(0.0, shake - delta * 1.5)
 	cam.position = c + dir * dist
 	cam.look_at(c, Vector3.UP)
+	if key_light:
+		var tc := (cam.global_position - c)
+		tc.y = 0.0
+		key_light.position = c + tc.normalized() * 1.5 + Vector3(0, 3.2, 0)    # above and a little towards us
 	if only >= 0 and not "--nocut" in OS.get_cmdline_user_args():
 		RuinStone.cutaway(ships[only], c - (ships[only] as Node3D).position, cam.global_position - (ships[only] as Node3D).position, delta)
 

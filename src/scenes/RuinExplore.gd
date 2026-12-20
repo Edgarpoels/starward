@@ -2312,7 +2312,7 @@ func _on_overlay_draw() -> void:
 				var txt := Strikes.dodge_text(am, Downed.tier())
 				var ts = _spr_of(tgt)
 				if txt != "" and ts != null and not cam.is_position_behind((ts as Node3D).position):
-					var hp3: Vector2 = cam.unproject_position((ts as Node3D).position + Vector3(0, 2.9, 0)) / float(SS) + VIEW.position
+					var hp3: Vector2 = cam.unproject_position((ts as Node3D).position + Vector3(0, 2.3, 0)) / float(SS) + VIEW.position + Vector2(0, -8)
 					var tw := font3.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 6).x
 					overlay.draw_rect(Rect2(hp3 + Vector2(-tw * 0.5 - 3, -9), Vector2(tw + 6, 9)), Color(0.25, 0.02, 0.02, 0.85))
 					overlay.draw_string(font3, hp3 + Vector2(-tw * 0.5, -2), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 6, UI.CREAM)
@@ -2355,7 +2355,7 @@ func _on_overlay_draw() -> void:
 			var w2: Vector3 = pp["at"]
 			if cam.is_position_behind(w2):
 				continue
-			var sp2: Vector2 = cam.unproject_position(w2) / float(SS) + VIEW.position + Vector2(4, -6 - (1.0 - float(pp["life"])) * 14.0)
+			var sp2: Vector2 = cam.unproject_position(w2) / float(SS) + VIEW.position + Vector2(14, 4 - (1.0 - float(pp["life"])) * 14.0)    # damage numbers: a lane right of the bar
 			overlay.draw_string_outline(font, sp2, String(pp["text"]), HORIZONTAL_ALIGNMENT_LEFT, -1, 9, 3, Color(0, 0, 0, minf(1.0, float(pp["life"]) * 2.0)))
 			overlay.draw_string(font, sp2, String(pp["text"]), HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color(pp["col"], minf(1.0, float(pp["life"]) * 2.0)))
 	if briefed:
