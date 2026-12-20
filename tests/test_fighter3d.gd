@@ -1,0 +1,189 @@
+extends SceneTree
+## The rigged 3D fighter (src/render/Fighter3D.gd) on the Quaternius mannequin:
+##   godot --headless --path . --script tests/test_fighter3d.gd
+## Loads, finds its bones, walks without sliding, lands each retimed blow on StrikeClock's
+## impact tick, carries a hand socket, and keeps each fighter's animation to itself.
+
+const F = preload("res://src/render/Fighter3D.gd")
+const SC = preload("res://src/sim/StrikeClock.gd")
+const GLB := "res://assets/models/standin/mannequin.glb"
+
+var passes := 0
+var fails := 0
+
+func _init() -> void:
+	_run.call_deferred()
+
+func check(label: String, ok: bool, detail: String = "") -> void:
+	if ok:
+		passes += 1
+	else:
+		fails += 1
+		print("FAIL ", label, "  ", detail)
+
+func _fighter(pos := Vector3.ZERO) -> Node3D:
+	var f: Node3D = F.new()
+	f.manual = true
+	f.model_path = GLB
+	f.position = pos
+	root.add_child(f)
+	return f
+
+func _run() -> void:
+	check("glb loads", load(GLB) is PackedScene)
+	var f := _fighter()
+	check("skeleton found", f.skeleton != null and f.skeleton.get_bone_count() > 40, str(f.skeleton))
+	check("rig recognised", f.rig == "quaternius", f.rig)
+	for role in ["hips", "hand_l", "hand_r", "foot_l", "foot_r", "toe_l", "toe_r", "head"]:
+		check("bone " + role, f.bone.get(role, -1) >= 0)
+	for role in ["idle", "walk", "run", "hook", "blade", "flinch", "block", "dodge", "knockdown"]:
+		check("clip " + role, f.clips.has(role))
+	# size and facing: about 1.8 m, feet on the floor, toes ahead (+Z)
+	f.step(0.0)
+	var head: Vector3 = f.to_local(f.bone_world_position("head"))
+	var toe: Vector3 = f.to_local(f.bone_world_position("toe_l"))
+	var ankle: Vector3 = f.to_local(f.bone_world_position("foot_l"))
+	check("height about 1.8 m", head.y > 1.45 and head.y < 1.75, "head bone at %.2f" % head.y)
+	check("feet on the floor", toe.y > -0.03 and toe.y < 0.06, "toe at %.3f" % toe.y)
+	check("faces +Z", toe.z > ankle.z, "toe %.2f ankle %.2f" % [toe.z, ankle.z])
+	check("not in T-pose when idle", f.to_local(f.hand_world_position()).y < 1.2, str(f.to_local(f.hand_world_position())))
+	_walk(f)
+	_strikes(f)
+	_socket(f)
+	_two(f)
+	_events(f)
+	print("RESULT passes=%d fails=%d" % [passes, fails])
+	quit(1 if fails > 0 else 0)
+
+## the walk loop plays at ground speed / stride speed, and the planted foot stays planted
+func _walk(f: Node3D) -> void:
+	var stride: float = f.info["stride"]["walk"]
+	check("walk stride measured", stride > 0.6 and stride < 1.6, "%.3f m/s" % stride)
+	f.set_ground_speed(0.7)
+	var r1: float = f.walk_playback_rate()
+	f.set_ground_speed(1.4)
+	var r2: float = f.walk_playback_rate()
+	check("walk rate scales with speed", absf(r2 - 2.0 * r1) < 1e-6 and absf(r2 - 1.4 / stride) < 1e-6, "%.3f %.3f" % [r1, r2])
+	# walk forward at 1.4 m/s for two cycles; while a foot is down it must not slide on the floor
+	f.position = Vector3.ZERO
+	f.heading = 0.0
+	var dt := 1.0 / 60.0
+	var worst := 0.0
+	var down := {}
+	for i in 240:
+		f.position.z += 1.4 * dt
+		f.step(dt)
+		if i < 60:
+			continue                              # past the start
+		for side in ["toe_l", "toe_r"]:
+			var p: Vector3 = f.bone_world_position(side)
+			if p.y < 0.025:
+				if down.has(side):
+					worst = maxf(worst, Vector2(p.x - down[side].x, p.z - down[side].z).length())
+				else:
+					down[side] = p
+			else:
+				down.erase(side)
+	# The UAL walk is not quite symmetric (left foot drawn for 0.99 m/s, right for 1.08), so one
+	# rate leaves a few cm on one foot. Without the fix (rate 1) it would be about 20 cm a step.
+	check("planted foot slides < 6 cm per step at 1.4 m/s", worst < 0.06, "%.3f m" % worst)
+	f.set_ground_speed(0.0)
+	f.position = Vector3.ZERO
+	for i in 30:
+		f.step(dt)
+
+## the blow's contact frame lands on StrikeClock's impact tick
+func _strikes(f: Node3D) -> void:
+	for id in ["hook", "blade", "maul", "lunge"]:
+		var m := SC.move(id)
+		var c := SC.clock(m)
+		f.attack(m)
+		var contact: float = f.act["contact"]
+		check(id + ": contact at impact (map)", absf(f.action_clip_time(c["impact"] / 60.0) - contact) < 1e-5)
+		# and on the posed skeleton: the striking hand is furthest ahead on the impact tick
+		var hand: String = f.STRIKE_HAND[f.rig].get(f.act["role"], "hand_r")
+		var best := -INF
+		var at := -1
+		for t in c["ready"] + 1:
+			f.step(0.0 if t == 0 else 1.0 / 60.0)
+			var z: float = f.to_local(f.bone_world_position(hand)).z
+			if z > best:
+				best = z
+				at = t
+		check(id + ": furthest reach within 1 tick of impact", absf(at - c["impact"]) <= 1, "reach at tick %d, impact %d" % [at, c["impact"]])
+		for t in 20:
+			f.step(1.0 / 60.0)
+		check(id + ": back to idle after ready", not f.is_busy())
+	# a quicker tier only shortens the wind-up; the contact still lands on its tick
+	var m2 := SC.move("hook", "stretch")
+	f.attack(m2)
+	check("stretch hook: contact on impact", absf(f.action_clip_time(SC.clock(m2)["impact"] / 60.0) - float(f.act["contact"])) < 1e-5)
+	f.act = {}
+
+## the weapon socket follows the hand through the swing
+func _socket(f: Node3D) -> void:
+	var m := SC.move("hook")
+	var c := SC.clock(m)
+	f.attack(m)
+	f.step(0.0)
+	var a: Vector3 = f.hand_world_position()
+	var s0: Vector3 = f.weapon_socket.global_position
+	for t in c["impact"]:
+		f.step(1.0 / 60.0)
+	var b: Vector3 = f.hand_world_position()
+	var s1: Vector3 = f.weapon_socket.global_position
+	check("hand moves during the swing", a.distance_to(b) > 0.3, "%.2f m" % a.distance_to(b))
+	check("socket moves during the swing", s0.distance_to(s1) > 0.3, "%.2f m" % s0.distance_to(s1))
+	check("socket sits on the hand", s1.distance_to(b) < 0.05, "%.3f m" % s1.distance_to(b))
+	f.act = {}
+	f.step(0.0)
+
+## two fighters, one swinging: the other must not move with it
+func _two(f: Node3D) -> void:
+	var g := _fighter(Vector3(3, 0, 0))
+	var h := _fighter(Vector3(-3, 0, 0))
+	check("own AnimationTree each", g.tree != h.tree and g.tree.tree_root != h.tree.tree_root)
+	check("own action node each", g._nodes["act"] != h._nodes["act"])
+	var h0: Vector3 = h.to_local(h.hand_world_position())
+	g.attack(SC.move("blade"))
+	for t in 40:
+		g.step(1.0 / 60.0)
+	check("swinger busy, other idle", g.is_busy() and not h.is_busy())
+	h.step(0.0)
+	check("idle one's hand did not move", h.to_local(h.hand_world_position()).distance_to(h0) < 0.02)
+	check("swinger's hand did", g.to_local(g.hand_world_position()).distance_to(h0) > 0.2)
+	# the same inputs give the same pose (deterministic)
+	h.clock = g.clock - 40.0 / 60.0
+	h.attack(SC.move("blade"))
+	for t in 40:
+		h.step(1.0 / 60.0)
+	check("same inputs, same pose", g.to_local(g.hand_world_position()).distance_to(h.to_local(h.hand_world_position())) < 1e-3)
+	g.queue_free()
+	h.queue_free()
+
+## StrikeClock's events start the matching reactions
+func _events(f: Node3D) -> void:
+	for pair in [["hit", "flinch"], ["block", "block"], ["dodge", "dodge"]]:
+		f.act = {}
+		f.on_strike_event({"kind": pair[0]}, "target")
+		check("event %s plays %s" % pair, f.act.get("role", "") == pair[1], str(f.act.get("role")))
+	f.raise_guard()
+	for t in 30:
+		f.step(1.0 / 60.0)
+	check("guard holds", f.is_busy() and f.act["kind"] == "guard")
+	f.on_strike_event({"kind": "block"}, "target")
+	for t in 90:
+		f.step(1.0 / 60.0)
+	check("guard lowers after the block", not f.is_busy())
+	f.knock_down()
+	for t in 120:
+		f.step(1.0 / 60.0)
+	check("knockdown ends lying down", f.is_busy() and f.to_local(f.bone_world_position("head")).y < 0.5,
+		"head at %.2f" % f.to_local(f.bone_world_position("head")).y)
+	f.get_up()
+	for t in 120:
+		f.step(1.0 / 60.0)
+	check("gets up", not f.is_busy() and f.to_local(f.bone_world_position("head")).y > 1.4)
+	f.attack(SC.move("hook"))
+	f.on_strike_event({"kind": "cancel"}, "attacker")
+	check("cancel stops the swing", not f.is_busy())
