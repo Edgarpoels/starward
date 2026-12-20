@@ -20,6 +20,11 @@ func _init() -> void:
 	_upgrades()
 	_story()
 	_pixel_crew()
+	_ecology()
+	_terrain()
+	_colonies()
+	_station_prices()
+	_squad()
 	_ruins()
 	_ruin_rules()
 	_ruin_finds()
@@ -418,6 +423,78 @@ func _story() -> void:
 	var ex6 := ShipScript.new()
 	ex6.from_dict({"credits": 100.0, "modules": ["laser_3"]})
 	check("a save from before experience starts at tier 2, so class 3 stays open", ex6.track_tier("craft") == 2 and ex6.lock_reason("engine_3") == "")
+	# stances, gifts and frontiers (plan §5)
+	var DP = load("res://src/sim/Diplomacy.gd")
+	var sd0 = StoryScript.new()
+	check("history sets the start: Oort friendly-neutral, Vaurak defensive, Pyre aggressive",
+		DP.stance(sd0, "oort") == "neutral" and DP.stance(sd0, "vaurak") == "defensive" and DP.stance(sd0, "pyre") == "aggressive")
+	sd0.stand("vaurak", -30.0)
+	check("firing on them sours it: Vaurak turn aggressive", DP.stance(sd0, "vaurak") == "aggressive")
+	sd0.stand("oort", 60.0)
+	check("standing 60+: allied, with better prices", DP.stance(sd0, "oort") == "allied" and DP.price_factor(sd0, "oort") < 1.0)
+	var gx = GalaxyScript.new()
+	sd0.colonies.append(load("res://src/sim/Colonies.gd").found(gx.body("mars"), "dome", 0.0, "sol"))
+	sd0.day = 2000.0
+	check("Sol's colonies worry the defensive Sylvari more than the Oort", DP.worry(sd0, "sylvari") > DP.worry(sd0, "oort") * 5.0, "%f %f" % [DP.worry(sd0, "sylvari"), DP.worry(sd0, "oort")])
+	check("the working shows at every tier", DP.explain(sd0, "sylvari", "core").contains("worry") and DP.explain(sd0, "sylvari", "stretch").contains("−") and DP.explain(sd0, "sylvari", "support").contains("worried"))
+	sd0.artefacts.append("sylvari_seed")
+	var sylv0: float = float(sd0.standing.get("sylvari", 0.0))
+	check("return a race its own relic: +30, once", DP.give_gift(sd0, "sylvari") == "sylvari_seed" and float(sd0.standing["sylvari"]) - sylv0 == 30.0 and DP.give_gift(sd0, "sylvari") == "")
+	check("each race has a past and an aim", DP.HISTORY["aethel"]["past"].contains("Federation") and DP.HISTORY["vaurak"]["agenda"].contains("Kindling"))
+	var chd := ChartScript.new()
+	var kf: Array = DP.charted(sd0, chd, "vaurak")
+	check("the Vaurak have frontier wormholes to chart", int(kf[1]) >= 1 and int(kf[0]) == 0, str(kf))
+	# ship classes and danger zones (plan §4)
+	var chz := ChartScript.new()
+	check("danger rises with distance from Sol: Sol 1, Spur 2, Sagittarius 3, Scutum 4, Core 5",
+		chz.region_danger("sol") == 1 and chz.region_danger("spur") == 2 and chz.region_danger("sagittarius") == 3 and chz.region_danger("scutum") == 4 and chz.region_danger("core") == 5)
+	var near_sol := {"scout": 0, "trader": 0, "frigate": 0, "battleship": 0}
+	var far_out := {"scout": 0, "trader": 0, "frigate": 0, "battleship": 0}
+	for k in 200:
+		near_sol[ChartScript.pick_class(1, (k + 0.5) / 200.0)] += 1
+		far_out[ChartScript.pick_class(5, (k + 0.5) / 200.0)] += 1
+	check("around Sol: only scouts and traders", near_sol["frigate"] == 0 and near_sol["battleship"] == 0 and near_sol["trader"] > 60)
+	check("at the Core: mostly frigates and battleships, no traders", far_out["battleship"] >= 90 and far_out["trader"] == 0)
+	check("a frontier wormhole is often guarded by a battleship", ChartScript.pick_class(2, 0.1, true) == "battleship")
+	check("classes map onto the contacts", ChartScript.class_of("krellid_early") == "scout" and ChartScript.class_of("vaurak_late") == "battleship" and ChartScript.class_of("oort_trader") == "trader")
+	var cids := {}
+	for cc0 in JSON.parse_string(FileAccess.get_file_as_string("res://src/data/contacts.json")):
+		cids[String(cc0["id"])] = cc0
+	var every := true
+	for race in ["terran", "krellid", "sylvari", "vaurak", "aethel", "oort"]:
+		for suffix in ["_early", "_middle", "_late", "_trader"]:
+			if not cids.has(race + suffix):
+				every = false
+	check("every race has scout, frigate, battleship and trader ships", every)
+	check("traders are unarmed civilians", String(cids["oort_trader"]["weapon"]["kind"]) == "none" and bool(cids["oort_trader"].get("civilian", false)))
+	var rr := RandomNumberGenerator.new()
+	rr.seed = 7
+	var bad := ""
+	for k in 400:
+		var star_id: String = ["tau_ceti", "vessa", "kessi", "verdant", "clanhold", "coreward"][k % 6]
+		var who: String = chz.encounter_for(star_id, rr, 200.0)
+		if who != "" and not cids.has(who):
+			bad = who
+	check("every meeting picks a ship that exists", bad == "", bad)
+	# collisions (plan §1): a 2-D elastic collision
+	var CO = load("res://src/sim/Collide.gd")
+	var cr: Dictionary = CO.elastic(80.0, Vector2(30, 0), 180.0, Vector2(-10, 0), Vector2.RIGHT)
+	var p0 := 80.0 * 30.0 + 180.0 * -10.0
+	var p1: float = 80.0 * Vector2(cr["v1"]).x + 180.0 * Vector2(cr["v2"]).x
+	check("crash: momentum is conserved", absf(p0 - p1) < 1e-3, "%f %f" % [p0, p1])
+	var ke0 := 0.5 * 80.0 * 900.0 + 0.5 * 180.0 * 100.0
+	var ke1: float = 0.5 * 80.0 * Vector2(cr["v1"]).length_squared() + 0.5 * 180.0 * Vector2(cr["v2"]).length_squared()
+	check("crash: kinetic energy is conserved (elastic)", absf(ke0 - ke1) < 0.05)
+	check("crash: damage E = ½ μ v², μ = m1 m2 ÷ (m1 + m2)", absf(float(cr["e_mj"]) - 0.5 * (80.0 * 180.0 / 260.0) * 1600.0 / 1000.0) < 1e-6)
+	check("crash: the lighter ship is thrown further", absf(Vector2(cr["v1"]).x - 30.0) > absf(Vector2(cr["v2"]).x + 10.0))
+	var cr7: Dictionary = CO.elastic(80.0, Vector2(30, 5), 180.0, Vector2(-10, 0), Vector2.RIGHT, 0.7)
+	var vrel_after: float = (Vector2(cr7["v1"]) - Vector2(cr7["v2"])).dot(Vector2.RIGHT)
+	check("crash: with restitution 0.7 they bounce apart at 0.7 of the closing speed", absf(vrel_after + 0.7 * 40.0) < 1e-3, str(vrel_after))
+	check("crash: the sideways speed is kept, so they slide past each other", is_equal_approx(Vector2(cr7["v1"]).y, 5.0))
+	check("crash: ships moving apart do not collide", float(CO.elastic(80.0, Vector2(-5, 0), 180.0, Vector2(5, 0), Vector2.RIGHT)["e_mj"]) == 0.0)
+	var sk: Dictionary = CO.soak(60.0, 10.0)
+	check("crash: shields soak first but are mostly wiped out", is_equal_approx(float(sk["soak"]), 10.0) and float(sk["shield_left"]) <= 18.0 + 1e-6 and float(sk["hull_mj"]) == 0.0)
+	check("point-blank shots mostly miss; 100 m is fine", CO.point_blank_k(30.0) < 0.5 and CO.point_blank_k(100.0) == 1.0)
 	# the peaceful road: artefacts carry the designs (owner, 19 Dec)
 	var pz0 := ShipScript.new()
 	pz0.credits = 1e7
@@ -580,6 +657,154 @@ func _pixel_crew() -> void:
 	va.free()
 	check("Gemini sheet: cut into the 12 x 8 grid, background keyed out", out.get_width() == cw * 12 and out.get_height() == ch * 8 and centre.a > 0.5 and corner.a < 0.5)
 
+func _ecology() -> void:
+	# food webs, Kleiber's law and body shapes (src/sim/Ecology.gd)
+	var E = load("res://src/sim/Ecology.gd")
+	var area := 512.0 * 512.0
+	check("10% rule: each level holds a tenth of the one below", absf(E.level_kj("grassland", area, 2) / E.level_kj("grassland", area, 1) - 0.1) < 1e-6)
+	check("top predators get 0.1% of the plants' energy", absf(E.level_kj("forest", area, 4) / E.level_kj("forest", area, 1) - 0.001) < 1e-6)
+	check("rainforest grows more than tundra", E.npp("rainforest") > 10.0 * E.npp("tundra"))
+	check("Kleiber: 16× the mass needs 8× the food", absf(E.need_kj(160.0) / E.need_kj(10.0) - 8.0) < 0.01)
+	check("fewer predators than plant-eaters of the same size", E.carrying("grassland", area, 3, 100.0) < E.carrying("grassland", area, 2, 100.0) * 0.11)
+	check("square-cube: high g makes animals smaller", E.size_factor(2.0, 15.0) < E.size_factor(1.0, 15.0))
+	check("square-cube: legs thicker in high g", absf(E.leg_factor(4.0) - 2.0) < 1e-6)
+	check("Bergmann: bigger in the cold", E.size_factor(1.0, -20.0) > E.size_factor(1.0, 30.0))
+	check("Allen: shorter limbs in the cold", E.limb_factor(-20.0) < E.limb_factor(30.0))
+	var L: Array = E.pyramid("savanna", area)
+	check("pyramid has four levels, shrinking", L.size() == 4 and float(L[3]["kj"]) < float(L[0]["kj"]))
+	var d: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://src/data/life.json"))
+	var ok := true
+	for f in d["fauna"]:
+		if not (f.has("mass_kg") and f.has("biomes") and f.has("landforms") and int(f["trophic"]) >= 1 and int(f["trophic"]) <= 4):
+			ok = false
+	check("every creature has a mass, biomes, landforms and a food level 1-4", ok)
+	# temperaments in Earth-like shares: mostly timid, few dangerous (addendum, 19 Dec)
+	var cnt := {"timid": 0, "indifferent": 0, "defensive": 0, "predatory": 0}
+	var all_have := true
+	for f in d["fauna"]:
+		var tm := String(f.get("temperament", ""))
+		if not cnt.has(tm) or not f.has("warn") or not f.has("flight_m"):
+			all_have = false
+		else:
+			cnt[tm] += 1
+	var n := float(d["fauna"].size())
+	check("every creature has a temperament, a warning sign and a flight distance", all_have)
+	check("about 60% timid (at least half)", cnt["timid"] / n >= 0.5, str(cnt))
+	check("defensive about 12% (5-20%)", cnt["defensive"] / n >= 0.05 and cnt["defensive"] / n <= 0.2, str(cnt))
+	check("predatory rare (under 10%)", cnt["predatory"] / n < 0.1, str(cnt))
+	var hyp := 0
+	for f in d["fauna"]:
+		if f.get("hypothetical", false):
+			hyp += 1
+	check("at least ten hypothetical-science creatures, flagged", hyp >= 10, str(hyp))
+
+func _terrain() -> void:
+	# landforms, biomes and water flow (src/sim/Terrain.gd), without the GameState autoload
+	var T = load("res://src/sim/Terrain.gd")
+	var G = GalaxyScript.new()
+	T.galaxy = G
+	var sites := {}     # "body|cls" -> first site found
+	for id in ["mars", "io", "moon", "tau_ceti_2", "procyon_1", "titan", "alpha_cen_0", "europa"]:
+		var bd: Dictionary = G.body(id)
+		for k in 260:
+			var sp := Vector2(fposmod(k * 0.618034, 1.0), 0.04 + 0.92 * fposmod(k * 0.7548777, 1.0))
+			var c: String = T.classify(bd, sp)["cls"]
+			if not sites.has(id + "|" + c):
+				sites[id + "|" + c] = sp
+	check("Mars has dunes, canyons and ice caps", sites.has("mars|dunes") and sites.has("mars|canyon") and sites.has("mars|glacier"), str(sites.keys()))
+	check("Io has volcanoes", sites.has("io|volcano"))
+	check("the Moon has no dunes, glaciers or volcanoes", not (sites.has("moon|dunes") or sites.has("moon|glacier") or sites.has("moon|volcano")))
+	check("an Earth-like world has deltas", sites.has("tau_ceti_2|delta") or sites.has("procyon_1|delta"))
+	check("Europa (no air) has no dunes", not sites.has("europa|dunes"))
+	var mars: Dictionary = G.body("mars")
+	if sites.has("mars|glacier"):
+		var gs: Vector2 = sites["mars|glacier"]
+		check("Mars ice caps lie at the poles", gs.y < 0.15 or gs.y > 0.85, str(gs))
+		check("glaciers are below -12 °C", float(T.classify(mars, gs)["temp_c"]) < -12.0)
+	if sites.has("alpha_cen_0|plateau"):
+		var ac: Dictionary = G.body("alpha_cen_0")
+		var pi: Dictionary = T.classify(ac, sites["alpha_cen_0|plateau"])
+		check("a plateau is high ground", float(pi["h"]) > T.q(ac, 0.72))
+	check("dunes give less grip", float(T.classify(mars, sites.get("mars|dunes", Vector2(0.5, 0.5)))["grip"]) < 1.0)
+	# the ground shapes
+	for key in [["mars|canyon", "walls"], ["io|volcano", "cone"], ["mars|dunes", "ridges"], ["alpha_cen_0|plateau", "cliff"]]:
+		if not sites.has(key[0]):
+			continue
+		var bd: Dictionary = G.body(String(key[0]).get_slice("|", 0))
+		var g: Dictionary = T.local_grid(bd, sites[key[0]])
+		var hs: PackedFloat32Array = g["h"]
+		var hmax := -1e9
+		var hmin := 1e9
+		for v in hs:
+			hmax = maxf(hmax, v)
+			hmin = minf(hmin, v)
+		var pad := float(g["pad"])
+		match key[1]:
+			"walls": check("canyon walls stand 30 m above the floor", hmax - pad > 30.0, "%.1f" % (hmax - pad))
+			"cone": check("a volcano cone rises 30 m above the pad", hmax - pad > 30.0, "%.1f" % (hmax - pad))
+			"ridges": check("dune ridges are at least 6 m high", hmax - hmin > 6.0, "%.1f" % (hmax - hmin))
+			"cliff": check("a plateau ends in a 30 m cliff", pad - hmin > 30.0, "%.1f" % (pad - hmin))
+	# biomes: the Whittaker table
+	check("hot and wet: tropical rainforest", T.biome_id(26.0, 0.9) == "rainforest")
+	check("hot and dry: hot desert", T.biome_id(26.0, 0.1) == "hot_desert")
+	check("mild and fairly wet: temperate forest", T.biome_id(10.0, 0.65) == "forest")
+	check("cold: tundra", T.biome_id(-6.0, 0.6) == "tundra")
+	check("a warm delta is wetland", T.biome_id(12.0, 0.5, "delta") == "wetland")
+	check("rain belts: wet at the equator, dry near 30°", absf(T.rain_belt(0.0) - 1.0) < 1e-4 and T.rain_belt(30.0) < 1e-4)
+	check("plants on an Earth-like world, none on Mars", T.has_biomes(G.body("tau_ceti_2")) and not T.has_biomes(mars))
+	check("air cools with height (lapse rate)", T.site_temp_c(G.body("tau_ceti_2"), Vector2(0.5, 0.5), 0.9) < T.site_temp_c(G.body("tau_ceti_2"), Vector2(0.5, 0.5), 0.55))
+	# where does the water go: a steep slope that flattens, ending in a hollow
+	var w := 40
+	var hm := PackedFloat32Array()
+	hm.resize(w * 3)
+	for x in w:
+		var hv := 1.0 - x * 0.04 if x < 15 else 0.4 - (x - 15) * 0.004
+		if x == w - 1:
+			hv = 1.1                       # a rim higher than the start (maps wrap east–west)
+		for y in 3:
+			hm[y * w + x] = hv
+	var fp: Dictionary = T.flow_path(hm, w, 3, Vector2i(0, 1), -1.0)
+	check("water runs downhill to a hollow", String(fp["end"]) == "basin", str(fp["end"]))
+	var pl := int(fp["placer"])
+	check("heavy grains drop where the slope flattens", pl >= 13 and pl <= 17, str(pl))
+	T.galaxy = null
+
+
+func _colonies() -> void:
+	# colonies (plan §6): suitability, logistic growth, supply and demand, influence, the kit
+	var C = load("res://src/sim/Colonies.gd")
+	var g = GalaxyScript.new()
+	var mars: Dictionary = g.body("mars")
+	check("colony: Earth is not a colony site", not C.suitability(g.body("earth"), true)["ok"])
+	check("colony: no colony on a gas giant", not C.suitability(g.body("jupiter"), true)["ok"])
+	check("colony: must land and survey first", not C.suitability(mars, false)["ok"])
+	var su: Dictionary = C.suitability(mars, true)
+	check("colony: Mars takes a domed colony with water", su["ok"] and su["kind"] == "dome" and su["water"], str(su))
+	var c: Dictionary = C.found(mars, "dome", 10.0, "sol")
+	check("colony: starts with 100 settlers", near(C.population(c, 10.0), 100.0, 0.01))
+	var p30: float = C.population(c, 40.0)
+	check("colony: grows by the logistic rule", p30 > 100.0 and p30 < float(c["k"]), str(p30))
+	check("colony: levels off near K", near(C.population(c, 2000.0), float(c["k"]), 1.0))
+	check("colony: rule of 70 (2%% a day doubles in 35 days)", near(C.doubling_days(c), 35.0, 0.01))
+	var dly: Dictionary = C.daily(c, 40.0)
+	check("colony: supply minus demand is net fuel", dly["what"] == "FUEL" and near(dly["net"], dly["made"] - dly["used"], 1e-6))
+	check("colony: nothing to collect on day one", near(C.stock(c, 10.0), 0.0, 1e-6))
+	check("colony: stock grows with time", C.stock(c, 60.0) > C.stock(c, 30.0))
+	check("colony: the store holds 30 days at most", C.stock(c, 3000.0) <= float(C.daily(c, 3000.0)["net"]) * 30.0 + 1e-6)
+	check("colony: influence widens as it grows", C.influence_ly(c, 300.0) > C.influence_ly(c, 10.0))
+	check("colony: freighter time = distance ÷ speed", near(C.freighter_days(10.0, 2.0), 5.0, 1e-6))
+	var s = ShipScript.new()
+	s.materials = {"steel": 3.0, "glass": 1.5, "titanium": 0.5, "magnesium": 0.5}
+	var kit: Dictionary = {}
+	for r in s.craft_data()["build"]:
+		if r["id"] == "colony_kit":
+			kit = r
+	check("colony: the workshop builds a colony kit", not kit.is_empty() and s.build(kit, []) and s.colony_kits == 1)
+	var st = StoryScript.new()
+	st.colonies.append(c)
+	var back = StoryScript.new()
+	back.from_dict(st.to_dict())
+	check("colony: colonies are saved", back.colonies.size() == 1 and String(back.colonies[0]["id"]) == "mars")
 
 ## ruins: the same world gives the same map, every room can be reached, the fog remembers,
 ## grid distance and the map's scale
@@ -693,6 +918,25 @@ func _ruin_rules() -> void:
 	check("suit air: 60 s − 2 × 10 s = 40 s", is_equal_approx(RR.air_left(60.0, 10.0), 40.0) and RR.air_left(60.0, 40.0) == 0.0)
 	check("radiation dose = 4 mSv/s × 25 s = 100 mSv", is_equal_approx(RR.dose(25.0), 100.0))
 
+func _station_prices() -> void:
+	# alien stations: base price × Diplomacy.price_factor (allied 0.85 … aggressive 1.2); selling ÷ the factor
+	var P = load("res://src/sim/StationPrices.gd")
+	var st = StoryScript.new()
+	st.difficulty = "core"
+	var f: float = P.factor(st, "oort")
+	check("prices: a neutral race charges the base fuel price", near(f, 1.0, 1e-6) and near(P.fuel(st, "oort"), 84.0, 0.5), str(f))
+	st.stand("oort", 80.0)
+	check("prices: allies charge 0.85 × for fuel", st.allied("oort") and near(P.fuel(st, "oort"), roundf(84.0 * 0.85), 0.5), str(P.fuel(st, "oort")))
+	check("prices: allies pay more for cargo (÷ 0.85)", near(P.sell_mult(st, "oort", true), 1.7 / 0.85, 1e-6))
+	check("prices: repairs follow the factor", near(P.repair(st, "oort", 1000.0), roundf(1000.0 * 1.5 * 0.85), 0.5))
+	st.standing["vaurak"] = -60.0
+	check("prices: an aggressive race charges 1.2 ×", near(P.factor(st, "vaurak"), 1.2, 1e-6) and P.sell_mult(st, "vaurak", false) < 0.85)
+	check("prices: Earth's own stations have no stance factor", near(P.factor(st, "terran"), 1.0, 1e-6))
+	check("prices: the price line shows the reason and the sum", P.note(st, "oort", 84.0, "MU a tonne").begins_with("Allied: ×0.85") and "84 × 0.85 = 71" in P.note(st, "oort", 84.0, "MU a tonne"), P.note(st, "oort", 84.0, "MU a tonne"))
+	st.difficulty = "support"
+	check("prices: Support says it in words", "better price" in P.note(st, "oort", 84.0, "MU a tonne"))
+	st.difficulty = "stretch"
+	check("prices: Stretch adds where the stance comes from", "attitude" in P.note(st, "oort", 84.0, "MU a tonne"))
 
 ## step 7: one find per ruin, in the deepest room; artefacts not found before come first; archives need the language
 func _ruin_finds() -> void:
@@ -855,3 +1099,44 @@ func _step12() -> void:
 		hi += Lk["high"].size()
 		ca += Lk["caches"].size()
 	check("ruins have daises and loot caches", hi > 0 and ca > 0)
+
+func _squad() -> void:
+	# the X-COM squad: 5 officers + fighters, bunks, wounds and the medbay, deaths and the memorial, wages, recruits
+	var s = ShipScript.new()
+	check("squad: a new crew is 5 officers and 3 fighters", s.crew.size() == 8 and s.officer("Medicine") >= 0 and String(s.crew[7]["role"]) == "Fighter")
+	check("squad: the scout has 8 bunks, the Vanguard 14", s.bunks() == 8 and int(s.BUNKS["vanguard"]) == 14 and int(s.BUNKS["skiff"]) == 10)
+	check("squad: everyone starts fit to deploy", s.deployable().size() == 8)
+	var old := {"name": "Old Hand", "race": "terran", "role": "Science", "level": 2, "xp": 0.0}
+	s._ensure_skills(old)
+	check("squad: old saves get the new fields", old["state"] == "ok" and float(old["hp"]) == 100.0 and old["skills"].has("Combat"))
+	var hr: float = s.heal_rate("core")
+	s.wound(5, 40.0, "core")
+	check("squad: recover days = HP missing ÷ heal rate", near(float(s.crew[5]["recover_days"]), snappedf(60.0 / hr, 0.1), 0.01) and s.deployable().size() == 7, str(s.crew[5]["recover_days"]))
+	check("squad: Stretch heals slower", s.heal_rate("stretch") < hr)
+	var c0: float = s.credits
+	var r: Dictionary = s.crew_tick(30.0, "core")
+	check("squad: the medbay heals in time", String(s.crew[5]["state"]) == "ok" and (r["healed"] as Array).size() == 1)
+	check("squad: wages are paid each day", near(c0 - s.credits, s.wages_per_day() * 30.0, 0.01))
+	check("squad: Support never loses anyone", s.downed(0, true, "support") == "wounded" and s.crew.size() == 8)
+	var sci_before: String = String(s.crew[s.officer("Science")]["name"])
+	var out: String = s.downed(s.officer("Science"), true, "core", "bled out on a boarding")
+	check("squad: Core loses those who bleed out", out == "dead" and s.crew.size() == 7 and s.memorial.size() == 1 and String(s.memorial[0]["name"]) == sci_before)
+	check("squad: the best of the rest takes the dead officer's post", s.officer("Science") >= 0 and String(s.crew[s.officer("Science")]["name"]) != sci_before)
+	check("squad: bleed-out is shorter on Stretch", float(s.BLEED_OUT_S["stretch"]) < float(s.BLEED_OUT_S["core"]))
+	# recruits
+	s.credits = 5000.0
+	s.refresh_pool(40.0, {"krellid": 70.0}, ["krellid"])
+	check("squad: 3 to 6 recruits wait at the Spaceport", s.pool.size() >= 3 and s.pool.size() <= 6)
+	check("squad: the pool is the same until 30 days pass", not s.refresh_pool(50.0, {}, []) and s.refresh_pool(71.0, {}, []))
+	var races: Array = s.recruit_races({"krellid": 70.0, "sylvari": 25.0}, ["krellid"])
+	check("squad: allies and friends send recruits", races.count("krellid") == 2 and races.count("sylvari") == 1 and not races.has("vaurak"))
+	var n0: int = s.crew.size()
+	var hired: Dictionary = s.hire(0, 71.0)
+	check("squad: hiring pays the fee and fills a bunk", not hired.is_empty() and s.crew.size() == n0 + 1 and s.credits < 5000.0)
+	while s.crew.size() < s.bunks():
+		s.crew.append(s.make_fighter("Extra", "terran", 0, 1))
+	s.refresh_pool(200.0, {}, [])
+	check("squad: no hiring without a free bunk", s.hire_block(0).begins_with("No free bunk"))
+	var back = ShipScript.new()
+	back.from_dict(s.to_dict())
+	check("squad: the memorial and the pool are saved", back.memorial.size() == 1 and back.pool.size() == s.pool.size())

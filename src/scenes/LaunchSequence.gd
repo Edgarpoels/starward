@@ -9,6 +9,7 @@ extends Control
 const UI = preload("res://src/scenes/ui_kit.gd")
 const PlanetArt = preload("res://src/render/PlanetArt.gd")
 const PE = preload("res://src/sim/PhysicsEconomy.gd")
+const Sizes = preload("res://src/sim/Sizes.gd")
 
 const T_COUNT := 1.6           # countdown and ignition
 const T_LIFT := 1.6            # lift-off in real time
@@ -256,36 +257,48 @@ func _draw() -> void:
 	if warp() > 1:
 		draw_string(font, Vector2(0, 40), "TIME ×%d  ▸▸" % warp(), HORIZONTAL_ALIGNMENT_CENTER, 470, 16, Color(UI.GOLD, 0.9))
 
-func _draw_lander(feet: Vector2, pitch: float) -> void:
-	var lh := LW * lander.get_height() / lander.get_width()
+func _draw_lander(feet: Vector2, pitch: float, w: float = LW) -> void:
+	var lh := w * lander.get_height() / lander.get_width()
 	draw_set_transform(feet, pitch, Vector2.ONE)
 	if _engine_on():
 		var ign := clampf((t - (T_COUNT - 0.7)) / 0.7, 0.0, 1.0)
 		var fl := (10.0 + 26.0 * ign) + randf() * 8.0
 		draw_texture_rect(flame_tex, Rect2(-9 * ign - 3, -lh * 0.16, 18 * ign + 6, fl), false)
 		draw_texture_rect(flame_tex, Rect2(-18 * ign, -lh * 0.1, 36 * ign, fl * 0.5), false, Color(1, 1, 1, 0.5))
-	draw_texture_rect(lander, Rect2(-LW * 0.5, -lh, LW, lh), false)
+	draw_texture_rect(lander, Rect2(-w * 0.5, -lh, w, lh), false)
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
+const DOCK_PX_M := 4.0     # docking view: 4 px per metre, the same for ship and lander
+
 func _draw_dock(font: Font, gy: float, rs: float) -> void:
-	# in orbit: the ship closes in from ahead, matching speed, and the clamps catch
+	# in orbit: the ship closes in from ahead, matching speed, and the clamps catch.
+	# Ship and lander are drawn from the one table of real lengths (Sizes.gd) at one scale.
 	var f := clampf((t - T_COUNT - T_LIFT - T_CLIMB) / (T_DOCK * 0.75), 0.0, 1.0)
-	var lp := Vector2(300, 150)
-	var gap := lerpf(160.0, 44.0, smoothstep(0.0, 1.0, f))
-	var sp := lp + Vector2(gap, -lerpf(30.0, 0.0, smoothstep(0.0, 1.0, f)))
+	var k := DOCK_PX_M
+	var lw := Sizes.LANDER_M * k
+	var lh := lw * lander.get_height() / lander.get_width()
+	var feet := Vector2(120, 150)
+	_draw_lander(feet, PI / 2.0, lw)                  # nose (docking port) to the right
+	var port_x := feet.x + lh
+	var sh := Sizes.SHIP_M * k                          # ship length on screen
+	var sw := sh * ship_tex.get_width() / ship_tex.get_height()
+	var gap_m := lerpf(40.0, 0.5, smoothstep(0.0, 1.0, f))
+	var sp := Vector2(port_x + gap_m * k + sh * 0.5, feet.y - lerpf(20.0, 0.0, smoothstep(0.0, 1.0, f)))
 	draw_set_transform(sp, -PI / 2.0, Vector2.ONE)     # nose towards the lander's docking port
-	draw_texture_rect(ship_tex, Rect2(-26, -30, 52, 60), false)
+	draw_texture_rect(ship_tex, Rect2(-sw * 0.5, -sh * 0.5, sw, sh), false)
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-	_draw_lander(lp + Vector2(-8, 10), PI / 2.0)
+	# the scale: both craft at 4 px per metre
+	draw_string(font, Vector2(feet.x - 20, feet.y + sw * 0.5 + 26), Sizes.line("ship", "lander"), HORIZONTAL_ALIGNMENT_LEFT, -1, 8, UI.CREAM)
+	Sizes.draw_bar(self, font, Vector2(feet.x - 20, feet.y + sw * 0.5 + 36), k, 10.0)
 	var closing := lerpf(4.0, 0.0, f)
 	if f < 1.0:
-		draw_string(font, lp + Vector2(-60, 50), "closing %.1f m/s   gap %d m" % [closing, int((gap - 44.0) * 0.8)], HORIZONTAL_ALIGNMENT_LEFT, -1, 8, UI.CREAM)
+		draw_string(font, Vector2(feet.x - 20, feet.y - sw * 0.5 - 14), "closing %.1f m/s   gap %d m" % [closing, int(gap_m)], HORIZONTAL_ALIGNMENT_LEFT, -1, 8, UI.CREAM)
 		if fmod(t, 0.4) < 0.2:
-			draw_circle(sp + Vector2(-26, 0), 2.0, Color(0.5, 1.0, 0.6))
+			draw_circle(Vector2(sp.x - sh * 0.5, sp.y), 2.0, Color(0.5, 1.0, 0.6))
 	else:
 		var fl := clampf((t - T_COUNT - T_LIFT - T_CLIMB - T_DOCK * 0.75) * 3.0, 0.0, 1.0)
-		draw_arc(lp + Vector2(16, 2), 6.0 + 20.0 * fl, 0, TAU, 32, Color(0.6, 1.0, 0.7, 1.0 - fl), 2.0, true)
-		draw_string(font, Vector2(0, 230), "DOCKED ✓", HORIZONTAL_ALIGNMENT_CENTER, 600, 18, Color(0.5, 1.0, 0.6))
+		draw_arc(Vector2(port_x, feet.y), 6.0 + 20.0 * fl, 0, TAU, 32, Color(0.6, 1.0, 0.7, 1.0 - fl), 2.0, true)
+		draw_string(font, Vector2(0, 250), "DOCKED ✓", HORIZONTAL_ALIGNMENT_CENTER, 470, 18, Color(0.5, 1.0, 0.6))
 
 func _draw_panel(font: Font, s: Array) -> void:
 	var px := 478.0

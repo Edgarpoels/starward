@@ -13,6 +13,7 @@ func _init() -> void:
 	_parts_show()
 	_handling_moves()
 	_hulls()
+	_drills()
 	print("RESULT passes=%d fails=%d" % [passes, fails])
 	quit(1 if fails > 0 else 0)
 
@@ -33,6 +34,18 @@ func _count(group: String, mods: Array, table: Dictionary, rover: bool) -> int:
 	var n: int = m.parts.get(group, []).size()
 	root.free()
 	return n
+
+## each drill class has its own head on the rover: 4 laser-spall, 5 plasma bore
+func _drills() -> void:
+	var s = ShipScript.new()
+	var n := {}
+	for c in [3, 4, 5]:
+		var id := "drill_%d" % c
+		check("drill %d exists" % c, s.module_table.has(id))
+		if s.module_table.has(id):
+			n[c] = _count("drill", [id], s.module_table, true)
+	check("drill 4 head differs from 3", n.get(4, 0) > n.get(3, 0), str(n))
+	check("drill 5 head differs from 4", n.get(5, 0) > n.get(4, 0), str(n))
 
 ## every hull builds its own model, and the Vanguard shows every ship upgrade on its own frame
 func _hulls() -> void:

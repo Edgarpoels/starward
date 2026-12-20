@@ -114,7 +114,7 @@ func _ready() -> void:
 		for arg in OS.get_cmdline_user_args():
 			if arg.begins_with("--body="):
 				GameState.ship.location = arg.substr(7)
-		GameState.ctx = {"site": Vector2(0.42, 0.08)}
+		GameState.ctx = {"site": Vector2(0.42, 0.4)}    # mid-latitudes: the poles are ice caps now
 		for arg in OS.get_cmdline_user_args():
 			if arg.begins_with("--findsite="):     # first map point of that ground type (shore, valley, mountains...)
 				var want := arg.substr(11)
@@ -125,6 +125,16 @@ func _ready() -> void:
 					if T.classify(bd, sp)["cls"] == want:
 						GameState.ctx = {"site": sp}
 						print("findsite ", want, " at ", sp)
+						break
+			if arg.begins_with("--findbiome="):    # first map point of that biome (forest, grassland, tundra...)
+				var want := arg.substr(12)
+				var bd: Dictionary = GameState.galaxy.body(GameState.ship.location)
+				var T = load("res://src/sim/Terrain.gd")
+				for k in 1500:
+					var sp := Vector2(fposmod(k * 0.618034, 1.0), 0.1 + 0.8 * fposmod(k * 0.381966 * 1.7, 1.0))
+					if String(T.biome(bd, sp).get("id", "")) == want:
+						GameState.ctx = {"site": sp}
+						print("findbiome ", want, " at ", sp)
 						break
 		_goto("RoverSurface")
 	if "--vanguard" in OS.get_cmdline_user_args():   # any demo, flown in the cruiser
@@ -264,6 +274,10 @@ func _ready() -> void:
 	if "--starmapdemo" in OS.get_cmdline_user_args():
 		GameState.story.day = 120.0
 		_goto("StarMap")
+		if "--races" in OS.get_cmdline_user_args():      # the diplomacy card (plan §5)
+			GameState.story.stand("oort", 50.0)
+			GameState.story.stand("vaurak", -15.0)
+			current._races.call_deferred()
 	if "--kindlingdemo" in OS.get_cmdline_user_args():   # the last screen, with every clue found
 		GameState.ship.star = "kindling"
 		for cl in GameState.story.data.get("clues", []):
@@ -391,6 +405,11 @@ func _goto(scene_name: String) -> void:
 
 func _refresh_hud() -> void:
 	var s = GameState.ship
+	if GameState.story and not s.crew.is_empty():
+		# the squad: days that passed heal the medbay and cost wages (ShipState.crew_tick)
+		var ct: Dictionary = s.crew_tick(float(GameState.story.day), String(GameState.story.difficulty))
+		if float(ct["days"]) >= 0.5:
+			_toast("Crew wages for %.1f days: %d MU%s" % [ct["days"], int(ct["paid"]), (". Back from the medbay: " + ", ".join(ct["healed"])) if not (ct["healed"] as Array).is_empty() else ""])
 	var where: String = "Earth Orbital Spaceport" if s.location == "earth" else str(GameState.galaxy.body(s.location).get("name", s.location))
 	comms_btn.visible = not (current and current.name in ["Title", "CrewCreate", "Intro"])
 	if GameState.story:

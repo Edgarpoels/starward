@@ -224,6 +224,8 @@ func _build_deck_crew() -> void:
 			captain_body = {}
 	for i in s.crew.size():
 		var o: Dictionary = s.crew[i]
+		if not String(o.get("role", "")) in CK.ROLES or String(o.get("state", "ok")) != "ok":
+			continue      # officers on duty stand at the windows; fighters are in the barracks
 		var b := _body(String(o.get("race", "terran")), String(o.get("sex", "")), int(o.get("portrait", 0)), String(o.get("role", "")))
 		if (b["fr"] as Array).is_empty():
 			continue
@@ -355,9 +357,10 @@ func _open(id: String) -> void:
 		"crew": _crew()
 		"yard": _yard()
 		"trade": _trade()
+		"recruit": _recruit()
 		"airlock": _airlock()
 	panel_box.add_child(UI.button("Back to the deck  (Esc)", _close, 160))
-	panel.visible = id != "trade"
+	panel.visible = not id in ["trade", "recruit"]
 	GameState.notify()
 
 func _refresh() -> void:
@@ -472,10 +475,13 @@ var crew_sel := 0
 
 func _crew() -> void:
 	var s = GameState.ship
-	_title("Personnel — the captain and five officers")
+	_title("Personnel — the captain, five officers and the fighters")
+	panel_box.add_child(UI.button("Recruitment office: hire fighters and officers", func(): _open("recruit"), 300))
 	# faces along the top: click one to see their skills
-	var faces := HBoxContainer.new()
-	faces.add_theme_constant_override("separation", 4)
+	var faces := GridContainer.new()
+	faces.columns = 5
+	faces.add_theme_constant_override("h_separation", 4)
+	faces.add_theme_constant_override("v_separation", 2)
 	if not s.cap.is_empty():                       # the captain (you) first
 		var cf := Control.new()
 		cf.custom_minimum_size = Vector2(88, 64)
@@ -498,7 +504,9 @@ func _crew() -> void:
 			var font := f.get_theme_default_font()
 			f.draw_string(font, Vector2(50, 12), CK.POST.get(o["role"], o["role"]).split(" ")[0], HORIZONTAL_ALIGNMENT_LEFT, 40, 6, UI.GOLD)
 			f.draw_string(font, Vector2(50, 22), String(o["name"]).split(" ")[0], HORIZONTAL_ALIGNMENT_LEFT, 40, 7, UI.CREAM)
-			f.draw_string(font, Vector2(50, 32), "L%d" % s.skill(o["role"]), HORIZONTAL_ALIGNMENT_LEFT, 40, 7, UI.CREAM)
+			f.draw_string(font, Vector2(50, 32), "L%d" % int(o.get("level", 1)), HORIZONTAL_ALIGNMENT_LEFT, 40, 7, UI.CREAM)
+			if String(o.get("state", "ok")) == "wounded":
+				f.draw_string(font, Vector2(50, 42), "medbay %.0f d" % float(o.get("recover_days", 0.0)), HORIZONTAL_ALIGNMENT_LEFT, 40, 6, UI.DANGER)
 			f.draw_string(font, Vector2(2, 58), CK.race(o.get("race", "terran"))["short"], HORIZONTAL_ALIGNMENT_LEFT, 80, 6, CK.colour(o.get("race", "terran"))))
 		f.gui_input.connect(func(ev):
 			if ev is InputEventMouseButton and ev.pressed:
@@ -506,17 +514,18 @@ func _crew() -> void:
 				_refresh())
 		faces.add_child(f)
 	panel_box.add_child(faces)
+	crew_sel = clampi(crew_sel, 0, s.crew.size() - 1)
 	var c: Dictionary = s.crew[crew_sel]
 	var race: String = c.get("race", "terran")
 	_text("%s — %s, %s.  %s" % [c["name"], CK.POST.get(c["role"], c["role"]), CK.race(race)["name"], CK.POST_JOB.get(c["role"], "")], UI.CREAM)
-	for sk in CK.ROLES:
+	for sk in s.SKILLS:
 		var skn: String = sk
 		var lvl: int = int(c["skills"][skn]["level"])
 		var top: int = s.max_level(race, skn)
 		var xp: float = float(c["skills"][skn]["xp"])
 		var need: float = s.PE.xp_next(lvl)
-		var lbl := UI.label("%s%s  L%d of %d   %d / %d XP   learns ×%.1f" % ["▶ " if skn == c["role"] else "   ", skn, lvl, top, int(xp), int(need), s.learn_rate(race, skn)],
-			UI.GOLD if skn == c["role"] else UI.CREAM, 8)
+		var lbl := UI.label("%s%s  L%d of %d   %d / %d XP   learns ×%.1f" % ["▶ " if skn == s.role_skill(c["role"]) else "   ", skn, lvl, top, int(xp), int(need), s.learn_rate(race, skn)],
+			UI.GOLD if skn == s.role_skill(c["role"]) else UI.CREAM, 8)
 		lbl.custom_minimum_size = Vector2(290, 0)
 		var b := UI.button("Train %s" % TelemetryExplain.mu(s.train_cost(crew_sel, skn)) if lvl < top else "Race limit", func():
 			if not s.train(crew_sel, skn):
@@ -800,6 +809,12 @@ func _hardpoints_section(s) -> void:
 		parts.append(UI.help(func(): TelemetryExplain.show_card("upgrade", {"module": m, "ship_t": s.total_mass_t()})))
 		panel_box.add_child(UI.row(parts))
 
+## the Recruitment office is a graphical room too (src/scenes/Recruit.gd)
+func _recruit() -> void:
+	depot = preload("res://src/scenes/Recruit.gd").new()
+	depot.closed.connect(func(): _open("crew"))
+	add_child(depot)
+
 ## the Trade Depot is its own graphical room (src/scenes/Depot.gd): hold and sales, refinery, workshop
 func _trade() -> void:
 	if "--depotdemo" in OS.get_cmdline_user_args() and not depot_demo_seeded:
@@ -884,4 +899,5 @@ func _demo(delta: float) -> void:
 func smoke_test() -> void:
 	for d in DOORS:
 		_open(d["id"])
+	_open("recruit")
 	_close()

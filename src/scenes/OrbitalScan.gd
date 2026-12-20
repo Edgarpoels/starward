@@ -8,6 +8,8 @@ const ART = preload("res://src/render/PixelArtGen.gd")
 const PE = preload("res://src/sim/PhysicsEconomy.gd")
 const PlanetArt = preload("res://src/render/PlanetArt.gd")
 const Terrain = preload("res://src/sim/Terrain.gd")
+const Sizes = preload("res://src/sim/Sizes.gd")
+const SurfaceLife = preload("res://src/scenes/SurfaceLife.gd")
 
 const MAP_W := 384
 const MAP_H := 192
@@ -43,6 +45,11 @@ const GLOBE_RECT := Rect2(22, 22, 140, 140)
 const INFO_RECT := Rect2(172, 2, 462, 176)
 
 func _ready() -> void:
+	if "--classtable" in OS.get_cmdline_user_args():
+		visible = false
+		set_process(false)
+		_class_table()
+		return
 	b = GameState.galaxy.body(GameState.ship.location)
 	for arg in OS.get_cmdline_user_args():      # demo: --scanner=5 fits that mineral scanner class
 		if arg.begins_with("--scanner=") and not ("scanner_" + arg.substr(10)) in GameState.ship.modules:
@@ -69,6 +76,22 @@ func _ready() -> void:
 	add_child(ui_root)
 	_scan_mode()
 
+func _class_table() -> void:
+	# dev aid: how much of each world is each kind of ground (-- --surfdemo --classtable)
+	for id in ["tau_ceti_2", "krell_prime_2", "procyon_1", "mars", "alpha_cen_0", "europa", "io", "titan", "moon", "lumen_0"]:
+		var bd: Dictionary = GameState.galaxy.body(id)
+		var cnt := {}
+		var n := 400
+		for k in n:
+			var sp := Vector2(fposmod(k * 0.618034, 1.0), 0.04 + 0.92 * fposmod(k * 0.7548777, 1.0))
+			var c: String = Terrain.classify(bd, sp)["cls"]
+			cnt[c] = int(cnt.get(c, 0)) + 1
+		var parts := []
+		for c in cnt:
+			parts.append("%s %d%%" % [c, int(100.0 * cnt[c] / n)])
+		print("CLASSES %-14s %-12s %s" % [id, bd.get("world", ""), ", ".join(parts)])
+	get_tree().quit()
+
 func _clear_ui() -> void:
 	for c in ui_root.get_children():
 		c.queue_free()
@@ -81,6 +104,7 @@ func _place(node: Control, p: Vector2) -> Control:
 # --- Orbit console (Starflight-style: sit in orbit, choose what to do) --------
 
 var page := "scan"
+var cloud_life: Array = []      # hypothetical cloud creatures for gas giants and Venus-like worlds
 
 func _key(text: String, lit: bool, cb: Callable, w: float = 0.0, enabled: bool = true) -> Button:
 	var k := UI.button(text, cb, w)
@@ -162,7 +186,16 @@ func _scan_mode() -> void:
 		_difficulty_text(),
 	]
 	lines.append_array(_world_lines())
-	info = UI.label("\n".join(lines), UI.CREAM, 9)
+	cloud_life = SurfaceLife.orbit_life(b)
+	if not cloud_life.is_empty():
+		var names := []
+		for f in cloud_life:
+			names.append(String(f["name"]))
+			if not f["id"] in GameState.story.bestiary:
+				GameState.story.bestiary.append(f["id"])
+		lines.append("HYPOTHETICAL LIFE in the clouds (%s): %s. Not found; logged in the bestiary as ideas to test." % [
+			"Sagan and Salpeter, 1976" if String(b.get("world", "")) == "gas" else "a hypothesis debated today", ", ".join(names)])
+	info = UI.label("\n".join(lines), UI.CREAM, 8 if not cloud_life.is_empty() else 9)
 	info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	info.custom_minimum_size = Vector2(430, 0)
 	_place(info, Vector2(190, 16))
@@ -256,7 +289,10 @@ func _draw_spectrum(r: Rect2) -> void:
 
 func _relief_tex() -> ImageTexture:
 	# painted relief: the world's own colours, lit from the upper left, ice at the poles
-	var cols: Array = b.get("colours", ["#777777", "#bbbbbb"])
+	var cols: Array = b.get("colours", [])
+	if cols.size() < 2:          # generated worlds may carry no colours: use the world's tint
+		var tn := PlanetArt.tint(b)
+		cols = [tn.darkened(0.3).to_html(), tn.lightened(0.2).to_html()]
 	var c0 := Color(cols[0]).darkened(0.35)
 	var c1 := Color(cols[1]).lightened(0.1)
 	var icy := bool(b.get("polar_ice", false)) or bool(b.get("ice_caps", false))
@@ -284,6 +320,15 @@ func _difficulty_text() -> String:
 	return "Landing difficulty %s   (gravity %.2f m/s², engine/weight %.1f, %s)" % ["★".repeat(d) + "☆".repeat(5 - d), float(b["g_ms2"]), twr, air]
 
 var show_minerals := false
+var show_biomes := false
+var bio_tex: ImageTexture
+var show_contours := false
+var con_tex: ImageTexture
+var con_labels: Array = []      # [map pixel, "2000 m"]
+var show_flow := false
+var flow := {}                  # Terrain.flow_path result for the chosen site
+var flow_guess := -1            # Stretch: where the player thinks heavy grains drop (path index)
+const CONTOUR_M := 500.0        # a contour line every 500 m of height; a bold one every 2 km
 var min_tex: ImageTexture
 var liq_tex: ImageTexture
 var site_info := {}
@@ -315,6 +360,191 @@ func _liquid_tex() -> ImageTexture:
 	img.generate_mipmaps()
 	return ImageTexture.create_from_image(img)
 
+func _contour_tex() -> ImageTexture:
+	# a line wherever the height crosses a multiple of 500 m: close lines = steep, far apart = flat
+	if heights.is_empty():
+		heights = GameState.galaxy.height_map(b["id"], MAP_W, MAP_H)
+	var sea := Terrain.sea_level(b)
+	var img := Image.create(MAP_W, MAP_H, false, Image.FORMAT_RGBA8)
+	con_labels.clear()
+	for y in MAP_H - 1:
+		for x in MAP_W - 1:
+			var hv := heights[y * MAP_W + x]
+			if hv < sea:
+				continue
+			var a := floori(Terrain.alt_m(hv) / CONTOUR_M)
+			var r := floori(Terrain.alt_m(heights[y * MAP_W + x + 1]) / CONTOUR_M)
+			var d := floori(Terrain.alt_m(heights[(y + 1) * MAP_W + x]) / CONTOUR_M)
+			if a != r or a != d:
+				var top := maxi(a, maxi(r, d))
+				var bold := posmod(top, 4) == 0
+				img.set_pixel(x, y, Color(0.25, 0.15, 0.08, 0.95) if bold else Color(0.3, 0.2, 0.1, 0.55))
+				if bold and x % 40 == 7 and y % 6 == 0 and con_labels.size() < 24:
+					con_labels.append([Vector2(x, y), "%d m" % (top * int(CONTOUR_M))])
+	return ImageTexture.create_from_image(img)
+
+func _hide_placer() -> bool:
+	return String(GameState.story.difficulty) == "stretch" and flow_guess < 0
+
+func _trace_flow() -> void:
+	if heights.is_empty():
+		heights = GameState.galaxy.height_map(b["id"], MAP_W, MAP_H)
+	var start := Vector2i(clampi(int(site.x * MAP_W), 0, MAP_W - 1), clampi(int(site.y * MAP_H), 0, MAP_H - 1))
+	var sea := Terrain.sea_level(b)
+	flow = Terrain.flow_path(heights, MAP_W, MAP_H, start, sea if sea >= 0.0 else -1.0)
+
+func _flow_screen(p: Vector2i) -> Vector2:
+	return MAP_RECT.position + (Vector2(p) + Vector2(0.5, 0.5)) / Vector2(MAP_W, MAP_H) * MAP_RECT.size
+
+func _flow_km(i0: int, i1: int) -> float:
+	# distance along the path: each map pixel is 1/384 of the way round the world (less towards the poles)
+	var km := 0.0
+	var pts: Array = flow["pts"]
+	var px_km := TAU * float(b["radius_m"]) / 1000.0 / MAP_W
+	for i in range(i0 + 1, i1 + 1):
+		var a: Vector2i = pts[i - 1]
+		var c: Vector2i = pts[i]
+		var lat := deg_to_rad((0.5 - float(c.y) / MAP_H) * 180.0)
+		var dx := absi(c.x - a.x)
+		if dx > MAP_W / 2:
+			dx = MAP_W - dx
+		km += Vector2(dx * cos(lat), absi(c.y - a.y)).length() * px_km
+	return km
+
+func _draw_flow_inset(pts: Array, col: Color) -> void:
+	# a ×4 magnifier round the river: on the map each pixel is tens of kilometres
+	var lo := Vector2(1e9, 1e9)
+	var hi := Vector2(-1e9, -1e9)
+	for p in pts:
+		lo = lo.min(Vector2(p))
+		hi = hi.max(Vector2(p))
+	if hi.x - lo.x > MAP_W / 2:
+		return                                # the river wraps round the map's edge: skip the inset
+	var mid := (lo + hi) * 0.5
+	var half := maxf(maxf(hi.x - lo.x, hi.y - lo.y) * 0.5 + 4.0, 10.0)
+	var src := Rect2(mid - Vector2(half, half), Vector2(half, half) * 2.0)
+	var dst := Rect2(MAP_RECT.end.x - 104.0, MAP_RECT.position.y + 16.0, 96.0, 96.0)
+	draw_rect(dst.grow(2.0), Color(0, 0, 0, 0.8))
+	draw_texture_rect_region(map_tex, dst, src)
+	if con_tex and show_contours:
+		draw_texture_rect_region(con_tex, dst, src)
+	var k := dst.size.x / src.size.x
+	for i in range(1, pts.size()):
+		var a := dst.position + (Vector2(pts[i - 1]) + Vector2(0.5, 0.5) - src.position) * k
+		var c := dst.position + (Vector2(pts[i]) + Vector2(0.5, 0.5) - src.position) * k
+		draw_line(a, c, Color(0, 0, 0, 0.6), 4.0, true)
+		draw_line(a, c, col, 2.0, true)
+		if i % 3 == 0:
+			var d := (c - a).normalized()
+			draw_colored_polygon(PackedVector2Array([c + d * 5.0, c - d * 2.0 + d.orthogonal() * 3.5, c - d * 2.0 - d.orthogonal() * 3.5]), col)
+	var pl := int(flow["placer"])
+	if pl >= 0 and not _hide_placer():
+		draw_arc(dst.position + (Vector2(pts[pl]) + Vector2(0.5, 0.5) - src.position) * k, 5.0, 0, TAU, 16, UI.GOLD, 1.5, true)
+	draw_rect(dst, Color(col, 0.8), false, 1.0)
+	draw_string(get_theme_default_font(), dst.position + Vector2(3, 9), "river ×%d" % int(round(k)), HORIZONTAL_ALIGNMENT_LEFT, -1, 6, col)
+
+func _draw_flow(font: Font) -> void:
+	var pts: Array = flow["pts"]
+	var col := Color(0.2, 1.0, 1.0)
+	for i in range(1, pts.size()):
+		var a := _flow_screen(pts[i - 1])
+		var c := _flow_screen(pts[i])
+		if a.distance_to(c) < 20.0:       # skip the jump where the river wraps round the map's edge
+			draw_line(a, c, Color(0, 0, 0, 0.6), 4.0, true)
+			draw_line(a, c, col, 2.0, true)
+			if i % 6 == 0:                 # arrowheads show which way the water runs
+				var d := (c - a).normalized()
+				draw_colored_polygon(PackedVector2Array([c + d * 4.0, c - d * 2.0 + d.orthogonal() * 3.0, c - d * 2.0 - d.orthogonal() * 3.0]), col)
+	_draw_flow_inset(pts, col)
+	var end_p := _flow_screen(pts[pts.size() - 1])
+	var drop := Terrain.alt_m(heights[pts[0].y * MAP_W + pts[0].x]) - Terrain.alt_m(heights[pts[pts.size() - 1].y * MAP_W + pts[pts.size() - 1].x])
+	var wet := not Terrain.liquid(b).is_empty() and String(Terrain.liquid(b)["kind"]) != "lava"
+	var end_txt: String = {"sea": "reaches the sea: a delta forms", "basin": "ends in a hollow: %s" % ("a lake" if wet else "a salt flat (evaporites)"), "edge": "runs on"}[flow["end"]]
+	draw_circle(end_p, 3.0, Color(0.9, 0.9, 1.0) if flow["end"] != "basin" or wet else Color(1.0, 1.0, 0.9))
+	var lines := ["WATER FROM THE SITE runs %d km downhill, dropping %d m; it %s" % [int(_flow_km(0, pts.size() - 1)), int(drop), end_txt]]
+	var pl := int(flow["placer"])
+	if _hide_placer():
+		lines.append("Where will heavy grains drop? Click a point on the blue line.")
+	elif pl >= 0:
+		var pp := _flow_screen(pts[pl])
+		draw_circle(pp, 3.5, UI.GOLD)
+		draw_arc(pp, 6.0, 0, TAU, 16, UI.GOLD, 1.0, true)
+		lines.append("Gold ring: the slope flattens %d km downstream, so the river slows and drops heavy grains (placer). Land there for dense ore." % int(_flow_km(0, pl)))
+		if flow_guess >= 0:
+			draw_circle(_flow_screen(pts[flow_guess]), 3.0, Color(1, 1, 1))
+			lines.append("Your guess was %d km from it." % int(absf(_flow_km(0, flow_guess) - _flow_km(0, pl))))
+	else:
+		lines.append("No sharp change of slope on this river: no placer spot.")
+	var y := MAP_RECT.end.y - 6.0 - 9.0 * (lines.size() - 1)
+	draw_rect(Rect2(MAP_RECT.position.x, y - 8, MAP_RECT.size.x, 9.0 * lines.size() + 4), Color(0, 0, 0, 0.65))
+	for ln in lines:
+		draw_string(font, Vector2(MAP_RECT.position.x + 4, y), ln, HORIZONTAL_ALIGNMENT_LEFT, MAP_RECT.size.x - 8, 6, Color(0.75, 0.88, 1.0))
+		y += 9.0
+
+func _biome_tex() -> ImageTexture:
+	# the Whittaker chart over the whole world: warmth from latitude and height (lapse rate),
+	# wetness from distance to the sea and the rain belts
+	if heights.is_empty():
+		heights = GameState.galaxy.height_map(b["id"], MAP_W, MAP_H)
+	var sea := Terrain.sea_level(b)
+	var datum := Terrain.datum_h(b)
+	var air := float(b.get("pressure_bar", 0.0)) > 0.01
+	# distance to water on a coarse grid (cells), found by spreading out from the sea
+	var gw := 96
+	var gh := 48
+	var dist := PackedInt32Array()
+	dist.resize(gw * gh)
+	var front: Array = []
+	for j in gh:
+		for i in gw:
+			var hv := heights[int(j * MAP_H / gh) * MAP_W + int(i * MAP_W / gw)]
+			var k := j * gw + i
+			dist[k] = 0 if hv < sea else 999
+			if hv < sea:
+				front.append(k)
+	while not front.is_empty():
+		var nxt: Array = []
+		for k in front:
+			var i: int = k % gw
+			var j: int = k / gw
+			for d in [[1, 0], [-1, 0], [0, 1], [0, -1]]:
+				var ni: int = posmod(i + d[0], gw)
+				var nj: int = j + d[1]
+				if nj < 0 or nj >= gh:
+					continue
+				var nk := nj * gw + ni
+				if dist[nk] > dist[k] + 1:
+					dist[nk] = dist[k] + 1
+					nxt.append(nk)
+		front = nxt
+	var img := Image.create(MAP_W, MAP_H, false, Image.FORMAT_RGBA8)
+	for y in MAP_H:
+		var lat := (0.5 - float(y) / MAP_H) * 180.0
+		var t_lat := Terrain.lat_temp_c(b, lat)
+		var belt := Terrain.rain_belt(lat)
+		for x in MAP_W:
+			var hv := heights[y * MAP_W + x]
+			if hv < sea:
+				img.set_pixel(x, y, Color(0, 0, 0, 0))
+				continue
+			var t := t_lat
+			if air:
+				t -= Terrain.LAPSE_C_PER_KM * maxf(Terrain.alt_m(hv) - Terrain.alt_m(datum), 0.0) / 1000.0
+			var dc := dist[int(y * gh / MAP_H) * gw + int(x * gw / MAP_W)]
+			var near := 1.0 if dc <= 2 else (0.7 if dc <= 5 else (0.4 if dc <= 10 else 0.0))
+			var w := clampf(0.55 * near + 0.45 * belt, 0.0, 1.0)
+			img.set_pixel(x, y, Color(String(Terrain.BIOMES[Terrain.biome_id(t, w)]["col"])))
+	return ImageTexture.create_from_image(img)
+
+func _draw_biome_key(font: Font) -> void:
+	var y := MAP_RECT.end.y - 4.0 - 8.0 * 11
+	var x := MAP_RECT.end.x - 96.0
+	draw_rect(Rect2(x - 4, y - 8, 98, 8.0 * 11 + 6), Color(0, 0, 0, 0.6))
+	for id in ["rainforest", "savanna", "hot_desert", "temperate_rain", "forest", "shrubland", "grassland", "cold_desert", "taiga", "tundra", "ice"]:
+		draw_rect(Rect2(x, y - 6, 6, 6), Color(String(Terrain.BIOMES[id]["col"])))
+		draw_string(font, Vector2(x + 9, y), String(Terrain.BIOMES[id]["name"]), HORIZONTAL_ALIGNMENT_LEFT, 86, 6, UI.CREAM)
+		y += 8.0
+
 func _mineral_tex() -> ImageTexture:
 	# orbital spectrometer map: dark blue = poor, gold = rich
 	var w := 96
@@ -331,8 +561,9 @@ func _map_mode() -> void:
 	mode = "map"
 	page = "map"
 	_clear_ui()
-	if heights.is_empty():
-		heights = GameState.galaxy.height_map(b["id"], MAP_W, MAP_H)
+	if map_tex == null:
+		if heights.is_empty():
+			heights = GameState.galaxy.height_map(b["id"], MAP_W, MAP_H)
 		map_tex = _relief_tex()
 		liq_tex = _liquid_tex()
 	var tip := UI.label("Click to choose a landing site. Mountains hold more ore but are hard to land and drive on.", UI.PALE, 9)
@@ -345,6 +576,24 @@ func _map_mode() -> void:
 			min_tex = _mineral_tex()
 		_map_mode(), 96),
 		UI.help(func(): TelemetryExplain.show_card("orbit_minerals", {"rich": GameState.galaxy.richness(b["id"], site) if site.x >= 0.0 else 0.5}))]), Vector2(8, 252))
+	_place(_key("CONTOURS " + ("ON" if show_contours else "OFF"), show_contours, func():
+		show_contours = not show_contours
+		if show_contours and con_tex == null:
+			con_tex = _contour_tex()
+		_map_mode(), 96), Vector2(8, 192))
+	_place(_key("FLOW " + ("ON" if show_flow else "OFF"), show_flow, func():
+		show_flow = not show_flow
+		if show_flow and site.x < 0.0:
+			GameState.say("Choose a site first: FLOW traces where water from it would run.")
+		_map_mode(), 96), Vector2(8, 212))
+	if show_flow and site.x >= 0.0:
+		_trace_flow()
+	if Terrain.has_biomes(b):
+		_place(_key("BIOMES " + ("ON" if show_biomes else "OFF"), show_biomes, func():
+			show_biomes = not show_biomes
+			if show_biomes and bio_tex == null:
+				bio_tex = _biome_tex()
+			_map_mode(), 96), Vector2(8, 232))
 	if site.x >= 0.0:
 		var lat := (0.5 - site.y) * 180.0
 		var lon := site.x * 360.0 - 180.0
@@ -354,7 +603,8 @@ func _map_mode() -> void:
 		var rich: float = GameState.galaxy.richness(b["id"], site)
 		site_info = Terrain.classify(b, site)
 		_place(UI.label("Mineral reading here: %s (%d%%)" % [["very poor", "poor", "fair", "good", "rich"][clampi(int(rich * 5.0), 0, 4)], int(rich * 100.0)], UI.CREAM, 9), Vector2(230, 268))
-		var tl := UI.label("%s: %s" % [site_info["name"], site_info["text"]], UI.DANGER if site_info["cls"] == "sea" else UI.PALE, 8)
+		var bio := Terrain.biome(b, site, site_info)
+		var tl := UI.label("%s: %s%s" % [site_info["name"], site_info["text"], ("\nBiome: %s (%d °C, wetness %d%%)" % [bio["name"], int(round(float(bio["temp_c"]))), int(float(bio["wet"]) * 100.0)]) if not bio.is_empty() else ""], UI.DANGER if site_info["cls"] == "sea" else UI.PALE, 7)
 		tl.custom_minimum_size = Vector2(200, 0)
 		tl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		_place(tl, Vector2(430, 252))
@@ -388,7 +638,21 @@ func _assay_line() -> String:
 func _gui_input(event: InputEvent) -> void:
 	if mode == "map" and event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		if MAP_RECT.has_point(event.position):
+			# Stretch: the first click on the traced river is a guess at where the heavy grains drop
+			if show_flow and _hide_placer() and flow_guess < 0 and not flow.is_empty():
+				var best := -1
+				var bd := 9.0
+				for i in (flow["pts"] as Array).size():
+					var dd: float = _flow_screen(flow["pts"][i]).distance_to(event.position)
+					if dd < bd:
+						bd = dd
+						best = i
+				if best >= 0:
+					flow_guess = best
+					queue_redraw()
+					return
 			site = (event.position - MAP_RECT.position) / MAP_RECT.size
+			flow_guess = -1
 			_map_mode()
 
 # --- Entry: set the angle and braking before the lander drops out of orbit -----
@@ -750,7 +1014,19 @@ func _demo() -> void:
 	if demo_step == 0 and t > 3.0 * k:
 		demo_step = 1; _analyse_mode()
 	elif demo_step == 1 and t > 6.0 * k:
-		demo_step = 2; site = Vector2(0.42, 0.08); show_minerals = true; min_tex = _mineral_tex(); _map_mode()
+		demo_step = 2; site = Vector2(0.42, 0.08); show_minerals = true; min_tex = _mineral_tex()
+		if "--biomes" in OS.get_cmdline_user_args() and Terrain.has_biomes(b):   # the BIOMES layer instead
+			site = Vector2(0.3, 0.42); show_minerals = false; show_biomes = true; bio_tex = _biome_tex()
+		if "--geomap" in OS.get_cmdline_user_args():     # contours and a river traced from high ground
+			var best := -1.0
+			for kk in 300:
+				var sp := Vector2(fposmod(kk * 0.618034, 1.0), 0.25 + 0.5 * fposmod(kk * 0.7548777, 1.0))
+				var hv := Terrain.site_h(b, sp)
+				if hv > best:
+					best = hv
+					site = sp
+			show_minerals = false; show_contours = true; con_tex = _contour_tex(); show_flow = true
+		_map_mode()
 	elif demo_step == 2 and t > 8.5 * k:
 		demo_step = 3; _entry_mode()
 	elif demo_step == 3 and t > 11.0 * k:
@@ -954,6 +1230,7 @@ func _draw() -> void:
 		"scan":
 			_draw_globe(true)
 			UI.screen().draw(ci, Rect2(176, 4, 458, 268))
+			_draw_cloud_life()
 			UI.strip().draw(ci, Rect2(0, 284, 640, 50))
 		"map":
 			UI.strip().draw(ci, Rect2(0, 284, 640, 50))
@@ -963,6 +1240,9 @@ func _draw() -> void:
 			if liq_tex:
 				var glow := 1.0 if Terrain.liquid(b).get("kind", "") != "lava" else 0.85 + 0.15 * sin(t * 3.0)
 				draw_texture_rect(liq_tex, MAP_RECT, false, Color(glow, glow, glow))
+			if show_biomes and bio_tex:
+				draw_texture_rect(bio_tex, MAP_RECT, false, Color(1, 1, 1, 0.8))
+				_draw_biome_key(get_theme_default_font())
 			if show_minerals and min_tex:
 				draw_texture_rect(min_tex, MAP_RECT, false)
 			var font := get_theme_default_font()
@@ -973,6 +1253,16 @@ func _draw() -> void:
 			for k in range(1, 12):  # longitude every 30°
 				var xx := MAP_RECT.position.x + MAP_RECT.size.x * k / 12.0
 				draw_line(Vector2(xx, MAP_RECT.position.y), Vector2(xx, MAP_RECT.end.y), Color(UI.LOGO, 0.16), 1.0)
+				if k % 2 == 0:
+					var lon := k * 30 - 180
+					draw_string(font, Vector2(xx - 15, MAP_RECT.end.y + 9), "%d°%s" % [absi(lon), "" if lon == 0 else ("E" if lon > 0 else "W")], HORIZONTAL_ALIGNMENT_CENTER, 30, 6, UI.PALE)
+			if show_contours and con_tex:
+				draw_texture_rect(con_tex, MAP_RECT, false)
+				for lb in con_labels:
+					var lp: Vector2 = MAP_RECT.position + Vector2(lb[0]) / Vector2(MAP_W, MAP_H) * MAP_RECT.size
+					draw_string(font, lp + Vector2(-12, 3), lb[1], HORIZONTAL_ALIGNMENT_CENTER, 24, 6, Color(1.0, 0.92, 0.75))
+			if show_flow and not flow.is_empty():
+				_draw_flow(font)
 			var mp := get_local_mouse_position()
 			if MAP_RECT.has_point(mp):
 				draw_arc(mp, 5, 0, TAU, 16, Color(UI.CREAM, 0.5), 1.0, true)
@@ -981,6 +1271,10 @@ func _draw() -> void:
 					hover_at = hs
 					hover_info = Terrain.classify(b, hs)
 				var nm := String(hover_info.get("name", ""))
+				if String(GameState.story.difficulty) == "support":     # Support reads the grid for you
+					var hl := (0.5 - hs.y) * 180.0
+					var ho := hs.x * 360.0 - 180.0
+					nm += "  %d°%s %d°%s" % [absi(int(round(hl))), "N" if hl >= 0 else "S", absi(int(round(ho))), "E" if ho >= 0 else "W"]
 				var tw := font.get_string_size(nm, HORIZONTAL_ALIGNMENT_LEFT, -1, 7).x + 6
 				var bx := mp + Vector2(8, -14)
 				if bx.x + tw > MAP_RECT.end.x: bx.x = mp.x - 8 - tw
@@ -998,6 +1292,20 @@ func _draw() -> void:
 				draw_line(p + Vector2(0, 4), p + Vector2(0, 12), UI.GOLD, 1.5)
 		"descent":
 			_draw_descent(ci)
+
+func _draw_cloud_life() -> void:
+	# little drawings of the hypothetical cloud creatures under the globe
+	var font := get_theme_default_font()
+	var x := 18.0
+	for f in cloud_life:
+		draw_set_transform(Vector2(x + 23.0, 214.0), 0.0, Vector2.ONE)
+		SurfaceLife.draw_cloud_life(self, String(f["draw"]), 12.0, t)
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		draw_string(font, Vector2(x, 240), String(f["name"]), HORIZONTAL_ALIGNMENT_CENTER, 48, 6, UI.CREAM)
+		draw_string(font, Vector2(x, 248), String(f.get("temperament", "")), HORIZONTAL_ALIGNMENT_CENTER, 48, 6, UI.PALE)
+		x += 50.0
+	if not cloud_life.is_empty():
+		draw_string(font, Vector2(14, 196), "HYPOTHETICAL", HORIZONTAL_ALIGNMENT_LEFT, -1, 7, UI.GOLD)
 
 func _orbit_pos(a: float, c: Vector2, rad: float) -> Vector2:
 	return c + Vector2(cos(a) * (rad + 22.0), sin(a) * (rad * 0.32 + 6.0)).rotated(-0.35)
@@ -1089,9 +1397,11 @@ func _draw_entry(ci: RID) -> void:
 		# the ship stays in orbit at the start; the lander drops away from it
 		var sh := path[0] + Vector2(-26.0 * f * 4.0 if anim_t >= 0.0 else 0.0, -8.0)
 		draw_set_transform(sh, PI / 2.0, Vector2.ONE)
-		draw_texture_rect(ship_tex, Rect2(-13, -15, 26, 30), false)
+		var ek := 30.0 / Sizes.SHIP_M                    # entry view: ship 30 px long, lander to the same scale
+		draw_texture_rect(ship_tex, Rect2(-15.0 * ship_tex.get_width() / ship_tex.get_height(), -15, 30.0 * ship_tex.get_width() / ship_tex.get_height(), 30), false)
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-		draw_texture_rect(lander_top, Rect2(pos - Vector2(6, 6), Vector2(12, 12)), false)
+		var lpx := Sizes.LANDER_M * 30.0 / Sizes.SHIP_M
+		draw_texture_rect(lander_top, Rect2(pos - Vector2(lpx, lpx) * 0.5, Vector2(lpx, lpx)), false)
 		draw_arc(pos, 8.0, 0, TAU, 16, Color(UI.GOLD, 0.8), 1.0, true)
 	if anim_t >= 0.0 and anim_t < DEORBIT_T:
 		_draw_deorbit(ci, anim_t / DEORBIT_T)
@@ -1140,7 +1450,10 @@ func _draw_deorbit(ci: RID, f: float) -> void:
 		draw_polyline(top, Color(b.get("glow", "#9fc7ff"), 0.6), 2.0, true)
 	var ship_p := Vector2(box.position.x + 60.0 + f * 20.0, box.position.y + 58.0)
 	draw_set_transform(ship_p, PI / 2.0, Vector2.ONE)
-	draw_texture_rect(ship_tex, Rect2(-20, -23, 40, 46), false)
+	var dk := 60.0 / Sizes.SHIP_M                         # cut-in: ship 60 px long, lander and bar to the same scale
+	var dh := Sizes.SHIP_M * dk
+	var dw := dh * ship_tex.get_width() / ship_tex.get_height()
+	draw_texture_rect(ship_tex, Rect2(-dw * 0.5, -dh * 0.5, dw, dh), false)
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	# separation, turn round, burn
 	var sep := smoothstep(0.0, 0.35, f)
@@ -1153,13 +1466,16 @@ func _draw_deorbit(ci: RID, f: float) -> void:
 		draw_texture_rect(flame_tex, Rect2(-5, 6, 10, fl), false)
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	draw_set_transform(lp, ang, Vector2.ONE)
-	draw_texture_rect(lander_top, Rect2(-8, -8, 16, 16), false)
+	var lw2 := Sizes.LANDER_M * 60.0 / Sizes.SHIP_M
+	draw_texture_rect(lander_top, Rect2(-lw2 * 0.5, -lw2 * 0.5, lw2, lw2), false)
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	var dv := deorbit_dv()
 	draw_string(font, box.position + Vector2(8, 14), "DEORBIT BURN" if f > 0.5 else ("UNDOCK" if f < 0.3 else "TURN TAIL-FIRST"), HORIZONTAL_ALIGNMENT_LEFT, -1, 9, UI.GOLD)
 	draw_string(font, box.position + Vector2(8, 96), "orbit v = √(GM ÷ r) = %d m/s" % int(dv[0]), HORIZONTAL_ALIGNMENT_LEFT, -1, 7, UI.CREAM)
 	draw_string(font, box.position + Vector2(8, 108), "slow to %d m/s: the low point drops to the ground" % int(dv[1]), HORIZONTAL_ALIGNMENT_LEFT, -1, 7, UI.CREAM)
 	draw_string(font, box.position + Vector2(8, 122), "Δv = %d m/s" % int(dv[2]), HORIZONTAL_ALIGNMENT_LEFT, -1, 8, UI.GOLD)
+	draw_string(font, box.position + Vector2(150, 14), Sizes.line("ship", "lander"), HORIZONTAL_ALIGNMENT_LEFT, -1, 7, UI.CREAM)
+	Sizes.draw_bar(self, font, box.position + Vector2(150, 22), 60.0 / Sizes.SHIP_M, 10.0)
 
 func _draw_descent(ci: RID) -> void:
 	draw_texture_rect(horizon, Rect2(0, -70, 640, 360), false, PlanetArt.ground_tint(b))

@@ -227,6 +227,39 @@ Branch `claude/boarding-hd2d`. Owner feedback: "the FTL mode is a mess, the char
 - Not tested: touch screens with the new box select (taps still select, and tapping a room or foe still orders),
   the web build and the APK, frame rate on phones (one viewport now instead of one per fighter, so it should be faster)
 
+## 19 Dec 2026 — geography and fauna (Claude, branch `claude/flight-landing`, plan `docs/geography-fauna-plan.md`)
+- [x] A. Landforms from the height map: plateau, canyon (terraced walls, layer age = depth ÷ rate), delta, lake,
+      dunes (grip × 0.6), glacier/ice cap (grip × 0.55), volcano with caldera. Site temperature from latitude and
+      the 6.5 °C/km lapse rate. `docs/landforms.png`; dev aid `--surfdemo --classtable`
+- [x] B. Biomes from a Whittaker table (mean °C × wetness from the sea and the rain belts): 11 biomes plus wetland;
+      trees in groves block the rover; BIOMES layer on the orbit map. `docs/biomes.png`
+- [x] C. Fauna by biome and landform; numbers follow the 10% rule and Kleiber's law (`src/sim/Ecology.gd`, tested);
+      bodies scale with g (square–cube) and climate (Bergmann, Allen); 7 new species (drawn in code until painted;
+      Gemini prompts sent to the planning session); field guide (G) with the site's energy pyramid, tiered.
+      `docs/fauna.png`
+- [x] D. Contours (500 m, bold every 2 km), longitude labels, Support hover coordinates; FLOW traces water downhill
+      to the sea or a hollow and marks the placer spot (Stretch: guess it first); placer gravel and evaporite salts
+      on the ground; five new side quests (delta below 200 m, plateau above 2 km at 30° N, grassland census,
+      placer, salt flats). `docs/geo-skills.png`
+- Owed: painted art for fauna 9–15; CommsPanel's "BESTIARY (n of 9)" should count life.json; field-guide clicks by
+  touch; frame rate with trees and herds on phones; web and APK builds
+
+## 20 Dec 2026 — colonies and the Federation story (Claude, branch `claude/depot-comms`, plan §6–7)
+- [x] Colonies, first version (`src/sim/Colonies.gd`, saved in `StoryState.colonies`): build a **colony kit** at the
+      workshop (3 t steel, 1.5 t glass, 0.5 t titanium, 0.5 t magnesium), land on and survey a world, then found a colony
+      from Comms → COLONIES while in orbit. Open-air if the world passes the four habitability tests, domed otherwise;
+      not on Earth, gas giants or worlds too hot or cold. Logistic growth (100 settlers, K 20,000 open / 2,000 domed,
+      ×1.5 where plants grow; r 4% / 2% a day). Water worlds make fuel (made − used = spare, 30-day store), dry worlds
+      dig ore; Collect when there. Each colony widens Sol's **sphere of influence** on the star map;
+      `Colonies.influence_value()` is the number for race stances. Maths by tier: rule of 70 (Support), ΔP = rP(1 − P/K)
+      (Core), P(t) with e^(−rt) (Stretch); freighter time t = d ÷ v
+- [x] Story confirmed by the owner: the old Galactic Federation and its fall, in the intro (two new slides),
+      story.json (backstory notes, the Forebears and Kindling clues, the Coalition ending) and four comms messages
+- Screenshots: `docs/colonies-comms.png`, `docs/colonies-starmap.png`, `docs/federation-intro.png`,
+  `docs/federation-comms.png`. Flags: `-- --commsdemo --colonydemo`, `-- --tradedemo --colonymap`, `-- --introdemo`
+- Not yet: colonies supplying parts and crew, freighters that carry supply home, colonies round other stars from the
+  star map without orbiting (found from OrbitalScan's comms for now), race reactions to influence (fight/build chat)
+
 ## 19 Dec 2026 (evening): close fight as the strongest part (Claude, cloud session)
 Owner: "the FTL [boarding] with new characters is our weakest point".
 - [x] Action camera: close on the room where the crews meet (about 3.5×, the crew are big pixel figures), cutting to

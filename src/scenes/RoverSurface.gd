@@ -17,12 +17,15 @@ const UI = preload("res://src/scenes/ui_kit.gd")
 const Terrain = preload("res://src/sim/Terrain.gd")
 const RoverModel = preload("res://src/render/RoverModel.gd")
 const LaunchSequence = preload("res://src/scenes/LaunchSequence.gd")
+const FieldGuide = preload("res://src/scenes/FieldGuide.gd")
+const Sizes = preload("res://src/sim/Sizes.gd")
+const Ecology = preload("res://src/sim/Ecology.gd")
 
 const K := 3.4                 # screen pixels per metre
 const SCR_C := Vector2(320, 150)
 const CD_A := 3.5              # drag coefficient × frontal area (m²)
 const CRR := 0.06              # rolling resistance on dust and rock
-const DRILL_KW := 1500.0       # drill motor power: 1.5 MW
+const DRILL_KW := 450.0        # the stock drill: 450 kW. Upgrades multiply it (class 2 ×1.6 … class 5 ×6)
 # energy to break and lift one tonne (MJ/t): ices are soft, rock ores hard, liquids just pumped
 const DIG_MJ_T := {"water_ice": 0.5, "ammonia_ice": 0.45, "nitrogen_ice": 0.4, "hydrocarbons": 0.5, "sulfur": 0.6,
 	"sulfate_salts": 0.5, "diamond": 1.6, "platinum": 1.2, "nickel_iron": 1.2}
@@ -96,6 +99,7 @@ var arm := 0.0
 var drill_a := 0.0
 var hud: Label
 var hud2: Label
+var geo_label: Label             # the landform's science, worked out where you stand
 var dialog: PanelContainer
 var dialog_box: VBoxContainer
 var nearest_r := 999.0
@@ -126,7 +130,7 @@ func _ready() -> void:
 	_sky()
 	_build_mesh(PlanetArt.ground(b))
 	lander_pos = Vector2(W, W) * 0.5
-	rp = lander_pos + Vector2(12, 12)
+	rp = lander_pos + Vector2(1, 1).normalized() * (lander_r() + 6.0)    # the TV rolls off the lander's ramp
 	rz = Terrain.surface(grid, rp)
 	last_dry = rp
 	cam = rp
@@ -136,28 +140,45 @@ func _ready() -> void:
 	for arg in OS.get_cmdline_user_args():      # demo: --scanner=5 fits that mineral scanner class
 		if arg.begins_with("--scanner=") and not ("scanner_" + arg.substr(10)) in GameState.ship.modules:
 			GameState.ship.modules.append("scanner_" + arg.substr(10))
+	var drill_demo := ""
+	for arg in OS.get_cmdline_user_args():      # demo: --drill=3 fits that drill class
+		if arg.begins_with("--drill="):
+			drill_demo = "drill_" + arg.substr(8)
+	if drill_demo == "" and "--roverdemo" in OS.get_cmdline_user_args() and not "--minedemo" in OS.get_cmdline_user_args():
+		drill_demo = "drill_3"                  # the brisk rover demo runs a class 3 drill; --minedemo keeps the stock one
+	if drill_demo != "" and GameState.ship.module_table.has(drill_demo) and not drill_demo in GameState.ship.modules:
+		GameState.ship.modules.append(drill_demo)
 	_make_deposits()
 	_rare_sweep()
 	if GameState.ship.survey_mark(b["id"], "land"):
 		GameState.story.note("land_" + String(b["id"]))
 		GameState.story.note("land_" + String(b.get("world", "")))
+	_note_geography()
 	ev = SurfaceEvents.new(b, key, Vector2(W, W))
-	life = SurfaceLife.new(b, key, GameState.story.artefacts, Vector2(W, W), 0.4, 0.22)
+	var bio: Dictionary = grid.get("biome", {})
+	life = SurfaceLife.new(b, key, GameState.story.artefacts, Vector2(W, W), 0.4, 0.22, {
+		"biome": String(bio.get("id", "")), "biome_name": String(bio.get("name", "")), "cls": String(grid["info"]["cls"]),
+		"temp_c": float(grid["info"].get("temp_c", 15.0)), "g_rel": float(b.get("g", 1.0)), "area_m2": W * W,
+		"lon": site.x * 360.0 - 180.0})
 	for c in life.critters:
 		c["p"] = _dry_spot(c["p"])
+		if SurfaceLife.species(c["sp"]).get("draw", "") == "rockeater" and not deposits.is_empty():
+			# a silicon rock-eater sits on ore for years: a living ore marker
+			c["p"] = Vector2(deposits[randi() % deposits.size()]["pos"]) + Vector2(3, 3)
 	if not life.artefact.is_empty():
 		life.artefact["p"] = _dry_spot(life.artefact["p"])
 	if not life.critters.is_empty():
-		GameState.say("Life scanner: %d creatures moving nearby. Drive close to scan them." % life.critters.size())
+		_msg("Life scanner: %d creatures moving nearby. Drive close to scan them." % life.critters.size())
 	if "--roverdemo" in OS.get_cmdline_user_args():
 		var wet := 0
 		for v in grid["h"]:
 			if v < float(grid["sea"]): wet += 1
 		print("rover grid: ", info_name(), " sea ", grid["sea"], " pad ", grid["pad"], " wet ", wet, " of ", (grid["h"] as PackedFloat32Array).size(), " liquid ", grid["liquid"].get("kind", "none"))
-		ev.quake_cd = minf(ev.quake_cd, 6.0)
-		ev.target = 0.9
-		for v in ev.vents:
-			v["cd"] = 1.0
+		if "--tricks" in OS.get_cmdline_user_args():   # the old showcase: a quake, a storm, vents
+			ev.quake_cd = minf(ev.quake_cd, 6.0)
+			ev.target = 0.9
+			for v in ev.vents:
+				v["cd"] = 1.0
 	if b.has("ruin"):
 		find_kind = "ruin"
 	elif b.get("life", false):
@@ -167,15 +188,25 @@ func _ready() -> void:
 		fr.seed = hash(b["id"])
 		var a := fr.randf() * TAU
 		find_pos = _dry_spot(lander_pos + Vector2.from_angle(a) * fr.randf_range(60.0, 130.0))
-		GameState.say("Sensors: %s on the surface!" % ("regular structures — ruins?" if find_kind == "ruin" else "movement and warmth — something alive?"))
+		_msg("Sensors: %s on the surface!" % ("regular structures — ruins?" if find_kind == "ruin" else "movement and warmth — something alive?"))
 	var info: Dictionary = grid["info"]
-	GameState.say("Landed on %s. %s" % [String(info["name"]).to_lower(), info["text"]])
+	if GameState.ctx.get("from_ruin", false) and find_kind == "ruin":
+		find_done = true
+		tv = _dry_spot(find_pos + Vector2(10, 10))
+		cam = rp
+		overview_t = 0.0
+		_msg("Back out of the ruins. The TV waits at the entrance.")
+	else:
+		_msg("Landed on %s. %s" % [String(info["name"]).to_lower(), info["text"]])
 	hud = UI.label("", UI.CREAM, 8)
 	hud.position = Vector2(12, 292)
 	add_child(hud)
 	hud2 = UI.label("", UI.PALE, 7)
 	hud2.position = Vector2(8, 3)
 	add_child(hud2)
+	geo_label = UI.label("", UI.GOLD, 7)
+	geo_label.position = Vector2(8, 13)
+	add_child(geo_label)
 	var helps := UI.row([
 		UI.help(func(): _card_drive()),
 		UI.help(func(): _card_jump()),
@@ -185,6 +216,10 @@ func _ready() -> void:
 	])
 	helps.position = Vector2(498, 300)
 	add_child(helps)
+	ruin_btn = UI.button("ENTER RUINS", func(): enter_ruins(), 100)
+	ruin_btn.position = Vector2(390, 300)
+	ruin_btn.visible = false
+	add_child(ruin_btn)
 	dialog = PanelContainer.new()
 	dialog.position = Vector2(150, 60)
 	dialog.visible = false
@@ -229,7 +264,7 @@ func _rare_sweep() -> void:
 			d["rare"] = true
 			n += 1
 	if n > 0:
-		GameState.say("Gamma-ray mapper: %d rare deposit%s on this site — marked in violet." % [n, "" if n == 1 else "s"])
+		_msg("Gamma-ray mapper: %d rare deposit%s on this site — marked in violet." % [n, "" if n == 1 else "s"])
 
 static func _tn(x: float) -> String:
 	return "%.1f" % x if x < 1.0 else "%.0f" % x
@@ -265,10 +300,99 @@ func _make_deposits() -> void:
 		if info["cls"] == "mountains":
 			d["purity"] = minf(0.98, float(d["purity"]) + 0.1)
 			d["buried"] = false
+		elif info["cls"] in ["canyon", "volcano"]:
+			d["buried"] = false                 # fresh cliffs and lava rock show their ore
 		elif info["cls"] == "valley":
 			d["buried"] = r.randf() < 0.55       # washed-down ore lies under the silt
+	# where the water went: heavy grains where the river slowed, salts where it dried up
+	var mins: Dictionary = b.get("minerals", {})
+	if Terrain.placer_here(b, site):
+		var heavy := ""
+		for m in Terrain.HEAVY:
+			if mins.has(m):
+				heavy = m
+				break
+		if heavy == "":
+			heavy = "ilmenite"
+		for k in 2:
+			var pp := _dry_spot(lander_pos + Vector2.from_angle(r.randf() * TAU) * r.randf_range(25.0, 60.0))
+			deposits.append({"id": heavy, "pos": pp, "tonnes": snappedf(r.randf_range(1.0, 2.5), 0.1), "purity": snappedf(r.randf_range(0.8, 0.95), 0.01),
+				"revealed": false, "buried": false, "placer": true})
+	var evap := Terrain.evaporite_here(b, site)
+	if evap != "":
+		for k in 2:
+			var ep := _dry_spot(lander_pos + Vector2.from_angle(r.randf() * TAU) * r.randf_range(20.0, 55.0))
+			deposits.append({"id": evap, "pos": ep, "tonnes": snappedf(r.randf_range(2.0, 4.0), 0.1), "purity": snappedf(r.randf_range(0.7, 0.9), 0.01),
+				"revealed": true, "buried": false, "evaporite": true})
 
 # --- the ground as one textured mesh -----------------------------------------------
+
+# --- the landing overview: the whole site from above, so the landform can be seen ------------
+const OVERVIEW_Z := 0.3
+var overview_t := 3.5            # seconds of overview left after touchdown
+var overview_on := false         # Z toggles it
+
+func _ov_zoom() -> float:
+	if overview_on:
+		return OVERVIEW_Z
+	return lerpf(1.0, OVERVIEW_Z, clampf(overview_t / 0.8, 0.0, 1.0))
+
+func _ov_pt(p: Vector2, z: float, zoom: float) -> Vector2:
+	var centre := lander_pos.lerp(cam, (zoom - OVERVIEW_Z) / (1.0 - OVERVIEW_Z))
+	var cz := Terrain.ground(grid, centre)
+	return SCR_C + Vector2(0, 30) * (1.0 - (zoom - OVERVIEW_Z) / (1.0 - OVERVIEW_Z)) + (_iso_raw(p.x, p.y, z) - _iso_raw(centre.x, centre.y, cz)) * zoom
+
+func _draw_caldera(proj: Callable, zoom: float) -> void:
+	# molten rock glowing in the caldera floor (lava worlds only)
+	if not grid.get("lava_pool", false):
+		return
+	var cp: Vector2 = grid["caldera"]
+	var q: Vector2 = proj.call(cp)
+	var r := 4.0 * float(grid["tile"]) * K * zoom
+	var glow := 0.85 + 0.15 * sin(t * 3.0)
+	draw_set_transform(q, 0.0, Vector2(1.0, 0.5))
+	draw_circle(Vector2.ZERO, r, Color(1.0, 0.45 * glow, 0.1, 0.85))
+	draw_circle(Vector2.ZERO, r * 0.6, Color(1.0, 0.75 * glow, 0.3, 0.9))
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+func _draw_overview() -> void:
+	var zoom := _ov_zoom()
+	var o0 := _ov_pt(Vector2.ZERO, 0.0, zoom) - _iso_raw(0, 0, 0) * zoom
+	draw_mesh(mesh, atlas, Transform2D(0.0, Vector2(zoom, zoom), 0.0, o0))
+	_draw_caldera(func(p): return _ov_pt(p, Terrain.ground(grid, p), zoom), zoom)
+	var font := get_theme_default_font()
+	# trees as dots, so forests and groves show as patches
+	for bo in grid["boulders"]:
+		if bo.has("plant"):
+			draw_circle(_ov_pt(bo["p"], Terrain.ground(grid, bo["p"]) + 3.0, zoom), maxf(1.0, float(bo["r"]) * K * zoom), Color(0.2, 0.42, 0.22, 0.9))
+	for c in life.critters:
+		if not SurfaceLife.species(c["sp"]).get("pit", false):
+			draw_circle(_ov_pt(c["p"], Terrain.ground(grid, c["p"]), zoom), 1.6, Color(1.0, 0.85, 0.4))
+	draw_rect(Rect2(_ov_pt(lander_pos, Terrain.ground(grid, lander_pos), zoom) - Vector2(3, 3), Vector2(6, 6)), UI.GOLD)
+	draw_circle(_ov_pt(rp, rz, zoom), 2.0, Color(0.5, 0.8, 1.0))
+	# callouts for the landform, worked out from the same shapes local_grid made
+	var info: Dictionary = grid["info"]
+	var tile := float(grid["tile"])
+	var c0 := Vector2(W, W) * 0.5
+	var dir: Vector2 = grid.get("dir", Vector2.RIGHT)
+	var notes := []
+	match String(info["cls"]):
+		"plateau": notes.append([c0 + dir * 12.0 * tile, "cliff edge: 40 m drop"])
+		"canyon":
+			notes.append([c0 + dir.orthogonal() * 9.0 * tile, "canyon wall"])
+			notes.append([c0 - dir.orthogonal() * 9.0 * tile, "canyon wall"])
+		"volcano": notes.append([c0 + dir * 15.0 * tile, "caldera"])
+		"lake": notes.append([c0 + dir.rotated(1.2) * 10.0 * tile, "lake"])
+		"delta": notes.append([c0 - dir * 12.0 * tile, "channels to the sea"])
+		"dunes": notes.append([c0 + dir * 14.0 * tile, "ridges across the wind →"])
+		"glacier": notes.append([c0 + dir * 14.0 * tile, "crevasses"])
+	for nt in notes:
+		var q := _ov_pt(nt[0], Terrain.ground(grid, nt[0]), zoom)
+		draw_line(q, q + Vector2(14, -18), Color(1, 1, 1, 0.8), 1.0)
+		draw_string(font, q + Vector2(16, -20), nt[1], HORIZONTAL_ALIGNMENT_LEFT, -1, 8, Color.WHITE)
+	draw_rect(Rect2(150, 40, 340, 16), Color(0, 0, 0, 0.6))
+	draw_string(font, Vector2(150, 52), "SITE OVERVIEW — %s, %d m across   (Z: %s)" % [String(info["name"]).to_lower(), int(W), "close view" if overview_on else "keep this view"],
+		HORIZONTAL_ALIGNMENT_CENTER, 340, 8, UI.GOLD)
 
 func _iso_raw(x: float, y: float, z: float) -> Vector2:
 	return Vector2((x - y) * K, (x + y) * 0.5 * K - z * K)
@@ -299,6 +423,11 @@ func _build_mesh(gtex: Texture2D) -> void:
 		gi.decompress()
 	gi.convert(Image.FORMAT_RGBA8)
 	gi.resize(1024, 1024, Image.INTERPOLATE_BILINEAR)
+	var wash := Terrain.paint_blend(grid)
+	if wash.a > 0.0:                      # glacier ice and dune sand over the world's own ground
+		var over := Image.create(1024, 1024, false, Image.FORMAT_RGBA8)
+		over.fill(wash)
+		gi.blend_rect(over, Rect2i(0, 0, 1024, 1024), Vector2i.ZERO)
 	var img := Image.create(2048, 1024, false, Image.FORMAT_RGBA8)
 	img.blit_rect(gi, Rect2i(0, 0, 1024, 1024), Vector2i(0, 0))
 	if not liq.is_empty():
@@ -351,23 +480,43 @@ func _build_mesh(gtex: Texture2D) -> void:
 			var qc := []
 			for k in 4:
 				var g: Vector2 = ij[k]
-				var hh := maxf(hg[idx[k]], sea) if wet else hg[idx[k]]
-				q.append(_iso_raw(g.x * tile, g.y * tile, hh))
-				var u := g.x / n
-				var vv := g.y / n
-				if wet:
-					quv.append(Vector2(0.5 + u * 0.5, vv))
-					var depth := clampf((sea - hg[idx[k]]) / 6.0, 0.0, 1.0)
-					qc.append(Color(1, 1, 1).darkened(depth * 0.25))
-				else:
-					quv.append(Vector2(u * 0.5, vv))
-					var sh := shade[idx[k]]
-					var c := Color(ground_mod.r * sh, ground_mod.g * sh, ground_mod.b * sh)
-					if hg[idx[k]] < sea + 1.0:    # damp ground near the shore
-						c = c.darkened(0.18)
-					qc.append(c)
+				q.append(_iso_raw(g.x * tile, g.y * tile, hg[idx[k]]))
+				quv.append(Vector2(g.x / n * 0.5, g.y / n))
+				var sh := shade[idx[k]]
+				var tn := Terrain.tint(grid, hg[idx[k]])
+				var c := Color(ground_mod.r * sh, ground_mod.g * sh, ground_mod.b * sh)
+				if tn.a > 0.0:
+					c = c.lerp(Color(tn.r * sh, tn.g * sh, tn.b * sh), tn.a)
+				c = c.darkened(_relief_dark(int(g.x), int(g.y), hg, n))
+				if hg[idx[k]] < sea + 1.0:    # damp ground near the shore
+					c = c.darkened(0.18)
+				qc.append(c)
 			for k in [0, 1, 2, 0, 2, 3]:
 				verts.append(q[k]); uvs.append(quv[k]); cols.append(qc[k])
+			if wet:
+				# the water: the part of this tile below the liquid's surface, cut at the exact
+				# waterline (marching squares), so the shore follows the ground smoothly
+				var wp := []
+				var wuv := []
+				var wc := []
+				for k in 4:
+					var ga: Vector2 = ij[k]
+					var gb: Vector2 = ij[(k + 1) % 4]
+					var ha := hg[idx[k]]
+					var hb := hg[idx[(k + 1) % 4]]
+					if ha < sea:
+						wp.append(_iso_raw(ga.x * tile, ga.y * tile, sea))
+						wuv.append(Vector2(0.5 + ga.x / n * 0.5, ga.y / n))
+						wc.append(Color(1, 1, 1).darkened(clampf((sea - ha) / 6.0, 0.0, 1.0) * 0.25))
+					if (ha < sea) != (hb < sea):
+						var f := (sea - ha) / (hb - ha)
+						var gm := ga.lerp(gb, f)
+						wp.append(_iso_raw(gm.x * tile, gm.y * tile, sea))
+						wuv.append(Vector2(0.5 + gm.x / n * 0.5, gm.y / n))
+						wc.append(Color(1.0, 1.0, 1.0).lerp(Color(0.92, 0.96, 1.0), 0.5))   # pale edge: foam or crust
+				for k in range(1, wp.size() - 1):
+					for kk in [0, k, k + 1]:
+						verts.append(wp[kk]); uvs.append(wuv[kk]); cols.append(wc[kk])
 	# the cut edge of the diorama, facing the camera
 	var bottom := hmin - 25.0
 	for e in 2:
@@ -398,6 +547,32 @@ func _build_mesh(gtex: Texture2D) -> void:
 				if hg[j * (n + 1) + i] < sea - 0.5:
 					liquid_spots.append(Vector2(i + 0.5, j + 0.5) * tile)
 
+func _relief_dark(i: int, j: int, hg: PackedFloat32Array, n: int) -> float:
+	# extra shading that makes the landform readable: steep cliff faces fall into shadow,
+	# dune slip faces (the steep lee side) are darker than the gentle windward side,
+	# crevasses are dark cracks in the ice
+	i = clampi(i, 0, n)
+	j = clampi(j, 0, n)
+	var tile := float(grid["tile"])
+	var h0 := hg[j * (n + 1) + i]
+	var hx := hg[j * (n + 1) + mini(i + 1, n)] - hg[j * (n + 1) + maxi(i - 1, 0)]
+	var hy := hg[mini(j + 1, n) * (n + 1) + i] - hg[maxi(j - 1, 0) * (n + 1) + i]
+	var steep := Vector2(hx, hy).length() / (2.0 * tile)
+	var out := clampf((steep - 0.7) * 0.4, 0.0, 0.3)
+	match String(grid["info"]["cls"]):
+		"dunes":
+			var dir: Vector2 = grid.get("dir", Vector2.RIGHT)
+			var along := Vector2(hx, hy).dot(dir) / (2.0 * tile)
+			if along < -0.4:
+				out += 0.22                    # the slip face
+			elif along > 0.0 and along < 0.25:
+				out -= 0.0
+		"glacier":
+			var avg := (hg[j * (n + 1) + mini(i + 1, n)] + hg[j * (n + 1) + maxi(i - 1, 0)] + hg[mini(j + 1, n) * (n + 1) + i] + hg[maxi(j - 1, 0) * (n + 1) + i]) * 0.25
+			if h0 < avg - 1.5:
+				out += 0.35                    # a crevasse
+	return clampf(out, 0.0, 0.5)
+
 # --- physics ---------------------------------------------------------------------
 
 func _mass_kg() -> float:
@@ -412,7 +587,7 @@ func _rho() -> float:
 func _surface_mu() -> float:
 	# ice is slippery; Titan's damp sand a little
 	var w := String(b.get("world", ""))
-	var m: float = GameState.ship.rover_grip()
+	var m: float = GameState.ship.rover_grip() * float(grid["info"].get("grip", 1.0))   # sand and glacier ice: less grip
 	if w in ["ice_shell", "geyser"]:
 		m *= 0.6
 	elif w == "hazy":
@@ -452,7 +627,7 @@ func _autopilot() -> Vector3:
 		want = heading + 1.4
 	elif _blocked_liquid(rp + Vector2.from_angle(heading) * 14.0) or _blocked_liquid(rp + Vector2.from_angle(want) * 14.0):
 		auto_turn = 1.0
-	var obst := [[lander_pos, 9.0]]
+	var obst := [[lander_pos, lander_r() + 2.0]]
 	for bo in grid["boulders"]:
 		obst.append([bo["p"], float(bo["r"]) + 3.0])
 	for ob in obst:
@@ -462,11 +637,18 @@ func _autopilot() -> Vector3:
 			var side := signf(Vector2.from_angle(want).cross(od))
 			want -= side * 0.9 * clampf((float(ob[1]) + 10.0 - od.length()) / 10.0, 0.0, 1.0)
 	var diff := wrapf(want - heading, -PI, PI)
-	var thr := 1.0 if absf(diff) < 1.0 else 0.35
-	if to.length() < 20.0:
-		thr = clampf(to.length() / 20.0, 0.25, 1.0)
-		if fv > 5.0:
-			thr = -1.0
+	var thr := 1.0 if absf(diff) < 1.0 else 0.6
+	# brake only when the stopping distance v² ÷ 2a (a = μ g, the most the tyres can give) reaches the goal
+	var a_brake := maxf(_surface_mu() * _g() * 0.6, 0.3)   # margin: on bumps in low g the wheels leave the ground
+	var stop_d := fv * fv / (2.0 * a_brake) + 3.0
+	if to.length() < stop_d:
+		thr = -1.0 if fv > 1.5 else 0.3
+	elif to.length() < stop_d + 6.0:
+		thr = minf(thr, 0.5)
+	if to.length() < 12.0 and absf(diff) > 1.0:
+		thr = -0.5 if fv > 1.0 else 0.2        # facing away and close: slow down and turn, do not circle
+	if fv > 2.0 + 2.5 * _g():
+		thr = minf(thr, 0.0)                   # low gravity: the TV leaves the ground on bumps, so cruise slower
 	if auto_back > 0.0:
 		return Vector3(-1.0, -signf(diff), 0.0)
 	var jet := 1.0 if auto_stuck > 1.5 else 0.0
@@ -523,7 +705,7 @@ func _physics(delta: float) -> void:
 		var lat := _surface_mu() * g * cos_t * delta * (0.3 if floating else 1.0)
 		vel -= side * clampf(vs, -lat, lat)
 		# skid steering: turns on the spot slowly, faster when rolling
-		var rate := 1.7 * clampf(0.35 + absf(fv) / 5.0, 0.35, 1.0) * (1.0 if fv >= -0.3 else -1.0)
+		var rate := 2.4 * clampf(0.6 + absf(fv) / 6.0, 0.6, 1.0) * (1.0 if fv >= -0.3 else -1.0)
 		heading += c.y * rate * delta
 	else:
 		heading += c.y * 0.6 * delta           # a little twist from the jets in the air
@@ -568,9 +750,9 @@ func _physics(delta: float) -> void:
 		var liq: Dictionary = grid["liquid"]
 		_say_once("liq", "Lava ahead! The TV would melt. Jump narrow channels with the jets." if _lava() \
 			else "Too deep: the TV would flood in the %s. Pontoons (at the Yard) let it float." % liq["name"])
-	if np.distance_to(lander_pos) < 7.5 and rz < Terrain.ground(grid, lander_pos) + 8.0:   # the lander's legs
+	if np.distance_to(lander_pos) < lander_r() and rz < Terrain.ground(grid, lander_pos) + 16.0:   # the lander's legs
 		var ln := (np - lander_pos).normalized()
-		np = lander_pos + ln * 7.5
+		np = lander_pos + ln * lander_r()
 		if vel.dot(ln) < 0.0:
 			vel -= ln * vel.dot(ln) * 1.2
 	for bo in grid["boulders"]:
@@ -584,7 +766,7 @@ func _physics(delta: float) -> void:
 				if -vn > 6.0:
 					s.damage((-vn - 6.0) * 0.8)
 					_burst(np, rz + 1.0, Color(1.0, 0.85, 0.5), 8)
-					GameState.say("Crunch! Hit a boulder at %.0f m/s." % -vn)
+					_msg("Crunch! Hit a boulder at %.0f m/s." % -vn)
 				vel -= nrm * vn * 1.3
 	var gh := _stand_h(np)
 	if grounded:
@@ -615,14 +797,14 @@ func _physics(delta: float) -> void:
 			_burst(np, gh, ground_mod.lightened(0.2), int(clampf(impact * 3.0, 3.0, 20.0)))
 			if impact > s.rover_tol():
 				s.damage((impact - s.rover_tol()) * 1.2)
-				GameState.say("Hard landing at %.1f m/s (springs take %.0f m/s). Hull damaged." % [impact, s.rover_tol()])
+				_msg("Hard landing at %.1f m/s (springs take %.0f m/s). Hull damaged." % [impact, s.rover_tol()])
 			if air_t > 0.6:
 				GameState.story.note("rover_jump")
 				hud_hop = "last hop %.1f s, %.1f m high" % [air_t, hop_peak - gh]
 			vz = 0.0
 			if Terrain.wet(grid, np) and _lava():
 				s.damage(12.0)
-				GameState.say("The TV came down in lava! Heavy damage. It scrambles back to solid ground.")
+				_msg("The TV came down in lava! Heavy damage. It scrambles back to solid ground.")
 				np = last_dry
 				vel = Vector2.ZERO
 				rz = Terrain.ground(grid, np)
@@ -659,10 +841,56 @@ func _physics(delta: float) -> void:
 		auto_back = maxf(0.0, auto_back - delta)
 		auto_turn = maxf(0.0, auto_turn - delta)
 
+# --- messages: the toast line is one line across the 640 px screen, so long messages are
+# split at a sentence or clause break and shown one after the other
+var msg_q: Array = []
+var msg_t := 0.0
+const MSG_W := 620.0
+const MSG_SIZE := 10
+
+func _msg(text: String) -> void:
+	var parts := _split_msg(text)
+	if msg_t <= 0.0 and msg_q.is_empty():
+		GameState.say(parts.pop_front())
+		msg_t = 3.0
+	msg_q.append_array(parts)
+
+func _split_msg(text: String) -> Array:
+	var font := get_theme_default_font()
+	var out := []
+	var rest := text.strip_edges()
+	while font.get_string_size(rest, HORIZONTAL_ALIGNMENT_LEFT, -1, MSG_SIZE).x > MSG_W:
+		var cut := -1
+		var best_rank := 9
+		for i in range(rest.length() - 1, 0, -1):
+			if font.get_string_size(rest.substr(0, i + 1), HORIZONTAL_ALIGNMENT_LEFT, -1, MSG_SIZE).x > MSG_W:
+				continue
+			# prefer the end of a sentence, then a clause, then any space
+			var ch := rest[i]
+			var rank := 0 if (ch in ".!?" and rest.substr(i + 1, 1) == " ") else (1 if (ch in ";:" and rest.substr(i + 1, 1) == " ") else (2 if ch == "," else (3 if ch == " " else 9)))
+			if rank < best_rank:
+				best_rank = rank
+				cut = i
+			if rank == 0 or i < rest.length() / 3:
+				break
+		if cut < 0:
+			break
+		out.append(rest.substr(0, cut + 1).strip_edges())
+		rest = rest.substr(cut + 1).strip_edges()
+	out.append(rest)
+	return out
+
+func _tick_msgs(delta: float) -> void:
+	if msg_t > 0.0:
+		msg_t -= delta
+	elif not msg_q.is_empty():
+		GameState.say(msg_q.pop_front())
+		msg_t = 3.0 if msg_q.size() < 2 else 1.8     # a backlog moves faster
+
 func _say_once(key: String, text: String) -> void:
 	if float(said.get(key, -99.0)) + 12.0 < t:
 		said[key] = t
-		GameState.say(text)
+		_msg(text)
 
 ## Weather and wildlife wear the hull down, but never below 10%: the last plating is the
 ## pressure cabin, and the crew are warned to leave rather than left with a dead ship.
@@ -679,7 +907,7 @@ func _events(wx: Dictionary, delta: float) -> void:
 	if float(wx["hurt"]) > 0.0:
 		_hazard(float(wx["hurt"]))
 	if String(wx["say"]) != "":
-		GameState.say(wx["say"])
+		_msg(wx["say"])
 	if float(wx.get("quake", 0.0)) > 0.0:
 		GameState.story.note("quake")
 		if float(wx["quake"]) >= 5.0:
@@ -692,7 +920,7 @@ func _events(wx: Dictionary, delta: float) -> void:
 		if storm_t > 8.0 and not storm_noted:
 			storm_noted = true
 			GameState.story.note("storm_drive")
-			GameState.say("You drove through the storm. The Weather Office will want this data.")
+			_msg("You drove through the storm. The Weather Office will want this data.")
 	if wx["stop_mining"] and mining >= 0:
 		mining = -1
 		mine_t = 0.0
@@ -732,7 +960,7 @@ func _fire() -> void:
 			fire_cd = 0.7
 		"sonic":
 			if _rho() < 0.001:
-				GameState.say("No air here: the sonic pulse makes no sound at all. Sound needs something to travel through.")
+				_msg("No air here: the sonic pulse makes no sound at all. Sound needs something to travel through.")
 			else:
 				sonic_r = 0.0
 			fire_cd = 1.5
@@ -803,9 +1031,9 @@ func _hit_critter(c: Dictionary, kind: String) -> void:
 			st.set_flag(key)
 			st.note("specimen")
 			GameState.ship.credits += 600.0
-			GameState.say("Netted a live %s for the Zoological Society: +600 MU. It is released after study." % f["name"])
+			_msg("Netted a live %s for the Zoological Society: +600 MU. It is released after study." % f["name"])
 		else:
-			GameState.say("Another %s: the Society already has one. You let it go." % f["name"])
+			_msg("Another %s: the Society already has one. You let it go." % f["name"])
 		c["stun"] = 6.0
 		_burst(c["p"], Terrain.surface(grid, c["p"]) + 1.0, Color(0.6, 0.9, 0.6), 10)
 		return
@@ -816,6 +1044,10 @@ func _hit_boulder(bo: Dictionary, dmg: float) -> void:
 	bo["hp"] = float(bo["hp"]) - dmg
 	if randf() < 0.3:
 		_burst(bo["p"], Terrain.ground(grid, bo["p"]) + float(bo["r"]), Color(0.75, 0.7, 0.6), 3)
+	if float(bo["hp"]) <= 0.0 and bo in grid["boulders"] and bo.has("plant"):
+		grid["boulders"].erase(bo)
+		_burst(bo["p"], Terrain.ground(grid, bo["p"]) + 2.0, Color(0.35, 0.55, 0.3), 14)
+		return                                  # a felled tree holds no ore
 	if float(bo["hp"]) <= 0.0 and bo in grid["boulders"]:
 		grid["boulders"].erase(bo)
 		_burst(bo["p"], Terrain.ground(grid, bo["p"]) + 1.0, Color(0.8, 0.75, 0.65), 18)
@@ -824,7 +1056,7 @@ func _hit_boulder(bo: Dictionary, dmg: float) -> void:
 			var id: String = mins.keys()[randi() % mins.size()]
 			deposits.append({"id": id, "pos": bo["p"], "tonnes": snappedf(randf_range(0.4, 1.2), 0.1), "purity": snappedf(randf_range(0.5, 0.9), 0.01),
 				"revealed": true, "buried": false})
-			GameState.say("The boulder splits open: ore chips inside!")
+			_msg("The boulder splits open: ore chips inside!")
 
 func _blast(p: Vector2) -> void:
 	var z := Terrain.surface(grid, p)
@@ -846,7 +1078,7 @@ func _blast(p: Vector2) -> void:
 			d["revealed"] = true
 			d["buried"] = false
 			n += 1
-	GameState.say("Seismic echo from the blast: %s." % ("%d buried deposits mapped" % n if n > 0 else "nothing dense below"))
+	_msg("Seismic echo from the blast: %s." % ("%d buried deposits mapped" % n if n > 0 else "nothing dense below"))
 	GameState.story.note("seismic_shot")
 
 func _burst(p: Vector2, z: float, col: Color, n: int) -> void:
@@ -879,14 +1111,62 @@ func _process(delta: float) -> void:
 		position = Vector2.ZERO
 		return
 	delta = minf(delta, 0.05)
+	overview_t = maxf(0.0, overview_t - delta)
+	_tick_msgs(delta)
 	t += delta
 	var s = GameState.ship
 	if "--launchdemo" in OS.get_cmdline_user_args():
 		if t > 1.0:
 			_launch()
 			return
+	elif "--enterruins" in OS.get_cmdline_user_args():   # demo: survey the ruin and go in
+		if t > 1.5 and find_kind == "ruin" and not said.has("ruin_in"):
+			said["ruin_in"] = true
+			tv = find_pos + Vector2(6, 6)
+			_find()
+			print("RUIN enter: ", ruins_open(), " rooms ", ruin_rooms())
+			if ruins_open():
+				enter_ruins()
 	elif "--minedemo" in OS.get_cmdline_user_args():
+		overview_t = 0.0                         # the drill is the point of this clip
 		_mine_demo()
+	elif "--fieldguide" in OS.get_cmdline_user_args():   # demo: scan everything here, then open the guide
+		if not said.has("fg_setup"):
+			said["fg_setup"] = true
+			for a in OS.get_cmdline_user_args():
+				if a.begins_with("--tier="):
+					GameState.story.difficulty = a.substr(7)
+				if a.begins_with("--meet="):          # demo: make sure that species is here
+					var want := a.substr(7)
+					var has := false
+					for c in life.critters:
+						has = has or c["sp"] == want
+					if not has and not SurfaceLife.species(want).is_empty():
+						life._spawn(SurfaceLife.species(want), (rp + Vector2(60, -40)).clamp(Vector2(30, 30), Vector2(W - 30, W - 30)))
+		if t > 0.8 and not said.has("fg_drive") and not life.critters.is_empty():
+			said["fg_drive"] = true
+			var target: Dictionary = life.critters[0]
+			for a in OS.get_cmdline_user_args():      # --meet=thornback drives up to that species
+				if a.begins_with("--meet="):
+					for c in life.critters:
+						if c["sp"] == a.substr(7):
+							target = c
+			var fl := float(SurfaceLife.species(target["sp"]).get("flight_m", 0.0))
+			tv = (Vector2(target["p"]) + Vector2(1, 1).normalized() * maxf(fl * 1.3, 12.0)).clamp(Vector2(20, 20), Vector2(W - 20, W - 20))
+			cam = rp
+		if t > 3.5 and not said.has("fg"):
+			said["fg"] = true
+			for c in life.critters:
+				c["done"] = true
+				_catalogue(c["sp"])
+			for a in OS.get_cmdline_user_args():
+				if a.begins_with("--tier="):
+					GameState.story.difficulty = a.substr(7)
+			open_field_guide()
+			if "--temper" in OS.get_cmdline_user_args():
+				var fg = get_child(get_child_count() - 1)
+				fg.page = "temper"
+				fg.tab_btn.text = "FOOD WEB"
 	elif "--roverdemo" in OS.get_cmdline_user_args():
 		_demo()
 	for k in 2:
@@ -910,6 +1190,14 @@ func _process(delta: float) -> void:
 		_hazard(float(lr["hurt"]))
 	if String(lr["scanned"]) != "":
 		_catalogue(String(lr["scanned"]))
+	if String(lr["warn"]) != "":
+		_creature_warning(String(lr["warn"]))
+	if String(lr["tip"]) != "" and grounded and vel.length() > 1.5:
+		# driving onto a pancake crawler: it is heavy and does not move, so the rover lurches up
+		vz = 3.0
+		grounded = false
+		_hazard(0.6)
+		_say_once("tip_" + String(lr["tip"]), "The pancake crawler did not move! The rover bucks over its shell. Drive round indifferent creatures.")
 	position = ev.offset()
 	if pulse_cd > 0.0:
 		pulse_cd -= delta
@@ -920,7 +1208,7 @@ func _process(delta: float) -> void:
 					and (not d.get("buried", false) or s.deep_scan()):
 				d["revealed"] = true
 		if pulse_r <= _scan_range() and life.reveal(rp, pulse_r):
-			GameState.say("The pulse finds something regular and very old under the dust. An artefact?")
+			_msg("The pulse finds something regular and very old under the dust. An artefact?")
 		if pulse_r > _scan_range():
 			pulse_r = -1.0
 	# the drill arm unfolds before the bit can bite
@@ -962,8 +1250,54 @@ func _process(delta: float) -> void:
 	_hud()
 	queue_redraw()
 
+func biome_text() -> String:
+	# the Whittaker chart worked out for this spot: warmth and wetness pick the plants
+	var bio: Dictionary = grid.get("biome", {})
+	if bio.is_empty():
+		return ""
+	return "BIOME  %s: mean %d °C and wetness %d%% → %s on the Whittaker chart (warmth × wetness decide the plants)" % [
+		String(bio["name"]).to_upper(), int(round(float(bio["temp_c"]))), int(float(bio["wet"]) * 100.0), bio["name"]]
+
+func geo_text() -> String:
+	var info: Dictionary = grid["info"]
+	var hh := Terrain.ground(grid, rp)
+	match String(info["cls"]):
+		"canyon":
+			var depth: float = float(grid["pad"]) + 48.0 - hh
+			return "CANYON  layer %d m below the rim: age = depth ÷ rate = %d m ÷ %d m per million years ≈ %.1f million years (deeper = older)" % [
+				int(maxf(depth, 0.0)), int(maxf(depth, 0.0)), int(Terrain.SEDIMENT_M_PER_MYR), Terrain.layer_age_myr(grid, hh)]
+		"plateau":
+			var alt: float = Terrain.alt_m(float(info["h"]))
+			if float(b.get("pressure_bar", 0.0)) > 0.01:
+				return "PLATEAU  %d m up: air cools 6.5 °C per km, so %.1f km × 6.5 = %d °C cooler than at sea level" % [int(alt), alt / 1000.0, int(alt / 1000.0 * 6.5)]
+			return "PLATEAU  %d m up. No air here, so height does not make it colder" % int(alt)
+		"dunes":
+			return "DUNES  soft sand: grip × %.2f. Wind blows up the gentle side and sand slides down the steep side" % float(info["grip"])
+		"glacier":
+			return "%s  %d °C: snow packs into ice. Grip × %.2f, so push = μ m g falls too" % [String(info["name"]).to_upper(), int(info["temp_c"]), float(info["grip"])]
+		"volcano":
+			return "VOLCANO  the cone is layers of lava from many eruptions; the caldera formed when the magma below drained and the top collapsed"
+		"delta":
+			return "DELTA  the river slows where it meets the %s, so it drops its load: heavy grains first, then sand, then fine mud" % String(info["liquid"].get("name", "sea"))
+		"lake":
+			return "LAKE  a hollow with no outlet: liquid gathers, and as it evaporates, salts are left round the shore"
+	return _water_text()
+
+func _water_text() -> String:
+	for d in deposits:
+		if d.get("placer", false):
+			return "PLACER  the stream slowed here as the slope flattened: heavy grains (dense %s) dropped first, light sand was carried on" % GameState.galaxy.minerals[d["id"]]["name"].to_lower()
+		if d.get("evaporite", false):
+			return "SALT FLAT  water pooled in this hollow with no way out and dried up; the dissolved %s stayed behind" % GameState.galaxy.minerals[d["id"]]["name"].to_lower()
+	return ""
+
 func _hud() -> void:
 	var s = GameState.ship
+	if ruin_btn:
+		ruin_btn.visible = ruins_open() and find_done and rp.distance_to(find_pos) < 14.0 and launching == null
+	var gt := geo_text()
+	var bt := biome_text()
+	geo_label.text = gt + ("\n" if gt != "" and bt != "" else "") + bt
 	var m := _mass_kg()
 	var g := _g()
 	var wpn := _weapon()
@@ -974,28 +1308,54 @@ func _hud() -> void:
 		("  range v²/g = %d m" % int(pow(_muzzle_v(wpn), 2) / g)) if wpn == "mortar" else ""]
 	if mining >= 0:
 		var d: Dictionary = deposits[mining]
-		hud2.text = "DRILL  rate = power ÷ energy per tonne = %.2f MW ÷ %.2f MJ/t = %.2f t/s   %s %.1f of %.1f t" % [
-			drill_kw() / 1000.0, _dig_mj(d), dig_rate(d), "pumped" if d.get("pump", false) else "cut", dug_t, float(d["tonnes"])]
+		var cls: int = GameState.ship.fitted_class("drill")
+		hud2.text = "DRILL  rate = power ÷ energy per tonne = %.2f MW ÷ %.2f MJ/t = %.2f t/s%s   %s %.1f of %.1f t" % [
+			drill_kw() / 1000.0, _dig_mj(d), dig_rate(d), ("  (class %d: ×%s)" % [cls, _mult_txt(GameState.ship.drill_speed())]) if cls > 1 else "  (stock drill)",
+			"pumped" if d.get("pump", false) else "cut", dug_t, float(d["tonnes"])]
 		return
 	hud2.text = "TV %.1f t (bin %.1f t)  weight %.1f kN  grip %.1f kN  motor %d kN  jets %d kN (%s) %d%%  g %.2f m/s²  %s" % [
 		m / 1000.0, load_t, m * g / 1000.0, _surface_mu() * m * g / 1000.0, int(s.rover_motor_kn()), int(s.rover_jet_kn()), lift, int(jet_fuel * 100.0), g, hud_hop]
 
 func _demo() -> void:
-	# --roverdemo: scan, drive to ore, drill, lob a seismic shell, hop with the jets
+	# --roverdemo: scan, drive briskly to ore, drill, drive back to the lander (about 12 s).
+	# Add --tricks for the old showcase: a seismic shell and a hop with the jets.
 	if t < 0.2 and pulse_r < 0.0:
 		pulse_r = 0.0
 		pulse_cd = 1.2
-	if t > 1.0 and t < 16.0 and auto_goal.x < 0.0 and mining < 0 and not said.has("demo_mined"):
+		overview_t = minf(overview_t, 1.0)
+	if t > 0.9 and auto_goal.x < 0.0 and mining < 0 and not said.has("demo_mined"):
 		var best := -1
 		for i in deposits.size():
-			if deposits[i]["revealed"] and (best < 0 or rp.distance_to(deposits[i]["pos"]) < rp.distance_to(deposits[best]["pos"])):
+			var dd := rp.distance_to(deposits[i]["pos"])
+			# ore about 25 m away: far enough to see the TV get up to speed, near enough for a quick loop
+			if dd > 12.0 and (best < 0 or absf(dd - 25.0) < absf(rp.distance_to(deposits[best]["pos"]) - 25.0)):
 				best = i
+		if best < 0:
+			for i in deposits.size():
+				if deposits[i]["revealed"] and (best < 0 or rp.distance_to(deposits[i]["pos"]) < rp.distance_to(deposits[best]["pos"])):
+					best = i
+		if best >= 0:
+			deposits[best]["revealed"] = true
 		auto_goal = deposits[best]["pos"] if best >= 0 else rp + Vector2(-60, -40)
-	if auto_goal.x >= 0.0 and rp.distance_to(auto_goal) < 5.0 and mining < 0 and not said.has("demo_mined"):
+	if auto_goal.x >= 0.0 and rp.distance_to(auto_goal) < 6.5 and mining < 0 and not said.has("demo_mined"):
 		auto_goal = Vector2(-1, -1)
 		vel = Vector2.ZERO
 		said["demo_mined"] = t
 		_interact()
+	if "--aptrace" in OS.get_cmdline_user_args() and int(t * 30.0) % 30 == 0:
+		print("RV t=%.1f v=%.1f goal=%.0f m mining=%d grounded=%s thr=%s dialog=%s back=%.1f stuck=%.1f" % [t, vel.length(), rp.distance_to(auto_goal) if auto_goal.x >= 0.0 else -1.0, mining, str(grounded), str(_controls()), str(dialog.visible), auto_back, auto_stuck])
+	if not "--tricks" in OS.get_cmdline_user_args():
+		# drill done: drive back to the lander and stop
+		if said.has("demo_mined") and mining < 0 and arm < 0.3 and not said.has("demo_home"):
+			said["demo_home"] = t
+			auto_goal = lander_pos + Vector2(1, 1).normalized() * (lander_r() + 8.0)
+		if said.has("demo_home") and rp.distance_to(auto_goal) < 6.0 and not said.has("demo_back"):
+			said["demo_back"] = t
+			auto_goal = Vector2(-1, -1)
+			print("ROVERDEMO back at the lander at t = %.1f s" % t)
+		if (said.has("demo_back") and t > float(said["demo_back"]) + 1.0) or t > 20.0:
+			get_tree().quit()
+		return
 	if (said.has("demo_mined") or t > 16.0) and mining < 0 and arm < 0.05 and t > 3.0 and not said.has("demo_shot"):
 		said["demo_shot"] = t
 		auto_goal = Vector2(-1, -1)
@@ -1014,6 +1374,14 @@ func _demo() -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if not event is InputEventKey or dialog.visible:
+		return
+	if event.pressed and not event.echo and event.keycode == KEY_Z:
+		overview_on = not overview_on
+		overview_t = 0.0
+		queue_redraw()
+		return
+	if event.pressed and not event.echo and event.keycode == KEY_G and launching == null:
+		open_field_guide()
 		return
 	if event.keycode == KEY_F:
 		if _weapon() in ["mortar", "net"]:
@@ -1034,11 +1402,33 @@ func _unhandled_input(event: InputEvent) -> void:
 		KEY_R:
 			weapon_i = (weapon_i + 1) % weapons.size()
 			charge = -1.0
-			GameState.say("Weapon: %s." % {"stun": "stun bolt", "mortar": "seismic mortar (hold F to charge)", "net": "specimen net (hold F)", "laser": "cutting laser", "sonic": "sonic pulse"}.get(_weapon(), _weapon()))
+			_msg("Weapon: %s." % {"stun": "stun bolt", "mortar": "seismic mortar (hold F to charge)", "net": "specimen net (hold F)", "laser": "cutting laser", "sonic": "sonic pulse"}.get(_weapon(), _weapon()))
 		KEY_E, KEY_ENTER:
 			_interact()
 
 # --- interactions ----------------------------------------------------------------------
+
+# --- ruins: the RuinExplore scene (built by the ruins session) ---------------------------
+const RUIN_SCENE := "res://src/scenes/RuinExplore.tscn"
+var ruin_btn: Button
+
+func ruins_open() -> bool:
+	return find_kind == "ruin" and ResourceLoader.exists(RUIN_SCENE)
+
+func _ruin_prompt() -> void:
+	if ruins_open():
+		_msg("A way in under the carvings. Press E (or ENTER RUINS) to go inside.")
+
+func ruin_rooms() -> int:
+	# the same ruin every visit: its size comes from the world
+	return 8 + posmod(hash(String(b["id"]) + "|ruin"), 13)
+
+func enter_ruins() -> void:
+	# hand over to RuinExplore; it returns with GameState.ctx = {"site": .., "from_ruin": true}
+	GameState.ctx["ruin"] = {"world": String(b["id"]), "kind": "forebear", "rooms": ruin_rooms()}
+	GameState.ctx["ruin_return"] = {"scene": "RoverSurface", "site": site, "world": String(b["id"])}
+	GameState.ctx["site"] = site
+	GameState.goto("RuinExplore")
 
 func _find() -> void:
 	find_done = true
@@ -1050,23 +1440,28 @@ func _find() -> void:
 		s.xp_for("Medicine", 30.0)
 		s.credits += 1200.0
 		s.xp_for("Science", 20.0)
-		GameState.say("The Doctor seals a sample of living cells (%d samples). They are already adapting to the flares' radiation." % st.samples.size())
+		_msg("The Doctor seals a sample of living cells (%d samples). They are already adapting to the flares' radiation." % st.samples.size())
 	else:
+		if st.flags.has("ruin_surveyed_" + String(b["id"])):
+			_ruin_prompt()
+			return
+		st.flags["ruin_surveyed_" + String(b["id"])] = true
 		s.xp_for("Science", 40.0)
 		s.credits += 2000.0
-		GameState.say("Earth's Science Council wires a 2,000 MU grant for the ruin survey.")
+		_msg("Earth's Science Council wires a 2,000 MU grant for the ruin survey.")
+		_ruin_prompt()
 		match String(b["ruin"]):
 			"forebears":
 				if st.add_clue("forebears"):
-					GameState.say("★ New clue: Forebear ruins! Carvings of a ring of machines round a dark star, breathing fire into old suns.")
+					_msg("★ New clue: Forebear ruins! Carvings of a ring of machines round a dark star, breathing fire into old suns.")
 				else:
-					GameState.say("More Forebear carvings: the same ring of machines.")
+					_msg("More Forebear carvings: the same ring of machines.")
 			"array_fault_ruin":
 				st.set_flag("fault_ruin")
 				if st.has_clue("forebears") and st.add_clue("array_fault"):
-					GameState.say("★ New clue: an aiming dial on the ruin's wall, set 0.3° off its mark. The Kindling's aim has drifted!")
+					_msg("★ New clue: an aiming dial on the ruin's wall, set 0.3° off its mark. The Kindling's aim has drifted!")
 				else:
-					GameState.say("A Forebear aiming dial, set 0.3° off its mark. What does it aim? (Learn about the Forebears first.)")
+					_msg("A Forebear aiming dial, set 0.3° off its mark. What does it aim? (Learn about the Forebears first.)")
 
 var demo_next := 0.6
 func _mine_demo() -> void:
@@ -1090,9 +1485,14 @@ func _mine_demo() -> void:
 func _interact() -> void:
 	if mining >= 0:
 		return
-	if rp.distance_to(lander_pos) < 14.0:
+	# ore right under the drill comes first, even beside the lander
+	var ore_near := false
+	for d in deposits:
+		if d["revealed"] and rp.distance_to(d["pos"]) < 7.0 and rp.distance_to(d["pos"]) < rp.distance_to(lander_pos):
+			ore_near = true
+	if rp.distance_to(lander_pos) < lander_r() + 7.0 and not ore_near:
 		if load_t > 0.0:
-			GameState.say("Unloaded %.1f t of ore from the TV's bin into the lander's hold." % load_t)
+			_msg("Unloaded %.1f t of ore from the TV's bin into the lander's hold." % load_t)
 			load_t = 0.0
 		_launch_dialog()
 		return
@@ -1102,9 +1502,13 @@ func _interact() -> void:
 	if find_kind != "" and not find_done and rp.distance_to(find_pos) < 14.0:
 		_find()
 		return
+	if find_kind == "ruin" and find_done and rp.distance_to(find_pos) < 14.0 and ruins_open():
+		enter_ruins()
+		return
 	for i in deposits.size():
 		var d: Dictionary = deposits[i]
 		if d["revealed"] and rp.distance_to(d["pos"]) < 7.0:
+			_note_drill_upgrade()
 			mining = i
 			mine_t = 0.0
 			dug_t = 0.0
@@ -1113,7 +1517,7 @@ func _interact() -> void:
 		var d: Dictionary = deposits[i]
 		if not d["revealed"] and rp.distance_to(d["pos"]) < 8.0:
 			d["revealed"] = true
-			GameState.say("Digging blind… struck ore! A deposit your scanner %s." % ("missed" if d.get("buried", false) else "had not reached"))
+			_msg("Digging blind… struck ore! A deposit your scanner %s." % ("missed" if d.get("buried", false) else "had not reached"))
 			mining = i
 			mine_t = 0.0
 			dug_t = 0.0
@@ -1127,14 +1531,46 @@ func _interact() -> void:
 			mining = deposits.size() - 1
 			mine_t = 0.0
 			dug_t = 0.0
-			GameState.say("Lowering the pump hose into the %s…" % liq["name"])
+			_msg("Lowering the pump hose into the %s…" % liq["name"])
 			return
-	GameState.say("Test dig: only bare rock here. Scan first (Q).")
+	_msg("Test dig: only bare rock here. Scan first (Q).")
+
+func _note_geography() -> void:
+	# events for geography contracts: where you landed, by landform, height and coordinates
+	var st = GameState.story
+	var info: Dictionary = grid["info"]
+	var cls := String(info["cls"])
+	var alt: float = Terrain.alt_m(float(info["h"]))
+	var lat: float = Terrain.lat_deg(site)
+	st.note("landform_" + cls)
+	if cls == "delta" and alt < 200.0:
+		st.note("delta_low")
+	if cls == "plateau" and alt > 2000.0 and absf(lat - 30.0) <= 7.5:
+		st.note("plateau_2km_30n")
+	var bio: Dictionary = grid.get("biome", {})
+	if not bio.is_empty():
+		st.note("biome_" + String(bio["id"]))
+
+func _creature_warning(sp: String) -> void:
+	# the warning sign, told by tier: Support names the temperament, Core and Stretch only the behaviour
+	var f: Dictionary = SurfaceLife.species(sp)
+	var tm := String(f.get("temperament", ""))
+	var txt := String(f.get("warn", ""))
+	if String(GameState.story.difficulty) == "support":
+		txt = "%s — %s, keep %d m away. %s" % [f["name"], tm.capitalize(), int(f.get("flight_m", 0)), txt]
+	_say_once("warn_" + sp, txt)
+
+func open_field_guide() -> void:
+	var fg = FieldGuide.new()
+	fg.setup(life, Ecology.shape_lines(float(b.get("g", 1.0)), float(grid["info"].get("temp_c", 15.0))))
+	add_child(fg)
 
 func _catalogue(sp: String) -> void:
 	var st = GameState.story
 	var f: Dictionary = SurfaceLife.species(sp)
 	var s = GameState.ship
+	if String(grid.get("biome", {}).get("id", "")) in ["grassland", "savanna"]:   # each animal recorded counts
+		st.note("grassland_grazer" if int(f["trophic"]) == 2 else ("grassland_predator" if int(f["trophic"]) >= 3 else "grassland_plant"))
 	if sp in st.bestiary:
 		return
 	st.bestiary.append(sp)
@@ -1142,7 +1578,14 @@ func _catalogue(sp: String) -> void:
 	s.xp_for("Medicine", 25.0)
 	s.xp_for("Science", 15.0)
 	s.credits += 400.0
-	GameState.say("New species: %s (%s)! Bestiary %d of 9. +400 MU from the Zoological Society." % [f["name"], f["diet"], st.bestiary.size()])
+	_msg("New species: %s (%s)%s! Bestiary %d of %d, +400 MU. Press G: field guide." % [
+		f["name"], f["diet"], " — HYPOTHETICAL, built on a real idea" if f.get("hypothetical", false) else "", st.bestiary.size(), SurfaceLife.data()["fauna"].size()])
+	if f.get("draw", "") == "rockeater":
+		for c in life.critters:
+			if c["sp"] == sp:
+				for d in deposits:
+					if Vector2(d["pos"]).distance_to(c["p"]) < 12.0:
+						d["revealed"] = true
 
 func _take_artefact() -> void:
 	var st = GameState.story
@@ -1157,13 +1600,32 @@ func _take_artefact() -> void:
 	s.xp_for("Science", 40.0)
 	if a.has("lex") and st.lexicon.has(String(a["race"])):
 		st.learn(String(a["race"]), float(a["lex"]))
-	GameState.say("Artefact found: %s. %s" % [a["name"], a["text"]])
+	_msg("Artefact found: %s. %s" % [a["name"], a["text"]])
+	# the peaceful road: each artefact carries old designs for one track; two earn its licence
+	var tr := String(s.ARTEFACT_DESIGNS.get(String(a["id"]), ""))
+	if tr != "":
+		var tn := String(s.TRACKS[tr]["name"])
+		_msg("It carries old %s designs: +%d %s XP (%s now)." % [tn, int(s.ARTEFACT_XP), tn, s.tier_name(tr)])
+		if s.design_count(tr) == s.ARTEFACTS_FOR_LICENCE and s.has_licence(tr):
+			_msg("Two designs: the %s is yours." % String(s.LICENCES[tr]["name"]))
 	GameState.show_history(String(a.get("history", "")))
 
 func _dig_mj(d: Dictionary) -> float:
 	if d.get("pump", false):
 		return PUMP_MJ_T
 	return float(DIG_MJ_T.get(String(d["id"]), DIG_MJ_ROCK))
+
+static func _mult_txt(x: float) -> String:
+	return ("%d" % int(round(x))) if absf(x - round(x)) < 0.05 else ("%.1f" % x)
+
+func _note_drill_upgrade() -> void:
+	# the first drill after an upgrade says how much faster it is than the stock drill
+	var st = GameState.story
+	var cls: int = GameState.ship.fitted_class("drill")
+	var seen := int(st.flags.get("drill_seen_class", 1))
+	if cls > seen:
+		st.flags["drill_seen_class"] = cls
+		_msg("New drill (class %d): +%d%% faster than stock." % [cls, int(round((GameState.ship.drill_speed() - 1.0) * 100.0))])
 
 func drill_kw() -> float:
 	var s = GameState.ship
@@ -1183,14 +1645,16 @@ func _finish_mine() -> void:
 	var md: Dictionary = GameState.galaxy.minerals[d["id"]]
 	var got: float = s.add_cargo(d["id"], dug_t, float(d["purity"]))
 	if got <= 0.0:
-		GameState.say("Cargo hold full. Sell or refine at the Spaceport.")
+		_msg("Cargo hold full. Sell or refine at the Spaceport.")
 	else:
 		var pur := " at %d%% purity" % int(float(d["purity"]) * 100.0) if s.skill("Science") >= 2 or s.assay_scan() else " (train Science to read purity)"
 		if d.get("pump", false):
-			GameState.say("Pumped %.1f t of %s%s. The Spaceport refines it into fuel." % [got, grid["liquid"]["name"], pur])
+			_msg("Pumped %.1f t of %s%s. The Spaceport refines it into fuel." % [got, grid["liquid"]["name"], pur])
 		else:
-			GameState.say("Mined %.1f t of %s (%s)%s. The TV is heavier now." % [got, md["name"], md["formula"], pur])
+			_msg("Mined %.1f t of %s (%s)%s. The TV is heavier now." % [got, md["name"], md["formula"], pur])
 		GameState.story.note("mined_" + String(d["id"]), got)
+		if d.get("placer", false): GameState.story.note("mined_placer", got)
+		if d.get("evaporite", false): GameState.story.note("mined_evaporite", got)
 		load_t += got
 		d["tonnes"] = float(d["tonnes"]) - got
 		if float(d["tonnes"]) <= 0.05 or d.get("pump", false):
@@ -1278,8 +1742,13 @@ func _draw() -> void:
 	if _rho() < 0.05:
 		for st in stars:
 			draw_circle(st, 0.8, Color(1, 1, 1, 0.5))
+	if overview_t > 0.0 or overview_on:
+		_draw_overview()
+		return
 	var off := SCR_C - _iso_raw(cam.x, cam.y, cam_z)
 	draw_mesh(mesh, atlas, Transform2D(0.0, off))
+	_draw_tufts()
+	_draw_caldera(PG, 1.0)
 	var font := get_theme_default_font()
 	var liq: Dictionary = grid["liquid"]
 	if not liquid_spots.is_empty():               # liquid shimmer
@@ -1323,6 +1792,9 @@ func _draw() -> void:
 	# things that stand up, back to front
 	var objs := []
 	for bo in grid["boulders"]:
+		# only what is near the camera: a forest of hundreds of trees stays cheap to sort and draw
+		if Vector2(bo["p"]).distance_squared_to(cam) > 150.0 * 150.0:
+			continue
 		objs.append([Vector2(bo["p"]).x + Vector2(bo["p"]).y, 0, bo])
 	for d in deposits:
 		if d["revealed"]:
@@ -1417,7 +1889,87 @@ func _draw_arc_preview() -> void:
 			draw_string(get_theme_default_font(), q + Vector2(6, -6), "%d m" % int(p.distance_to(p0)), HORIZONTAL_ALIGNMENT_LEFT, -1, 7, UI.GOLD)
 			break
 
+func _draw_plant(bo: Dictionary) -> void:
+	# a tree or cactus standing on the ground; it casts a shadow like a boulder
+	var p: Vector2 = bo["p"]
+	var r := float(bo["r"])
+	var base := P(p, Terrain.ground(grid, p))
+	var kind := String(bo["plant"])
+	var rr := RandomNumberGenerator.new()
+	rr.seed = int(bo["seed"])
+	var tall := r * K * rr.randf_range(3.2, 4.4) * (1.5 if kind == "jungle" else 1.0)
+	draw_set_transform_matrix(plane(p))
+	draw_circle(Vector2(2.0, 1.2), r * 1.4, Color(0, 0, 0, 0.28))
+	draw_set_transform_matrix(Transform2D())
+	var leaf := Color(String(grid["biome"].get("col", "#3f7a3a"))).darkened(0.1).lerp(Color(0.2, 0.45, 0.2), 0.3)
+	var bark := Color(0.35, 0.25, 0.18)
+	match kind:
+		"conifer":
+			draw_line(base, base - Vector2(0, tall * 0.3), bark, 2.0)
+			for k in 3:
+				var y0 := base.y - tall * (0.2 + 0.25 * k)
+				var w := r * K * (1.3 - 0.3 * k)
+				draw_colored_polygon(PackedVector2Array([Vector2(base.x - w, y0), Vector2(base.x + w, y0), Vector2(base.x, y0 - tall * 0.4)]), leaf.darkened(0.08 * k))
+		"cactus":
+			var cg := Color(0.35, 0.55, 0.3)
+			draw_line(base, base - Vector2(0, tall * 0.8), cg, r * K * 0.55)
+			draw_line(base - Vector2(r * K * 0.6, tall * 0.35), base - Vector2(r * K * 0.6, tall * 0.6), cg, r * K * 0.35)
+			draw_line(base - Vector2(0, tall * 0.35), base - Vector2(r * K * 0.6, tall * 0.35), cg, r * K * 0.35)
+		"acacia":
+			draw_line(base, base - Vector2(0, tall * 0.65), bark, 2.0)
+			var top := base - Vector2(0, tall * 0.7)
+			draw_set_transform(top, 0.0, Vector2(1.0, 0.35))
+			draw_circle(Vector2.ZERO, r * K * 1.8, leaf)
+			draw_set_transform_matrix(Transform2D())
+		_:
+			# broadleaf and jungle: a round crown of a few blobs
+			draw_line(base, base - Vector2(0, tall * 0.55), bark, 2.5 if kind == "jungle" else 2.0)
+			var crown := base - Vector2(0, tall * 0.7)
+			for k in 4:
+				var o := Vector2(rr.randf_range(-0.6, 0.6), rr.randf_range(-0.4, 0.3)) * r * K
+				draw_circle(crown + o, r * K * rr.randf_range(0.8, 1.15), leaf.lightened(0.05 * k))
+
+func _draw_tufts() -> void:
+	# low plants that do not block the rover: grass, moss, shrubs, reeds
+	var tf: Array = grid.get("tufts", [])
+	if tf.is_empty():
+		return
+	var leaf := Color(String(grid["biome"].get("col", "#7a9a50")))
+	for tu in tf:
+		var p: Vector2 = tu["p"]
+		var q := P(p, Terrain.ground(grid, p))
+		if q.x < -20 or q.x > 660 or q.y < -20 or q.y > 300:
+			continue
+		var sc := float(tu["s"]) * K * 2.0
+		match String(tu["kind"]):
+			"grass":
+				for k in 4:
+					var dx := (k - 1.5) * sc * 0.5
+					draw_line(q + Vector2(dx, 0), q + Vector2(dx * 1.6, -sc * 1.4), leaf.lightened(0.08 * k), 1.0)
+			"moss":
+				draw_circle(q, sc * 0.6, leaf.darkened(0.1))
+			"ripple":
+				# wind ripples: short wavy crests across the wind
+				var d2: Vector2 = Vector2(grid.get("dir", Vector2.RIGHT)).orthogonal()
+				var a := PG(p - d2 * 2.0 * float(tu["s"]))
+				var c2 := PG(p + d2 * 2.0 * float(tu["s"]))
+				draw_line(a, (a + c2) * 0.5 + Vector2(0, -1.0), Color(0.45, 0.3, 0.18, 0.35), 1.0)
+				draw_line((a + c2) * 0.5 + Vector2(0, -1.0), c2, Color(0.45, 0.3, 0.18, 0.35), 1.0)
+			"sastrugi":
+				# wind-carved ridges in the snow, lined up with the wind
+				var d3: Vector2 = grid.get("dir", Vector2.RIGHT)
+				draw_line(PG(p - d3 * 3.0 * float(tu["s"])), PG(p + d3 * 3.0 * float(tu["s"])), Color(0.55, 0.65, 0.8, 0.45), 1.0)
+			"reed":
+				for k in 3:
+					draw_line(q + Vector2((k - 1) * sc * 0.4, 0), q + Vector2((k - 1) * sc * 0.5, -sc * 2.2), leaf.darkened(0.15), 1.0)
+			_:
+				draw_circle(q - Vector2(0, sc * 0.5), sc * 0.8, leaf.darkened(0.15))
+				draw_circle(q - Vector2(sc * 0.4, sc * 0.7), sc * 0.55, leaf)
+
 func _draw_boulder(bo: Dictionary) -> void:
+	if bo.has("plant"):
+		_draw_plant(bo)
+		return
 	var p: Vector2 = bo["p"]
 	var r := float(bo["r"])
 	var base := P(p, Terrain.ground(grid, p))
@@ -1450,22 +2002,31 @@ func _draw_deposit(d: Dictionary, font: Font) -> void:
 		draw_arc(base + Vector2(0, -4), pr, 0, TAU, 24, Color(0.8, 0.5, 1.0, 0.9), 1.5, true)
 		draw_string(font, base + Vector2(-20, -24 - pr), "RARE", HORIZONTAL_ALIGNMENT_CENTER, 40, 7, Color(0.85, 0.6, 1.0))
 	if rp.distance_to(d["pos"]) < 60.0:
-		draw_string(font, base + Vector2(-34, -16), "%s ~%s t" % [_ore_name(d), _tn(float(d["tonnes"]))], HORIZONTAL_ALIGNMENT_CENTER, 68, 7, UI.PAPER)
+		var tag := " (placer)" if d.get("placer", false) else (" (salt flat)" if d.get("evaporite", false) else "")
+		draw_string(font, base + Vector2(-44, -16), "%s ~%s t%s" % [_ore_name(d), _tn(float(d["tonnes"])), tag], HORIZONTAL_ALIGNMENT_CENTER, 88, 7, UI.PAPER)
 		var a := assay(d)
 		if a != "":
 			draw_string(font, base + Vector2(-50, -7), a, HORIZONTAL_ALIGNMENT_CENTER, 100, 6, UI.GOLD)
 
+func lander_r() -> float:
+	# the lander's footprint between its legs (m), drawn at the same exaggerated scale as the TV
+	return Sizes.LANDER_M * model.S * 0.32
+
 func _draw_lander(font: Font) -> void:
+	# the lander and the TV come from the one size table (Sizes.gd): both are drawn model.S
+	# times life size so the TV reads on screen, which keeps the lander 14 m : TV 3.6 m
 	var base := PG(lander_pos)
-	var lw := 84.0
+	var lw := Sizes.LANDER_M * model.S * K
 	var lh := lw * lander_tex.get_height() / lander_tex.get_width()
 	draw_set_transform_matrix(plane(lander_pos))
-	draw_circle(Vector2(1.5, 1), 5.0, Color(0, 0, 0, 0.25))
+	draw_circle(Vector2(1.5, 1), lander_r() * 0.9, Color(0, 0, 0, 0.25))
 	draw_set_transform_matrix(Transform2D())
-	var see_through := rp.x + rp.y < lander_pos.x + lander_pos.y and rp.distance_to(lander_pos) < 22.0
+	var see_through := rp.x + rp.y < lander_pos.x + lander_pos.y and rp.distance_to(lander_pos) < lander_r() + 14.0
 	draw_texture_rect(lander_tex, Rect2(base + Vector2(-lw * 0.5, -lh + 4), Vector2(lw, lh)), false, Color(1, 1, 1, 0.45 if see_through else 1.0))
-	if rp.distance_to(lander_pos) < 30.0:
-		draw_string(font, base + Vector2(-50, -lh - 2), "Lander — E to unload / launch", HORIZONTAL_ALIGNMENT_CENTER, 100, 7, UI.GOLD)
+	if rp.distance_to(lander_pos) < lander_r() + 24.0:
+		var ly := -lh - 10.0 if base.y - lh > 40.0 else 14.0     # under the feet when the top would hide under the HUD
+		draw_string(font, base + Vector2(-60, ly), "Lander — E to unload / launch", HORIZONTAL_ALIGNMENT_CENTER, 120, 7, UI.GOLD)
+		draw_string(font, base + Vector2(-60, ly + 9), Sizes.line("lander", "rover"), HORIZONTAL_ALIGNMENT_CENTER, 120, 7, UI.CREAM)
 
 func _draw_find(font: Font) -> void:
 	var base := PG(find_pos)
@@ -1616,6 +2177,8 @@ func _draw_scanner_panel(font: Font) -> void:
 		draw_string(font, Vector2(496, y), "Press Q to pulse", HORIZONTAL_ALIGNMENT_LEFT, 136, 7, UI.PALE)
 
 func smoke_test() -> void:
+	var parts := _split_msg("Thornback defender — Defensive, keep 25 m away. Black and yellow stripes, then it shakes its thorns and snorts; inside 25 m it charges.")
+	print("SMOKE msg split into %d: %s" % [parts.size(), " | ".join(parts)])
 	if deposits.size() > 0:
 		tv = deposits[0]["pos"]
 	pulse_r = 0.0
