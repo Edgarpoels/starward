@@ -6,7 +6,9 @@ video memory with mipmaps (80 separate 256 px sprites would be about 28 MB).
 The sprites were cut out from magenta: semi-transparent edge pixels keep a pink-purple
 fringe, so magenta is pulled out of them (except the alien plants, which are purple).
 Run: python3 tools/surface/plant_atlas.py   (needs Pillow)
-Row order must match KINDS in RoverSurface.gd."""
+Row order must match KINDS in RoverSurface.gd. A last row holds a soft shadow (cell 0)
+and a plain white square (cell 1, tinted for trunks), so a plant's shadow, trunk and crown
+all come from this one texture and draw in one batch."""
 from PIL import Image
 import os
 
@@ -34,7 +36,7 @@ def despill(im):
 
 
 def main():
-    atlas = Image.new("RGBA", (CELL * 8, CELL * len(KINDS)), (0, 0, 0, 0))
+    atlas = Image.new("RGBA", (CELL * 8, CELL * (len(KINDS) + 1)), (0, 0, 0, 0))
     for row, kind in enumerate(KINDS):
         for v in range(8):
             im = Image.open(os.path.join(ROOT, "assets/life/plants/%s_%d.png" % (kind, v))).convert("RGBA")
@@ -44,6 +46,14 @@ def main():
             x = v * CELL + (CELL - im.width) // 2
             y = row * CELL + (CELL - im.height) // 2
             atlas.paste(im, (x, y), im)
+    # the extra row: a soft round shadow (alpha falls off towards the edge) and a white square
+    sy = CELL * len(KINDS)
+    for y in range(CELL):
+        for x in range(CELL):
+            d = (((x + 0.5 - CELL / 2) ** 2 + (y + 0.5 - CELL / 2) ** 2) ** 0.5) / (FIT / 2)
+            a = max(0.0, min(1.0, (1.0 - d) / 0.35))
+            atlas.putpixel((x, sy + y), (0, 0, 0, int(255 * a)))
+            atlas.putpixel((CELL + x, sy + y), (255, 255, 255, 255))
     atlas.save(os.path.join(ROOT, "assets/life/plants_atlas.png"), optimize=True)
     print("plants_atlas.png", atlas.size)
 

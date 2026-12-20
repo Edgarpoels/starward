@@ -785,7 +785,7 @@ func _ground_textures(T, G, sites: Dictionary) -> void:
 				ok_size = false
 	check("plant sizes stay in their ranges (jungle 12-20 m, moss 0.3-1 m)", ok_size)
 	var atlas = load("res://assets/life/plants_atlas.png")
-	check("plant atlas loads: 8 variants x 10 kinds of 128 px", atlas is Texture2D and atlas.get_width() == 1024 and atlas.get_height() == 1280)
+	check("plant atlas loads: 8 variants x 10 kinds of 128 px, plus the shadow row", atlas is Texture2D and atlas.get_width() == 1024 and atlas.get_height() == 1408)
 	var mx := func(a: PackedFloat32Array) -> float:
 		var m := 0.0
 		for v in a:

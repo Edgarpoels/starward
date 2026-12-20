@@ -1840,7 +1840,8 @@ func _draw() -> void:
 	var t0 := Time.get_ticks_usec()
 	_draw_scene()
 	if "--plantcount" in OS.get_cmdline_user_args() and Engine.get_frames_drawn() % 15 == 0:   # demo: the phone budget
-		print("PLANTS drawn: trees %d, low plants %d; _draw %.2f ms" % [drawn_trees, drawn_tufts, (Time.get_ticks_usec() - t0) / 1000.0])
+		print("PLANTS drawn: trees %d, low plants %d; _draw %.2f ms; draw calls %d" % [drawn_trees, drawn_tufts, (Time.get_ticks_usec() - t0) / 1000.0,
+			RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME)])
 
 func _draw_scene() -> void:
 	# the sky and the ground mesh are drawn by the two layers behind this node
@@ -1992,6 +1993,8 @@ func _draw_arc_preview() -> void:
 const PLANT_KINDS := ["grass", "alien", "jungle", "reed", "acacia", "cactus", "shrub", "conifer", "broadleaf", "moss"]
 const PLANT_CELL := 128.0
 const PLANT_FIT := 120.0
+const PLANT_SHADOW := Rect2(0, 1280, 128, 128)         # the last atlas row: a soft shadow
+const PLANT_SOLID := Rect2(128 + 32, 1280 + 32, 64, 64)   # and a plain white square (trunks)
 # how far the crown is lifted off the ground, per metre of its width: enough to stand
 # the tree up in this view, with a short stub of trunk showing below the crown
 const PLANT_TALL := {"conifer": 0.45, "broadleaf": 0.35, "jungle": 0.4, "acacia": 0.3, "alien": 0.25, "cactus": 0.15, "shrub": 0.08}
@@ -2012,13 +2015,15 @@ func _plant_sprite(p: Vector2, kind: String, d: float, v: int, rot: float, alpha
 	var lift := ds * float(PLANT_TALL.get(kind, 0.05))
 	var base := P(p, z) if z > -1.0e8 else PG(p)
 	var gp := Transform2D(Vector2(K, K * 0.5), Vector2(-K, K * 0.5), base)
-	# shadow blob on the ground, then a trunk up to the crown, then the crown seen from above
+	# shadow on the ground, then a trunk up to the crown, then the crown seen from above: all
+	# three are pieces of the plant atlas, so the plants draw in one batch
+	var sr := ds * 0.42 * PLANT_CELL / PLANT_FIT
 	draw_set_transform_matrix(gp)
-	draw_circle(Vector2(ds * 0.12, ds * 0.08), ds * 0.42, Color(0, 0, 0, 0.26))
+	draw_texture_rect_region(plant_atlas, Rect2(Vector2(ds * 0.12, ds * 0.08) - Vector2(sr, sr), Vector2(sr, sr) * 2.0), PLANT_SHADOW, Color(1, 1, 1, 0.3))
 	draw_set_transform_matrix(Transform2D())
 	if lift > 1.5:
-		var g0 := base
-		draw_line(g0, g0 - Vector2(0, lift * K), Color(0.3, 0.22, 0.16, alpha), clampf(ds * 0.1, 1.5, 4.0))
+		var tw := clampf(ds * 0.1, 1.5, 4.0)
+		draw_texture_rect_region(plant_atlas, Rect2(base.x - tw * 0.5, base.y - lift * K, tw, lift * K), PLANT_SOLID, Color(0.3, 0.22, 0.16, alpha))
 	draw_set_transform_matrix(Transform2D(Vector2(K, K * 0.5), Vector2(-K, K * 0.5), base - Vector2(0, lift * K)) * Transform2D(rot, Vector2.ONE * ds / PLANT_FIT, 0.0, Vector2.ZERO))
 	draw_texture_rect_region(plant_atlas, Rect2(-PLANT_CELL * 0.5, -PLANT_CELL * 0.5, PLANT_CELL, PLANT_CELL),
 		Rect2(v * PLANT_CELL, row * PLANT_CELL, PLANT_CELL, PLANT_CELL), Color(1, 1, 1, alpha))
