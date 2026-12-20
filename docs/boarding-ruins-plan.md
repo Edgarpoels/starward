@@ -218,6 +218,13 @@ when the roster has it). The ruin briefing lets you leave names behind. A boardi
 - Melee: fights are one-on-one where possible. Each pair squares up at arm's length (1.1 m), with a thin line between their feet. Every blow has a 0.3 s wind-up that the figure plays, then lands as a hit (flash, flinch or stagger, knock-back, number, a log line such as "Rin hits Vaurak 2 (−12)") or a miss the foe blocks or dodges. Swings come every 1.6 s, staggered between pairs. Average damage per second is unchanged.
 - Clip: `docs/feel-before-after.mp4` (side by side, 1× speed), from `tests/demo_boarding.tscn -- --boardone --duel`.
 
+**Forebear stone (Gemini art, claude/gemini-art ac33665: assets/ruins):** `src/render/RuinStone.gd`.
+- The ship kit's floors and walls give way to stone. Floors mix slabs (floor_a) and octagons (floor_b) per room; rubble covers the entrance, collapsed rooms and some corridors. Walls are glyph blocks, carved pillars or meander friezes (wall_a/b/c) per room. Everything is tinted by the existing teal and violet lamps.
+- Corner props in larger rooms (obelisk, urns, stele, broken pillar, statue, fallen column, basin, altar) are billboards with blob shadows. They block their tile, which is taken off the walking grid; never a door, console, find, cache, trap, vent, lift, dais, foe's start or the entrance.
+- The crystal shrine marks the find; chests (common) and sarcophagi (rare) are the caches. Props show once a tile next to them has been seen.
+- Federation ruins keep the station look (Gemini made no Federation set); `--nostone` turns the stone off.
+- Clip: `docs/ruins-stone.mp4` (1× speed).
+
 **Tests:**
 - `tests/run_tests.gd`: the ruin generator, fog of war, traps, hazards, puzzles, locks, finds and archives.
 - `tests/test_boarding.tscn`: orders, cover and flanking, objectives. Run it as a scene so the autoloads are present.

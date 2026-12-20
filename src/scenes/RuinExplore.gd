@@ -18,6 +18,7 @@ const PixelSprite3D = preload("res://src/render/PixelSprite3D.gd")
 const FighterSprites = preload("res://src/render/FighterSprites.gd")
 const Downed = preload("res://src/sim/Downed.gd")
 const Locomotion = preload("res://src/sim/Locomotion.gd")
+const RuinStone = preload("res://src/render/RuinStone.gd")
 const MAX_SQUAD := 8                         # X-COM: officers and fighters, picked in the briefing
 const UI = preload("res://src/scenes/ui_kit.gd")
 const TILT := preload("res://src/render/tiltshift.gdshader")
@@ -68,6 +69,8 @@ var recalling := false                      # EXIT pressed away from the entranc
 var leaving := false
 var exit_btn: Button
 var foes: Array = []                       # hostiles: {m, spr, tile, pos, path, aggro, repath}
+var stone := false                         # Forebear stone art (assets/ruins) in use
+var stone_props: Array = []                # [{tile, prop, node}] corner props (the big ones block their tile)
 var fighters: Array = []                   # every fighter's dict (party first, then foes), for the shared rules
 var bolts: Array = []
 var dmg_acc := {}
@@ -116,6 +119,9 @@ func _ready() -> void:
 	L["dist_ly"] = _dist_from_sol() + 3.0 * (level - 1)       # each level down is as hard as 3 ly further out
 	g_ms2 = _gravity()
 	RuinRules.dress(L)
+	stone = kind == "forebear" and RuinStone.available() and not "--nostone" in OS.get_cmdline_user_args()
+	if stone:
+		stone_props = RuinStone.place_corner_props(L)    # before anyone paths: blocking props leave the grid
 	var af := FileAccess.open("res://src/data/federation_archives.json", FileAccess.READ)
 	archive_entries = JSON.parse_string(af.get_as_text())["entries"]
 	_load_state()
@@ -155,6 +161,8 @@ func _build_3d() -> void:
 	deck = Ship3D.new()
 	vp.add_child(deck)
 	deck.build(L, "R", 0)
+	if stone:
+		RuinStone.dress(deck, L)                       # stone floors and walls in place of the ship kit
 	# Forebear halls glow teal and violet like their crystals; Federation decks are cold light with amber emergency lamps
 	var k := 0
 	for rn in deck.room_lights:
@@ -205,6 +213,14 @@ func _glow(col: Color, e: float) -> StandardMaterial3D:
 
 ## room dressing from simple shapes: crystal pillars (Forebear) or crates and terminals (Federation)
 func _props() -> void:
+	if stone:
+		var blob: Texture2D = PixelSprite3D._blob()
+		for sp in stone_props:
+			sp["node"] = RuinStone.prop(vp, sp["prop"], (deck as Node3D).tile3(Vector2(sp["tile"])), blob)
+		# the heart of the ruin: a crystal shrine where the find lies
+		var ft := Vector2(L["find"]["tile"])
+		stone_props.append({"tile": Vector2i(ft), "node": RuinStone.prop(vp, RuinStone.SHRINE, (deck as Node3D).tile3(ft) + Vector3(0, 0, -0.55), blob)})
+		return
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash(world + "props")
 	for rn in L["rooms"]:
@@ -261,6 +277,13 @@ func _paint_fog() -> void:
 	for k in fog_tiles.size():
 		var st: int = fog.state(fog_tiles[k])
 		fog_mm.set_instance_color(k, Color(0, 0, 0, [1.0, 0.55, 0.0][st]))
+	# props stand on tiles off the grid: they show once a tile next to them has been seen
+	for sp in stone_props:
+		if sp.has("node") and is_instance_valid(sp["node"]):
+			var seen: bool = fog.seen.has(Vector2i(sp["tile"]))
+			for dv in RuinGen.DIRS:
+				seen = seen or fog.seen.has(Vector2i(sp["tile"]) + dv)
+			(sp["node"] as Node3D).visible = seen
 
 # --- the party -------------------------------------------------------------------------------
 func _make_party() -> void:
@@ -1215,6 +1238,9 @@ func _extras_marks() -> void:
 		mi2.visible = not bool(c["taken"])
 		vp.add_child(mi2)
 		cache_nodes.append(mi2)
+		if stone:
+			bm2.size = Vector3(0.01, 0.01, 0.01)              # the chest (or, rare, a sarcophagus) stands in for the box
+			RuinStone.prop(mi2, RuinStone.SARCO if int(c["rarity"]) > 0 else RuinStone.CHEST, Vector3(0, -0.2, 0), PixelSprite3D._blob())
 	if not L["lift"].is_empty():
 		var lm := MeshInstance3D.new()
 		var tm := TorusMesh.new()
