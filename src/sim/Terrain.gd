@@ -384,6 +384,20 @@ static func local_grid(b: Dictionary, site: Vector2, n: int = 64, tile: float = 
 					continue
 				var gk := "alien" if alien else "grass"
 				tufts.append({"p": p * tile, "kind": gk, "s": 1.0, "d": plant_size(gk, rng) * (0.5 if alien else 1.0), "v": rng.randi_range(0, 7), "rot": rng.randf() * TAU})
+	if not bio.is_empty() and String(bio["plant"]) in ["grass", "acacia"]:
+		# grassland and savanna: a denser sward, 1.5 more grass tufts for every one so far
+		var ng := 0
+		for tu in tufts:
+			if tu["kind"] in ["grass", "alien"]:
+				ng += 1
+		var gk := "alien" if (bool(b.get("life", false)) or not w in ["garden", "super_earth"]) else "grass"
+		for k in int(ng * 1.5):
+			var p := Vector2(rng.randf_range(1, n - 1), rng.randf_range(1, n - 1))
+			if p.distance_to(c) < 7.5 or _h(hgt, n, p.x, p.y) < sea + 0.3:
+				continue
+			tufts.append({"p": p * tile, "kind": gk, "s": 1.0, "d": plant_size(gk, rng) * (0.5 if gk == "alien" else 1.0), "v": rng.randi_range(0, 7), "rot": rng.randf() * TAU})
+	for tu in tufts:                        # ground height, so drawing needs no lookups
+		tu["z"] = _h(hgt, n, Vector2(tu["p"]).x / tile, Vector2(tu["p"]).y / tile)
 	if cls in ["dunes", "glacier"]:
 		for k in 260:
 			var p := Vector2(rng.randf_range(1, n - 1), rng.randf_range(1, n - 1))

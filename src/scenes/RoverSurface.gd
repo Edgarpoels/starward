@@ -1835,6 +1835,14 @@ func _card_shot() -> void:
 # --- drawing ---------------------------------------------------------------------------------
 
 func _draw() -> void:
+	drawn_tufts = 0
+	drawn_trees = 0
+	var t0 := Time.get_ticks_usec()
+	_draw_scene()
+	if "--plantcount" in OS.get_cmdline_user_args() and Engine.get_frames_drawn() % 15 == 0:   # demo: the phone budget
+		print("PLANTS drawn: trees %d, low plants %d; _draw %.2f ms" % [drawn_trees, drawn_tufts, (Time.get_ticks_usec() - t0) / 1000.0])
+
+func _draw_scene() -> void:
 	# the sky and the ground mesh are drawn by the two layers behind this node
 	if overview_t > 0.0 or overview_on:
 		_draw_overview()
@@ -1995,21 +2003,23 @@ func plant_draw_m(d: float) -> float:
 	# plants as much as the TV, trees (6 m and more) a little less
 	return d * lerpf(model.S, TREE_DRAW_K, smoothstep(1.0, 6.0, d))
 
-func _plant_sprite(p: Vector2, kind: String, d: float, v: int, rot: float, alpha := 1.0) -> void:
+func _plant_sprite(p: Vector2, kind: String, d: float, v: int, rot: float, alpha := 1.0, z := -1.0e9) -> void:
+	# z: the ground height if known (tufts carry it), else it is looked up
 	var row := PLANT_KINDS.find(kind)
 	if row < 0 or plant_atlas == null:
 		return
 	var ds := plant_draw_m(d)
 	var lift := ds * float(PLANT_TALL.get(kind, 0.05))
-	var gp := plane(p)
+	var base := P(p, z) if z > -1.0e8 else PG(p)
+	var gp := Transform2D(Vector2(K, K * 0.5), Vector2(-K, K * 0.5), base)
 	# shadow blob on the ground, then a trunk up to the crown, then the crown seen from above
 	draw_set_transform_matrix(gp)
 	draw_circle(Vector2(ds * 0.12, ds * 0.08), ds * 0.42, Color(0, 0, 0, 0.26))
 	draw_set_transform_matrix(Transform2D())
 	if lift > 1.5:
-		var g0 := PG(p)
+		var g0 := base
 		draw_line(g0, g0 - Vector2(0, lift * K), Color(0.3, 0.22, 0.16, alpha), clampf(ds * 0.1, 1.5, 4.0))
-	draw_set_transform_matrix(plane(p, lift) * Transform2D(rot, Vector2.ONE * ds / PLANT_FIT, 0.0, Vector2.ZERO))
+	draw_set_transform_matrix(Transform2D(Vector2(K, K * 0.5), Vector2(-K, K * 0.5), base - Vector2(0, lift * K)) * Transform2D(rot, Vector2.ONE * ds / PLANT_FIT, 0.0, Vector2.ZERO))
 	draw_texture_rect_region(plant_atlas, Rect2(-PLANT_CELL * 0.5, -PLANT_CELL * 0.5, PLANT_CELL, PLANT_CELL),
 		Rect2(v * PLANT_CELL, row * PLANT_CELL, PLANT_CELL, PLANT_CELL), Color(1, 1, 1, alpha))
 	draw_set_transform_matrix(Transform2D())
@@ -2026,6 +2036,10 @@ func _draw_plant(bo: Dictionary) -> void:
 	var crown := q - Vector2(0, ds * float(PLANT_TALL.get(String(bo["plant"]), 0.05)) * K)
 	var near := p.x + p.y > rp.x + rp.y and crown.distance_to(PG(rp)) < ds * K * 0.8 + 10.0
 	_plant_sprite(p, String(bo["plant"]), d, int(bo.get("v", 0)), float(bo.get("rot", 0.0)), 0.4 if near else 1.0)
+	drawn_trees += 1
+
+var drawn_tufts := 0       # plant sprites drawn this frame (measured for the phone budget)
+var drawn_trees := 0
 
 func _draw_tufts() -> void:
 	# low plants that do not block the rover: grass, moss, shrubs, reeds
@@ -2034,12 +2048,13 @@ func _draw_tufts() -> void:
 		return
 	for tu in tf:
 		var p: Vector2 = tu["p"]
-		var q := P(p, Terrain.ground(grid, p))
+		var q := P(p, float(tu["z"]) if tu.has("z") else Terrain.ground(grid, p))
 		if q.x < -20 or q.x > 660 or q.y < -20 or q.y > 300:
 			continue
 		var sc := float(tu["s"]) * K * 2.0
 		if tu.has("d"):                         # a plant sprite: grass, moss, shrub, reed, alien
-			_plant_sprite(p, String(tu["kind"]), float(tu["d"]), int(tu["v"]), float(tu["rot"]))
+			_plant_sprite(p, String(tu["kind"]), float(tu["d"]), int(tu["v"]), float(tu["rot"]), 1.0, float(tu.get("z", -1.0e9)))
+			drawn_tufts += 1
 			continue
 		match String(tu["kind"]):
 			"ripple":
