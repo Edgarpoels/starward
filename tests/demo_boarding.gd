@@ -63,7 +63,7 @@ func _process(delta: float) -> void:
 		for i in cc._my_crew():
 			if int(cc.crew[i]["ship"]) == 1 and float(cc.crew[i]["hp"]) > 0.0:
 				cc._move(i, 1, route[leg])
-		cc._say("Squad: on to their %s." % route[leg])
+		cc._say("Squad: on to their %s." % String(cc.NAMES.get(route[leg], route[leg])))
 	if "--siege" in OS.get_cmdline_user_args():
 		_siege(delta)
 		return
