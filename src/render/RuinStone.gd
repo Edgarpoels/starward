@@ -423,3 +423,31 @@ static func low_kit(info: Dictionary, cap: float) -> void:
 			var leaf = info["doors"][k][i]
 			if leaf is Node3D:
 				(leaf as Node3D).scale.y = cap
+
+## The old ship kit's floor pieces (art/3d/items floor_plate / floor_grate) in place of the env kit's
+## floor on a boarded deck: plain blue-grey steel plates with dark seams, nothing busy behind the
+## figures (the kit floor has its lattice in its shape, not only its texture). Only this deck's
+## floor MultiMeshes change; the kit's walls stay.
+static func clean_floor(info: Dictionary) -> void:
+	for n in info.get("nodes", []):
+		var mmi := n as MultiMeshInstance3D
+		if mmi == null or not String(mmi.name) in ["floor", "floor_grate"]:
+			continue
+		var m := _old_piece("floor_plate" if String(mmi.name) == "floor" else "floor_grate")
+		if m:
+			mmi.multimesh.mesh = m
+
+static var _old_pieces := {}
+static func _old_piece(item: String) -> Mesh:
+	if _old_pieces.has(item):
+		return _old_pieces[item]
+	var out: Mesh = null
+	var path := "res://art/3d/items/%s.glb" % item
+	if ResourceLoader.exists(path):
+		var r: Node = (load(path) as PackedScene).instantiate()
+		var mis := r.find_children("*", "MeshInstance3D", true, false)
+		if mis.size() > 0:
+			out = (mis[0] as MeshInstance3D).mesh
+		r.free()
+	_old_pieces[item] = out
+	return out

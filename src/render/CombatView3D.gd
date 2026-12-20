@@ -138,6 +138,8 @@ func setup(combat, view_rect: Rect2, _unused: Rect2 = Rect2()) -> void:
 			RuinStone.grime(ship, cc.lay[side])
 			# low walls seen from far off: half height in the diorama (no cutaway), 1.5 m on a boarded deck
 			RuinStone.low_kit(kit_info[side], 0.6 if int(cc.one_ship) == side else 0.5)
+			if not "--kitfloor" in OS.get_cmdline_user_args():
+				RuinStone.clean_floor(kit_info[side])     # the old kit's plain steel floor behind the figures
 			if (cc.lay[side].get("drops", {}) as Dictionary).size() > 0:
 				EnvKit.pit(ship, ek, cc.lay[side]["drops"])
 		ships.append(ship)
