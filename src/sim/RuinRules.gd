@@ -127,6 +127,12 @@ const PACK_TRAITS := {
 	"scavenger": [["Sharpshooters", "gun range +2 tiles"], ["Desperate", "never fall back"], ["Well armed", "one tier better guns"]],
 }
 const SCAV_RACES := ["krellid", "vaurak", "sylvari", "oort", "aethel"]
+## 0 near Sol (under 5 ly), 1 further out (5–10 ly), 2 the far frontier (over 10 ly)
+static func danger_band(dist_ly: float) -> int:
+	if dist_ly < 5.0:
+		return 0
+	return 1 if dist_ly < 10.0 else 2
+
 static func has_foes(seed_text: String) -> bool:
 	var r := RandomNumberGenerator.new()
 	r.seed = hash(seed_text + "|hostile")
@@ -141,11 +147,18 @@ static func place_foes(L: Dictionary, local_race: String = "") -> void:
 	rng.seed = hash(seed_text + "|foes")
 	var kind := "guardian" if String(L.get("kind", "forebear")) == "forebear" else "scavenger"
 	var race: String = local_race if local_race != "" else SCAV_RACES[rng.randi() % SCAV_RACES.size()]
-	var traits: Array = PACK_TRAITS[kind]
+	# difficulty rises with distance from Sol (the owner's zones): near Sol small packs, no elite, no heavy hitters
+	var band := danger_band(float(L.get("dist_ly", 8.0)))
+	var traits: Array = []
+	for t2 in PACK_TRAITS[kind]:
+		if band > 0 or String(t2[0]) != "Hard-hitting":
+			traits.append(t2)
 	var tr: Array = traits[rng.randi() % traits.size()]
-	var packs: Array = [[String(L["find"]["room"]), rng.randi_range(2, 4)]]
+	var size_lo: int = [1, 2, 2][band]
+	var size_hi: int = [2, 3, 4][band]
+	var packs: Array = [[String(L["find"]["room"]), rng.randi_range(size_lo, size_hi)]]
 	var order := _rooms_by_depth(L)
-	if rng.randf() < 0.5 and order.size() > 3:
+	if band > 0 and rng.randf() < 0.5 and order.size() > 3:
 		var mid: String = order[order.size() / 2]
 		if mid != "R1" and mid != String(L["find"]["room"]):
 			packs.append([mid, 2])
@@ -154,7 +167,7 @@ static func place_foes(L: Dictionary, local_race: String = "") -> void:
 		var tl: Array = L["tiles"][rn]
 		for k in int(pk[1]):
 			L["foes"].append({"kind": kind, "race": race, "room": rn, "tile": tl[(k * 3 + 1) % tl.size()],
-				"trait": tr[0], "trait_text": tr[1], "elite": k == 0 and rn == String(L["find"]["room"])})
+				"trait": tr[0], "trait_text": tr[1], "elite": band > 0 and k == 0 and rn == String(L["find"]["room"])})
 
 ## the artefact this ruin holds for a player who has already found `found`: the first of its choices
 ## not yet found, or "" (then the vault holds salvage instead)

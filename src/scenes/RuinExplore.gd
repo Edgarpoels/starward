@@ -88,6 +88,7 @@ func _ready() -> void:
 	kind = String(params.get("kind", "forebear"))
 	world = String(params.get("world", "tau_ceti_2"))
 	L = RuinGen.generate(world, int(params.get("rooms", 12)), kind)
+	L["dist_ly"] = _dist_from_sol()
 	RuinRules.dress(L)
 	var af := FileAccess.open("res://src/data/federation_archives.json", FileAccess.READ)
 	archive_entries = JSON.parse_string(af.get_as_text())["entries"]
@@ -649,6 +650,17 @@ func answer(choice: int) -> void:
 	if puzzle_box:
 		puzzle_box.queue_free()
 		puzzle_box = null
+
+## how far this ruin is from Sol (ly): the further out, the tougher the guardians
+func _dist_from_sol() -> float:
+	if params.has("dist_ly"):
+		return float(params["dist_ly"])
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--ruinly="):
+			return float(a.substr(9))
+	if GameState.galaxy and GameState.galaxy.chart and GameState.ship:
+		return float(GameState.galaxy.chart.dist_ly("sol", String(GameState.ship.star)))
+	return 8.0
 
 # --- step 9: the way out (Diablo-style recall to the entrance) -------------------------------------
 func _exit_mark() -> void:

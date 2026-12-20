@@ -24,6 +24,7 @@ func _init() -> void:
 	_ruin_rules()
 	_ruin_finds()
 	_ruin_foes()
+	_ruin_foe_bands()
 	print("RESULT passes=%d fails=%d" % [passes, fails])
 	quit(1 if fails > 0 else 0)
 
@@ -774,3 +775,35 @@ func _ruin_foes() -> void:
 	var b: Dictionary = RG.generate("world_3", 10, "federation")
 	RR.dress(b)
 	check("the same world has the same hostiles every visit", str(a["foes"]) == str(b["foes"]))
+
+## packs grow with distance from Sol: near 1–2, no elite, no Hard-hitting; far up to 4 with an elite
+func _ruin_foe_bands() -> void:
+	var RG = load("res://src/sim/RuinGen.gd")
+	var RR = load("res://src/sim/RuinRules.gd")
+	var near_ok := true
+	var far_max := 0
+	var far_elite := true
+	for k in 80:
+		for d in [2.0, 13.0]:
+			var L: Dictionary = RG.generate("w%d" % k, 10, "forebear")
+			L["dist_ly"] = d
+			RR.dress(L)
+			if L["foes"].is_empty():
+				continue
+			if d < 5.0:
+				if L["foes"].size() > 2:
+					near_ok = false
+				for f in L["foes"]:
+					if bool(f["elite"]) or String(f["trait"]) == "Hard-hitting":
+						near_ok = false
+			else:
+				far_max = maxi(far_max, L["foes"].size())
+				var has_elite := false
+				for f in L["foes"]:
+					if bool(f["elite"]):
+						has_elite = true
+				if not has_elite:
+					far_elite = false
+	check("near Sol: 1–2 foes, no elite, never Hard-hitting", near_ok)
+	check("far out: packs of up to 4 and more, led by an elite", far_max >= 4 and far_elite, "max %d" % far_max)
+	check("danger bands: under 5 ly, 5–10 ly, over 10 ly", RR.danger_band(2.0) == 0 and RR.danger_band(7.0) == 1 and RR.danger_band(12.0) == 2)
