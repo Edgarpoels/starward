@@ -1,0 +1,254 @@
+extends RefCounted
+## What makes a ruin dangerous and clever (docs/boarding-ruins-plan.md §5, step 6):
+## traps on the floor, hazards in rooms, and doors that open to a puzzle or a key.
+## All placed from the ruin's seed, so they are the same every visit. Pure rules: the scene shows them.
+
+const RuinGen = preload("res://src/sim/RuinGen.gd")
+
+## traps: plate (darts that sting), field (an energy field: on for ON_S of every PERIOD_S), floor (gives way)
+const FIELD_PERIOD_S := 4.0
+const FIELD_ON_S := 2.0
+const TRAP_DMG := {"plate": 15.0, "field": 20.0, "floor": 10.0}
+const SPOT_TILES := 2              # a trap within this many tiles of anyone is spotted
+## hazards: thin air (suit air drains), radiation (dose builds), flood (wading, half speed)
+const SUIT_AIR_S := 60.0           # seconds of suit air
+const AIR_RATE := {"thin_air": 2.0}   # suit seconds used per second in the room (×2: working hard)
+const DOSE_RATE := 4.0             # mSv per second in a radiation room
+const DOSE_LIMIT := 100.0          # above this the party is hurt
+const FLOOD_SLOW := 0.5
+
+## dress a generated ruin: traps, hazards, locked doors (puzzle or key), the key, and where they are
+static func dress(L: Dictionary) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(String(L.get("seed", "x")) + "dress")
+	var kind := String(L.get("kind", "forebear"))
+	var ids: Array = L["rooms"].keys()
+	L["traps"] = {}
+	L["hazards"] = {}
+	L["locks"] = []
+	L["keys"] = {}
+	# traps: in corridors and rooms (never in the entrance), about one per room
+	var cand: Array = []
+	for tl in L["walk"]:
+		if String(L["walk"][tl]) != "R1" and not _is_door_tile(L, tl):
+			cand.append(tl)
+	cand.sort()
+	for k in ids.size():
+		if cand.is_empty():
+			break
+		var tl: Vector2i = cand[rng.randi() % cand.size()]
+		var kinds := ["plate", "field", "floor"]
+		L["traps"][tl] = {"kind": kinds[rng.randi() % kinds.size()], "spotted": false, "done": false}
+		cand.erase(tl)
+	# hazards: a third of the rooms (not the entrance)
+	var hz := ["thin_air", "radiation", "flood"] if kind == "federation" else ["thin_air", "radiation"]
+	for id in ids:
+		if id != "R1" and rng.randf() < 0.33:
+			L["hazards"][id] = hz[rng.randi() % hz.size()]
+	# locked doors: walk out from the entrance; a door into a new room may be locked (puzzle or key),
+	# but only if the near side can still be reached, so every lock can be met and solved
+	var order := _rooms_by_depth(L)
+	var n_locks := clampi(ids.size() / 4, 1, 4)
+	for id in order:
+		if L["locks"].size() >= n_locks or id == "R1":
+			continue
+		var dr := _door_into(L, id, order)
+		if dr.is_empty():
+			continue
+		var use_key: bool = L["locks"].size() == 1          # the second lock wants a key found elsewhere
+		var lock := {"door": dr, "room": id, "open": false}
+		L["locks"].append(lock)
+		apply_locks(L)
+		var got: Dictionary = RuinGen.reachable(L, L["console"]["R1"])
+		if use_key:
+			# the key lies in a room the party can reach with every lock still shut
+			var opts: Array = []
+			for r2 in order:
+				if r2 != "R1" and got.has(L["console"][r2]):
+					opts.append(r2)
+			var kr: String = opts[rng.randi() % opts.size()] if not opts.is_empty() else "R1"
+			lock["key"] = "key_%s" % id
+			L["keys"][lock["key"]] = {"tile": L["console"][kr], "room": kr, "taken": false}
+		else:
+			lock["puzzle"] = make_puzzle(kind, rng)
+		# keep it only if every lock and every key can still be reached with the locks shut
+		var fine := true
+		for lk in L["locks"]:
+			if not got.has(lk["door"][0]):
+				fine = false
+		for kk in L["keys"]:
+			if not got.has(L["keys"][kk]["tile"]):
+				fine = false
+		if not fine:
+			lock["open"] = true                 # put the step back first, then forget the lock
+			apply_locks(L)
+			L["locks"].erase(lock)
+			if lock.has("key"):
+				L["keys"].erase(lock["key"])
+	apply_locks(L)
+
+static func _is_door_tile(L: Dictionary, tl: Vector2i) -> bool:
+	for dr in L["doors"]:
+		if dr[0] == tl or dr[1] == tl:
+			return true
+	return false
+
+## rooms in the order you reach them walking out from the entrance
+static func _rooms_by_depth(L: Dictionary) -> Array:
+	var start: Vector2i = L["console"]["R1"]
+	var dist := {start: 0}
+	var q: Array = [start]
+	while not q.is_empty():
+		var c: Vector2i = q.pop_front()
+		for n in L["adj"].get(c, []):
+			if not dist.has(n):
+				dist[n] = int(dist[c]) + 1
+				q.append(n)
+	var ids: Array = L["rooms"].keys()
+	ids.sort_custom(func(a, b): return int(dist.get(L["console"][a], 9999)) < int(dist.get(L["console"][b], 9999)))
+	return ids
+
+## a door leading into this room from a space nearer the entrance
+static func _door_into(L: Dictionary, id: String, order: Array) -> Array:
+	for dr in L["doors"]:
+		var a: String = L["walk"][dr[0]]
+		var b: String = L["walk"][dr[1]]
+		if b == id and a != id:
+			return [dr[0], dr[1]]
+		if a == id and b != id:
+			return [dr[1], dr[0]]
+	return []
+
+## a locked door is a missing step: take it out of the walking graph until it opens
+static func apply_locks(L: Dictionary) -> void:
+	for lk in L["locks"]:
+		var a: Vector2i = lk["door"][0]
+		var b: Vector2i = lk["door"][1]
+		if bool(lk["open"]):
+			if not (L["adj"][a] as Array).has(b):
+				L["adj"][a].append(b)
+			if not (L["adj"][b] as Array).has(a):
+				L["adj"][b].append(a)
+		else:
+			(L["adj"][a] as Array).erase(b)
+			(L["adj"][b] as Array).erase(a)
+
+static func open_lock(L: Dictionary, lk: Dictionary) -> void:
+	lk["open"] = true
+	apply_locks(L)
+
+## every room can be reached once all locks are open (and the near side of each lock without it)
+static func all_reachable_when_open(L: Dictionary) -> bool:
+	var saved: Array = []
+	for lk in L["locks"]:
+		saved.append(lk["open"])
+		lk["open"] = true
+	apply_locks(L)
+	var got: Dictionary = RuinGen.reachable(L, L["console"]["R1"])
+	var ok := true
+	for id in L["rooms"]:
+		if not got.has(L["console"][id]):
+			ok = false
+	for k in L["locks"].size():
+		L["locks"][k]["open"] = saved[k]
+	apply_locks(L)
+	return ok
+
+# --- puzzles: maths in the scene, by tier ------------------------------------------------------
+## {kind, q (the question), options (Array of strings), answer (index), hint, working}
+static func make_puzzle(kind: String, rng: RandomNumberGenerator) -> Dictionary:
+	var pool := ["beam", "sequence", "lever"] if kind == "forebear" else ["power", "binary", "lever"]
+	var p: String = pool[rng.randi() % pool.size()]
+	match p:
+		"beam":
+			var inc: int = [20, 30, 35, 40, 50, 55, 65][rng.randi() % 7]
+			return _pz("beam", "Light strikes the crystal mirror at %d° to its face. At what angle does it leave, to reach the far crystal?" % inc,
+				inc, [inc, 90 - inc, inc * 2, 180 - inc], "°", "Angle out = angle in (the law of reflection).", "%d° in, so %d° out." % [inc, inc])
+		"sequence":
+			var a0 := rng.randi_range(2, 5)
+			var r := rng.randi_range(2, 3)
+			var seq := [a0, a0 * r, a0 * r * r, a0 * r * r * r]
+			return _pz("sequence", "The Krellid lock shows %d, %d, %d, %d … What comes next?" % seq, seq[3] * r,
+				[seq[3] * r, seq[3] + (seq[3] - seq[2]), seq[3] * r + r, seq[3] * 2 if r == 3 else seq[3] * 3], "", "Each number is %d times the one before." % r, "%d × %d = %d." % [seq[3], r, seq[3] * r])
+		"binary":
+			var v := rng.randi_range(5, 30)
+			var bits := ""
+			var x := v
+			while x > 0:
+				bits = str(x % 2) + bits
+				x /= 2
+			return _pz("binary", "The Aethel panel reads %s in binary. Which number opens it?" % bits, v, [v, v + 1, v - 2, v * 2], "",
+				"Each place is worth double the one to its right: 1, 2, 4, 8, 16.", "%s = %d." % [bits, v])
+		"power":
+			var mw: int = [10, 15, 20, 25, 30][rng.randi() % 5]
+			return _pz("power", "Each reactor bar gives 5 MW. The bulkhead motor needs %d MW. How many bars must you route to it?" % mw, mw / 5,
+				[mw / 5, mw / 5 + 1, mw / 5 - 1, mw], " bars", "bars = power needed ÷ power per bar.", "%d ÷ 5 = %d." % [mw, mw / 5])
+	# lever: balance the beam, F × d on both sides (moments)
+	var m1: int = [20, 30, 40, 60][rng.randi() % 4]
+	var d1: int = [2, 3, 4][rng.randi() % 3]
+	var m2: int = [m1 * 2, m1 / 2 if m1 >= 40 else m1 * 3, int(m1 * 1.5)][rng.randi() % 3]
+	if m2 == 0:
+		m2 = m1 * 2
+	var ans := float(m1 * d1) / float(m2)
+	var shown := snappedf(ans, 0.5)
+	return _pz("lever", "A %d kg block sits %d m left of the pivot. Where must the %d kg block go on the right to balance the door beam?" % [m1, d1, m2],
+		shown, [shown, float(d1), snappedf(ans * 2.0, 0.5), snappedf(ans + 1.0, 0.5)], " m", "Balanced when mass × distance is the same both sides.", "%d × %d = %d × d, so d = %s m." % [m1, d1, m2, str(shown)])
+
+static func _pz(kind: String, q: String, ans, opts: Array, unit: String, hint: String, working: String) -> Dictionary:
+	# options without repeats, the answer among them; shuffled by the value so the order is stable
+	var uniq: Array = []
+	for o in opts:
+		if not uniq.has(o):
+			uniq.append(o)
+	var k := 0
+	while uniq.size() < 4:
+		k += 1
+		var extra = ans + k if typeof(ans) == TYPE_INT else ans + 0.5 * k
+		if not uniq.has(extra):
+			uniq.append(extra)
+	uniq.sort()
+	var labels: Array = []
+	for o in uniq:
+		labels.append(("%s" % str(o)) + unit)
+	return {"kind": kind, "q": q, "values": uniq, "options": labels, "answer": uniq.find(ans), "hint": hint, "working": working}
+
+## the options shown for a tier: Support 2 (with the hint), Core 3, Stretch all 4
+static func options_for(pz: Dictionary, tier: String) -> Array:
+	var n: int = {"support": 2, "core": 3}.get(tier, 4)
+	var keep: Array = [int(pz["answer"])]
+	for i in pz["options"].size():
+		if keep.size() >= n:
+			break
+		if i != int(pz["answer"]):
+			keep.append(i)
+	keep.sort()
+	return keep
+
+static func check(pz: Dictionary, choice: int) -> bool:
+	return choice == int(pz["answer"])
+
+# --- traps and hazards ---------------------------------------------------------------------------
+## is the energy field on at time t? (on for the first FIELD_ON_S of every FIELD_PERIOD_S)
+static func field_on(t: float) -> bool:
+	return fposmod(t, FIELD_PERIOD_S) < FIELD_ON_S
+
+## suit air left after t seconds in thin air (air left = start − rate × t)
+static func air_left(start: float, t: float) -> float:
+	return maxf(0.0, start - float(AIR_RATE["thin_air"]) * t)
+
+## radiation dose after t seconds (dose = rate × time)
+static func dose(t: float) -> float:
+	return DOSE_RATE * t
+
+## a trap steps in: what it does to whoever trod there {dmg, stun, msg}
+static func trigger(trap: Dictionary, t: float) -> Dictionary:
+	match String(trap["kind"]):
+		"field":
+			if not field_on(t):
+				return {}
+			return {"dmg": TRAP_DMG["field"], "stun": 0.5, "msg": "The energy field is on! Wait for it to drop (it is on %d s of every %d s)." % [int(FIELD_ON_S), int(FIELD_PERIOD_S)]}
+		"floor":
+			trap["done"] = true
+			return {"dmg": TRAP_DMG["floor"], "stun": 1.0, "msg": "The floor gives way! A fall of about 2 m."}
+	trap["done"] = true
+	return {"dmg": TRAP_DMG["plate"], "stun": 0.3, "msg": "A pressure plate: darts sting from the wall."}

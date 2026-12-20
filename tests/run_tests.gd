@@ -21,6 +21,7 @@ func _init() -> void:
 	_story()
 	_pixel_crew()
 	_ruins()
+	_ruin_rules()
 	print("RESULT passes=%d fails=%d" % [passes, fails])
 	quit(1 if fails > 0 else 0)
 
@@ -618,3 +619,70 @@ func _ruins() -> void:
 	check("straight-line distance is Pythagoras × 2 m per tile", is_equal_approx(RG.straight_m(Vector2i(0, 0), Vector2i(3, 4)), 10.0))
 	var walked: Array = RG.path(L2, s0, far)
 	check("the walked path is never shorter than the grid distance", walked.size() >= RG.manhattan(s0, far))
+
+
+## step 6: traps, hazards, puzzles and locks
+func _ruin_rules() -> void:
+	var RG = load("res://src/sim/RuinGen.gd")
+	var RR = load("res://src/sim/RuinRules.gd")
+	var near_ok := true
+	var open_ok := true
+	var has_lock := true
+	var puz_ok := true
+	var wrong_ok := true
+	var tier_ok := true
+	var key_ok := true
+	for seed in ["a", "b", "c", "d", "e", "f"]:
+		for kind in ["forebear", "federation"]:
+			var L: Dictionary = RG.generate(seed, 12, kind)
+			RR.dress(L)
+			if L["locks"].is_empty():
+				has_lock = false
+			if not RR.all_reachable_when_open(L):
+				open_ok = false
+			var got: Dictionary = RG.reachable(L, L["console"]["R1"])
+			for lk in L["locks"]:
+				if not got.has(lk["door"][0]):
+					near_ok = false            # the near side of every lock can be reached with all locks shut
+				if lk.has("key"):
+					var kt: Vector2i = L["keys"][lk["key"]]["tile"]
+					if not got.has(kt):
+						key_ok = false
+				if lk.has("puzzle"):
+					var pz: Dictionary = lk["puzzle"]
+					if int(pz["answer"]) < 0 or not RR.check(pz, int(pz["answer"])):
+						puz_ok = false
+					for i in pz["options"].size():
+						if i != int(pz["answer"]) and RR.check(pz, i):
+							wrong_ok = false
+					for tier in ["support", "core", "stretch"]:
+						var shown: Array = RR.options_for(pz, tier)
+						if not shown.has(int(pz["answer"])) or shown.size() != {"support": 2, "core": 3, "stretch": 4}[tier]:
+							tier_ok = false
+	check("every ruin has at least one locked door", has_lock)
+	check("each lock can be reached before it is opened", near_ok)
+	check("each key lies where the party can reach it", key_ok)
+	check("with the locks open, every room can be reached", open_ok)
+	check("every puzzle has its answer among the options", puz_ok)
+	check("wrong answers do not open the door", wrong_ok)
+	check("Support shows 2 options, Core 3, Stretch 4, always with the answer", tier_ok)
+	var L2: Dictionary = RG.generate("tau_ceti_2", 12, "forebear")
+	RR.dress(L2)
+	var L3: Dictionary = RG.generate("tau_ceti_2", 12, "forebear")
+	RR.dress(L3)
+	check("traps and locks are the same on every visit", str(L2["traps"].keys()) == str(L3["traps"].keys()) and str(L2["locks"]) == str(L3["locks"]))
+	# a locked door really blocks the way until it opens
+	var lk: Dictionary = L2["locks"][0]
+	check("a locked door is not a step until it opens", not (L2["adj"][lk["door"][0]] as Array).has(lk["door"][1]))
+	RR.open_lock(L2, lk)
+	check("opening it puts the step back", (L2["adj"][lk["door"][0]] as Array).has(lk["door"][1]))
+	# traps
+	check("the energy field is on 2 s of every 4 s", RR.field_on(0.5) and RR.field_on(1.9) and not RR.field_on(2.5) and RR.field_on(4.2))
+	var plate := {"kind": "plate", "spotted": false, "done": false}
+	var hit: Dictionary = RR.trigger(plate, 0.0)
+	check("a pressure plate stings once and is spent", float(hit.get("dmg", 0.0)) > 0.0 and bool(plate["done"]))
+	var field := {"kind": "field", "spotted": true, "done": false}
+	check("an energy field only hurts while it is on", RR.trigger(field, 3.0).is_empty() and not RR.trigger(field, 1.0).is_empty())
+	# hazards: air left = start − rate × t; dose = rate × t
+	check("suit air: 60 s − 2 × 10 s = 40 s", is_equal_approx(RR.air_left(60.0, 10.0), 40.0) and RR.air_left(60.0, 40.0) == 0.0)
+	check("radiation dose = 4 mSv/s × 25 s = 100 mSv", is_equal_approx(RR.dose(25.0), 100.0))

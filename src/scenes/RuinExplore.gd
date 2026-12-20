@@ -8,6 +8,7 @@ extends Control
 ## Steps 6–7 add traps, hazards, puzzles, artefacts and archives on top of this.
 
 const RuinGen = preload("res://src/sim/RuinGen.gd")
+const RuinRules = preload("res://src/sim/RuinRules.gd")
 const Fog = preload("res://src/sim/Fog.gd")
 const Ship3D = preload("res://src/render/Ship3D.gd")
 const PixelSprite3D = preload("res://src/render/PixelSprite3D.gd")
@@ -43,6 +44,15 @@ var map_open := false
 var overlay: Control                       # drawn over the 3D picture: the map
 var t := 0.0
 var log_lines: Array = []
+var keys_held: Array = []                  # keys the party carries
+var pops: Array = []                       # floating numbers: {at (Vector3), text, col, life}
+var puzzle_lock := {}                      # the lock whose puzzle is on screen
+var puzzle_box: Control
+var puzzle_wait := 0.0                     # a wrong answer: the mechanism resets for a moment
+var trap_nodes := {}                       # tile -> MeshInstance3D (spotted traps)
+var lock_nodes: Array = []                 # [lock, glow material]
+var disarm := {}                           # {tile, who, left}
+var hazard_told := {}
 var demo_i := 0
 var demo_t := 0.0
 
@@ -62,6 +72,7 @@ func _ready() -> void:
 	kind = String(params.get("kind", "forebear"))
 	world = String(params.get("world", "tau_ceti_2"))
 	L = RuinGen.generate(world, int(params.get("rooms", 12)), kind)
+	RuinRules.dress(L)
 	_build_3d()
 	_make_party()
 	_look()
@@ -106,6 +117,7 @@ func _build_3d() -> void:
 		lt.light_energy = 1.2
 		k += 1
 	_props()
+	_lock_marks()
 	_fog_mesh()
 	cam = Camera3D.new()
 	cam.fov = 30.0
@@ -219,7 +231,7 @@ func _make_party() -> void:
 		var race := String(p.get("race", "terran"))
 		var m := {"name": String(p.get("name", "Crew")).split(" ")[0], "team": 0, "race": "human" if race in ["terran", "sol"] else race,
 			"sex": String(p.get("sex", "x")), "role": String(p.get("role", "")), "hp": 100.0, "col": ROLE_COL.get(String(p.get("role", "")), Color(0.7, 0.7, 0.7)),
-			"face": Vector2(1, 0), "path": [], "act": ""}
+			"face": Vector2(1, 0), "path": [], "act": "", "air": RuinRules.SUIT_AIR_S, "dose": 0.0, "stun": 0.0}
 		var spr := PixelSprite3D.new()
 		spr.setup(m, {"skin": RACE_SKIN.get(m["race"], Color(0.8, 0.6, 0.45)), "hair": Color(0.2, 0.14, 0.1), "uniform": m["col"],
 			"trim": Color(0.95, 0.8, 0.35), "feature": Color(0.8, 0.8, 0.8)})
@@ -312,10 +324,15 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
 		match event.keycode:
 			KEY_M: map_open = not map_open
+			KEY_D: disarm_nearest()
 			KEY_Q: yaw_i -= 1
 			KEY_E: yaw_i += 1
 
+var said_t := {}
 func _say(text: String) -> void:
+	if said_t.has(text) and t - float(said_t[text]) < 3.0:
+		return                                   # the same line for each of the party: once is enough
+	said_t[text] = t
 	log_lines.append(text)
 	if log_lines.size() > 3:
 		log_lines.pop_front()
@@ -329,7 +346,11 @@ func _process(delta: float) -> void:
 	for p in party:
 		var path: Array = p["path"]
 		var m: Dictionary = p["m"]
-		var step := WALK * delta
+		m["stun"] = maxf(0.0, float(m["stun"]) - delta)
+		var here_rn: String = L["walk"].get(p["tile"], "")
+		var step := WALK * delta * (RuinRules.FLOOD_SLOW if L["hazards"].get(here_rn, "") == "flood" else 1.0) * (0.5 if float(m["hp"]) <= 0.0 else 1.0)
+		if float(m["stun"]) > 0.0:
+			step = 0.0
 		while step > 0.0 and not path.is_empty():
 			var nx := Vector2(path[0])
 			var d: Vector2 = nx - Vector2(p["pos"])
@@ -349,31 +370,284 @@ func _process(delta: float) -> void:
 		spr.step(m, delta, (deck as Node3D).tile3(Vector2(p["pos"])), cam)
 	if moved:
 		_look()
+	_hazards(delta)
+	_traps(delta)
+	_locks_near()
+	for pp in pops:
+		pp["life"] = float(pp["life"]) - delta
+	pops = pops.filter(func(pp): return float(pp["life"]) > 0.0)
+	puzzle_wait = maxf(0.0, puzzle_wait - delta)
 	if "--ruindemo" in OS.get_cmdline_user_args():
 		_demo(delta)
 	_place_cam(delta)
 	queue_redraw()
 	overlay.queue_redraw()
 
+# --- step 6: hazards, traps, locks and puzzles ---------------------------------------------------
+func _tier() -> String:
+	return String(GameState.story.difficulty) if GameState.story else "core"
+
+func _hurt(p: Dictionary, dmg: float, why: String) -> void:
+	var m: Dictionary = p["m"]
+	m["hp"] = maxf(0.0, float(m["hp"]) - dmg)
+	pops.append({"at": (p["spr"] as Node3D).position + Vector3(0, 2.4, 0), "text": "-%d" % int(dmg), "col": Color(1, 0.6, 0.4), "life": 1.0})
+	(p["spr"] as PixelSprite3D).react(-Vector3(Vector2(m["face"]).x, 0, Vector2(m["face"]).y), 0.3)
+	if why != "":
+		_say(why)
+
+## thin air drains the suits (air left = start − rate × t); radiation builds a dose (dose = rate × t)
+func _hazards(delta: float) -> void:
+	for p in party:
+		var m: Dictionary = p["m"]
+		var rn: String = L["walk"].get(p["tile"], "")
+		var hz: String = L["hazards"].get(rn, "")
+		if hz != "" and not hazard_told.has(rn):
+			hazard_told[rn] = true
+			_tell_hazard(hz)
+		match hz:
+			"thin_air":
+				if String(m["race"]) != "oort":
+					m["air"] = maxf(0.0, float(m["air"]) - float(RuinRules.AIR_RATE["thin_air"]) * delta)
+					if float(m["air"]) <= 0.0:
+						m["hp"] = maxf(0.0, float(m["hp"]) - 5.0 * delta)
+			"radiation":
+				m["dose"] = float(m["dose"]) + RuinRules.DOSE_RATE * delta
+				if float(m["dose"]) > RuinRules.DOSE_LIMIT:
+					m["hp"] = maxf(0.0, float(m["hp"]) - 3.0 * delta)
+			_:
+				m["air"] = minf(RuinRules.SUIT_AIR_S, float(m["air"]) + 4.0 * delta)     # good air refills the suits
+
+func _tell_hazard(hz: String) -> void:
+	var tier := _tier()
+	match hz:
+		"thin_air":
+			if tier == "support":
+				_say("THIN AIR: suits on. The suit bars show how long the air lasts.")
+			else:
+				_say("THIN AIR: %d s of suit air, used at %d s per second while working: %d ÷ %d = %d s here." % [int(RuinRules.SUIT_AIR_S), int(RuinRules.AIR_RATE["thin_air"]), int(RuinRules.SUIT_AIR_S), int(RuinRules.AIR_RATE["thin_air"]), int(RuinRules.SUIT_AIR_S / RuinRules.AIR_RATE["thin_air"])])
+		"radiation":
+			if tier == "support":
+				_say("RADIATION: don't stay long. The dose bar fills while you are here.")
+			else:
+				_say("RADIATION: %d mSv a second; the limit is %d mSv, so %d s is the most anyone should stay." % [int(RuinRules.DOSE_RATE), int(RuinRules.DOSE_LIMIT), int(RuinRules.DOSE_LIMIT / RuinRules.DOSE_RATE)])
+		"flood":
+			_say("FLOODED: wading at half speed.")
+
+## traps: spotted within 2 tiles (then shown, and D disarms them); stepped on, they go off
+func _traps(delta: float) -> void:
+	for tl in L["traps"]:
+		var tr: Dictionary = L["traps"][tl]
+		if bool(tr["done"]):
+			continue
+		if not bool(tr["spotted"]):
+			for p in party:
+				if RuinGen.manhattan(p["tile"], tl) <= RuinRules.SPOT_TILES and fog.now.has(tl):
+					tr["spotted"] = true
+					_say("Trap spotted: %s. Press D to disarm it." % {"plate": "a pressure plate", "field": "an energy field (on 2 s, off 2 s)", "floor": "a weak floor"}[tr["kind"]])
+					break
+		for p in party:
+			if Vector2i(p["tile"]) == tl and Vector2(p["pos"]).distance_to(Vector2(tl)) < 0.3:
+				var r: Dictionary = RuinRules.trigger(tr, t)
+				if not r.is_empty() and not p.has("trap_cd"):
+					_hurt(p, float(r["dmg"]), String(r["msg"]))
+					(p["m"] as Dictionary)["stun"] = float(r["stun"])
+					p["trap_cd"] = 1.0
+		_trap_mark(tl, tr)
+	for p in party:
+		if p.has("trap_cd"):
+			p["trap_cd"] = float(p["trap_cd"]) - delta
+			if float(p["trap_cd"]) <= 0.0:
+				p.erase("trap_cd")
+	if not disarm.is_empty():
+		disarm["left"] = float(disarm["left"]) - delta
+		if float(disarm["left"]) <= 0.0:
+			var tr2: Dictionary = L["traps"][disarm["tile"]]
+			tr2["done"] = true
+			_trap_mark(disarm["tile"], tr2)
+			_say("%s disarms the trap." % String((party[int(disarm["who"])]["m"] as Dictionary)["name"]))
+			disarm = {}
+
+## D: the nearest spotted trap within reach is disarmed (an engineer is quickest)
+func disarm_nearest() -> void:
+	var best := Vector2i(-99, -99)
+	var bd := 99
+	for tl in L["traps"]:
+		var tr: Dictionary = L["traps"][tl]
+		if bool(tr["spotted"]) and not bool(tr["done"]):
+			var d := RuinGen.manhattan(party[0]["tile"], tl)
+			if d < bd:
+				bd = d
+				best = tl
+	if bd > 3:
+		_say("No spotted trap within reach.")
+		return
+	var who := 0
+	for k in party.size():
+		if String((party[k]["m"] as Dictionary)["role"]) == "Engineering":
+			who = k
+	disarm = {"tile": best, "who": who, "left": 1.2 if who > 0 or String((party[0]["m"] as Dictionary)["role"]) == "Engineering" else 2.4}
+	_say("%s starts to disarm it…" % String((party[who]["m"] as Dictionary)["name"]))
+
+func _trap_mark(tl: Vector2i, tr: Dictionary) -> void:
+	if not bool(tr["spotted"]):
+		return
+	if not trap_nodes.has(tl):
+		var mi := MeshInstance3D.new()
+		if String(tr["kind"]) == "field":
+			var bm := BoxMesh.new()
+			bm.size = Vector3(Ship3D.TILE * 0.9, 1.8, 0.12)
+			mi.mesh = bm
+			mi.position = (deck as Node3D).tile3(Vector2(tl)) + Vector3(0, 0.9, 0)
+		else:
+			var qm := QuadMesh.new()
+			qm.size = Vector2(1.2, 1.2)
+			qm.orientation = PlaneMesh.FACE_Y
+			mi.mesh = qm
+			mi.position = (deck as Node3D).tile3(Vector2(tl)) + Vector3(0, 0.05, 0)
+		var m := StandardMaterial3D.new()
+		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		m.albedo_color = Color(1.0, 0.35, 0.2, 0.7)
+		mi.material_override = m
+		vp.add_child(mi)
+		trap_nodes[tl] = mi
+	var mi2: MeshInstance3D = trap_nodes[tl]
+	if bool(tr["done"]):
+		mi2.visible = false
+	elif String(tr["kind"]) == "field":
+		mi2.visible = RuinRules.field_on(t)
+		(mi2.material_override as StandardMaterial3D).albedo_color = Color(0.5, 0.8, 1.0, 0.45)
+
+## a glowing sill on every locked door: red while locked, green when open
+func _lock_marks() -> void:
+	for lk in L["locks"]:
+		var a: Vector2i = lk["door"][0]
+		var b: Vector2i = lk["door"][1]
+		var mid: Vector3 = ((deck as Node3D).tile3(Vector2(a)) + (deck as Node3D).tile3(Vector2(b))) * 0.5
+		var mi := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = Vector3(0.25, 0.12, 1.3) if a.x != b.x else Vector3(1.3, 0.12, 0.25)
+		var m := _glow(Color(1.0, 0.25, 0.2), 1.6)
+		bm.material = m
+		mi.mesh = bm
+		mi.position = mid + Vector3(0, 0.08, 0)
+		vp.add_child(mi)
+		lock_nodes.append([lk, m])
+
+## standing at a locked door: a key opens it, or the puzzle comes up
+func _locks_near() -> void:
+	for ln in lock_nodes:
+		var lk: Dictionary = ln[0]
+		var m: StandardMaterial3D = ln[1]
+		var col := Color(0.35, 1.0, 0.5) if bool(lk["open"]) else Color(1.0, 0.25, 0.2)
+		m.albedo_color = col
+		m.emission = col
+	for kk in L["keys"]:
+		var key: Dictionary = L["keys"][kk]
+		if not bool(key["taken"]):
+			for p in party:
+				if Vector2i(p["tile"]) == Vector2i(key["tile"]):
+					key["taken"] = true
+					keys_held.append(kk)
+					_say("Found a key: a %s door-seal." % ("crystal" if kind == "forebear" else "keycard"))
+	if not puzzle_lock.is_empty() or puzzle_wait > 0.0:
+		return
+	for lk in L["locks"]:
+		if bool(lk["open"]):
+			continue
+		for p in party:
+			if Vector2i(p["tile"]) == Vector2i(lk["door"][0]) and (p["path"] as Array).is_empty():
+				if lk.has("key"):
+					if keys_held.has(lk["key"]):
+						RuinRules.open_lock(L, lk)
+						_say("The key fits: the door opens.")
+					elif not lk.has("told"):
+						lk["told"] = true
+						_say("Locked. The door wants a key: search the rooms you can reach.")
+				else:
+					_open_puzzle(lk)
+				return
+
+func _open_puzzle(lk: Dictionary) -> void:
+	puzzle_lock = lk
+	if puzzle_box:
+		puzzle_box.queue_free()
+	var pz: Dictionary = lk["puzzle"]
+	var tier := _tier()
+	var v := VBoxContainer.new()
+	v.add_child(UI.label("LOCKED DOOR — %s" % {"beam": "the light lock", "sequence": "the number lock", "lever": "the balance beam", "power": "the power lock", "binary": "the binary lock"}.get(pz["kind"], "puzzle"), UI.GOLD, 10))
+	var q := UI.label(String(pz["q"]), UI.CREAM, 9)
+	q.autowrap_mode = TextServer.AUTOWRAP_WORD
+	q.custom_minimum_size = Vector2(380, 0)
+	v.add_child(q)
+	if tier != "stretch":
+		var h := UI.label("Hint: " + String(pz["hint"]), UI.PALE, 8)
+		h.autowrap_mode = TextServer.AUTOWRAP_WORD
+		h.custom_minimum_size = Vector2(380, 0)
+		v.add_child(h)
+	var row := HBoxContainer.new()
+	for i in RuinRules.options_for(pz, tier):
+		var idx: int = i
+		row.add_child(UI.button(String(pz["options"][idx]), func(): answer(idx), 80))
+	v.add_child(row)
+	var pc := PanelContainer.new()
+	pc.add_child(v)
+	pc.position = Vector2(110, 80)
+	add_child(pc)
+	puzzle_box = pc
+
+## an answer: right opens the door (and shows the working), wrong resets the lock for a moment
+func answer(choice: int) -> void:
+	if puzzle_lock.is_empty():
+		return
+	var pz: Dictionary = puzzle_lock["puzzle"]
+	if RuinRules.check(pz, choice):
+		RuinRules.open_lock(L, puzzle_lock)
+		_say("Right: %s The door grinds open." % String(pz["working"]))
+	else:
+		_say("Nothing happens. The lock resets: try again.")
+		puzzle_wait = 3.0
+	puzzle_lock = {}
+	if puzzle_box:
+		puzzle_box.queue_free()
+		puzzle_box = null
+
 ## the recorded demo: walk to the nearest room not yet seen, open the map now and then
 func _demo(delta: float) -> void:
 	demo_t -= delta
+	if not puzzle_lock.is_empty():
+		# think for a moment, get the first one wrong (to show the lock resetting), then solve it
+		if not has_meta("pz_t"):
+			set_meta("pz_t", t)
+		elif t - float(get_meta("pz_t")) > 2.5:
+			remove_meta("pz_t")
+			var pz: Dictionary = puzzle_lock["puzzle"]
+			var wrong: int = (int(pz["answer"]) + 1) % pz["options"].size()
+			answer(int(pz["answer"]) if has_meta("pz_once") else wrong)
+			set_meta("pz_once", true)
+		return
 	var busy := false
 	for p in party:
 		if not (p["path"] as Array).is_empty():
 			busy = true
-	if busy or demo_t > 0.0:
+	if busy or demo_t > 0.0 or not disarm.is_empty():
 		return
 	demo_t = 0.6
 	demo_i += 1
-	if demo_i % 5 == 0 and not map_open:
+	# a spotted trap close by: disarm it first
+	for tl in L["traps"]:
+		var tr: Dictionary = L["traps"][tl]
+		if bool(tr["spotted"]) and not bool(tr["done"]) and RuinGen.manhattan(party[0]["tile"], tl) <= 3:
+			disarm_nearest()
+			return
+	if demo_i % 7 == 0 and not map_open:
 		map_open = true
 		demo_t = 2.5
 		_say("The map keeps every room you have seen (M).")
 		return
 	map_open = false
 	var here: Vector2i = party[0]["tile"]
-	var best := ""
+	var best := Vector2i(-1, -1)
 	var bd := INF
 	for rn in L["rooms"]:
 		if fog.seen.has(L["console"][rn]):
@@ -381,9 +655,22 @@ func _demo(delta: float) -> void:
 		var d: int = RuinGen.path(L, here, L["console"][rn]).size()
 		if d > 0 and d < bd:
 			bd = d
-			best = rn
-	if best != "":
-		go_to(L["console"][best])
+			best = L["console"][rn]
+	if best.x < 0:
+		# nothing open left: a key to fetch, or a locked door to work on
+		for kk in L["keys"]:
+			var key: Dictionary = L["keys"][kk]
+			if not bool(key["taken"]) and RuinGen.path(L, here, key["tile"]).size() > 0:
+				best = key["tile"]
+		if best.x < 0:
+			for lk in L["locks"]:
+				if not bool(lk["open"]) and (not lk.has("key") or keys_held.has(lk["key"])):
+					var d2: int = RuinGen.path(L, here, lk["door"][0]).size()
+					if (d2 > 0 or here == Vector2i(lk["door"][0])) and d2 < bd:
+						bd = d2
+						best = lk["door"][0]
+	if best.x >= 0:
+		go_to(best)
 		if demo_i == 4:
 			yaw_i += 1
 
@@ -401,8 +688,23 @@ func _draw() -> void:
 	var ly := VIEW.end.y + 10.0
 	draw_rect(Rect2(0, VIEW.end.y, 640, 360 - VIEW.end.y), Color(UI.INK, 0.95))
 	for l in log_lines:
-		draw_string(font, Vector2(8, ly), String(l), HORIZONTAL_ALIGNMENT_LEFT, 620, 7, UI.CREAM)
+		draw_string(font, Vector2(8, ly), String(l), HORIZONTAL_ALIGNMENT_LEFT, 400, 7, UI.CREAM)
 		ly += 11.0
+	# the party: health, suit air (in thin air), radiation dose
+	var px := 418.0
+	var py := VIEW.end.y + 4.0
+	for p in party:
+		var m: Dictionary = p["m"]
+		draw_string(font, Vector2(px, py + 7), String(m["name"]), HORIZONTAL_ALIGNMENT_LEFT, 48, 6, UI.CREAM)
+		draw_rect(Rect2(px + 50, py + 2, 60, 4), Color(0, 0, 0, 0.7))
+		draw_rect(Rect2(px + 50, py + 2, 60 * float(m["hp"]) / 100.0, 4), UI.LOGO if float(m["hp"]) > 40.0 else UI.DANGER)
+		var air_f := float(m["air"]) / RuinRules.SUIT_AIR_S
+		if air_f < 0.999:
+			draw_rect(Rect2(px + 114, py + 2, 40 * air_f, 4), Color(0.45, 0.8, 1.0))
+			draw_string(font, Vector2(px + 156, py + 7), "air %d s" % int(m["air"]), HORIZONTAL_ALIGNMENT_LEFT, -1, 6, UI.PALE)
+		elif float(m["dose"]) > 0.0:
+			draw_string(font, Vector2(px + 114, py + 7), "dose %d mSv" % int(m["dose"]), HORIZONTAL_ALIGNMENT_LEFT, -1, 6, UI.DANGER if float(m["dose"]) > RuinRules.DOSE_LIMIT else UI.PALE)
+		py += 10.0
 
 func _on_overlay_draw() -> void:
 	if map_open:
