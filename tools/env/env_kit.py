@@ -440,8 +440,8 @@ def sylvari_roots(P, rng, y0, y1, d0, sides=(1, -1), n=5, x0=-1.0, x1=1.0):
 
 # --- the pieces --------------------------------------------------------------------------------------
 def p_floor(P, st, rng):
-    # the bed below the cells (seen in the gaps): dark grime, or lava in pyre's cracks
-    box(P, GAP_MAT.get(st, "dark"), TILE, TILE, 0.04, T(0, 0, -0.08), 0.0)
+    # the bed below the cells (seen in the gaps): dark grime
+    box(P, "dark", TILE, TILE, 0.04, T(0, 0, -0.08), 0.0)
     depth = 0.0
     for (poly, d, bev, tilt, poke) in cells_for(st, rng, TILE, 0.0, TILE, "floor"):
         q = inset(ccw(poly), GAP.get(st, 0.03) * 0.5)
@@ -471,12 +471,20 @@ def p_floor_grate(P, st, rng):
             tube(P, "wall", [Vector((-1 + fw * 0.5, y, -0.04)), Vector((0, y + 0.03, -0.03)), Vector((1 - fw * 0.5, y, -0.04))], 0.035, seg=5)
     elif st in ("krellid", "aethel", "vaurak", "pyre"):
         # a shaped grate: diagonal (vaurak), hex (krellid), triangles (aethel), basalt bars (pyre)
-        n = 9
-        for k in range(n):
-            y = -inner / 2 + (k + 0.5) * inner / n
-            rz = {"vaurak": 35, "krellid": 0, "aethel": 60, "pyre": 0}[st]
-            L = inner / math.cos(math.radians(rz)) if rz else inner
-            box(P, "trim", 0.035, L * 0.98, 0.07, T(y * 0.98, 0, -0.035, rz=rz), 0.008)
+        # bars at an angle, cut to the opening so nothing pokes out of the tile
+        ang = math.radians({"vaurak": 35, "krellid": 0, "aethel": 60, "pyre": 0}[st])
+        d = (math.cos(ang), math.sin(ang))
+        nrm = (-d[1], d[0])
+        h = inner / 2
+        sp = inner / 9
+        for k in range(-14, 15):
+            c = k * sp
+            w = 0.018
+            strip = [(nrm[0] * (c - w) - d[0] * 3, nrm[1] * (c - w) - d[1] * 3), (nrm[0] * (c - w) + d[0] * 3, nrm[1] * (c - w) + d[1] * 3),
+                     (nrm[0] * (c + w) + d[0] * 3, nrm[1] * (c + w) + d[1] * 3), (nrm[0] * (c + w) - d[0] * 3, nrm[1] * (c + w) - d[1] * 3)]
+            q = clip_rect(ccw(strip), -h, -h, h, h)
+            if len(q) >= 3 and abs(area2(q)) > 1e-3:
+                P.add(slab(ccw(q), -0.07, 0.0, 0.006), "trim")
         box(P, "trim", inner, 0.05, 0.07, T(0, 0, -0.035), 0.008)
     else:
         n = 12
@@ -526,6 +534,8 @@ def wall_frame(P, st, rng, h=WALL_H, x0=-1.0, x1=1.0, cap=True):
         cyl(P, "wall" if st == "sylvari" else "trim", (WALL_T + 0.06) / 2, L, T(x0, 0, h - 0.06, ry=90), seg=8)
     elif st == "aethel":
         box(P, "trim", L, WALL_T + 0.04, ch * 0.7, T(cx, 0, h - ch * 0.35), 0.03)
+        if rng.random() < 0.5:
+            return
         pb = bmesh.new()
         bmesh.ops.create_cone(pb, cap_ends=True, cap_tris=True, segments=3, radius1=0.09, radius2=0.0, depth=0.4)
         P.add(pb, "glow", T(x0 + L * rng.uniform(0.3, 0.7), 0, h + 0.15, rx=rng.uniform(-10, 10)))
@@ -595,8 +605,8 @@ def wall_extras(P, st, rng, variant):
     elif st == "aethel" and variant == "b":
         for side in (1, -1):
             pb = bmesh.new()
-            bmesh.ops.create_cone(pb, cap_ends=True, cap_tris=True, segments=6, radius1=0.12, radius2=0.0, depth=0.6)
-            P.add(pb, "glow", T(0.4, side * (CORE / 2 + 0.12), 1.3, rx=side * 90))
+            bmesh.ops.create_cone(pb, cap_ends=True, cap_tris=True, segments=6, radius1=0.1, radius2=0.0, depth=0.3)
+            P.add(pb, "glow", T(0.4, side * (CORE / 2 + 0.1), 1.3, rx=-side * 90))
     elif st == "sylvari" and variant == "b":
         for side in (1, -1):
             sphere(P, "glow", 0.08, T(-0.3, side * (CORE / 2 + 0.16), 1.6), seg=8)
@@ -1056,8 +1066,8 @@ def finish(P, grounded):
                         hit += 1.0 - dist / 0.6 * 0.5
                 ao = 1.0 - hit / len(HEMI)
                 ao = 0.3 + 0.7 * ao
-                if grounded:            # grime gathers at the foot of things
-                    ao *= 0.78 + 0.22 * min(1.0, max(0.0, l.vert.co.z / 0.6))
+                if grounded and abs(n.z) < 0.5:     # grime gathers at the foot of walls and posts
+                    ao *= 0.72 + 0.28 * min(1.0, max(0.0, l.vert.co.z / 0.6))
                 cache[key] = ao
             a = cache[key]
             l[col] = (a, a, a, 1.0)
@@ -1069,6 +1079,7 @@ def finish(P, grounded):
         me.materials.append(slot(m))
     if me.color_attributes:
         me.color_attributes.active_color = me.color_attributes[0]
+        me.color_attributes.render_color_index = 0          # what the glTF exporter writes as COLOR_0
     ob = bpy.data.objects.new(P.name, me)
     bpy.context.scene.collection.objects.link(ob)
     return ob
