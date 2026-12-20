@@ -559,7 +559,10 @@ func _fire_one_laser(slot: int) -> void:
 		beams.append({"a": me["p"], "b": me["p"] + Vector2.from_angle(float(me["head"])) * LASER_MAX_M, "life": PULSE_S, "mine": true})
 		_say("Missed — turn your nose towards them (the laser fires straight ahead).")
 		return
-	var mj := PE.laser_hit_mj(mw, r, PULSE_S, _my_full_m())
+	var mj := PE.laser_hit_mj(mw, r, PULSE_S, _my_full_m()) * Collide.point_blank_k(r)
+	if r < 80.0 and t - float(get_meta("pb_said", -10.0)) > 8.0:
+		set_meta("pb_said", t)
+		_say("Point-blank (%d m): they cross your sights faster than you can track, so much of the beam misses. Stand off 100-300 m." % int(r))
 	var side := Vector2.from_angle(float(me["head"]) + PI * 0.5) * (6.0 if slot == 1 else 0.0)   # the second mount sits a little aft
 	_fx_muzzle(me["p"] + side, float(me["head"]), Color(0.6, 1.0, 0.7))
 	beams.append({"a": me["p"] + side, "b": me["p"] + rel, "life": PULSE_S, "mine": true})
@@ -1210,6 +1213,78 @@ func _bumps(delta: float) -> void:
 		else:
 			_hit_them(dmg, "They hit %s" % hit)
 
+## ships that touch collide (plan §1): a 2-D elastic collision; both take ½ μ v² of damage
+const Collide = preload("res://src/sim/Collide.gd")
+var crash_cd := 0.0
+var crash_card_shown := false
+
+func _my_radius_m() -> float:
+	return 30.0 / PX_PER_M * 0.35 * float(GameState.ship.hull_spec()["size"])
+
+func _their_radius_m() -> float:
+	return them_h / PX_PER_M * 0.35
+
+func _ship_collide(delta: float) -> void:
+	crash_cd = maxf(0.0, crash_cd - delta)
+	if outcome != "" or cc != null:
+		return
+	var rel: Vector2 = _rel(me["p"], them["p"])
+	var touch := _my_radius_m() + _their_radius_m()
+	if rel.length() >= touch or rel.length() < 0.01:
+		return
+	var n := rel.normalized()
+	var m1: float = GameState.ship.total_mass_t()
+	var m2: float = float(c["mass_t"])
+	var res: Dictionary = Collide.elastic(m1, me["v"], m2, them["v"], n)
+	# push them apart to just touching, so one crash is one crash
+	var gap := touch - rel.length()
+	me["p"] = _wrap(Vector2(me["p"]) - n * gap * m2 / (m1 + m2))
+	them["p"] = _wrap(Vector2(them["p"]) + n * gap * m1 / (m1 + m2))
+	if float(res["vn"]) <= 0.0 or crash_cd > 0.0:
+		return
+	crash_cd = 0.5
+	me["v"] = res["v1"]
+	them["v"] = res["v2"]
+	var e: float = res["e_mj"]
+	booms.append({"p": Vector2(me["p"]) + n * _my_radius_m(), "life": 0.7, "size": 30.0 + e * 0.5})
+	shake = maxf(shake, clampf(e / 40.0, 0.3, 1.0))
+	_first_shot("me" if Vector2(me["v"]).length() > Vector2(them["v"]).length() else "them")
+	# both ships take the same energy; shields soak first and are mostly wiped out
+	var mine: Dictionary = Collide.soak(float(me["shield"]) if me["up"] else 0.0, e)
+	var theirs: Dictionary = Collide.soak(float(them["shield"]) if them["up"] else 0.0, e)
+	if me["up"]:
+		me["shield"] = mine["shield_left"]
+	if them["up"]:
+		them["shield"] = theirs["shield_left"]
+	GameState.ship.damage_mj(float(mine["hull_mj"]))
+	them["hull"] = float(them["hull"]) - float(theirs["hull_mj"])
+	_fx_impact(me, them["p"], float(mine["soak"]), float(mine["hull_mj"]), _my_radius_m())
+	_fx_impact(them, me["p"], float(theirs["soak"]), float(theirs["hull_mj"]), _their_radius_m())
+	_fx_number(me, e, float(mine["soak"]))
+	_fx_number(them, e, float(theirs["soak"]))
+	_say(_crash_line(m1, m2, float(res["vn"]), float(res["mu"]), e, res))
+	if not crash_card_shown and not autopilot and not "--smoke" in OS.get_cmdline_user_args():
+		crash_card_shown = true
+		TelemetryExplain.show_custom("Collision", "momentum and energy", [
+			"Two ships touched. In space nothing slows a crash: both bounce off, and the lighter one is thrown further.",
+			"Momentum is conserved: m1 v1 + m2 v2 is the same before and after (%d t and %d t here)." % [int(m1), int(m2)],
+			"Both ships take E = ½ μ v², with μ = m1 m2 ÷ (m1 + m2) = %.0f t and v = %.0f m/s: %.1f MJ each. Ramming hurts you as much as them." % [float(res["mu"]), float(res["vn"]), e]])
+	GameState.notify()
+	if GameState.ship.hull <= 0.0 and outcome == "":
+		if not _my_hull_zero():
+			_lose()
+	elif float(them["hull"]) <= 0.0 and outcome == "":
+		_hull_zero()
+
+## the crash explained at the player's tier: Support in words, Core with momentum, Stretch with energy
+func _crash_line(m1: float, m2: float, vn: float, mu: float, e: float, res: Dictionary) -> String:
+	match String(GameState.story.difficulty):
+		"support":
+			return "CRASH at %d m/s! Both ships took %.0f MJ. The lighter ship bounced further. Ramming hurts you too." % [int(vn), e]
+		"stretch":
+			return "CRASH: v = %.0f m/s along the line of centres, μ = %.0f × %.0f ÷ %.0f = %.0f t, E = ½ μ v² = %.1f MJ each. New speeds %.0f and %.0f m/s." % [vn, m1, m2, m1 + m2, mu, e, Vector2(res["v1"]).length(), Vector2(res["v2"]).length()]
+	return "CRASH at %.0f m/s: momentum m1v1 + m2v2 is conserved (%d t and %d t), and both ships take E = ½ μ v² = %.1f MJ." % [vn, int(m1), int(m2), e]
+
 static func _turn_to(a: float, b: float, step: float) -> float:
 	return a + clampf(wrapf(b - a, -PI, PI), -step, step)
 
@@ -1361,6 +1436,7 @@ func _process(delta: float) -> void:
 		me["v"] = (me["v"] as Vector2).limit_length(maxf(top, sp - (40.0 if thrusting else 12.0) * delta))
 	me["p"] = _wrap(me["p"] + me["v"] * delta)
 	_bumps(delta)
+	_ship_collide(delta)
 	for ck in ["cd", "cd2", "mcd", "mcd2"]:
 		me[ck] = maxf(0.0, float(me.get(ck, 0.0)) - delta)
 	if me["up"]:
@@ -1430,7 +1506,8 @@ func _go_dead() -> void:
 func board_ready() -> bool:
 	if outcome != "" or int(c["crew"]) <= 0 or not hostile:
 		return false
-	return dead or (float(them["hull"]) < READY_HULL * float(c["hull_mj"]) and (not them["up"] or float(them["shield"]) <= 1.0))
+	# plan §1: you may board once their shields are down (pods reach POD_RANGE)
+	return dead or not them["up"] or float(them["shield"]) <= 1.0
 
 ## Boarding strength against resistance (X4 idea): each fighter counts its best blow
 ## (gun, or hand weapon × strength) and how hard they are to put down (armour).
@@ -1542,7 +1619,8 @@ func _boarding_step(delta: float, r: float) -> void:
 		_keys()
 	# ships that like to board make grapple runs at you; burn away to break them
 	grab_cd = maxf(0.0, grab_cd - delta)
-	if not (hostile and bool(c["boarders"]) and int(c["crew"]) > 0 and not dead and stun_t <= 0.0):
+	# boarding only once shields are down (plan §1): no grapple through a working shield
+	if not (hostile and bool(c["boarders"]) and int(c["crew"]) > 0 and not dead and stun_t <= 0.0) or (me["up"] and float(me["shield"]) > 1.0 and not last_stand):
 		grab_t = -1.0
 		return
 	var away: Vector2 = _rel(them["p"], me["p"]).normalized()
@@ -1719,16 +1797,23 @@ func _start_close(boarding: bool = false) -> void:
 	grab_t = -1.0
 	_close_plan()
 	_say("Boarding pods are in! The fight moves inside." if boarding else "Locked together! Neither ship can flee now.")
-	cc = CloseCombat.new()
-	cc.setup(self)
-	cc.boarding = boarding
-	add_child(cc)
+	cc = Boarding.start(self, {"side": "attack" if boarding else "defend", "contact": c, "party": GameState.ship.crew.size(),
+		"their_crew": int(c.get("crew", 0)), "ship_state": {"hull": GameState.ship.hull, "their_hull": float(them["hull"]) / maxf(1.0, float(c["hull_mj"]))}})
 	keys_box.visible = false
 	if hail_box:
 		hail_box.visible = false
 	if helps_box:
 		helps_box.queue_free()
 		helps_box = null
+
+## the boarding hand-off (docs/boarding-ruins-plan.md §4): the boarding mode reports back here
+const Boarding = preload("res://src/scenes/Boarding.gd")
+func boarding_done(result: Dictionary) -> void:
+	# the boarding scene's own word ("won", "captured", "surrendered", "lost", "broke") wins; else map the outcome
+	var how := String(result.get("how", ""))
+	if not how in ["won", "captured", "surrendered", "lost", "broke"]:
+		how = {"captured": "captured", "disabled": "won", "repelled": "broke", "lost": "lost", "retreated": "broke"}.get(String(result.get("outcome", "")), "broke")
+	close_done(how)
 
 func close_done(how: String) -> void:
 	them["shield"] = 0.0
@@ -1793,7 +1878,7 @@ func _their_ai(delta: float) -> void:
 		want = Vector2.ZERO              # drifting, dead in space
 	elif outcome in ["left", "parted", "fled"]:
 		want = -to.normalized() * 60.0
-	elif hostile and bool(c["boarders"]) and (not me["up"] or float(me["shield"]) < 2.0 or GameState.ship.hull < 60.0 or hostile_t > 35.0):
+	elif hostile and bool(c["boarders"]) and (not me["up"] or float(me["shield"]) < 2.0):
 		# boarders fight first; once your shields are down or your hull hurt, they come alongside to grapple, jinking
 		want = to.normalized() * clampf((r - 40.0) * 0.5, -15.0, top) + me["v"] * (1.0 - far)
 		want += to.normalized().orthogonal() * sin(t * 1.3) * 28.0 * (1.0 - far)
@@ -1809,6 +1894,12 @@ func _their_ai(delta: float) -> void:
 		if k > 0.0:
 			var tang := inward.orthogonal() * (1.0 if inward.orthogonal().dot(to) >= 0.0 else -1.0)
 			want = want - inward * k + tang * k
+	# a crash hurts both ships (½ μ v²): unless they mean to grapple, they sheer off before touching
+	var touch_m := _my_radius_m() + _their_radius_m()
+	var closing_v: float = Vector2(them["v"] - me["v"]).dot(to.normalized())
+	var tc: float = (r - touch_m) / maxf(1.0, closing_v)            # seconds to contact
+	if closing_v > 5.0 and grab_t < 0.0 and ((tc < 2.5 and r < 450.0) or r < touch_m * 3.0):
+		want = to.normalized().orthogonal() * top * tactic_side - to.normalized() * closing_v
 	want = want.limit_length(top)
 	var dv: Vector2 = want - them["v"]
 	var w: Dictionary = c["weapon"]
@@ -1851,7 +1942,7 @@ func _their_ai(delta: float) -> void:
 		if w["kind"] == "laser":
 			beams.append({"a": them["p"], "b": me["p"], "life": PULSE_S, "mine": false})
 			_fx_muzzle(them["p"], aim, Color(1.0, 0.4, 0.35))
-			var mj := _laser_hit_mj(float(w["mw"]), r)
+			var mj := _laser_hit_mj(float(w["mw"]), r) * Collide.point_blank_k(r)
 			if mj > 0.0:
 				_hit_me(mj, "Their laser at %d m: %.1f MJ" % [int(r), mj])
 		else:
@@ -2351,6 +2442,11 @@ func _pilot_dogfight(r: float) -> void:
 			threat = rvel
 	if race == "vaurak" and burn_t > 0.0 and r < 700.0:
 		threat = Vector2(them["v"]) - Vector2(me["v"])
+	# a crash hurts us as much as them (½ μ v²): if contact is under 3 s away, sheer off to pass beside them
+	var touch_p := _my_radius_m() + _their_radius_m()
+	var closing_p: float = Vector2(Vector2(me["v"]) - Vector2(them["v"])).dot(to.normalized())
+	if threat == Vector2.ZERO and closing_p > 25.0 and (r - touch_p) / closing_p < 2.5 and r < 500.0 and grab_t < 0.0:
+		threat = Vector2(them["v"]) - Vector2(me["v"])
 	if threat != Vector2.ZERO:
 		var side := threat.orthogonal().normalized()
 		if side.dot(Vector2.from_angle(float(me["head"]))) < 0.0:
@@ -2380,7 +2476,8 @@ func _pilot_dogfight(r: float) -> void:
 		power = "weapons" if r < LASER_MAX_M else "balanced"
 	if r > 700.0:
 		pilot_extend = false
-		demo_dir = aim                                  # run in at full power
+		# run in on a lane beside them, never straight down their throat (cross the T, no head-on crash)
+		demo_dir = aim + aim.normalized().orthogonal() * 250.0 * tactic_side
 	elif pilot_extend:
 		demo_dir = -to                                  # extend away, then come round
 		if r > want_r * 1.35:

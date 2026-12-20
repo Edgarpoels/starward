@@ -415,6 +415,21 @@ func _story() -> void:
 	var ex6 := ShipScript.new()
 	ex6.from_dict({"credits": 100.0, "modules": ["laser_3"]})
 	check("a save from before experience starts at tier 2, so class 3 stays open", ex6.track_tier("craft") == 2 and ex6.lock_reason("engine_3") == "")
+	# collisions (plan §1): a 2-D elastic collision
+	var CO = load("res://src/sim/Collide.gd")
+	var cr: Dictionary = CO.elastic(80.0, Vector2(30, 0), 180.0, Vector2(-10, 0), Vector2.RIGHT)
+	var p0 := 80.0 * 30.0 + 180.0 * -10.0
+	var p1: float = 80.0 * Vector2(cr["v1"]).x + 180.0 * Vector2(cr["v2"]).x
+	check("crash: momentum is conserved", absf(p0 - p1) < 1e-3, "%f %f" % [p0, p1])
+	var ke0 := 0.5 * 80.0 * 900.0 + 0.5 * 180.0 * 100.0
+	var ke1: float = 0.5 * 80.0 * Vector2(cr["v1"]).length_squared() + 0.5 * 180.0 * Vector2(cr["v2"]).length_squared()
+	check("crash: kinetic energy is conserved (elastic)", absf(ke0 - ke1) < 0.05)
+	check("crash: damage E = ½ μ v², μ = m1 m2 ÷ (m1 + m2)", absf(float(cr["e_mj"]) - 0.5 * (80.0 * 180.0 / 260.0) * 1600.0 / 1000.0) < 1e-6)
+	check("crash: the lighter ship is thrown further", absf(Vector2(cr["v1"]).x - 30.0) > absf(Vector2(cr["v2"]).x + 10.0))
+	check("crash: ships moving apart do not collide", float(CO.elastic(80.0, Vector2(-5, 0), 180.0, Vector2(5, 0), Vector2.RIGHT)["e_mj"]) == 0.0)
+	var sk: Dictionary = CO.soak(60.0, 10.0)
+	check("crash: shields soak first but are mostly wiped out", is_equal_approx(float(sk["soak"]), 10.0) and float(sk["shield_left"]) <= 18.0 + 1e-6 and float(sk["hull_mj"]) == 0.0)
+	check("point-blank shots mostly miss; 100 m is fine", CO.point_blank_k(30.0) < 0.5 and CO.point_blank_k(100.0) == 1.0)
 	# the peaceful road: artefacts carry the designs (owner, 19 Dec)
 	var pz0 := ShipScript.new()
 	pz0.credits = 1e7
