@@ -240,7 +240,7 @@ RUST = {
 GRIME = {"station": 0.45, "terran": 0.35, "brig": 0.7, "derelict": 0.85, "mine": 0.6, "temple": 0.55,
          "vaurak": 0.5, "krellid": 0.45, "sylvari": 0.5, "aethel": 0.3, "oort": 0.65, "pyre": 0.55}
 # roughness level per surface for derive_maps (metal trim is smoother than stone)
-ROUGH = {"floor": 0.72, "wall": 0.78, "trim": 0.55, "wood": 0.85}
+ROUGH = {"floor": 0.6, "wall": 0.78, "trim": 0.55, "wood": 0.85}
 STRENGTH = {"floor": 3.0, "wall": 3.0, "trim": 2.5, "wood": 2.5}
 
 
