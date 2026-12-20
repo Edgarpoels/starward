@@ -31,6 +31,8 @@ var lamps: Array = []            # {light, base, mode: steady|flicker|strobe, ph
 var t := 0.0
 var phone := false
 var rng := RandomNumberGenerator.new()
+var max_shadows := 2              # lamps casting shadows at once: the ones nearest where the camera looks
+var _shadow_t := 0.0
 
 static var _halo_tex: Texture2D
 
@@ -49,7 +51,7 @@ func setup(deck: Node3D, L: Dictionary, theme: String, on_phone: bool) -> void:
 		lt.light_color = col
 		lt.light_energy = 1.8
 		lt.omni_attenuation = pool_att
-		lt.shadow_enabled = not phone             # the 3D crew cast real shadows from the lamps (not on phones)                 # a pool of light, falling away into the dark
+		lt.shadow_enabled = false                 # shadows go to the lamps nearest the action (_pick_shadows)                 # a pool of light, falling away into the dark
 		var mode := "steady"
 		if (theme == "brig" or theme == "vaurak") and k % 2 == 0:
 			mode = "strobe"
@@ -109,6 +111,10 @@ func setup(deck: Node3D, L: Dictionary, theme: String, on_phone: bool) -> void:
 
 func _process(delta: float) -> void:
 	t += delta
+	_shadow_t -= delta
+	if _shadow_t <= 0.0:
+		_shadow_t = 0.3
+		_pick_shadows()
 	for l in lamps:
 		var lt: OmniLight3D = l["light"]
 		var e := float(l["base"])
@@ -122,6 +128,21 @@ func _process(delta: float) -> void:
 		lt.light_energy = e
 		var b: Node3D = l["bulb"]
 		b.scale = Vector3.ONE * (0.6 + 0.4 * clampf(e / float(l["base"]), 0.0, 1.5))
+
+## An omni lamp with shadows draws everything in its reach six more times (a cube of shadow maps), so on
+## a big deck only the lamps nearest the point the camera looks at cast them; none on phones.
+func _pick_shadows() -> void:
+	var cam := get_viewport().get_camera_3d() if is_inside_tree() else null
+	if cam == null or lamps.is_empty():
+		return
+	var fwd := -cam.global_transform.basis.z
+	var at := cam.global_position
+	if fwd.y < -0.01:
+		at = cam.global_position + fwd * (-cam.global_position.y / fwd.y)    # where the view meets the floor
+	var order: Array = range(lamps.size())
+	order.sort_custom(func(a, b): return (lamps[a]["light"] as Node3D).global_position.distance_squared_to(at) < (lamps[b]["light"] as Node3D).global_position.distance_squared_to(at))
+	for k in order.size():
+		(lamps[order[k]]["light"] as OmniLight3D).shadow_enabled = not phone and k < max_shadows
 
 # --- the unlit glow layer --------------------------------------------------------------------------
 static func halo_tex() -> Texture2D:

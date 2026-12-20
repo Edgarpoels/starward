@@ -141,3 +141,29 @@ static func check(L: Dictionary) -> Dictionary:
 	var hg: Rect2i = L["rooms"]["HANGAR"]
 	return {"connected": all, "hangar_m": Vector2(hg.size) * TILE_M, "lander_fits": minf(hg.size.x, hg.size.y) * TILE_M >= LANDER_M + 2.0,
 		"length_m": float(L["W"]) * TILE_M, "beam_m": float(L["H"]) * TILE_M}
+
+## the same deck turned end for end (bow to the right): our ship in the boarding view faces theirs
+static func mirrored(L: Dictionary) -> Dictionary:
+	var W: int = L["W"]
+	var fx := func(t: Vector2i) -> Vector2i: return Vector2i(W - 1 - t.x, t.y)
+	var M := L.duplicate()
+	M["rooms"] = {}
+	M["walk"] = {}
+	M["tiles"] = {}
+	M["console"] = {}
+	M["doors"] = []
+	M["adj"] = {}
+	M["nb"] = {}
+	M["cdir"] = {}
+	for rn in L["rooms"]:
+		var r: Rect2i = L["rooms"][rn]
+		M["rooms"][rn] = Rect2i(W - r.end.x, r.position.y, r.size.x, r.size.y)
+		M["tiles"][rn] = (L["tiles"][rn] as Array).map(fx)
+		M["console"][rn] = fx.call(L["console"][rn])
+	for tl in L["walk"]:
+		M["walk"][fx.call(tl)] = L["walk"][tl]
+	for d in L["doors"]:
+		M["doors"].append([fx.call(d[0]), fx.call(d[1])])
+	M["mirrored"] = not bool(L.get("mirrored", false))
+	_finish(M)
+	return M

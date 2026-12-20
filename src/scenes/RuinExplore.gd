@@ -192,6 +192,7 @@ func _build_3d() -> void:
 		RuinStone.calm_kit(envkit)
 		kit_info = EnvKit.dress_deck(deck, L, envkit)
 		RuinStone.grime(deck, L)
+		RuinStone.chunk_kit(kit_info)                  # lights redraw only the blocks they reach
 		if not (L.get("drops", {}) as Dictionary).is_empty():
 			EnvKit.pit(deck, envkit, L["drops"])
 	elif stone:

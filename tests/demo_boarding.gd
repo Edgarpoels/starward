@@ -333,4 +333,5 @@ func _perf(delta: float) -> void:
 		for i in cc.crew.size():
 			if cc.v3.crew_spr.has(i) and (cc.v3.crew_spr[i] as Node3D).visible:
 				figs += 1
-		print("PERF figures %d · triangles/frame %d · draw calls %d · process %.1f ms/frame · fps %d" % [figs, int(perf_tris / perf_n), int(perf_calls / perf_n), perf_ms / perf_n, int(Performance.get_monitor(Performance.TIME_FPS))])
+		print("PERF figures %d · triangles/frame %d · draw calls %d · process %.1f ms/frame · fps %d · nodes %d · their deck %d × %d m" % [figs, int(perf_tris / perf_n), int(perf_calls / perf_n), perf_ms / perf_n, int(Performance.get_monitor(Performance.TIME_FPS)),
+			int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT)), int(cc.lay[1]["W"]) * 2, int(cc.lay[1]["H"]) * 2])

@@ -130,8 +130,9 @@ func setup(combat, view_rect: Rect2, _unused: Rect2 = Rect2()) -> void:
 		vp.add_child(ship)
 		if side == 1:
 			ship.race = String(cc.c.get("race", ""))          # a hull built from that race's painting, if there is one
+		var ek := _envkit_style(side)
+		ship.shell = ek == ""                             # the env kit lays its own floors and walls
 		ship.build(cc.lay[side], _deck_key(side), side)
-		var ek := _envkit_style(side)                     # the env kit's deck for this race (--oldkit: the old ship kit)
 		if ek != "":
 			RuinStone.calm_kit(ek)
 			kit_info[side] = EnvKit.dress_deck(ship, cc.lay[side], ek)
@@ -140,6 +141,7 @@ func setup(combat, view_rect: Rect2, _unused: Rect2 = Rect2()) -> void:
 			RuinStone.low_kit(kit_info[side], 0.6 if int(cc.one_ship) == side else 0.5)
 			if not "--kitfloor" in OS.get_cmdline_user_args():
 				RuinStone.clean_floor(kit_info[side])     # the old kit's plain steel floor behind the figures
+			RuinStone.chunk_kit(kit_info[side])            # lights redraw only the blocks they reach
 			if (cc.lay[side].get("drops", {}) as Dictionary).size() > 0:
 				EnvKit.pit(ship, ek, cc.lay[side]["drops"])
 		ships.append(ship)
@@ -284,6 +286,8 @@ func room_seen(rn: String) -> bool:
 	return false
 
 func _deck_key(side: int) -> String:
+	if cc.lay[side].get("kind", "") == "ship":
+		return "ship"                                 # a full-size deck: none of the small decks' painted rooms
 	if side == 0:
 		return "S"
 	return String(cc.RACE_DECK.get(String(cc.c["race"]), "A"))
@@ -386,6 +390,13 @@ func _tube() -> void:
 	var x0 := float(L0["W"]) * Ship3D.TILE - 0.2
 	var x1 := (ships[1] as Node3D).position.x + 0.2
 	var z := float(L0["H"]) * Ship3D.TILE * 0.5
+	if L0.get("kind", "") == "ship" and L1.get("kind", "") == "ship":
+		# full-size decks: the tube runs between the two airlocks, along the outer row past the bows
+		var a0: Vector2i = cc._airlock(0)
+		var a1: Vector2i = cc._airlock(1)
+		x0 = (float(a0.x) + 1.0) * Ship3D.TILE
+		x1 = (ships[1] as Node3D).position.x + float(a1.x) * Ship3D.TILE
+		z = (float(a0.y) + 0.5) * Ship3D.TILE
 	var y := 0.9
 	tube_a = Vector3(x0 - 0.6, 0.0, z)
 	tube_b = Vector3(x1 + 0.6, 0.0, z)

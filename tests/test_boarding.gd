@@ -50,6 +50,7 @@ func _ready() -> void:
 	enc.cc = cc
 	cc.rng.seed = rng_seed                     # the same rolls every run
 	await _frames(2)
+	_ship_decks()
 	await _orders()
 	_tactics()
 	await _objectives()
@@ -62,6 +63,23 @@ func _ready() -> void:
 	await _autopilot_defend()
 	print("RESULT passes=%d fails=%d" % [passes, fails])
 	get_tree().quit(1 if fails > 0 else 0)
+
+## full-size decks (owner, 20 Dec): one per ship from its seed, entered at the airlock, a pod to flee by
+func _ship_decks() -> void:
+	var SL = load("res://src/sim/ShipLayout.gd")
+	for side in 2:
+		var L: Dictionary = cc.lay[side]
+		check("deck %d is a full-size ship deck" % side, L.get("kind", "") == "ship" and float(L["W"]) * 2.0 >= 80.0, "%s m long" % (float(L["W"]) * 2.0))
+		check("deck %d: every room reachable" % side, bool(SL.check(L)["connected"]))
+		check("deck %d: the lander fits its hangar" % side, bool(SL.check(L)["lander_fits"]))
+		check("deck %d: boarders come in at the airlock" % side, String(L["walk"].get(cc._airlock(side), "")) == "R1")
+		for rn in ["BRIDGE", "REACTOR", "ENGINES", "SHIELDS", "WEAPONS", "O2", "MEDBAY"]:
+			check("deck %d has %s" % [side, rn], L["rooms"].has(rn))
+	check("their captain's pod is in the POD room", String(cc.lay[1]["walk"].get(cc._pod(), "")) == "POD")
+	var again: Dictionary = cc._ship_deck(1)
+	check("the same ship gives the same deck", again["rooms"] == cc.lay[1]["rooms"] and again["doors"] == cc.lay[1]["doors"])
+	check("our deck faces theirs (bow to the right)", Rect2i(cc.lay[0]["rooms"]["BRIDGE"]).position.x > int(cc.lay[0]["W"]) / 2
+		and Rect2i(cc.lay[1]["rooms"]["BRIDGE"]).position.x < int(cc.lay[1]["W"]) / 2)
 
 func _mine_on(side: int) -> Array:
 	var out: Array = []
@@ -80,7 +98,7 @@ func _orders() -> void:
 	cc._set_squad(sq)
 	var tgt: Vector2i = cc.lay[0]["console"]["ENGINES"]
 	cc._formation_move(sq, 0, tgt)
-	await _until(func(): return sq.all(func(i): return String(cc.crew[i]["room"]) == "ENGINES" and float(cc.crew[i]["move"]) <= 0.0), 1200)
+	await _until(func(): return sq.all(func(i): return String(cc.crew[i]["room"]) == "ENGINES" and float(cc.crew[i]["move"]) <= 0.0), 4000)
 	var at := 0
 	for i in sq:
 		if String(cc.crew[i]["room"]) == "ENGINES" and float(cc.crew[i]["move"]) <= 0.0:
@@ -311,7 +329,7 @@ func _objectives() -> void:
 		cc.crew[i]["stun"] = 999.0
 	await _frames(3)
 	var picked: bool = int(cr["carried"]) == mine[0]
-	_place(mine[0], 0, "BAY")
+	_place(mine[0], 0, cc._cargo_room())
 	await _frames(3)
 	check("a crate is picked up and counts when it reaches our ship", picked and bool(cr["delivered"]) and is_equal_approx(float(cc.get_meta("salvage_t", 0.0)), cc.CRATE_T))
 	# rescue: reaching the prisoners frees them and they run for our airlock
@@ -387,7 +405,7 @@ func _figures() -> void:
 	check("every one of our crew wears their own Blender model", own == ours, "%d of %d" % [own, ours])
 	# a figure whose spot is off the deck is drawn on the nearest floor tile
 	var L: Dictionary = cc.lay[0]
-	var off := Vector2(-2, -2)
+	var off := Vector2(cc._airlock(0)) + Vector2(0, 1.4)    # just outside the hull by our airlock
 	var p: Vector3 = cc.v3._on_floor(0, off, cc.v3.w3(0, off))
 	var on_deck := false
 	for tl in L["walk"]:

@@ -17,6 +17,7 @@ const StrikeClock = preload("res://src/sim/StrikeClock.gd")
 const CombatView3D = preload("res://src/render/CombatView3D.gd")
 const Gear = preload("res://src/sim/Gear.gd")
 const Tactics = preload("res://src/sim/Tactics.gd")
+const ShipLayout = preload("res://src/sim/ShipLayout.gd")
 const CK = preload("res://src/scenes/crew_kit.gd")
 const STANCES := ["attack", "guard", "grapple"]
 const DEAL := {"attack": 1.3, "guard": 0.6, "grapple": 0.0}
@@ -34,7 +35,7 @@ const RACE_COL := {"sol": Color(0.9, 0.5, 0.35), "terran": Color(0.75, 0.85, 1.0
 	"sylvari": Color(0.5, 1.0, 0.45), "vaurak": Color(0.9, 0.35, 0.3), "aethel": Color(0.7, 0.6, 1.0),
 	"oort": Color(0.7, 0.9, 1.0), "pyre": Color(1.0, 0.5, 0.1)}
 const HOME := {"Navigation": "BRIDGE", "Communications": "WEAPONS", "Science": "SHIELDS", "Medicine": "MEDBAY", "Engineering": "ENGINES"}
-const NAMES := {"BRIDGE": "COCKPIT", "BAY": "LOADING BAY", "QUARTERS": "BUNKS"}
+const NAMES := {"BRIDGE": "COCKPIT", "BAY": "LOADING BAY", "QUARTERS": "BUNKS", "R1": "AIRLOCK"}
 const SHORT := {"BRIDGE": "BRG", "WEAPONS": "WPN", "SHIELDS": "SHD", "O2": "O2", "ENGINES": "ENG", "REACTOR": "RCT"}
 const ROLE_COL := {"Navigation": Color(0.95, 0.78, 0.3), "Communications": Color(0.7, 0.55, 0.95), "Science": Color(0.35, 0.75, 0.95),
 	"Medicine": Color(0.45, 0.85, 0.5), "Engineering": Color(0.95, 0.55, 0.25)}
@@ -165,8 +166,12 @@ func _ready() -> void:
 	hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hud.draw.connect(_on_hud_draw)
 	add_child(hud)
-	lay.append(_make_deck("S", 0))
-	lay.append(_make_deck(RACE_DECK.get(String(c["race"]), "A"), 1))
+	if "--smalldeck" in OS.get_cmdline_user_args():
+		lay.append(_make_deck("S", 0))
+		lay.append(_make_deck(RACE_DECK.get(String(c["race"]), "A"), 1))
+	else:
+		lay.append(_ship_deck(0))                    # full-size decks (owner, 20 Dec): the lander fits in the hangar
+		lay.append(_ship_deck(1))
 	var s = GameState.ship
 	for i in 2:
 		var rooms := {}
@@ -511,6 +516,30 @@ func _make_deck(key: String, side: int) -> Dictionary:
 				cd = dv
 				break
 		L["cdir"][rn] = cd
+	return L
+
+## where crates and the retreating go on our ship: the loading bay (small deck), the hangar (full size), else O2
+func _cargo_room() -> String:
+	for rn in ["BAY", "HANGAR", "O2"]:
+		if lay[0]["rooms"].has(rn):
+			return rn
+	return String(lay[0]["rooms"].keys()[0])
+
+## A full-size ship deck (ShipLayout), the same for a ship every time: from our hull, or their ship's
+## name and race. Ours is turned to face theirs (bow to the right). The 2D scale fits it in its area.
+func _ship_deck(side: int) -> Dictionary:
+	var race := "terran" if side == 0 else String(c.get("race", "terran"))
+	if race == "" or race == "sol" or race == "human":
+		race = "terran"
+	var seed_text := ("ours|" + String(GameState.ship.hull_id)) if side == 0 else ("theirs|%s|%s" % [String(c.get("id", c.get("name", "ship"))), race])
+	var L: Dictionary = ShipLayout.generate(seed_text, race)
+	if side == 0:
+		L = ShipLayout.mirrored(L)
+	var area: Rect2 = AREA[side]
+	var T := maxf(2.0, floorf(minf(area.size.x / float(L["W"]), area.size.y / float(L["H"]))))
+	L["T"] = T
+	var o := area.get_center() - Vector2(L["W"], L["H"]) * T * 0.5
+	L["o"] = Vector2(roundf(o.x), roundf(o.y))
 	return L
 
 func _room_px(side: int, rn: String) -> Rect2:
@@ -891,7 +920,7 @@ func _objectives(delta: float) -> void:
 					var c4 := _count_in(int(m["ship"]), String(m["room"]))
 					if int(c4[0]) > 0:
 						m["stun"] = 0.0
-						_move(i, 0, "BAY" if lay[0]["rooms"].has("BAY") else "O2")
+						_move(i, 0, _cargo_room())
 						m["run"] = true
 						_say("%s is free! They run for our airlock." % m["name"])
 				elif int(m["ship"]) == 0 and float(m["fly"]) <= 0.0:
@@ -915,7 +944,7 @@ func _objectives(delta: float) -> void:
 							cr["carried"] = i
 							m["crate"] = true
 							_say("%s picks up a crate (%.1f t): get it to our airlock." % [m["name"], CRATE_T])
-							_move(i, 0, "BAY" if lay[0]["rooms"].has("BAY") else "O2")
+							_move(i, 0, _cargo_room())
 							break
 				else:
 					var m2: Dictionary = crew[ci]
@@ -1523,7 +1552,7 @@ func order_retreat(units: Array) -> void:
 		m["focus"] = -1
 		m["queue"] = []
 		m["stance"] = "guard"
-		var home: String = "BAY" if sides[0]["rooms"].has("BAY") else "O2"
+		var home: String = _cargo_room()
 		if int(m["ship"]) == 0 and float(m["fly"]) <= 0.0:
 			home = "MEDBAY" if sides[0]["rooms"].has("MEDBAY") else home
 		_move(i, 0, home)
@@ -1837,6 +1866,13 @@ func shown(i: int) -> bool:
 
 ## the deck tile at the boarding tube's mouth: our ship's right side, their ship's nose (left), mid-deck
 func _airlock(side: int) -> Vector2i:
+	if not airlocks.has(side) and lay[side].get("kind", "") == "ship" and lay[side]["tiles"].has("R1"):
+		var best: Vector2i = lay[side]["tiles"]["R1"][0]     # the airlock's outer row (on the hull), its middle
+		var r: Rect2i = lay[side]["rooms"]["R1"]
+		for tl in lay[side]["tiles"]["R1"]:
+			if tl.y > best.y or (tl.y == best.y and absi(tl.x - r.get_center().x) < absi(best.x - r.get_center().x)):
+				best = tl
+		airlocks[side] = best
 	if not airlocks.has(side):
 		var L: Dictionary = lay[side]
 		var want := Vector2(float(L["W"]) - 0.5 if side == 0 else -0.5, float(L["H"]) * 0.5 - 0.5)
@@ -2849,6 +2885,12 @@ func _make_captain() -> void:
 
 ## the escape pod: the tile of their ship farthest from the boarding airlock (the stern)
 func _pod() -> Vector2i:
+	if pod_tile.x < 0 and lay[1]["tiles"].has("POD"):
+		var best: Vector2i = lay[1]["tiles"]["POD"][0]       # the pod's launch cradle: the outer row
+		for tl in lay[1]["tiles"]["POD"]:
+			if tl.y > best.y:
+				best = tl
+		pod_tile = best
 	if pod_tile.x < 0:
 		var al := _airlock(1)
 		var best: Vector2i = lay[1]["walk"].keys()[0]
@@ -4007,7 +4049,7 @@ func _demo_hd2d() -> void:
 			_set_squad(get_meta("box_list", []))
 			formation = "wedge"
 			_say("Squad of %d, WEDGE. Right-click a spot to march." % squad.size())
-			_formation_move(_squad(), 0, lay[0]["console"]["BAY"])
+			_formation_move(_squad(), 0, lay[0]["console"][_cargo_room()])
 			_build_keys()
 		4:
 			if "--defend" in OS.get_cmdline_user_args():
