@@ -1955,7 +1955,7 @@ func _my_hull_zero() -> bool:
 	booms.append({"p": me["p"], "life": 0.9, "size": 40.0})
 	# they want the ship, not a wreck: their guns go quiet and shots in flight are wasted
 	bolts = bolts.filter(func(b): return bool(b["mine"]))
-	missiles = missiles.filter(func(m): return bool(m["from_me"]))
+	missiles = missiles.filter(func(m): return bool(m.get("mine", false)))
 	_say("Our reactor scrams: we are DEAD IN SPACE! They are coming alongside to board. Make a last stand inside!")
 	grab_t = 3.0
 	grab_cd = 0.0
