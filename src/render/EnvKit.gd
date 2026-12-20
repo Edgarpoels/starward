@@ -212,11 +212,6 @@ static func build_grid(parent: Node3D, style: String, walk: Dictionary, doors: A
 static func dress_deck(deck: Node3D, L: Dictionary, style: String) -> Dictionary:
 	if not available(style):
 		return {}
-	for c in deck.get_children():
-		var sp := String(c.scene_file_path)
-		for nm in ["floor_plate.glb", "floor_grate.glb", "wall_segment.glb", "door_frame.glb", "door_panel.glb"]:
-			if sp.ends_with(nm):
-				c.queue_free()
 	var painted: Dictionary = deck.get("painted") if deck.get("painted") != null else {}
 	var walk := {}
 	for tl in L["walk"]:
@@ -224,11 +219,30 @@ static func dress_deck(deck: Node3D, L: Dictionary, style: String) -> Dictionary
 			walk[tl] = L["walk"][tl]
 	var info := build_grid(deck, style, walk, L["doors"], {"gantry": L.get("gantry", {}), "drops": L.get("drops", {}),
 		"seed": absi(hash(String(L.get("seed", style))))})
+	# doors we rebuilt: their old frame and leaves go, ours take their place in deck.doors
 	var dd: Dictionary = deck.get("doors") if deck.get("doors") != null else {}
+	var gone := {}
+	var spots: Array = []
 	for k in info["doors"]:
 		if dd.has(k):
-			(dd[k] as Array)[0] = info["doors"][k][0]
-			(dd[k] as Array)[1] = info["doors"][k][1]
+			var d: Array = dd[k]
+			for i in 2:
+				if d[i] is Node:
+					gone[d[i]] = true
+			d[0] = info["doors"][k][0]
+			d[1] = info["doors"][k][1]
+			spots.append(Vector3(d[3]))
+	for c in deck.get_children():
+		var sp := String(c.scene_file_path)
+		if gone.has(c):
+			c.queue_free()
+		elif sp.ends_with("door_frame.glb"):
+			for p in spots:
+				if (c as Node3D).position.distance_to(p) < 0.05:
+					c.queue_free()
+		elif sp.ends_with("floor_plate.glb") or sp.ends_with("floor_grate.glb") or sp.ends_with("wall_segment.glb"):
+			if walk.has(Vector2i(floori((c as Node3D).position.x / TILE), floori((c as Node3D).position.z / TILE))) or sp.ends_with("wall_segment.glb"):
+				c.queue_free()
 	if not (L.get("drops", {}) as Dictionary).is_empty():
 		pit(deck, style, L["drops"])
 	deck.set_meta("env_info", info)
