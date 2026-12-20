@@ -1035,3 +1035,195 @@ func _rover_weapon(p: Node3D, at: Vector3, w: String) -> void:
 			cyl(p, rv(at + Vector3(0.2, 0, 0.15)), 0.28, 0.08, 0.3, Color(0.75, 0.75, 0.8), Vector3(0, 0, -PI * 0.5))
 		_:
 			cyl(p, rv(at + Vector3(0.4, 0, 0.12)), 0.06, 0.06, 0.8, DARK, Vector3(0, 0, -PI * 0.5))
+
+# --- the lander pod (BP-LANDER-3, LANDER-TEX and LANDER-PARTS from Gemini) -----------------
+
+const POD_HW := 4.5          # half width of the octagonal body (m): Sizes.LANDER_M is 14 m across the legs
+const POD_HH := 3.5          # half height
+const POD_Y0 := 2.6          # underside of the body above the pad, on its legs
+const POD_CUT := 2.0         # the octagon's corner cut, in plan
+const POD_BEVEL := 1.3       # the chamfer round the top and bottom edges
+const METAL := Color(0.62, 0.64, 0.66)
+
+## the octagon in plan, half width h, at height y (pod body space, centred)
+func _pod_ring(h: float, y: float) -> Array:
+	var c := POD_CUT * h / POD_HW
+	return [Vector3(-h + c, y, h), Vector3(h - c, y, h), Vector3(h, y, h - c), Vector3(h, y, -h + c),
+		Vector3(h - c, y, -h), Vector3(-h + c, y, -h), Vector3(-h, y, -h + c), Vector3(-h, y, h - c)]
+
+## the body: an octagonal prism with chamfered top and bottom, wearing the six painted views
+func _pod_body(p: Node3D) -> MeshInstance3D:
+	var hw := POD_HW
+	var hh := POD_HH
+	var rings := [_pod_ring(hw - POD_BEVEL, -hh), _pod_ring(hw, -hh + POD_BEVEL), _pod_ring(hw, hh - POD_BEVEL), _pod_ring(hw - POD_BEVEL, hh)]
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in 3:
+		for j in 8:
+			var a: Vector3 = rings[i][j]
+			var b: Vector3 = rings[i][(j + 1) % 8]
+			var d: Vector3 = rings[i + 1][j]
+			var e: Vector3 = rings[i + 1][(j + 1) % 8]
+			var mid := (a + b + d + e) * 0.25
+			_quad_both(st, a, b, e, d, mid)
+	for end in [0, 3]:
+		var r: Array = rings[end]
+		var ctr := Vector3(0, r[0].y, 0)
+		for j in 8:
+			_quad_both(st, ctr, r[j], r[(j + 1) % 8], ctr, Vector3(0, ctr.y, 0))
+	var k := "pod_body"
+	if not _mats.has(k):
+		var m := ShaderMaterial.new()
+		m.shader = preload("res://src/render/pod_project.gdshader")
+		for pair in [["front_tex", "front"], ["back_tex", "back"], ["right_tex", "side_a"], ["left_tex", "side_b"], ["top_tex", "top"], ["bottom_tex", "bottom"]]:
+			m.set_shader_parameter(pair[0], load("res://assets/tex/pod/%s.jpg" % pair[1]))
+		m.set_shader_parameter("hw", hw)
+		m.set_shader_parameter("hh", hh)
+		_mats[k] = m
+	return _add(p, st.commit(), Vector3(0, POD_Y0 + hh, 0), _mats[k])
+
+## a straight tube from a to b
+func _tube(p: Node3D, a: Vector3, b: Vector3, r: float, col: Color = METAL) -> MeshInstance3D:
+	var t := cyl(p, (a + b) * 0.5, r, r, a.distance_to(b), col, Vector3.ZERO, 0.0, 12)
+	point_y(t, b - a)
+	return t
+
+## a capsule tank standing up (or lying along `axis`), with two straps
+func _capsule(p: Node3D, at: Vector3, r: float, ln: float, col: Color, axis: Vector3 = Vector3.UP) -> void:
+	var body := cyl(p, at, r, r, ln, col, Vector3.ZERO, 0.0, 24)
+	point_y(body, axis)
+	for e in [-1.0, 1.0]:
+		ball(p, at + axis.normalized() * ln * 0.5 * e, r, col, 0.0)
+		var strap := cyl(p, at + axis.normalized() * ln * 0.3 * e, r * 1.06, r * 1.06, 0.14, DARK, Vector3.ZERO, 0.0, 24)
+		point_y(strap, axis)
+
+## Builds the lander pod with these modules into `root`, standing on its legs. Returns the holder.
+func build_lander(root: Node3D, modules: Array, table: Dictionary) -> Node3D:
+	parts.clear()
+	var keep := plating
+	var keep_skin := skin
+	plating = 0.25
+	skin = "lander"
+	var c: Dictionary = classes(modules, table)
+	var holder := Node3D.new()
+	root.add_child(holder)
+	var y0 := POD_Y0
+	var top := POD_Y0 + 2.0 * POD_HH
+	_group = ""
+	_pod_body(holder)
+	# roll cage: a ring of tube over the top, posts down to the band and two bars across
+	var cage := _pod_ring(POD_HW - POD_BEVEL + 0.35, top + 0.75)
+	var band := _pod_ring(POD_HW + 0.12, top - POD_BEVEL)
+	for j in 8:
+		_tube(holder, cage[j], cage[(j + 1) % 8], 0.13)
+		_tube(holder, band[j], cage[j], 0.11)
+	for x in [-1.7, 1.7]:
+		_tube(holder, Vector3(x, top + 0.75, -POD_HW + POD_BEVEL - 0.35), Vector3(x, top + 0.75, POD_HW - POD_BEVEL + 0.35), 0.11)
+	# legs at the four diagonals: a main strut, a lower brace, a ram and a striped pad
+	var pad := textured("hazard_albedo.jpg", 0.9)
+	for k in 4:
+		var a := PI * 0.25 + PI * 0.5 * k
+		var dir := Vector3(cos(a), 0, sin(a))
+		var hip := dir * 4.7 + Vector3(0, y0 + 1.7, 0)
+		var low := dir * 4.2 + Vector3(0, y0 + 0.15, 0)
+		var foot := dir * 7.0 + Vector3(0, 0.5, 0)
+		box(holder, hip, Vector3(0.9, 1.0, 0.9), DARK, Vector3(0, -a, 0))
+		_tube(holder, hip, foot, 0.2)
+		_tube(holder, low, foot, 0.14)
+		var ram_a := hip.lerp(foot, 0.08) + Vector3(0, 0.35, 0)
+		var ram := _tube(holder, ram_a, ram_a.lerp(foot + Vector3(0, 0.35, 0), 0.55), 0.18, GOLD.darkened(0.25))
+		ram.material_override = mat(GOLD.darkened(0.25), 0.5, 0.4)
+		ball(holder, foot, 0.32, DARK)
+		var pd := box(holder, foot + Vector3(0, -0.32, 0), Vector3(1.9, 0.22, 1.9), DARK, Vector3(0, -a, 0))
+		pd.material_override = pad
+	_pod_engine(holder, int(c.get("engine", 1)), y0)
+	_pod_shield(holder, int(c.get("shield", 1)), y0)
+	_pod_tanks(holder, int(c.get("tank", 1)), y0)
+	_pod_chute(holder, int(c.get("chute", 0)), top)
+	_pod_radar(holder, int(c.get("radar", 1)), y0)
+	_group = ""
+	plating = keep
+	skin = keep_skin
+	return holder
+
+## landing engine (LANDER-PARTS row 1): a bell; a bigger bell with feed pipes; a ribbed
+## bell; and at class 4 twin bells under a striped frame
+func _pod_engine(p: Node3D, cls: int, y0: float) -> void:
+	_group = "engine"
+	var steel := Color(0.5, 0.52, 0.55)
+	var bells: Array = [Vector3.ZERO] if cls < 4 else [Vector3(-1.25, 0, 0), Vector3(1.25, 0, 0)]
+	var r: float = [1.0, 1.25, 1.35, 1.05][clampi(cls - 1, 0, 3)]
+	var h := 1.5 + 0.2 * mini(cls, 3)
+	if cls >= 4:
+		var fr := box(p, Vector3(0, y0 - 0.25, 0), Vector3(4.2, 0.5, 1.6), DARK)
+		fr.material_override = textured("hazard_albedo.jpg", 0.6)
+	else:
+		cyl(p, Vector3(0, y0 - 0.2, 0), r * 0.62, r * 0.62, 0.4, OLIVE_D, Vector3.ZERO, 0.0, 16)
+	for b in bells:
+		var at: Vector3 = b + Vector3(0, y0 - 0.4 - h * 0.5, 0)
+		cyl(p, at, r * 0.42, r, h, steel, Vector3.ZERO, 0.0, 28)
+		cyl(p, at + Vector3(0, -h * 0.5 + 0.03, 0), r * 0.9, r * 0.9, 0.05, ORANGE, Vector3.ZERO, 1.2, 28)
+		if cls == 3:
+			for k in 5:
+				var f := 0.15 + 0.17 * k
+				cyl(p, at + Vector3(0, h * 0.5 - h * f, 0), lerpf(r * 0.42, r, f) + 0.05, lerpf(r * 0.42, r, f) + 0.05, 0.08, DARK, Vector3.ZERO, 0.0, 28)
+		if cls >= 2:
+			for s in [-1.0, 1.0]:
+				_tube(p, b + Vector3(s * r * 0.55, y0 - 0.3, 0.3), at + Vector3(s * r * 0.6, -h * 0.1, 0.3), 0.08, DARK)
+
+## heat shield (row 2): a thin ring round the underside; a deeper banded ring; a full dish
+func _pod_shield(p: Node3D, cls: int, y0: float) -> void:
+	_group = "shield"
+	var brown := Color(0.36, 0.27, 0.22)
+	var rr := POD_HW - POD_BEVEL + 0.5
+	match clampi(cls, 1, 3):
+		1:
+			cyl(p, Vector3(0, y0 - 0.06, 0), rr, rr, 0.12, brown, Vector3.ZERO, 0.0, 40)
+		2:
+			cyl(p, Vector3(0, y0 - 0.2, 0), rr + 0.25, rr + 0.15, 0.4, brown, Vector3.ZERO, 0.0, 40)
+			for k in 16:
+				var a := TAU * k / 16.0
+				box(p, Vector3(cos(a) * (rr + 0.25), y0 - 0.2, sin(a) * (rr + 0.25)), Vector3(0.12, 0.44, 0.3), DARK, Vector3(0, -a, 0))
+		3:
+			var dish := ball(p, Vector3(0, y0 - 0.05, 0), rr + 0.6, Color(0.3, 0.22, 0.18), 0.0, Vector3(1, 0.16, 1))
+			dish.material_override = mat(Color(0.3, 0.22, 0.18), 0.05, 0.9)
+			cyl(p, Vector3(0, y0 - 0.12, 0), rr + 0.62, rr + 0.62, 0.1, ORANGE, Vector3.ZERO, 0.6, 40)   # the ablative edge
+
+## fuel tanks (row 5): one capsule on each flank; two side by side; three
+func _pod_tanks(p: Node3D, cls: int, y0: float) -> void:
+	_group = "tank"
+	var n := clampi(cls, 1, 3)
+	for side in [-1.0, 1.0]:
+		var base := Vector3(side * (POD_HW + 1.1), y0 + POD_HH, 0)
+		for k in n:
+			var z := (k - (n - 1) * 0.5) * 1.9
+			_capsule(p, base + Vector3(0, 0, z), 0.9, 2.0, OLIVE)
+		box(p, base + Vector3(-side * 0.7, 0, 0), Vector3(0.4, 0.5, 1.9 * n), DARK)
+
+## parachute (row 3): one canister lying across the top; two at class 2
+func _pod_chute(p: Node3D, cls: int, top: float) -> void:
+	_group = "chute"
+	if cls < 1:
+		return
+	for k in mini(cls, 2):
+		var z := 0.0 if cls == 1 else (k - 0.5) * 1.9
+		_capsule(p, Vector3(0, top + 0.85, z), 0.75, 2.0, Color(0.58, 0.6, 0.6), Vector3.RIGHT)
+	box(p, Vector3(0, top + 0.15, 0), Vector3(2.6, 0.3, 1.2 * mini(cls, 2)), DARK)
+
+## landing radar (row 4), under the body near the rim: a dish; twin dishes; a laser camera turret
+func _pod_radar(p: Node3D, cls: int, y0: float) -> void:
+	_group = "radar"
+	var at := Vector3(0.0, y0 - 0.3, 3.1)          # under the front edge, between the legs
+	box(p, at + Vector3(0, 0.1, 0), Vector3(0.7, 0.4, 0.7), DARK)
+	match clampi(cls, 1, 3):
+		1, 2:
+			for s in ([0.0] if cls == 1 else [-0.65, 0.65]):
+				var off := Vector3(s, 0, 0)
+				var d := cyl(p, at + off + Vector3(0, -0.5, 0), 0.65, 0.12, 0.3, Color(0.75, 0.77, 0.78), Vector3.ZERO, 0.0, 24)
+				d.rotation = Vector3(PI - 0.6, s * 0.6, 0)     # tilted down and forwards
+				_tube(p, at + off, at + off + Vector3(0, -0.45, 0), 0.07, DARK)
+		3:
+			cyl(p, at + Vector3(0, -0.2, 0), 0.4, 0.45, 0.3, DARK, Vector3.ZERO, 0.0, 20)
+			box(p, at + Vector3(0, -0.7, 0), Vector3(0.75, 0.6, 0.75), OLIVE)
+			cyl(p, at + Vector3(0.25, -0.7, 0.25), 0.2, 0.2, 0.3, Color(0.1, 0.1, 0.12), Vector3(PI * 0.5, PI * 0.25, 0), 0.0, 16)
+			ball(p, at + Vector3(0.38, -0.7, 0.38), 0.12, Color(0.3, 0.6, 1.0), 2.0)

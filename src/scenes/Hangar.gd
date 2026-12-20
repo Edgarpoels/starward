@@ -18,7 +18,7 @@ const BAYS := {
 	"ship": {"tab": "SHIP", "groups": ["thruster", "gravdrive", "hp1", "hp2", "lens", "capacitor", "deflector", "armour", "tank", "cargo"],
 		"target": Vector3(0, 7.0, 0), "dist": 64.0, "pitch": 0.36, "zoom": [30.0, 110.0]},
 	"lander": {"tab": "LANDER", "groups": ["engine", "shield", "chute", "radar", "tank"],
-		"target": Vector3(0, 12.0, 0), "dist": 48.0, "pitch": -0.18, "zoom": [26.0, 90.0]},
+		"target": Vector3(0, 4.8, 0), "dist": 30.0, "pitch": 0.22, "zoom": [14.0, 60.0]},
 	"rover": {"tab": "ROVER", "groups": ["wheels", "rv_motor", "rv_susp", "rv_jets", "drill", "scanner", "rv_float", "rv_mortar", "rv_net", "rv_laser", "rv_sonic"],
 		"target": Vector3(0, 1.1, 0), "dist": 8.5, "pitch": 0.32, "zoom": [4.5, 16.0]},
 }
@@ -94,6 +94,11 @@ func _ready() -> void:
 					group = "hp%d" % (GameState.ship.target_slot(id) + 1) if GameState.ship.has_method("target_slot") else "hp1"
 				preview = id
 	_set_bay(bay, group == "")
+	for a in args:                    # after _set_bay, which resets the camera to the bay's own
+		if a.begins_with("--hangarview="):
+			var f := a.substr(13).split(",")
+			pitch = float(f[1]) if f.size() > 1 else pitch
+			dist = float(f[2]) if f.size() > 2 else dist
 	if "--hangarcycle" in args:
 		cycle_t = 0.0
 
@@ -339,20 +344,21 @@ func _rebuild_model() -> void:
 	var mods := _trial()
 	if bay == "rover":
 		models.build_rover(model_root, mods, s.module_table)
+	elif bay == "lander":
+		models.build_lander(model_root, mods, s.module_table)     # the pod the ship carries, on its own legs
 	else:
-		var h: Node3D = models.build_ship(model_root, mods, s.module_table, s.hull_id)
-		if bay == "lander":
-			h.position.y += 9.0          # up on the cradle, so you can see underneath
-	cradle.visible = bay == "lander"
-	var foot: Vector2 = {"ship": Vector2(62, 48), "lander": Vector2(70, 56), "rover": Vector2(6.5, 5.0)}[bay]
+		models.build_ship(model_root, mods, s.module_table, s.hull_id)
+	cradle.visible = false
+	var foot: Vector2 = {"ship": Vector2(62, 48), "lander": Vector2(17, 17), "rover": Vector2(6.5, 5.0)}[bay]
 	_blob.scale = Vector3(foot.x, 1, foot.y)
-	_blob.material_override.albedo_color = Color(1, 1, 1, 0.5 if bay == "lander" else 1.0)
+	_blob.material_override.albedo_color = Color(1, 1, 1, 1.0)
 	for mi in models.parts.get(group, []):
 		(mi as MeshInstance3D).material_overlay = glow
 
 func _place_camera() -> void:
 	var off := Vector3(cos(pitch) * sin(yaw), sin(pitch), cos(pitch) * cos(yaw)) * dist
 	cam.position = target + off
+	cam.position.y = maxf(cam.position.y, 0.4)       # never under the bay floor: look up at the lander's belly instead
 	cam.look_at(target, Vector3.UP)
 
 # --- the screen around it ------------------------------------------------------------
@@ -743,7 +749,7 @@ func _view_input(ev: InputEvent) -> void:
 			idle_t = 0.0
 	elif (ev is InputEventMouseMotion and dragging) or ev is InputEventScreenDrag:
 		yaw -= ev.relative.x * 0.01
-		pitch = clampf(pitch + ev.relative.y * 0.006, -0.35 if bay == "lander" else 0.05, 1.2)
+		pitch = clampf(pitch + ev.relative.y * 0.006, -0.25 if bay == "lander" else 0.05, 1.2)
 		idle_t = 0.0
 
 func _unhandled_input(ev: InputEvent) -> void:
