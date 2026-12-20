@@ -1,0 +1,299 @@
+extends Node
+## Boarding checks, run as a scene so the game's autoloads are there:
+##   godot --headless --path . --fixed-fps 30 res://tests/test_boarding.tscn -- --boardtest
+## (the -- flag keeps saves in the test slot). Prints RESULT passes=N fails=M and quits.
+
+var passes := 0
+var fails := 0
+var enc: Node
+var cc: Node
+
+func check(label: String, ok: bool, detail: String = "") -> void:
+	if ok:
+		passes += 1
+	else:
+		fails += 1
+		print("FAIL ", label, "  ", detail)
+
+func _frames(n: int) -> void:
+	for k in n:
+		await get_tree().process_frame
+
+func _ready() -> void:
+	GameState.ctx = {"contact": "vaurak_early"}
+	enc = load("res://src/scenes/Encounter.tscn").instantiate()
+	add_child(enc)
+	await _frames(2)
+	enc._go_hostile()
+	enc._start_close(true)
+	cc = enc.cc
+	await _frames(2)
+	await _orders()
+	_tactics()
+	await _objectives()
+	print("RESULT passes=%d fails=%d" % [passes, fails])
+	get_tree().quit(1 if fails > 0 else 0)
+
+func _mine_on(side: int) -> Array:
+	var out: Array = []
+	for i in cc._my_crew():
+		if int(cc.crew[i]["ship"]) == side and float(cc.crew[i]["hp"]) > 0.0 and float(cc.crew[i]["fly"]) <= 0.0:
+			out.append(i)
+	return out
+
+## step 2: orders reach their tiles, hold stands fast, retreat goes home, queued moves follow on
+func _orders() -> void:
+	check("boarding scene has no ship guns", not cc.has_method("_shoot") or cc.v3 != null)
+	# take the whole crew home and hold the bridge seat out of it: a clean start on our own ship
+	var home := _mine_on(0)
+	check("our crew start aboard our ship", home.size() >= 3, str(home.size()))
+	var sq: Array = home.slice(0, 2)
+	cc._set_squad(sq)
+	var tgt: Vector2i = cc.lay[0]["console"]["ENGINES"]
+	cc._formation_move(sq, 0, tgt)
+	await _frames(240)
+	var at := 0
+	for i in sq:
+		if String(cc.crew[i]["room"]) == "ENGINES" and float(cc.crew[i]["move"]) <= 0.0:
+			at += 1
+	check("a squad move order reaches the room's tiles", at == sq.size(), "%d of %d" % [at, sq.size()])
+	# queued: ENGINES -> then MEDBAY
+	cc.queue_move(sq, 0, cc.lay[0]["console"]["O2"])
+	cc.queue_move(sq, 0, cc.lay[0]["console"]["MEDBAY"])
+	await _frames(400)
+	var med := 0
+	for i in sq:
+		if String(cc.crew[i]["room"]) == "MEDBAY":
+			med += 1
+	check("queued waypoints are walked in order to the last", med == sq.size(), "%d in MEDBAY" % med)
+	# hold: guard stance, not sent to repairs or repel
+	cc.order_hold(sq)
+	check("hold sets guard stance and a hold flag", bool(cc.crew[sq[0]]["hold"]) and String(cc.crew[sq[0]]["stance"]) == "guard")
+	var r: Dictionary = cc.sides[0]["rooms"]["ENGINES"]
+	r["hp"] = 1
+	cc._auto_repair()
+	check("a holding unit is not sent to repairs", String(cc.crew[sq[0]]["to_room"]) == "MEDBAY" and String(cc.crew[sq[1]]["to_room"]) == "MEDBAY")
+	r["hp"] = cc.ROOM_HP
+	# a new move ends the hold
+	cc._move(sq[0], 0, "O2")
+	check("a new order ends the hold", not bool(cc.crew[sq[0]]["hold"]))
+	# saved squads
+	cc._set_squad(sq)
+	cc.save_squad(0)
+	cc._set_squad([])
+	cc.recall_squad(0)
+	check("Ctrl+1 saves a squad and 1 picks it again", cc._squad().size() == sq.size())
+	# retreat from their ship: board two across, then retreat brings them home
+	var party: Array = _mine_on(0).slice(0, 2)
+	cc._formation_move(party, 1, cc.lay[1]["console"]["ENGINES"])
+	check("a right-click on their ship starts the crossing", bool(cc.crew[party[0]].get("xfer", false)) or float(cc.crew[party[0]]["fly"]) > 0.0)
+	await _frames(60)
+	cc.order_retreat(party)
+	await _frames(600)
+	var back := 0
+	for i in party:
+		if int(cc.crew[i]["ship"]) == 0:
+			back += 1
+	check("retreat brings the party back to our ship", back == party.size(), "%d of %d" % [back, party.size()])
+	# touch: a tap on the floor with a squad picked gives a move (taps arrive as left clicks)
+	cc._set_squad([party[0]])
+	cc.cam_auto = false                        # the overview, so every room is on screen
+	cc.v3.cut_to(cc.v3.ship_box(0).merge(cc.v3.ship_box(1)).get_center(), 1.0)
+	cc.v3.pan = Vector3.ZERO
+	cc.v3.pan_to = Vector3.ZERO
+	await _frames(3)
+	var taken: Dictionary = cc._taken(0, -1)
+	var tile: Vector2i = cc.lay[0]["console"]["SHIELDS"]
+	for tl in cc.lay[0]["tiles"]["SHIELDS"]:
+		if not taken.has(tl):
+			tile = tl
+	var scr: Vector2 = cc.v3.world_to_screen(0, cc.v3.w3(0, Vector2(tile)))
+	cc._left_click(scr, false)
+	check("a tap on a room with a squad picked orders a move there", String(cc.crew[party[0]]["to_room"]) == "SHIELDS", String(cc.crew[party[0]]["to_room"]))
+
+## step 3: cover halves gunfire, a flank adds 25% and ignores cover, a Vaurak blow shoves a holder
+## out of a doorway, a Krellid flurry is weaker against armour, a doorway lets only one attacker in
+func _tactics() -> void:
+	var me: Dictionary = cc.crew[cc._my_crew()[0]].duplicate(true)
+	var foe_i := -1
+	for i in cc.crew.size():
+		if int(cc.crew[i]["team"]) == 1:
+			foe_i = i
+			break
+	var f: Dictionary = cc.crew[foe_i]
+	var keep := f.duplicate(true)
+	var L: Dictionary = cc.lay[0]
+	var con: Vector2i = L["console"]["SHIELDS"]
+	f["ship"] = 0
+	f["room"] = "SHIELDS"
+	f["move"] = 0.0
+	f["stance"] = "attack"
+	f["hold"] = false
+	# a tile in the same room that is neither the console nor a door
+	var open_t: Vector2i = con
+	for tl in L["tiles"]["SHIELDS"]:
+		if tl != con and not cc.door_tile(0, tl):
+			open_t = tl
+	me["ship"] = 0
+	me["pos"] = Vector2(open_t)
+	f["tile"] = open_t
+	f["pos"] = Vector2(open_t) + Vector2(1, 0)
+	f["face"] = Vector2(-1, 0)                  # facing me
+	me["pos"] = Vector2(open_t)
+	f["tile"] = Vector2i(f["pos"])
+	var open_hit: float = cc.hit_mods(me, f, true)["mult"]
+	f["tile"] = con
+	f["pos"] = Vector2(con)
+	me["pos"] = Vector2(con) + Vector2(-1, 0) if L["walk"].get(con + Vector2i(-1, 0), "") == "SHIELDS" else Vector2(con) + Vector2(1, 0)
+	f["face"] = (Vector2(me["pos"]) - Vector2(f["pos"])).normalized()
+	var cover_hit: float = cc.hit_mods(me, f, true)["mult"]
+	check("cover halves gunfire", absf(cover_hit / open_hit - 0.5) < 0.01, "%.2f vs %.2f" % [cover_hit, open_hit])
+	f["face"] = -f["face"]                       # looking the other way: I am behind them
+	var flank_hit: float = cc.hit_mods(me, f, true)["mult"]
+	check("a hit from behind adds 25% and ignores cover", absf(flank_hit / open_hit - 1.25) < 0.01, "%.2f vs %.2f" % [flank_hit, open_hit])
+	# Krellid: armour hurts a flurry more
+	me["race"] = "krellid"
+	f["face"] = (Vector2(me["pos"]) - Vector2(f["pos"])).normalized()
+	f["tile"] = open_t
+	f["pos"] = Vector2(open_t) + Vector2(1, 0)
+	me["pos"] = Vector2(open_t)
+	f["st"]["armour"] = 0.0
+	var bare: float = cc.hit_mods(me, f, false)["mult"]
+	f["st"]["armour"] = 0.6
+	var armd: float = cc.hit_mods(me, f, false)["mult"]
+	check("a Krellid flurry loses more to armour", armd < bare * 0.8, "%.2f vs %.2f" % [armd, bare])
+	# Vaurak shove: a holder on a doorway is thrown back into the room and loses the hold
+	var dr: Array = L["doors"][0]
+	var room_a: String = L["walk"].get(dr[0], "")
+	var holder: Dictionary = me.duplicate(true)
+	holder["race"] = "human"
+	holder["ship"] = 0
+	holder["room"] = room_a
+	holder["tile"] = dr[0]
+	holder["pos"] = Vector2(dr[0])
+	holder["hold"] = true
+	holder["stun"] = 0.0
+	var brute: Dictionary = f.duplicate(true)
+	brute["race"] = "vaurak"
+	brute["pos"] = Vector2(dr[1])
+	cc.vaurak_shove(brute, holder)
+	check("a Vaurak heavy blow pushes the holder off the doorway", Vector2i(holder["tile"]) != dr[0] and not bool(holder["hold"]) and float(holder["stun"]) > 0.0, str(holder["tile"]))
+	# restore the foe we borrowed
+	for k in keep:
+		f[k] = keep[k]
+
+## a fresh boarding through the agreed hand-off, with one objective
+func _new_boarding(obj: String) -> void:
+	if is_instance_valid(enc):
+		enc.queue_free()
+		await _frames(2)
+	GameState.ctx = {"contact": "vaurak_early"}
+	enc = load("res://src/scenes/Encounter.tscn").instantiate()
+	add_child(enc)
+	await _frames(2)
+	enc._go_hostile()
+	var B = load("res://src/scenes/Boarding.gd")
+	cc = B.start(enc, {"side": "attack", "objective": obj})
+	enc.cc = cc
+	cc.offered = true                          # no surrender offer: it would pause the clock we are testing
+	cc.ai_t = 1e9                              # and no enemy orders: each test places everyone itself
+	await _frames(2)
+
+func _place(i: int, side: int, rn: String, k: int = 0) -> void:
+	var m: Dictionary = cc.crew[i]
+	var tl: Array = cc.lay[side]["tiles"][rn]
+	m["ship"] = side
+	m["to_ship"] = side
+	m["room"] = rn
+	m["to_room"] = rn
+	m["tile"] = tl[k % tl.size()]
+	m["dest"] = m["tile"]
+	m["pos"] = Vector2(m["tile"])
+	m["path"] = []
+	m["move"] = 0.0
+	m["fly"] = 0.0
+	m["xfer"] = false
+
+func _foes() -> Array:
+	var out: Array = []
+	for i in cc.crew.size():
+		if int(cc.crew[i]["team"]) == 1:
+			out.append(i)
+	return out
+
+## step 4: each objective wins (and defend can be lost), and the result reaches the encounter
+func _objectives() -> void:
+	# capture: two of ours alone on their bridge for 10 s; one foe left, stunned elsewhere
+	await _new_boarding("capture")
+	check("Boarding.start makes a boarding with an objective", cc != null and cc.objective == "capture")
+	var mine: Array = cc._my_crew()
+	_place(mine[0], 1, "BRIDGE", 0)
+	_place(mine[1], 1, "BRIDGE", 1)
+	var fo := _foes()
+	for k in fo.size():
+		if k == 0:
+			_place(fo[k], 1, "ENGINES")
+			cc.crew[fo[k]]["stun"] = 999.0
+		else:
+			cc.crew[fo[k]]["hp"] = 0.0
+	var mid_ok := false
+	for k in 360:
+		await get_tree().process_frame
+		if k == 150 and is_instance_valid(cc) and cc.done == "":
+			mid_ok = cc.obj_t > 3.0 and cc.obj_t < 9.0
+	check("holding their bridge counts up the 10 s", mid_ok)
+	check("10 s on their bridge captures the ship, and the encounter gets the result", enc.cc == null, "cc still there" if enc.cc != null else "")
+	# bonus: their reactor held 6 s shuts it down
+	await _new_boarding("capture")
+	mine = cc._my_crew()
+	_place(mine[0], 1, "REACTOR")
+	for i in _foes():
+		_place(i, 1, "ENGINES", i)
+		cc.crew[i]["stun"] = 999.0
+	await _frames(300)
+	check("6 s on their reactor: she is dead in space", bool(enc.dead) and cc.bonus_done)
+	# defend: a boarder alone on our bridge for 10 s takes the ship
+	await _new_boarding("defend")
+	fo = _foes()
+	_place(fo[0], 0, "BRIDGE")
+	cc.crew[fo[0]]["stun"] = 0.0
+	for k in range(1, fo.size()):
+		cc.crew[fo[k]]["hp"] = 0.0
+	for i in cc._my_crew():
+		_place(i, 0, "MEDBAY", i)
+		cc.crew[i]["stun"] = 999.0
+	var lost := false
+	for k in 480:
+		await get_tree().process_frame
+		if is_instance_valid(cc) and cc.done == "lost":
+			lost = true
+	check("defend: a boarder holding our bridge 10 s wins it for them", lost)
+	# salvage: pick up a crate on their ship, bring it home
+	await _new_boarding("salvage")
+	check("salvage puts crates on their ship", cc.crates.size() >= 2)
+	mine = cc._my_crew()
+	var cr: Dictionary = cc.crates[0]
+	var m: Dictionary = cc.crew[mine[0]]
+	_place(mine[0], 1, cc.lay[1]["walk"][cr["tile"]])
+	m["tile"] = cr["tile"]
+	m["pos"] = Vector2(cr["tile"])
+	for i in _foes():
+		cc.crew[i]["stun"] = 999.0
+	await _frames(3)
+	var picked: bool = int(cr["carried"]) == mine[0]
+	_place(mine[0], 0, "BAY")
+	await _frames(3)
+	check("a crate is picked up and counts when it reaches our ship", picked and bool(cr["delivered"]) and is_equal_approx(float(cc.get_meta("salvage_t", 0.0)), cc.CRATE_T))
+	# rescue: reaching the prisoners frees them and they run for our airlock
+	await _new_boarding("rescue")
+	check("rescue puts two prisoners on their ship", cc.prisoners.size() == 2 and int(cc.crew[cc.prisoners[0]]["ship"]) == 1)
+	mine = cc._my_crew()
+	_place(mine[0], 1, "ENGINES", 3)
+	for i in _foes():
+		cc.crew[i]["stun"] = 999.0
+	await _frames(4)
+	var freed: bool = float(cc.crew[cc.prisoners[0]]["stun"]) < 100.0 and int(cc.crew[cc.prisoners[0]]["to_ship"]) == 0
+	check("reaching the prisoners frees them and sends them home", freed)
+	# the result handed back
+	var res: Dictionary = cc.result_for("captured")
+	check("the result carries outcome, prize, crew hurt and salvage", res.has("outcome") and res.has("prize") and res.has("crew_hurt") and res.has("salvage_t"))

@@ -62,6 +62,8 @@ func _ready() -> void:
 	backdrop = load("res://assets/map/starfield.jpg") if ResourceLoader.exists("res://assets/map/starfield.jpg") else load("res://assets/map/backdrop.jpg")
 	galaxy_tex = load("res://assets/map/galaxy.jpg") if ResourceLoader.exists("res://assets/map/galaxy.jpg") else null
 	var s = GameState.ship
+	if "--colonymap" in OS.get_cmdline_user_args() and GameState.story.colonies.is_empty():
+		_seed_colony_map()
 	region = chart.star(s.star).get("region", "sol")
 	s.location = ""
 	GameState.story.set_crew(s.crew)
@@ -119,6 +121,7 @@ func _build() -> void:
 		side.add_child(UI.row([UI.help(func(): TelemetryExplain.show_card("ftl", {"ly": c["ly"], "fuel": c["fuel"], "days": c["days"], "range": rng_ly}))]))
 	keys = UI.row([
 		UI.button("Captain's Log", _log, 110),
+		UI.button("Races", _races, 60),
 		UI.help(func(): TelemetryExplain.show_card("wave", {"ly": maxf(0.0, 26000.0 - chart.wave_radius(st.day)), "speed": float(chart.wave["speed_ly_day"]), "days_left": st.days_left()})),
 	])
 	keys.position = Vector2(232, 306)
@@ -335,6 +338,13 @@ func _arrive(to: String, days: float, msg: String) -> void:
 	sel = to
 	region = chart.star(to).get("region", "sol")
 	GameState.say(msg + " Arrived at %s." % chart.star(to)["name"])
+	# plan §5: charting a race's frontier (its wormhole mouths) is a goal of its own
+	if chart.is_frontier(to) and not st.flag("charted_" + to):
+		st.set_flag("charted_" + to)
+		s.credits += 600.0
+		var owner := String(chart.star(to).get("owner", ""))
+		var ch: Array = Diplomacy.charted(st, chart, owner)
+		GameState.say("Frontier charted: %s, on the %s border (%d of %d). The Union's cartographers pay 600 MU." % [chart.star(to)["name"], owner.capitalize(), int(ch[0]), int(ch[1])])
 	if not st.flag("first_jump"):
 		st.set_flag("first_jump")
 	GameState.save_game(1)
@@ -473,6 +483,23 @@ func _end(kind: String) -> void:
 	GameState.ctx = {"ending": kind}
 	GameState.goto("Ending")
 
+## plan §5: each race's stance, history, aims and charted frontier, with the working by tier
+const Diplomacy = preload("res://src/sim/Diplomacy.gd")
+func _races() -> void:
+	var st = GameState.story
+	var tier := String(st.difficulty)
+	var lines: Array = ["Sol's influence %.1f (10 = Sol alone; colonies add 1 per 1,000 settlers). Allies: standing 60+." % Diplomacy.influence(st)]
+	for r in Diplomacy.RACES:
+		var h: Dictionary = Diplomacy.HISTORY[r]
+		var ch: Array = Diplomacy.charted(st, chart, r)
+		lines.append("%s — %s.  %s" % [r.capitalize(), Diplomacy.stance(st, r).to_upper(), ("Frontier charted %d of %d wormhole mouths." % [int(ch[0]), int(ch[1])]) if int(ch[1]) > 0 else "No frontier wormholes of their own."])
+		lines.append("  " + Diplomacy.explain(st, r, tier))
+		lines.append("  Past: " + String(h["past"]))
+		lines.append("  Aim: " + String(h["agenda"]))
+		if Diplomacy.stance(st, r) == "allied":
+			lines.append("  As allies: " + String(h["ally"]))
+	TelemetryExplain.show_custom("The races — old Federation, new frontiers", "stances towards Sol", lines)
+
 func _log() -> void:
 	var st = GameState.story
 	var p: Dictionary = st.path_progress()
@@ -547,6 +574,11 @@ func _draw() -> void:
 	draw_rect(MAP, Color(0.4, 0.6, 0.5, 0.5), false, 1.0)
 	var reg: Dictionary = chart.regions[region]
 	draw_string(font, MAP.position + Vector2(6, 12), reg["name"].to_upper(), HORIZONTAL_ALIGNMENT_LEFT, -1, 10, UI.GOLD)
+	# danger by distance from Sol (plan §4): 1 home waters … 5 the Core
+	var dl: int = chart.region_danger(region)
+	var dcol: Color = [UI.LOGO, UI.LOGO, UI.GOLD, Color(1.0, 0.6, 0.3), UI.DANGER, UI.DANGER][dl]
+	var dtx := "DANGER %d/5 · %s" % [dl, ["", "scouts and traders", "scouts, traders, some frigates", "frigates, a few battleships", "frigates and battleships", "battleships"][dl]]
+	draw_string(font, MAP.position + Vector2(6, 12), dtx, HORIZONTAL_ALIGNMENT_RIGHT, MAP.size.x - 12.0, 7, dcol)
 	draw_string(font, MAP.position + Vector2(6, 23), reg["about"], HORIZONTAL_ALIGNMENT_LEFT, 420, 7, UI.PALE)
 	# grid: 5 ly squares
 	for k in range(-20, 80, 5):
@@ -575,6 +607,7 @@ func _draw() -> void:
 					draw_arc(p, 9.0 + k * 3.0 + fmod(t * 6.0, 3.0), t * 2.0 + k, t * 2.0 + k + 4.0, 12, Color(0.6, 0.5, 1.0, 0.6 - k * 0.15), 1.0)
 				var other: String = chart.wormhole_other(w, end)
 				draw_string(font, p + Vector2(10, 14), "→ " + chart.regions[chart.star(other)["region"]]["name"].split(" ")[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 6, Color(0.75, 0.65, 1.0))
+	_draw_colonies(font)
 	# stars
 	for id in chart.in_region(region):
 		var stt: Dictionary = chart.star(id)
@@ -632,6 +665,7 @@ func _draw_galaxy(font: Font) -> void:
 		var a := deg_to_rad(float(r["angle"]) - 90.0)
 		var p := c + Vector2(cos(a), sin(a)) * float(r["core_ly"]) * sc
 		draw_circle(p, 3.0 if rid == region else 2.0, UI.GOLD if rid == region else Color(CK.colour(r["owner"]), 0.9))
+		draw_string(font, p + Vector2(4, 3), str(chart.region_danger(rid)), HORIZONTAL_ALIGNMENT_LEFT, -1, 6, [UI.LOGO, UI.LOGO, UI.GOLD, Color(1.0, 0.6, 0.3), UI.DANGER, UI.DANGER][chart.region_danger(rid)])
 	draw_string(font, Vector2(130, 266), "THE GALAXY", HORIZONTAL_ALIGNMENT_LEFT, -1, 7, UI.GOLD)
 	draw_string(font, Vector2(130, 278), "Wave: %d ly from Core" % int(chart.wave_radius(st.day)), HORIZONTAL_ALIGNMENT_LEFT, -1, 6, Color(1.0, 0.6, 0.4))
 	draw_string(font, Vector2(130, 288), "Sol: 26,000 ly", HORIZONTAL_ALIGNMENT_LEFT, -1, 6, UI.PALE)
@@ -658,3 +692,63 @@ func smoke_test() -> void:
 	_scan_star()
 	_log()
 	queue_redraw()
+
+## Sol's sphere of influence and its colonies (src/sim/Colonies.gd, plan §6)
+func _draw_colonies(font: Font) -> void:
+	var Col = load("res://src/sim/Colonies.gd")
+	var st = GameState.story
+	var cols: Array = st.colonies
+	var by_star := {}
+	for c in cols:
+		by_star[String(c["star"])] = by_star.get(String(c["star"]), []) + [c]
+	if chart.star("sol").get("region", "") == region:
+		var sp := _to_px(chart.pos("sol"))
+		var sr: float = Col.sol_radius_ly(cols, st.day) * _fit_s
+		_sphere(sp, sr)
+		var lp := sp + Vector2(-40, -sr - 3)
+		if MAP.has_point(lp + Vector2(40, -4)):
+			draw_string(font, lp, "Sol's sphere of influence", HORIZONTAL_ALIGNMENT_CENTER, 80, 6, Color(0.6, 0.8, 1.0, 0.8))
+	for sid in by_star:
+		if chart.star(sid).get("region", "") != region:
+			continue
+		var p := _to_px(chart.pos(sid))
+		if sid != "sol":
+			var rr := 0.0
+			for c in by_star[sid]:
+				rr = maxf(rr, Col.influence_ly(c, st.day))
+			_sphere(p, rr * _fit_s)
+		# a little dome for each colony
+		var n: int = by_star[sid].size()
+		for k in n:
+			var dp := p + Vector2(-8 - k * 7, 8)
+			draw_arc(dp, 3.0, PI, TAU, 8, Color(0.6, 0.85, 1.0), 1.5)
+			draw_line(dp + Vector2(-3.5, 0), dp + Vector2(3.5, 0), Color(0.6, 0.85, 1.0), 1.0)
+		draw_string(font, p + Vector2(-60, 18), "%d %s" % [n, "colony" if n == 1 else "colonies"], HORIZONTAL_ALIGNMENT_RIGHT, 52, 6, Color(0.6, 0.85, 1.0))
+
+## recordings (-- --tradedemo --colonymap): Sol colonies plus one round Alpha Centauri, 200 days on
+func _seed_colony_map() -> void:
+	var Col = load("res://src/sim/Colonies.gd")
+	var st = GameState.story
+	st.day = 200.0
+	for d in [["moon", 5.0], ["mars", 40.0]]:
+		var b: Dictionary = GameState.galaxy.body(d[0])
+		st.colonies.append(Col.found(b, String(Col.suitability(b, true)["kind"]), d[1], "sol"))
+	for b in GameState.galaxy.star_bodies("alpha_cen"):
+		if Col.suitability(b, true)["ok"]:
+			st.colonies.append(Col.found(b, String(Col.suitability(b, true)["kind"]), 60.0, "alpha_cen"))
+			break
+	GameState.ship.star = "sol"
+
+## a sphere of influence, clipped to the map frame
+func _sphere(c: Vector2, r: float) -> void:
+	var ring := PackedVector2Array()
+	for i in 64:
+		ring.append(c + Vector2(cos(TAU * i / 64.0), sin(TAU * i / 64.0)) * r)
+	var frame := PackedVector2Array([MAP.position + Vector2(0, 28), Vector2(MAP.end.x, MAP.position.y + 28), MAP.end, Vector2(MAP.position.x, MAP.end.y)])
+	for poly in Geometry2D.intersect_polygons(ring, frame):
+		draw_colored_polygon(poly, Color(0.35, 0.6, 1.0, 0.07))
+	for i in 64:
+		var a := ring[i]
+		var b := ring[(i + 1) % 64]
+		if MAP.has_point(a) and MAP.has_point(b) and a.y > MAP.position.y + 28 and b.y > MAP.position.y + 28:
+			draw_line(a, b, Color(0.45, 0.7, 1.0, 0.45), 1.0, true)

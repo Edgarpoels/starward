@@ -35,6 +35,8 @@ var y_stretch := 1.0
 # read and cleared by the view
 var shots := 0                     # shots fired since the view last looked (it draws the tracers)
 var struck := false                # a blow started this frame (the view makes the foe wait their turn)
+var cur_plan: Dictionary = {}
+var strikes: Array = []            # blows landed since the view last looked: {power, side, big} (arcs and the foe's flinch)
 var felled := false                # knocked down this frame
 var blows: Array = []              # world points where a blow or bullet landed on *this* figure: sparks
 var foe_hurt := false
@@ -46,6 +48,7 @@ var tint := Color(1, 1, 1)         # set by the view from the room they stand in
 var dmg_acc := 0.0
 var pending_hit := -1.0            # a blow on its way: react when it lands
 var pending_dir := Vector3.ZERO
+var pending_pow := 0.3
 
 ## a shot or blow lands: flash white, flinch and get knocked back along push (no blood: a school game)
 func react(push: Vector3, k: float) -> void:
@@ -56,12 +59,27 @@ func react(push: Vector3, k: float) -> void:
 	knock += push.normalized() * clampf(k, 0.1, 0.6) if push.length() > 0.01 else -face3 * k
 	blows.append(chest() + face3 * 0.15)
 
-func hit_later(after: float, push: Vector3) -> void:
+func hit_later(after: float, push: Vector3, power: float = 0.3) -> void:
 	pending_hit = after
 	pending_dir = push
+	pending_pow = power
+
+## sounds through the Sound autoload when it is there (the test runner has none)
+func _sfx(sound: String, db: float) -> void:
+	var snd := get_node_or_null("/root/Sound")
+	if snd:
+		snd.play(sound, db)
 
 static func strike_len() -> float:
 	return 0.55
+
+## how a race throws a melee attack: wind-up, number of strikes, time between, push on the foe
+func melee_plan() -> Dictionary:
+	match race:
+		"krellid": return {"wind": 0.15, "n": 3, "gap": 0.14, "lunge": 0.22, "power": 0.18}
+		"vaurak": return {"wind": 0.5, "n": 1, "gap": 0.4, "lunge": 0.6, "power": 0.75}
+		"sylvari": return {"wind": 0.18, "n": 2, "gap": 0.2, "lunge": 0.45, "power": 0.25}
+	return {"wind": 0.22, "n": 1 if randf() < 0.5 else 2, "gap": 0.25, "lunge": 0.38, "power": 0.3}
 
 func setup(m: Dictionary, colours: Dictionary) -> void:
 	team = int(m.get("team", 0))
@@ -164,7 +182,7 @@ func step(m: Dictionary, delta: float, pos: Vector3, cam: Camera3D) -> void:
 	if pending_hit >= 0.0:
 		pending_hit -= delta
 		if pending_hit < 0.0 and not down:
-			react(pending_dir, 0.3)
+			react(pending_dir, pending_pow)
 	last_hp = hp
 	hit_t -= delta
 	flash = maxf(0.0, flash - delta * 6.0)
@@ -218,9 +236,10 @@ func _act(m: Dictionary, act: String, delta: float) -> Array:
 				atk_gun = act == "fight" and bool(m.get("gun_on", false))
 				_gun_tier(m, atk_gun)
 				if atk_gun:
-					atk_t = randf_range(1.3, 2.1)
+					atk_t = randf_range(0.9, 1.5)
 				else:
-					atk_t = randf_range(2.0, 3.2) if act != "grapple" else 2.0
+					atk_t = randf_range(1.4, 2.2) if act != "grapple" else 1.6
+					cur_plan = melee_plan()
 					struck = true
 			if atk_clock >= 0.0:
 				atk_clock += delta
@@ -231,29 +250,41 @@ func _act(m: Dictionary, act: String, delta: float) -> Array:
 					if not has_meta("fired"):
 						set_meta("fired", true)
 						shots += 1
-						Sound.play("gun_t%d" % clampi(tier, 1, 8), -14.0)
+						_sfx("gun_t%d" % clampi(tier, 1, 8), -14.0)
 					if atk_clock < 0.47:
 						return ["shoot", 1, false]
 					if atk_clock > 0.9:
 						atk_clock = -1.0
 						remove_meta("fired")
 					return ["shoot", 0, false]
-				# a blow: wind up, then step in and strike (the foe's sparks come from their own hit)
-				if atk_clock < 0.22:
+				# a blow by race (research: each race fights its own way):
+				# Krellid: a four-arm flurry, three quick strikes; Vaurak: a long wind-up and one heavy blow
+				var plan: Dictionary = cur_plan
+				var wind: float = plan["wind"]
+				var gap: float = plan["gap"]
+				var n: int = plan["n"]
+				if atk_clock < wind:
+					knock -= face3 * delta * (0.6 if race == "vaurak" else 0.0)     # the Vaurak rears back
 					return ["shoot", 0, true]
-				if atk_clock < 0.22 + strike_len():
-					if not has_meta("swung"):
-						set_meta("swung", true)
-						lunge = 0.38
-						Sound.play("swish" if tier > 1 else "punch", -16.0)
-					return ["shoot", 1, true]
+				var k := int((atk_clock - wind) / gap)
+				if k < n:
+					if int(get_meta("blow_n", -1)) != k:
+						set_meta("blow_n", k)
+						lunge = float(plan["lunge"])
+						strikes.append({"power": float(plan["power"]), "side": 1 if k % 2 == 0 else -1, "big": race == "vaurak"})
+						_sfx("swish" if tier > 1 else "punch", -14.0 if race == "vaurak" else -16.0)
+					return ["shoot", 1 if fmod(atk_clock - wind, gap) < gap * 0.6 else 0, true]
+				if atk_clock < wind + gap * n + 0.2:
+					return ["shoot", 0, true]
 				atk_clock = -1.0
-				remove_meta("swung")
+				remove_meta("blow_n")
 			if bool(m.get("gun_on", false)) and act == "fight":
 				return ["shoot", 0, false]          # covering the foe between shots
 			return ["idle", int(t * 1.6) % 2, true]
 		"held":
 			return ["hit", 0, true]
+		"held_ground":
+			return ["shoot", 0, true]           # HOLD: guard up, waiting for them to come into reach
 		"fix", "fire":
 			return ["shoot", int(t * 3.0) % 2, true]   # hands busy at the panel or the extinguisher
 		"station", "heal":

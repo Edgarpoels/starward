@@ -32,6 +32,8 @@
      "text": "Diamond conducts heat better than any metal, so the lens survives a much stronger beam."},
     {"id": "deflector_2", "name": "Superconducting deflector", "needs": {"neodymium": 0.5, "titanium": 0.5, "catalyst": 0.1}, "gives": "deflector_2",
      "text": "Strong magnets bend charged particles and shots aside."},
+    {"id": "colony_kit", "name": "Colony kit (one settlement)", "needs": {"steel": 3.0, "glass": 1.5, "titanium": 0.5, "magnesium": 0.5}, "gives": "colony_kit",
+     "text": "Prefab steel homes, glass domes, a titanium water plant and magnesium solar frames for 100 settlers. Found a colony from the COLONIES tab in Comms."},
     {"id": "engine_4", "name": "Forebear core drive", "needs": {"titanium": 1.0, "artefact:forebear_core": 1}, "gives": "engine_4",
      "text": "Build the Forebear power core into the engines. Nobody fully understands it."},
     {"id": "scanner_3", "name": "Aethel lens scanner", "needs": {"glass": 0.5, "artefact:aethel_lens": 1}, "gives": "scanner_3",

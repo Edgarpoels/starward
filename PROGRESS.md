@@ -244,6 +244,42 @@ Branch `claude/boarding-hd2d`. Owner feedback: "the FTL mode is a mess, the char
 - Owed: painted art for fauna 9–15; CommsPanel's "BESTIARY (n of 9)" should count life.json; field-guide clicks by
   touch; frame rate with trees and herds on phones; web and APK builds
 
+## 20 Dec 2026 — colonies and the Federation story (Claude, branch `claude/depot-comms`, plan §6–7)
+- [x] Colonies, first version (`src/sim/Colonies.gd`, saved in `StoryState.colonies`): build a **colony kit** at the
+      workshop (3 t steel, 1.5 t glass, 0.5 t titanium, 0.5 t magnesium), land on and survey a world, then found a colony
+      from Comms → COLONIES while in orbit. Open-air if the world passes the four habitability tests, domed otherwise;
+      not on Earth, gas giants or worlds too hot or cold. Logistic growth (100 settlers, K 20,000 open / 2,000 domed,
+      ×1.5 where plants grow; r 4% / 2% a day). Water worlds make fuel (made − used = spare, 30-day store), dry worlds
+      dig ore; Collect when there. Each colony widens Sol's **sphere of influence** on the star map;
+      `Colonies.influence_value()` is the number for race stances. Maths by tier: rule of 70 (Support), ΔP = rP(1 − P/K)
+      (Core), P(t) with e^(−rt) (Stretch); freighter time t = d ÷ v
+- [x] Story confirmed by the owner: the old Galactic Federation and its fall, in the intro (two new slides),
+      story.json (backstory notes, the Forebears and Kindling clues, the Coalition ending) and four comms messages
+- Screenshots: `docs/colonies-comms.png`, `docs/colonies-starmap.png`, `docs/federation-intro.png`,
+  `docs/federation-comms.png`. Flags: `-- --commsdemo --colonydemo`, `-- --tradedemo --colonymap`, `-- --introdemo`
+- Not yet: colonies supplying parts and crew, freighters that carry supply home, colonies round other stars from the
+  star map without orbiting (found from OrbitalScan's comms for now), race reactions to influence (fight/build chat)
+
+## 19 Dec 2026 (evening): close fight as the strongest part (Claude, cloud session)
+Owner: "the FTL [boarding] with new characters is our weakest point".
+- [x] Action camera: close on the room where the crews meet (about 3.5×, the crew are big pixel figures), cutting to
+      the other ship for big events (missile, breach, fire, a system knocked out; one cut every few seconds at most).
+      O: overview of both ships. Moving the camera yourself pauses the director for 6 s
+- [x] Every hit visible: swing arcs, hit flash, knock-back, outlined damage numbers, health bars; fallen crew stay down.
+      Race attacks: Krellid three-strike flurry, Vaurak heavy blow (long wind-up, big push, camera shake), Sylvari double strike
+- [x] Events with results: hull hits burst and shake; broken systems spit sparks, the plate says KNOCKED OUT and the icon
+      greys; an air bar on every room plate drains through a breach; an idle crew member runs to fix a broken,
+      burning or holed room. Soaked shots flash the shield bubble; misses fly over; neither fills the log any more
+- [x] Pace (rule change): boarders run to and from the airlock (×1.8), the tube takes 1.2 s; clash damage ×1.8 (`CLASH`),
+      so a boarder is in a fight in about 5 s and a 1-on-1 ends in seconds
+- [x] [?] "Who wins a clash?": live numbers of the fighters on screen, Support (sentences) / Core (damage per second
+      and time = health ÷ damage) / Stretch (compare both times, n fighters, stance)
+- [x] Repel (A) now counts boarders still walking in at the room they are heading for
+- [x] Clips: `docs/hd2d-boarding.mp4` (our squad boards the Vaurak skiff), `docs/hd2d-close-combat.mp4` (Krellid boarders
+      on our ship, defended). Demo flags: `-- --fightdemo --contact=<id> --closedemo --hd2ddemo [--defend] --nokillcam`
+- 200 tests, hangar suite 85, smoke 0 script errors
+- Balance note for the owner: a four-crew boarding party beats the Vaurak skiff but loses to Krellid early (claws)
+
 ## Next
 - Owner checks the HD-2D look (`docs/hd2d-close-combat.mp4`) and the animation tests (`docs/anim-test2-*.mp4`)
 - Rig for the Pyre (no painted body yet: Drive prompts written); front and back rigs (build plan step 7)

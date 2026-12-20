@@ -22,6 +22,9 @@ func _init() -> void:
 	_pixel_crew()
 	_ecology()
 	_terrain()
+	_colonies()
+	_ruins()
+	_ruin_rules()
 	print("RESULT passes=%d fails=%d" % [passes, fails])
 	quit(1 if fails > 0 else 0)
 
@@ -412,6 +415,74 @@ func _story() -> void:
 	var ex6 := ShipScript.new()
 	ex6.from_dict({"credits": 100.0, "modules": ["laser_3"]})
 	check("a save from before experience starts at tier 2, so class 3 stays open", ex6.track_tier("craft") == 2 and ex6.lock_reason("engine_3") == "")
+	# stances, gifts and frontiers (plan §5)
+	var DP = load("res://src/sim/Diplomacy.gd")
+	var sd0 = StoryScript.new()
+	check("history sets the start: Oort friendly-neutral, Vaurak defensive, Pyre aggressive",
+		DP.stance(sd0, "oort") == "neutral" and DP.stance(sd0, "vaurak") == "defensive" and DP.stance(sd0, "pyre") == "aggressive")
+	sd0.stand("vaurak", -30.0)
+	check("firing on them sours it: Vaurak turn aggressive", DP.stance(sd0, "vaurak") == "aggressive")
+	sd0.stand("oort", 60.0)
+	check("standing 60+: allied, with better prices", DP.stance(sd0, "oort") == "allied" and DP.price_factor(sd0, "oort") < 1.0)
+	var gx = GalaxyScript.new()
+	sd0.colonies.append(load("res://src/sim/Colonies.gd").found(gx.body("mars"), "dome", 0.0, "sol"))
+	sd0.day = 2000.0
+	check("Sol's colonies worry the defensive Sylvari more than the Oort", DP.worry(sd0, "sylvari") > DP.worry(sd0, "oort") * 5.0, "%f %f" % [DP.worry(sd0, "sylvari"), DP.worry(sd0, "oort")])
+	check("the working shows at every tier", DP.explain(sd0, "sylvari", "core").contains("worry") and DP.explain(sd0, "sylvari", "stretch").contains("−") and DP.explain(sd0, "sylvari", "support").contains("worried"))
+	sd0.artefacts.append("sylvari_seed")
+	var sylv0: float = float(sd0.standing.get("sylvari", 0.0))
+	check("return a race its own relic: +30, once", DP.give_gift(sd0, "sylvari") == "sylvari_seed" and float(sd0.standing["sylvari"]) - sylv0 == 30.0 and DP.give_gift(sd0, "sylvari") == "")
+	check("each race has a past and an aim", DP.HISTORY["aethel"]["past"].contains("Federation") and DP.HISTORY["vaurak"]["agenda"].contains("Kindling"))
+	var chd := ChartScript.new()
+	var kf: Array = DP.charted(sd0, chd, "vaurak")
+	check("the Vaurak have frontier wormholes to chart", int(kf[1]) >= 1 and int(kf[0]) == 0, str(kf))
+	# ship classes and danger zones (plan §4)
+	var chz := ChartScript.new()
+	check("danger rises with distance from Sol: Sol 1, Spur 2, Sagittarius 3, Scutum 4, Core 5",
+		chz.region_danger("sol") == 1 and chz.region_danger("spur") == 2 and chz.region_danger("sagittarius") == 3 and chz.region_danger("scutum") == 4 and chz.region_danger("core") == 5)
+	var near_sol := {"scout": 0, "trader": 0, "frigate": 0, "battleship": 0}
+	var far_out := {"scout": 0, "trader": 0, "frigate": 0, "battleship": 0}
+	for k in 200:
+		near_sol[ChartScript.pick_class(1, (k + 0.5) / 200.0)] += 1
+		far_out[ChartScript.pick_class(5, (k + 0.5) / 200.0)] += 1
+	check("around Sol: only scouts and traders", near_sol["frigate"] == 0 and near_sol["battleship"] == 0 and near_sol["trader"] > 60)
+	check("at the Core: mostly frigates and battleships, no traders", far_out["battleship"] >= 90 and far_out["trader"] == 0)
+	check("a frontier wormhole is often guarded by a battleship", ChartScript.pick_class(2, 0.1, true) == "battleship")
+	check("classes map onto the contacts", ChartScript.class_of("krellid_early") == "scout" and ChartScript.class_of("vaurak_late") == "battleship" and ChartScript.class_of("oort_trader") == "trader")
+	var cids := {}
+	for cc0 in JSON.parse_string(FileAccess.get_file_as_string("res://src/data/contacts.json")):
+		cids[String(cc0["id"])] = cc0
+	var every := true
+	for race in ["terran", "krellid", "sylvari", "vaurak", "aethel", "oort"]:
+		for suffix in ["_early", "_middle", "_late", "_trader"]:
+			if not cids.has(race + suffix):
+				every = false
+	check("every race has scout, frigate, battleship and trader ships", every)
+	check("traders are unarmed civilians", String(cids["oort_trader"]["weapon"]["kind"]) == "none" and bool(cids["oort_trader"].get("civilian", false)))
+	var rr := RandomNumberGenerator.new()
+	rr.seed = 7
+	var bad := ""
+	for k in 400:
+		var star_id: String = ["tau_ceti", "vessa", "kessi", "verdant", "clanhold", "coreward"][k % 6]
+		var who: String = chz.encounter_for(star_id, rr, 200.0)
+		if who != "" and not cids.has(who):
+			bad = who
+	check("every meeting picks a ship that exists", bad == "", bad)
+	# collisions (plan §1): a 2-D elastic collision
+	var CO = load("res://src/sim/Collide.gd")
+	var cr: Dictionary = CO.elastic(80.0, Vector2(30, 0), 180.0, Vector2(-10, 0), Vector2.RIGHT)
+	var p0 := 80.0 * 30.0 + 180.0 * -10.0
+	var p1: float = 80.0 * Vector2(cr["v1"]).x + 180.0 * Vector2(cr["v2"]).x
+	check("crash: momentum is conserved", absf(p0 - p1) < 1e-3, "%f %f" % [p0, p1])
+	var ke0 := 0.5 * 80.0 * 900.0 + 0.5 * 180.0 * 100.0
+	var ke1: float = 0.5 * 80.0 * Vector2(cr["v1"]).length_squared() + 0.5 * 180.0 * Vector2(cr["v2"]).length_squared()
+	check("crash: kinetic energy is conserved (elastic)", absf(ke0 - ke1) < 0.05)
+	check("crash: damage E = ½ μ v², μ = m1 m2 ÷ (m1 + m2)", absf(float(cr["e_mj"]) - 0.5 * (80.0 * 180.0 / 260.0) * 1600.0 / 1000.0) < 1e-6)
+	check("crash: the lighter ship is thrown further", absf(Vector2(cr["v1"]).x - 30.0) > absf(Vector2(cr["v2"]).x + 10.0))
+	check("crash: ships moving apart do not collide", float(CO.elastic(80.0, Vector2(-5, 0), 180.0, Vector2(5, 0), Vector2.RIGHT)["e_mj"]) == 0.0)
+	var sk: Dictionary = CO.soak(60.0, 10.0)
+	check("crash: shields soak first but are mostly wiped out", is_equal_approx(float(sk["soak"]), 10.0) and float(sk["shield_left"]) <= 18.0 + 1e-6 and float(sk["hull_mj"]) == 0.0)
+	check("point-blank shots mostly miss; 100 m is fine", CO.point_blank_k(30.0) < 0.5 and CO.point_blank_k(100.0) == 1.0)
 	# the peaceful road: artefacts carry the designs (owner, 19 Dec)
 	var pz0 := ShipScript.new()
 	pz0.credits = 1e7
@@ -555,6 +626,23 @@ func _pixel_crew() -> void:
 	var ch: int = PC.GEM_CELL.y
 	var centre := out.get_pixel(5 * cw + cw / 2, 3 * ch + ch / 2)
 	var corner := out.get_pixel(5 * cw + 2, 3 * ch + 2)
+	# a frame drawn facing right in every row: the left rows get it mirrored
+	var one := Image.create(cw * 12, ch * 8, false, Image.FORMAT_RGBA8)
+	one.fill_rect(Rect2i(2 * cw + 60, 2 * ch + 20, 10, 60), Color(1, 0, 0))     # right row, column 2: a mark on the right
+	PC.fix_right_only(one, [2])
+	check("right-only frames mirrored for the left rows", one.get_pixel(2 * cw + cw - 1 - 65, 6 * ch + 50).a > 0.5 and one.get_pixel(2 * cw + 65, 6 * ch + 50).a < 0.5)
+	# race attacks: a Krellid flurry is three quick blows, a Vaurak blow is one slow heavy one
+	var PS = load("res://src/render/PixelSprite3D.gd")
+	var kr = PS.new()
+	kr.race = "krellid"
+	var va = PS.new()
+	va.race = "vaurak"
+	var kp: Dictionary = kr.melee_plan()
+	var vpl: Dictionary = va.melee_plan()
+	check("Krellid four-arm flurry: three quick strikes", int(kp["n"]) == 3 and float(kp["gap"]) < 0.2)
+	check("Vaurak heavy blow: one strike, longer wind-up, bigger push", int(vpl["n"]) == 1 and float(vpl["wind"]) > float(kp["wind"]) and float(vpl["power"]) > float(kp["power"]) * 3.0)
+	kr.free()
+	va.free()
 	check("Gemini sheet: cut into the 12 x 8 grid, background keyed out", out.get_width() == cw * 12 and out.get_height() == ch * 8 and centre.a > 0.5 and corner.a < 0.5)
 
 func _ecology() -> void:
@@ -669,3 +757,151 @@ func _terrain() -> void:
 	check("heavy grains drop where the slope flattens", pl >= 13 and pl <= 17, str(pl))
 	T.galaxy = null
 
+
+func _colonies() -> void:
+	# colonies (plan §6): suitability, logistic growth, supply and demand, influence, the kit
+	var C = load("res://src/sim/Colonies.gd")
+	var g = GalaxyScript.new()
+	var mars: Dictionary = g.body("mars")
+	check("colony: Earth is not a colony site", not C.suitability(g.body("earth"), true)["ok"])
+	check("colony: no colony on a gas giant", not C.suitability(g.body("jupiter"), true)["ok"])
+	check("colony: must land and survey first", not C.suitability(mars, false)["ok"])
+	var su: Dictionary = C.suitability(mars, true)
+	check("colony: Mars takes a domed colony with water", su["ok"] and su["kind"] == "dome" and su["water"], str(su))
+	var c: Dictionary = C.found(mars, "dome", 10.0, "sol")
+	check("colony: starts with 100 settlers", near(C.population(c, 10.0), 100.0, 0.01))
+	var p30: float = C.population(c, 40.0)
+	check("colony: grows by the logistic rule", p30 > 100.0 and p30 < float(c["k"]), str(p30))
+	check("colony: levels off near K", near(C.population(c, 2000.0), float(c["k"]), 1.0))
+	check("colony: rule of 70 (2%% a day doubles in 35 days)", near(C.doubling_days(c), 35.0, 0.01))
+	var dly: Dictionary = C.daily(c, 40.0)
+	check("colony: supply minus demand is net fuel", dly["what"] == "FUEL" and near(dly["net"], dly["made"] - dly["used"], 1e-6))
+	check("colony: nothing to collect on day one", near(C.stock(c, 10.0), 0.0, 1e-6))
+	check("colony: stock grows with time", C.stock(c, 60.0) > C.stock(c, 30.0))
+	check("colony: the store holds 30 days at most", C.stock(c, 3000.0) <= float(C.daily(c, 3000.0)["net"]) * 30.0 + 1e-6)
+	check("colony: influence widens as it grows", C.influence_ly(c, 300.0) > C.influence_ly(c, 10.0))
+	check("colony: freighter time = distance ÷ speed", near(C.freighter_days(10.0, 2.0), 5.0, 1e-6))
+	var s = ShipScript.new()
+	s.materials = {"steel": 3.0, "glass": 1.5, "titanium": 0.5, "magnesium": 0.5}
+	var kit: Dictionary = {}
+	for r in s.craft_data()["build"]:
+		if r["id"] == "colony_kit":
+			kit = r
+	check("colony: the workshop builds a colony kit", not kit.is_empty() and s.build(kit, []) and s.colony_kits == 1)
+	var st = StoryScript.new()
+	st.colonies.append(c)
+	var back = StoryScript.new()
+	back.from_dict(st.to_dict())
+	check("colony: colonies are saved", back.colonies.size() == 1 and String(back.colonies[0]["id"]) == "mars")
+
+## ruins: the same world gives the same map, every room can be reached, the fog remembers,
+## grid distance and the map's scale
+func _ruins() -> void:
+	var RG = load("res://src/sim/RuinGen.gd")
+	var FogS = load("res://src/sim/Fog.gd")
+	var a: Dictionary = RG.generate("tau_ceti_2", 12, "forebear")
+	var b: Dictionary = RG.generate("tau_ceti_2", 12, "forebear")
+	var c: Dictionary = RG.generate("garden_1", 12, "forebear")
+	check("the same world seed gives the same ruin", str(a["rooms"]) == str(b["rooms"]) and str(a["doors"]) == str(b["doors"]))
+	check("another world gives another ruin", str(a["rooms"]) != str(c["rooms"]))
+	var all_ok := true
+	var sizes_ok := true
+	for seed in ["a", "b", "c", "d", "e", "f", "g", "h"]:
+		for n in [8, 14, 20]:
+			var L: Dictionary = RG.generate(seed, n, "federation" if n == 14 else "forebear")
+			if L["rooms"].size() < 6:
+				sizes_ok = false
+			var start: Vector2i = L["console"]["R1"]
+			var got: Dictionary = RG.reachable(L, start)
+			for rn in L["rooms"]:
+				if not got.has(L["console"][rn]):
+					all_ok = false
+	check("every room of every ruin can be reached from the entrance", all_ok)
+	check("ruins have rooms enough to explore", sizes_ok)
+	var L2: Dictionary = a
+	var fog = FogS.new()
+	var s0: Vector2i = L2["console"]["R1"]
+	var fresh: int = fog.reveal(L2, [s0])
+	check("looking round the entrance reveals tiles", fresh > 4 and fog.state(s0) == 2)
+	var far: Vector2i = L2["console"][L2["rooms"].keys()[L2["rooms"].size() - 1]]
+	fog.reveal(L2, [far])
+	check("tiles once seen stay on the map after the party moves on", fog.state(s0) == 1)
+	var d: Dictionary = fog.to_dict()
+	var fog2 = FogS.new()
+	fog2.from_dict(d)
+	check("the explored map saves and loads", fog2.seen.size() == fog.seen.size() and fog2.state(s0) == 1)
+	# sight stops at walls: a tile in a far room is not seen from the entrance
+	var fog3 = FogS.new()
+	fog3.reveal(L2, [s0])
+	check("walls block sight (a far room stays unknown)", fog3.state(far) == 0)
+	check("grid distance is |dx| + |dy|", RG.manhattan(Vector2i(1, 2), Vector2i(4, 6)) == 7)
+	check("straight-line distance is Pythagoras × 2 m per tile", is_equal_approx(RG.straight_m(Vector2i(0, 0), Vector2i(3, 4)), 10.0))
+	var walked: Array = RG.path(L2, s0, far)
+	check("the walked path is never shorter than the grid distance", walked.size() >= RG.manhattan(s0, far))
+
+
+## step 6: traps, hazards, puzzles and locks
+func _ruin_rules() -> void:
+	var RG = load("res://src/sim/RuinGen.gd")
+	var RR = load("res://src/sim/RuinRules.gd")
+	var near_ok := true
+	var open_ok := true
+	var has_lock := true
+	var puz_ok := true
+	var wrong_ok := true
+	var tier_ok := true
+	var key_ok := true
+	for seed in ["a", "b", "c", "d", "e", "f"]:
+		for kind in ["forebear", "federation"]:
+			var L: Dictionary = RG.generate(seed, 12, kind)
+			RR.dress(L)
+			if L["locks"].is_empty():
+				has_lock = false
+			if not RR.all_reachable_when_open(L):
+				open_ok = false
+			var got: Dictionary = RG.reachable(L, L["console"]["R1"])
+			for lk in L["locks"]:
+				if not got.has(lk["door"][0]):
+					near_ok = false            # the near side of every lock can be reached with all locks shut
+				if lk.has("key"):
+					var kt: Vector2i = L["keys"][lk["key"]]["tile"]
+					if not got.has(kt):
+						key_ok = false
+				if lk.has("puzzle"):
+					var pz: Dictionary = lk["puzzle"]
+					if int(pz["answer"]) < 0 or not RR.check(pz, int(pz["answer"])):
+						puz_ok = false
+					for i in pz["options"].size():
+						if i != int(pz["answer"]) and RR.check(pz, i):
+							wrong_ok = false
+					for tier in ["support", "core", "stretch"]:
+						var shown: Array = RR.options_for(pz, tier)
+						if not shown.has(int(pz["answer"])) or shown.size() != {"support": 2, "core": 3, "stretch": 4}[tier]:
+							tier_ok = false
+	check("every ruin has at least one locked door", has_lock)
+	check("each lock can be reached before it is opened", near_ok)
+	check("each key lies where the party can reach it", key_ok)
+	check("with the locks open, every room can be reached", open_ok)
+	check("every puzzle has its answer among the options", puz_ok)
+	check("wrong answers do not open the door", wrong_ok)
+	check("Support shows 2 options, Core 3, Stretch 4, always with the answer", tier_ok)
+	var L2: Dictionary = RG.generate("tau_ceti_2", 12, "forebear")
+	RR.dress(L2)
+	var L3: Dictionary = RG.generate("tau_ceti_2", 12, "forebear")
+	RR.dress(L3)
+	check("traps and locks are the same on every visit", str(L2["traps"].keys()) == str(L3["traps"].keys()) and str(L2["locks"]) == str(L3["locks"]))
+	# a locked door really blocks the way until it opens
+	var lk: Dictionary = L2["locks"][0]
+	check("a locked door is not a step until it opens", not (L2["adj"][lk["door"][0]] as Array).has(lk["door"][1]))
+	RR.open_lock(L2, lk)
+	check("opening it puts the step back", (L2["adj"][lk["door"][0]] as Array).has(lk["door"][1]))
+	# traps
+	check("the energy field is on 2 s of every 4 s", RR.field_on(0.5) and RR.field_on(1.9) and not RR.field_on(2.5) and RR.field_on(4.2))
+	var plate := {"kind": "plate", "spotted": false, "done": false}
+	var hit: Dictionary = RR.trigger(plate, 0.0)
+	check("a pressure plate stings once and is spent", float(hit.get("dmg", 0.0)) > 0.0 and bool(plate["done"]))
+	var field := {"kind": "field", "spotted": true, "done": false}
+	check("an energy field only hurts while it is on", RR.trigger(field, 3.0).is_empty() and not RR.trigger(field, 1.0).is_empty())
+	# hazards: air left = start − rate × t; dose = rate × t
+	check("suit air: 60 s − 2 × 10 s = 40 s", is_equal_approx(RR.air_left(60.0, 10.0), 40.0) and RR.air_left(60.0, 40.0) == 0.0)
+	check("radiation dose = 4 mSv/s × 25 s = 100 mSv", is_equal_approx(RR.dose(25.0), 100.0))

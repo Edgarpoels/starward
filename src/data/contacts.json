@@ -843,5 +843,203 @@
   "note": "Guards the galactic core. Cracked hull full of burning plasma.",
   "salvage_mu": 7000,
   "salvage": {}
+ },
+ {
+  "id": "terran_trader",
+  "race": "terran",
+  "name": "Union freighter",
+  "sprite": "res://assets/ships/terran_middle.png",
+  "mass_t": 260,
+  "hull_mj": 160,
+  "shield_mj": 40,
+  "shield_mw": 2,
+  "top_speed": 40,
+  "accel": 3,
+  "turn_dps": 60,
+  "weapon": {
+   "kind": "none"
+  },
+  "laser_mw": 0,
+  "missiles": 0,
+  "missile_mj": 0,
+  "crew": 4,
+  "reactor": 5,
+  "boarders": false,
+  "range_m": 150,
+  "trust": 70,
+  "talks": true,
+  "special": "",
+  "civilian": true,
+  "note": "A bulk freighter on the Sol run. Unarmed; reports trouble to the Union.",
+  "salvage_mu": 1200,
+  "salvage": {
+   "id": "iron_oxide",
+   "t": 4.0
+  }
+ },
+ {
+  "id": "krellid_trader",
+  "race": "krellid",
+  "name": "Krellid comb hauler",
+  "sprite": "res://assets/ships/krellid_middle.png",
+  "mass_t": 260,
+  "hull_mj": 160,
+  "shield_mj": 40,
+  "shield_mw": 2,
+  "top_speed": 40,
+  "accel": 3,
+  "turn_dps": 60,
+  "weapon": {
+   "kind": "none"
+  },
+  "laser_mw": 0,
+  "missiles": 0,
+  "missile_mj": 0,
+  "crew": 4,
+  "reactor": 5,
+  "boarders": false,
+  "range_m": 150,
+  "trust": 70,
+  "talks": true,
+  "special": "",
+  "civilian": true,
+  "note": "Carries hexagonal cargo combs. Polite, precise, unarmed.",
+  "salvage_mu": 1200,
+  "salvage": {
+   "id": "ilmenite",
+   "t": 3.0
+  }
+ },
+ {
+  "id": "sylvari_trader",
+  "race": "sylvari",
+  "name": "Sylvari seed barge",
+  "sprite": "res://assets/ships/sylvari_middle.png",
+  "mass_t": 260,
+  "hull_mj": 160,
+  "shield_mj": 40,
+  "shield_mw": 2,
+  "top_speed": 40,
+  "accel": 3,
+  "turn_dps": 60,
+  "weapon": {
+   "kind": "none"
+  },
+  "laser_mw": 0,
+  "missiles": 0,
+  "missile_mj": 0,
+  "crew": 4,
+  "reactor": 5,
+  "boarders": false,
+  "range_m": 150,
+  "trust": 70,
+  "talks": true,
+  "special": "",
+  "civilian": true,
+  "note": "A slow living barge full of seedlings. It will not fight.",
+  "salvage_mu": 1200,
+  "salvage": {
+   "id": "water_ice",
+   "t": 4.0
+  }
+ },
+ {
+  "id": "vaurak_trader",
+  "race": "vaurak",
+  "name": "Vaurak ore barge",
+  "sprite": "res://assets/ships/vaurak_middle.png",
+  "mass_t": 260,
+  "hull_mj": 160,
+  "shield_mj": 40,
+  "shield_mw": 2,
+  "top_speed": 40,
+  "accel": 3,
+  "turn_dps": 60,
+  "weapon": {
+   "kind": "none"
+  },
+  "laser_mw": 0,
+  "missiles": 0,
+  "missile_mj": 0,
+  "crew": 4,
+  "reactor": 5,
+  "boarders": false,
+  "range_m": 150,
+  "trust": 70,
+  "talks": true,
+  "special": "",
+  "civilian": true,
+  "note": "An ore barge paying the Clan's tolls. No guns; the Clan guards it.",
+  "salvage_mu": 1200,
+  "salvage": {
+   "id": "nickel_iron",
+   "t": 4.0
+  }
+ },
+ {
+  "id": "aethel_trader",
+  "race": "aethel",
+  "name": "Aethel lens courier",
+  "sprite": "res://assets/ships/aethel_middle.png",
+  "mass_t": 260,
+  "hull_mj": 160,
+  "shield_mj": 40,
+  "shield_mw": 2,
+  "top_speed": 40,
+  "accel": 3,
+  "turn_dps": 60,
+  "weapon": {
+   "kind": "none"
+  },
+  "laser_mw": 0,
+  "missiles": 0,
+  "missile_mj": 0,
+  "crew": 4,
+  "reactor": 5,
+  "boarders": false,
+  "range_m": 150,
+  "trust": 70,
+  "talks": true,
+  "special": "",
+  "civilian": true,
+  "note": "A fast crystal courier carrying sealed data. It runs from trouble.",
+  "salvage_mu": 1200,
+  "salvage": {
+   "id": "rare_earths",
+   "t": 1.5
+  }
+ },
+ {
+  "id": "oort_trader",
+  "race": "oort",
+  "name": "Oort ice tug",
+  "sprite": "res://assets/ships/oort_middle.png",
+  "mass_t": 260,
+  "hull_mj": 160,
+  "shield_mj": 40,
+  "shield_mw": 2,
+  "top_speed": 40,
+  "accel": 3,
+  "turn_dps": 60,
+  "weapon": {
+   "kind": "none"
+  },
+  "laser_mw": 0,
+  "missiles": 0,
+  "missile_mj": 0,
+  "crew": 4,
+  "reactor": 5,
+  "boarders": false,
+  "range_m": 150,
+  "trust": 70,
+  "talks": true,
+  "special": "",
+  "civilian": true,
+  "note": "A tug dragging a block of comet ice. Friendly, chatty, unarmed.",
+  "salvage_mu": 1200,
+  "salvage": {
+   "id": "water_ice",
+   "t": 6.0
+  }
  }
 ]

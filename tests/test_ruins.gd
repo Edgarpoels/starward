@@ -1,0 +1,123 @@
+extends Node
+## Ruin scene checks (traps, locks, puzzles, keys, hazards), run with the game's autoloads:
+##   godot --headless --path . --fixed-fps 30 res://tests/test_ruins.tscn -- --ruintest
+
+var passes := 0
+var fails := 0
+var rx: Node
+
+func check(label: String, ok: bool, detail: String = "") -> void:
+	if ok:
+		passes += 1
+	else:
+		fails += 1
+		print("FAIL ", label, "  ", detail)
+
+func _frames(n: int) -> void:
+	for k in n:
+		await get_tree().process_frame
+
+func _ready() -> void:
+	# pick a world whose ruin has both a puzzle lock and a key lock
+	var RG = load("res://src/sim/RuinGen.gd")
+	var RR = load("res://src/sim/RuinRules.gd")
+	var world := "tau_ceti_2"
+	for w in ["tau_ceti_2", "garden_1", "mars", "europa", "krell_prime_2", "old_lantern_0", "archive_0", "verdant_1", "a", "b", "c", "d"]:
+		var Lw: Dictionary = RG.generate(w, 14, "forebear")
+		RR.dress(Lw)
+		var kinds := {}
+		for lk in Lw["locks"]:
+			kinds["key" if lk.has("key") else "puzzle"] = true
+		if kinds.size() == 2:
+			world = w
+			break
+	rx = load("res://src/scenes/RuinExplore.tscn").instantiate()
+	rx.setup({"world": world, "kind": "forebear", "rooms": 14})
+	add_child(rx)
+	await _frames(3)
+	var L: Dictionary = rx.L
+	var p0: Dictionary = rx.party[0]
+	# a trap nobody has spotted goes off when walked on
+	var plate_t := Vector2i(-1, -1)
+	for tl in L["traps"]:
+		if String(L["traps"][tl]["kind"]) == "plate":
+			plate_t = tl
+	if plate_t.x < 0:
+		plate_t = L["traps"].keys()[0]
+		L["traps"][plate_t]["kind"] = "plate"
+	var hp0: float = p0["m"]["hp"]
+	p0["tile"] = plate_t
+	p0["pos"] = Vector2(plate_t)
+	p0["path"] = []
+	await _frames(3)
+	check("a pressure plate goes off when someone steps on it", float(p0["m"]["hp"]) < hp0 and bool(L["traps"][plate_t]["done"]))
+	# a spotted trap can be disarmed (D)
+	var other := Vector2i(-1, -1)
+	for tl in L["traps"]:
+		if not bool(L["traps"][tl]["done"]):
+			other = tl
+	L["traps"][other]["spotted"] = true
+	p0["tile"] = other + Vector2i(0, 0)
+	for dv in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+		if L["walk"].has(other + dv):
+			p0["tile"] = other + dv
+	p0["pos"] = Vector2(p0["tile"])
+	rx.disarm_nearest()
+	await _frames(90)
+	check("a spotted trap is disarmed with D", bool(L["traps"][other]["done"]))
+	# a puzzle lock: standing at it brings up the puzzle; a wrong answer leaves it shut, the right one opens it
+	var lk: Dictionary = {}
+	for l2 in L["locks"]:
+		if l2.has("puzzle"):
+			lk = l2
+	check("the ruin has a puzzle lock", not lk.is_empty())
+	if not lk.is_empty():
+		for p in rx.party:
+			p["path"] = []
+		p0["tile"] = lk["door"][0]
+		p0["pos"] = Vector2(lk["door"][0])
+		await _frames(3)
+		check("standing at a puzzle lock brings up the puzzle", rx.puzzle_box != null and rx.puzzle_lock == lk)
+		var pz: Dictionary = lk["puzzle"]
+		rx.answer((int(pz["answer"]) + 1) % pz["options"].size())
+		check("a wrong answer leaves the door shut", not bool(lk["open"]))
+		await _frames(100)
+		check("after the reset the puzzle comes back", rx.puzzle_box != null)
+		rx.answer(int(pz["answer"]))
+		check("the right answer opens the door", bool(lk["open"]) and (L["adj"][lk["door"][0]] as Array).has(lk["door"][1]))
+	# a key lock: no key, it stays shut; with the key it opens
+	var kl: Dictionary = {}
+	for l3 in L["locks"]:
+		if l3.has("key"):
+			kl = l3
+	check("the ruin has a key lock", not kl.is_empty())
+	if not kl.is_empty():
+		p0["tile"] = kl["door"][0]
+		p0["pos"] = Vector2(kl["door"][0])
+		await _frames(3)
+		check("a key door stays shut without its key", not bool(kl["open"]))
+		var key: Dictionary = L["keys"][kl["key"]]
+		p0["tile"] = key["tile"]
+		p0["pos"] = Vector2(key["tile"])
+		await _frames(3)
+		check("walking onto the key picks it up", rx.keys_held.has(kl["key"]))
+		p0["tile"] = kl["door"][0]
+		p0["pos"] = Vector2(kl["door"][0])
+		await _frames(3)
+		check("with the key the door opens", bool(kl["open"]))
+	# thin air: suit air goes down at 2 s per second
+	var air_room := ""
+	for rn in L["rooms"]:
+		if rn != "R1":
+			air_room = rn
+	L["hazards"][air_room] = "thin_air"
+	for p in rx.party:
+		p["path"] = []
+		p["tile"] = L["console"][air_room]
+		p["pos"] = Vector2(p["tile"])
+	var a0: float = p0["m"]["air"]
+	await _frames(150)
+	var used: float = a0 - float(p0["m"]["air"])
+	check("in thin air the suits lose about 2 s of air every second", used > 8.0 and used < 12.0, "%.1f s used in 5 s" % used)
+	print("RESULT passes=%d fails=%d" % [passes, fails])
+	get_tree().quit(1 if fails > 0 else 0)

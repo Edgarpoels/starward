@@ -555,6 +555,9 @@ func build(r: Dictionary, artefacts: Array) -> bool:
 			hull = minf(100.0, hull + 40.0)
 		"missiles":
 			missiles += 4
+		"colony_kit":
+			colony_kits += 1
+			deed("built")
 		_:
 			var id: String = r["gives"]
 			var g: String = module_table[id].get("group", "")
@@ -825,8 +828,8 @@ const LICENCES := {
 		"need": {"wins": 3, "captures": 1}},
 	"craft": {"name": "Shipwright's licence", "text": "Refine 20 t of ore and build 3 parts at the Spaceport workshop.",
 		"need": {"refined_t": 20, "built": 3}},
-	"science": {"name": "Survey Corps licence", "text": "Fully survey 3 worlds: scan from orbit, analyse, and land.",
-		"need": {"full_surveys": 3}},
+	"science": {"name": "Survey Corps licence", "text": "Fully survey 5 worlds: scan from orbit, analyse, and land.",
+		"need": {"full_surveys": 5}},
 }
 ## The peaceful road (owner, 19 Dec): artefacts on far-off worlds carry the old designs. Each one
 ## found adds ARTEFACT_XP to its track, and two of a track's artefacts earn its licence without a fight.
@@ -841,6 +844,7 @@ var test_artefacts: Array = []    # tests only: artefacts found when there is no
 var track_xp: Dictionary = {"craft": 0.0, "combat": 0.0, "science": 0.0}
 var deeds: Dictionary = {}        # counters for the licence quests
 var licences: Array = []          # tracks whose licence is earned
+var colony_kits: int = 0          # built at the workshop, used to found a colony (src/sim/Colonies.gd)
 
 func found_artefacts() -> Array:
 	var gs := _gs()
@@ -977,7 +981,7 @@ func gear_lock_reason(id: String) -> String:
 # --- Save -------------------------------------------------------------------
 
 const SAVE_KEYS := ["credits", "fuel_t", "hull", "modules", "cargo", "crew", "location",
-		"logged", "active", "done", "loan", "trips", "missiles", "captain", "cap", "star", "survey", "materials", "kit", "outfit", "hull_id", "impound", "track_xp", "deeds", "licences"]
+		"logged", "active", "done", "loan", "trips", "missiles", "captain", "cap", "star", "survey", "materials", "kit", "outfit", "hull_id", "impound", "track_xp", "deeds", "licences", "colony_kits"]
 
 func to_dict() -> Dictionary:
 	var d := {}
@@ -995,6 +999,7 @@ func from_dict(d: Dictionary) -> void:
 	for tr in TRACKS:
 		track_xp[tr] = float(track_xp.get(tr, 0.0))
 	trips = int(trips)
+	colony_kits = int(colony_kits)
 	for i in crew.size():
 		_ensure_skills(crew[i])
 		for r in ROLES:

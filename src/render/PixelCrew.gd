@@ -94,13 +94,17 @@ static func _gemini(nm: String) -> Dictionary:
 		return {}
 	var cols := COLS
 	var rows := ROWS
+	var side_cols: Array = []
 	var jp := SHEET_DIR + nm + ".json"
 	if FileAccess.file_exists(jp):
 		var j = JSON.parse_string(FileAccess.get_file_as_string(jp))
 		if j is Dictionary:
 			cols = int(j.get("cols", COLS))
 			rows = int(j.get("rows", ROWS))
+			side_cols = j.get("right_only_cols", [])
 	var out := cut_sheet(src, cols, rows)
+	if not side_cols.is_empty():
+		fix_right_only(out, side_cols)
 	var d := {"tex": ImageTexture.create_from_image(out), "indexed": false, "cell": GEM_CELL,
 		"px": BODY_M / (FIG_PX * 2.0), "feet_v": FEET / CELL.y, "fig_v": FIG_PX / CELL.y, "name": nm}
 	_cache[key] = d
@@ -132,6 +136,26 @@ static func cut_sheet(src: Image, cols: int, rows: int) -> Image:
 			var dst := Vector2i(c * GEM_CELL.x + (GEM_CELL.x - w) / 2, r * GEM_CELL.y + feet_y - h + int(h * 0.06))
 			out.blend_rect(cell, Rect2i(0, 0, w, h), dst)
 	return out
+
+## Some Gemini sheets draw a few frames (aim, recoil, hit) facing right in every row. Columns listed as
+## "right_only_cols" in the sheet's .json are mended: rows facing left get the right-facing frame mirrored,
+## rows facing away get that row's own idle frame (better a calm back than a face on the back of the head).
+static func fix_right_only(img: Image, cols_fix: Array) -> void:
+	var w := GEM_CELL.x
+	var h := GEM_CELL.y
+	for c in cols_fix:
+		var right := img.get_region(Rect2i(int(c) * w, 2 * h, w, h))
+		var mirrored := right.duplicate() as Image
+		mirrored.flip_x()
+		for r in ROWS:
+			var src: Image = null
+			if r in [5, 6, 7]:
+				src = mirrored if r != 5 else img.get_region(Rect2i(0, r * h, w, h))
+			elif r in [3, 4]:
+				src = img.get_region(Rect2i(0, r * h, w, h))
+			if src != null:
+				img.fill_rect(Rect2i(int(c) * w, r * h, w, h), Color(0, 0, 0, 0))
+				img.blit_rect(src, Rect2i(0, 0, w, h), Vector2i(int(c) * w, r * h))
 
 static func _key_background(img: Image) -> void:
 	var c0 := img.get_pixel(0, 0)
