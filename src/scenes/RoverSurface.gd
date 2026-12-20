@@ -190,7 +190,14 @@ func _ready() -> void:
 		find_pos = _dry_spot(lander_pos + Vector2.from_angle(a) * fr.randf_range(60.0, 130.0))
 		_msg("Sensors: %s on the surface!" % ("regular structures — ruins?" if find_kind == "ruin" else "movement and warmth — something alive?"))
 	var info: Dictionary = grid["info"]
-	_msg("Landed on %s. %s" % [String(info["name"]).to_lower(), info["text"]])
+	if GameState.ctx.get("from_ruin", false) and find_kind == "ruin":
+		find_done = true
+		tv = _dry_spot(find_pos + Vector2(10, 10))
+		cam = rp
+		overview_t = 0.0
+		_msg("Back out of the ruins. The TV waits at the entrance.")
+	else:
+		_msg("Landed on %s. %s" % [String(info["name"]).to_lower(), info["text"]])
 	hud = UI.label("", UI.CREAM, 8)
 	hud.position = Vector2(12, 292)
 	add_child(hud)
@@ -209,6 +216,10 @@ func _ready() -> void:
 	])
 	helps.position = Vector2(498, 300)
 	add_child(helps)
+	ruin_btn = UI.button("ENTER RUINS", func(): enter_ruins(), 100)
+	ruin_btn.position = Vector2(390, 300)
+	ruin_btn.visible = false
+	add_child(ruin_btn)
 	dialog = PanelContainer.new()
 	dialog.position = Vector2(150, 60)
 	dialog.visible = false
@@ -1108,6 +1119,14 @@ func _process(delta: float) -> void:
 		if t > 1.0:
 			_launch()
 			return
+	elif "--enterruins" in OS.get_cmdline_user_args():   # demo: survey the ruin and go in
+		if t > 1.5 and find_kind == "ruin" and not said.has("ruin_in"):
+			said["ruin_in"] = true
+			tv = find_pos + Vector2(6, 6)
+			_find()
+			print("RUIN enter: ", ruins_open(), " rooms ", ruin_rooms())
+			if ruins_open():
+				enter_ruins()
 	elif "--minedemo" in OS.get_cmdline_user_args():
 		overview_t = 0.0                         # the drill is the point of this clip
 		_mine_demo()
@@ -1274,6 +1293,8 @@ func _water_text() -> String:
 
 func _hud() -> void:
 	var s = GameState.ship
+	if ruin_btn:
+		ruin_btn.visible = ruins_open() and find_done and rp.distance_to(find_pos) < 14.0 and launching == null
 	var gt := geo_text()
 	var bt := biome_text()
 	geo_label.text = gt + ("\n" if gt != "" and bt != "" else "") + bt
@@ -1387,6 +1408,28 @@ func _unhandled_input(event: InputEvent) -> void:
 
 # --- interactions ----------------------------------------------------------------------
 
+# --- ruins: the RuinExplore scene (built by the ruins session) ---------------------------
+const RUIN_SCENE := "res://src/scenes/RuinExplore.tscn"
+var ruin_btn: Button
+
+func ruins_open() -> bool:
+	return find_kind == "ruin" and ResourceLoader.exists(RUIN_SCENE)
+
+func _ruin_prompt() -> void:
+	if ruins_open():
+		_msg("A way in under the carvings. Press E (or ENTER RUINS) to go inside.")
+
+func ruin_rooms() -> int:
+	# the same ruin every visit: its size comes from the world
+	return 8 + posmod(hash(String(b["id"]) + "|ruin"), 13)
+
+func enter_ruins() -> void:
+	# hand over to RuinExplore; it returns with GameState.ctx = {"site": .., "from_ruin": true}
+	GameState.ctx["ruin"] = {"world": String(b["id"]), "kind": "forebear", "rooms": ruin_rooms()}
+	GameState.ctx["ruin_return"] = {"scene": "RoverSurface", "site": site, "world": String(b["id"])}
+	GameState.ctx["site"] = site
+	GameState.goto("RuinExplore")
+
 func _find() -> void:
 	find_done = true
 	var st = GameState.story
@@ -1399,9 +1442,14 @@ func _find() -> void:
 		s.xp_for("Science", 20.0)
 		_msg("The Doctor seals a sample of living cells (%d samples). They are already adapting to the flares' radiation." % st.samples.size())
 	else:
+		if st.flags.has("ruin_surveyed_" + String(b["id"])):
+			_ruin_prompt()
+			return
+		st.flags["ruin_surveyed_" + String(b["id"])] = true
 		s.xp_for("Science", 40.0)
 		s.credits += 2000.0
 		_msg("Earth's Science Council wires a 2,000 MU grant for the ruin survey.")
+		_ruin_prompt()
 		match String(b["ruin"]):
 			"forebears":
 				if st.add_clue("forebears"):
@@ -1453,6 +1501,9 @@ func _interact() -> void:
 		return
 	if find_kind != "" and not find_done and rp.distance_to(find_pos) < 14.0:
 		_find()
+		return
+	if find_kind == "ruin" and find_done and rp.distance_to(find_pos) < 14.0 and ruins_open():
+		enter_ruins()
 		return
 	for i in deposits.size():
 		var d: Dictionary = deposits[i]
