@@ -22,6 +22,7 @@ func _init() -> void:
 	_pixel_crew()
 	_ecology()
 	_terrain()
+	_fauna_art()
 	_colonies()
 	_ruins()
 	_ruin_rules()
@@ -755,7 +756,96 @@ func _terrain() -> void:
 	check("water runs downhill to a hollow", String(fp["end"]) == "basin", str(fp["end"]))
 	var pl := int(fp["placer"])
 	check("heavy grains drop where the slope flattens", pl >= 13 and pl <= 17, str(pl))
+	_ground_textures(T, G, sites)
 	T.galaxy = null
+
+func _ground_textures(T, G, sites: Dictionary) -> void:
+	# the painted ground textures (assets/surface/biome) and where Terrain lays them
+	for id in T.GROUND_TEX + T.WATER_TEX:
+		var tx = load(T.texture_path(id))
+		check("ground texture %s loads" % id, tx is Texture2D and tx.get_width() >= 256, T.texture_path(id))
+	check("wetland biome -> wetland texture", T.biome_texture("wetland") == "wetland")
+	check("tropical rainforest -> rainforest texture", T.biome_texture("rainforest") == "rainforest")
+	check("temperate rainforest -> rainforest texture", T.biome_texture("temperate_rain") == "rainforest")
+	check("grassland keeps the world's own painting", T.biome_texture("grassland") == "")
+	var mx := func(a: PackedFloat32Array) -> float:
+		var m := 0.0
+		for v in a:
+			m = maxf(m, v)
+		return m
+	if sites.has("io|volcano"):
+		var g: Dictionary = T.local_grid(G.body("io"), sites["io|volcano"])
+		var L: Dictionary = T.ground_layers(g)["layers"]
+		check("a volcano is volcanic rock", mx.call(L["volcanic"]) > 0.95)
+		check("lava gets no water textures", mx.call(L["shallow_water"]) == 0.0 and mx.call(L["beach"]) == 0.0)
+	if sites.has("mars|canyon"):
+		var g: Dictionary = T.local_grid(G.body("mars"), sites["mars|canyon"])
+		check("scree on steep canyon walls", mx.call(T.ground_layers(g)["layers"]["scree"]) > 0.5)
+	# a coast: seabed under the water, sand just above it, shallow water at the edge only
+	var coast := ""
+	for k in sites.keys():
+		if String(k).ends_with("|shore") and String(T.liquid(G.body(String(k).get_slice("|", 0))).get("kind", "")) == "water":
+			coast = k
+	check("found a watery coast to test", coast != "")
+	if coast != "":
+		var g: Dictionary = T.local_grid(G.body(coast.get_slice("|", 0)), sites[coast])
+		var gl: Dictionary = T.ground_layers(g)
+		var L: Dictionary = gl["layers"]
+		var hg: PackedFloat32Array = g["h"]
+		var sea := float(g["sea"])
+		var ok_bed := true
+		var ok_beach := false
+		var deep_seen := false
+		for k in hg.size():
+			if hg[k] < sea and L["seabed"][k] < 1.0:
+				ok_bed = false
+			if hg[k] > sea and hg[k] < sea + 0.8 and L["beach"][k] > 0.9:
+				ok_beach = true
+			if hg[k] < sea - 10.0:
+				deep_seen = deep_seen or L["shallow_water"][k] < 0.05
+		check("seabed lies under all the water", ok_bed)
+		check("a sandy beach just above the waterline", ok_beach)
+		check("deep water is not shallow", deep_seen or mx.call(L["shallow_water"]) > 0.0)
+		check("the coast has water textures", bool(gl["water"]))
+	# a river: the river texture on the water, flowing along the valley
+	var tg: Dictionary = {}
+	var titan: Dictionary = G.body("titan")
+	for k in 1500:
+		var sp := Vector2(fposmod(k * 0.618034, 1.0), 0.1 + 0.8 * fposmod(k * 0.381966 * 1.7, 1.0))
+		if T.classify(titan, sp)["cls"] == "valley":
+			tg = T.local_grid(titan, sp)
+			break
+	check("Titan has a river valley", not tg.is_empty())
+	if not tg.is_empty():
+		var gl: Dictionary = T.ground_layers(tg)
+		check("a valley river uses the river texture", mx.call(gl["layers"]["river"]) == 1.0)
+		check("the river flows along the valley", Vector2(gl["flow"]).is_equal_approx(Vector2(tg["dir"]).normalized()))
+	# a lake with no way out dries to a ring of salt
+	var lk := {"n": 2, "tile": 8.0, "h": PackedFloat32Array([0, 0, 0, 0, -5, 0, 0, 0, 0]), "sea": -1.0, "liquid": {"kind": "water"},
+		"info": {"cls": "lake"}, "biome": {}, "world": "desert", "caldera": Vector2(-1, -1), "dir": Vector2.RIGHT}
+	var ll: Dictionary = T.ground_layers(lk, "sulfate_salts")["layers"]
+	check("salt crust rings a lake with no outlet", ll["salt_flat"][0] > 0.5 and ll["beach"][0] == 0.0, str(ll["salt_flat"]))
+	check("seabed under the lake", ll["seabed"][4] == 1.0)
+
+func _fauna_art() -> void:
+	# painted creatures: every species with a cell has its picture; the rest keep a drawing
+	# (reads life.json directly: SurfaceLife needs the GameState autoload)
+	var fauna: Array = JSON.parse_string(FileAccess.get_file_as_string("res://src/data/life.json"))["fauna"]
+	var painted := 0
+	var cells := {}
+	for f in fauna:
+		var cell := int(f["cell"])
+		cells[String(f["id"])] = cell
+		if cell >= 0:
+			check("%s has its painting (fauna_%d)" % [f["id"], cell], load("res://assets/life/fauna_%d.png" % cell) is Texture2D)
+			painted += 1
+		else:
+			check("%s keeps its drawing" % f["id"], String(f.get("draw", "")) != "")
+	check("creatures 0-18 are painted", painted >= 19, str(painted))
+	var want := {"canopyglider": 9, "herdrunner": 10, "stiltwader": 11, "burrower": 12, "cliffnester": 13, "ridgestalker": 14,
+		"ventcolony": 15, "driftbladder": 16, "sinkseed": 17, "cloudhunter": 18}
+	for id in want:
+		check("%s uses fauna_%d" % [id, want[id]], int(cells.get(id, -1)) == int(want[id]))
 
 
 func _colonies() -> void:
