@@ -24,6 +24,15 @@ func _ready() -> void:
 		for i in cc.crew.size():
 			if int(cc.crew[i]["team"]) == 1:
 				cc.crew[i]["hp"] = 35.0               # a winnable fight: only the scripted casualty goes down
+	if "--duel" in OS.get_cmdline_user_args():
+		_duel_setup()
+		return
+	if "--siege" in OS.get_cmdline_user_args():
+		_siege_setup()
+		return
+	if "--perf" in OS.get_cmdline_user_args():
+		_perf_setup()
+		return
 	# their rooms by walking distance from the airlock, then the bridge last
 	var side: int = cc.one_ship
 	var al: Vector2i = cc._airlock(side)
@@ -55,6 +64,12 @@ func _process(delta: float) -> void:
 			if int(cc.crew[i]["ship"]) == 1 and float(cc.crew[i]["hp"]) > 0.0:
 				cc._move(i, 1, route[leg])
 		cc._say("Squad: on to their %s." % route[leg])
+	if "--siege" in OS.get_cmdline_user_args():
+		_siege(delta)
+		return
+	if "--perf" in OS.get_cmdline_user_args():
+		_perf(delta)
+		return
 	# --casualty: in the first real fight one of ours goes down, and the nearest squadmate runs to them
 	if "--casualty" in OS.get_cmdline_user_args() and cc.one_ship == 1:
 		_casualty()
@@ -109,3 +124,213 @@ func _exit_tree() -> void:
 		for i in cc._my_crew():
 			var m: Dictionary = cc.crew[i]
 			print("CREW %s hp %.0f downed %s stable %s dead %s" % [m["name"], m["hp"], m.get("downed", false), m.get("stable", false), m.get("dead", false)])
+
+
+## --duel: two of ours walk through a door into a room where two of theirs wait; fists and blades only
+var duel_room := ""
+func _duel_setup() -> void:
+	var side := 1
+	var ours: Array = []
+	for i in cc._my_crew():
+		if int(cc.crew[i]["ship"]) == side:
+			ours.append(i)
+	var theirs: Array = []
+	for i in cc.crew.size():
+		if int(cc.crew[i]["team"]) == 1:
+			theirs.append(i)
+	# everyone else waits on the other ship, out of the picture
+	var park: Vector2i = cc.lay[0]["walk"].keys()[0]
+	for k in range(2, ours.size()):
+		_park(ours[k], 0, park)
+	for k in range(2, theirs.size()):
+		_park(theirs[k], 0, park)
+	# the room next to the airlock's room, through a door
+	# the nearest real room to the airlock that is not the one they stand in: they go through its door
+	var al: Vector2i = cc._airlock(side)
+	var here := String(cc.crew[ours[0]]["room"])
+	var bd := INF
+	for rn in cc.lay[side]["rooms"]:
+		if rn == here or not cc.sides[side]["rooms"].has(rn):
+			continue
+		var r: Rect2i = cc.lay[side]["rooms"][rn]
+		var d := Vector2(r.get_center()).distance_to(Vector2(al))
+		if d < bd:
+			bd = d
+			duel_room = rn
+	var tl: Array = cc.lay[side]["tiles"][duel_room]
+	for k in 2:
+		var j: int = theirs[k]
+		var m: Dictionary = cc.crew[j]
+		m["ship"] = side
+		m["to_ship"] = side
+		m["room"] = duel_room
+		m["to_room"] = duel_room
+		m["tile"] = tl[(k * 2) % tl.size()]
+		m["pos"] = Vector2(m["tile"])
+		m["path"] = []
+		m["move"] = 0.0
+		m["fly"] = 0.0
+	for j in ours.slice(0, 2) + theirs.slice(0, 2):
+		var m: Dictionary = cc.crew[j]
+		m["hp"] = 100.0
+		if m.has("st"):
+			m["st"]["gun"] = ""                     # hand to hand only, to show the melee
+		if m.has("gear"):
+			m["gear"]["gun"] = ""
+	cc.ai_t = 1e9
+	route = [duel_room]
+
+func _park(i: int, side: int, tl: Vector2i) -> void:
+	var m: Dictionary = cc.crew[i]
+	m["ship"] = side
+	m["to_ship"] = side
+	m["tile"] = tl
+	m["pos"] = Vector2(tl)
+	m["path"] = []
+	m["move"] = 0.0
+	m["stun"] = 9999.0
+	m["room"] = cc._room_near(side, tl) if cc.has_method("_room_near") else m["room"]
+	m["to_room"] = m["room"]
+
+
+## --siege: one of ours meets three of theirs at once (three tells to read), rolls out of one,
+## help arrives, and when his crew are down their captain runs for the pod and is cut off
+var sv := -1
+var helpers: Array = []
+var grunts: Array = []
+var interceptor := -1
+var rolled := false
+var helped := false
+var chased := false
+func _siege_setup() -> void:
+	var side := 1
+	var ours: Array = []
+	for i in cc._my_crew():
+		if int(cc.crew[i]["ship"]) == side:
+			ours.append(i)
+	var theirs: Array = []
+	for i in cc.crew.size():
+		if int(cc.crew[i]["team"]) == 1 and i != cc.captain_i:
+			theirs.append(i)
+	var park: Vector2i = cc.lay[0]["walk"].keys()[0]
+	var al: Vector2i = cc._airlock(side)
+	var bd := INF
+	for rn in cc.lay[side]["rooms"]:
+		if rn == "BRIDGE" or not cc.sides[side]["rooms"].has(rn):
+			continue
+		var r: Rect2i = cc.lay[side]["rooms"][rn]
+		var d := Vector2(r.get_center()).distance_to(Vector2(al))
+		if d < bd:
+			bd = d
+			duel_room = rn
+	var tl: Array = cc.lay[side]["tiles"][duel_room]
+	sv = ours[0]
+	helpers = ours.slice(1, 3)
+	interceptor = ours[3] if ours.size() > 3 else -1
+	for k in range(4, ours.size()):
+		_park(ours[k], 0, park)
+	grunts = theirs.slice(0, 3)
+	for k in range(3, theirs.size()):
+		_park(theirs[k], 0, park)
+	_put(sv, side, duel_room, tl[tl.size() / 2])
+	cc.crew[sv]["hp"] = 220.0
+	cc.crew[sv]["hp_max"] = 220.0
+	for k in grunts.size():
+		_put(grunts[k], side, duel_room, tl[(k * 3 + 1) % tl.size()])
+		cc.crew[grunts[k]]["hp"] = 50.0
+		if cc.crew[grunts[k]].has("st"):
+			cc.crew[grunts[k]]["st"]["melee"] = float(cc.crew[grunts[k]]["st"]["melee"]) * 0.35   # a demo: she should live to roll
+	for h in helpers:
+		cc.crew[h]["stun"] = 4.0                     # help is a few seconds away
+	if interceptor >= 0:
+		var pod: Vector2i = cc._pod()
+		_put(interceptor, side, cc._room_near(side, pod), pod)
+		cc.crew[interceptor]["stun"] = 9999.0          # waits by the pod until their captain runs
+	for j in [sv] + helpers + grunts + ([interceptor] if interceptor >= 0 else []) + [cc.captain_i]:
+		var m: Dictionary = cc.crew[j]
+		if m.has("st"):
+			m["st"]["gun"] = ""
+		if m.has("gear"):
+			m["gear"]["gun"] = ""
+	cc.crew[cc.captain_i]["stun"] = 9999.0           # their captain holds his bridge until his crew are down
+	cc.ai_t = 1e9
+
+func _put(i: int, side: int, rn: String, tl: Vector2i) -> void:
+	var m: Dictionary = cc.crew[i]
+	m["ship"] = side
+	m["to_ship"] = side
+	m["room"] = rn
+	m["to_room"] = rn
+	m["tile"] = tl
+	m["pos"] = Vector2(tl)
+	m["dest"] = Vector2(tl)
+	m["path"] = []
+	m["move"] = 0.0
+	m["fly"] = 0.0
+
+func _siege(_delta: float) -> void:
+	# a roll out of the first blow that locks on, once she has read a couple of tells
+	if not rolled and t > 5.0:
+		for g in grunts:
+			var sf = cc.crew[g].get("strike", null)
+			if sf != null and is_same(cc.crew[g].get("strike_on", null), cc.crew[sv]) and String(sf["state"]) == "windup" and int(sf["tick"]) >= int(sf["clock"]["lock"]):
+				cc.dodge(sv)
+				cc._say("%s rolls out of the line!" % cc.crew[sv]["name"])
+				rolled = true
+				break
+	if cc.captain_state == "" and float(cc.crew[cc.captain_i]["stun"]) > 100.0:
+		var up := 0
+		for g in grunts:
+			if float(cc.crew[g]["hp"]) > 0.0:
+				up += 1
+		if up == 0:
+			cc.crew[cc.captain_i]["stun"] = 0.0
+	if not helped and t > 6.0:
+		helped = true
+		for h in helpers:
+			cc.crew[h]["stun"] = 0.0
+			cc._move(h, 1, duel_room)
+		cc._say("Help is on the way!")
+	if cc.captain_state == "fleeing" and not chased and interceptor >= 0:
+		chased = true
+		var cpt: Dictionary = cc.crew[cc.captain_i]
+		var o: Dictionary = cc.crew[interceptor]
+		o["stun"] = 0.0
+		var path: Array = cpt["path"]
+		var cut: Vector2i = path[maxi(0, path.size() - 3)] if not path.is_empty() else cc._pod()
+		o["path"] = cc._path(1, o["tile"], cut)
+		o["move"] = 1.0
+		o["run"] = true
+		o["hold"] = true
+		cc._say("%s moves to cut him off." % o["name"])
+
+
+## --perf: the worst case on screen: all 8 of ours and all of theirs in one room and the next,
+## fighting; prints triangles drawn, draw calls and frame time once things are moving
+var perf_n := 0
+var perf_tris := 0.0
+var perf_calls := 0.0
+var perf_ms := 0.0
+func _perf_setup() -> void:
+	var side := 1
+	var al: Vector2i = cc._airlock(side)
+	var rn: String = cc._room_near(side, al)
+	var tl: Array = cc.lay[side]["tiles"][rn]
+	var k := 0
+	for i in cc.crew.size():
+		_put(i, side, rn, tl[k % tl.size()])
+		k += 1
+	cc.ai_t = 1e9
+func _perf(delta: float) -> void:
+	if t < 4.0:
+		return
+	perf_n += 1
+	perf_tris += Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME)
+	perf_calls += Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)
+	perf_ms += delta * 1000.0 if false else Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0
+	if perf_n == 60:
+		var figs := 0
+		for i in cc.crew.size():
+			if cc.v3.crew_spr.has(i) and (cc.v3.crew_spr[i] as Node3D).visible:
+				figs += 1
+		print("PERF figures %d · triangles/frame %d · draw calls %d · process %.1f ms/frame · fps %d" % [figs, int(perf_tris / perf_n), int(perf_calls / perf_n), perf_ms / perf_n, int(Performance.get_monitor(Performance.TIME_FPS))])

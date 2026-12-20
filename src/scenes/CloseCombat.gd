@@ -11,6 +11,9 @@ const ShipParts = preload("res://src/render/ShipParts.gd")
 const UI = preload("res://src/scenes/ui_kit.gd")
 const RoomProps = preload("res://src/render/RoomProps.gd")
 const Downed = preload("res://src/sim/Downed.gd")
+const Locomotion = preload("res://src/sim/Locomotion.gd")
+const Strikes = preload("res://src/sim/Strikes.gd")
+const StrikeClock = preload("res://src/sim/StrikeClock.gd")
 const CombatView3D = preload("res://src/render/CombatView3D.gd")
 const Gear = preload("res://src/sim/Gear.gd")
 const Tactics = preload("res://src/sim/Tactics.gd")
@@ -122,6 +125,7 @@ var cam_event := {}
 var cam_event_t := -10.0
 var help_t := 0.0               # when the controls line was last shown
 const SQUAD_MAX := 8
+var door_busy := {}             # ship -> {door: the crew member crossing it}
 var one_ship := -1             # Boarding.start: the fight is inside this one ship only (1 theirs, 0 ours), shown under fog
 var tube_walk := false          # 3D view: crossings go on foot through the boarding tube (airlock to airlock)
 var airlocks := {}              # side -> the deck tile at the tube's mouth
@@ -206,6 +210,7 @@ func _ready() -> void:
 			"human" if race in ["sol", "terran"] else race)
 		_set_gear(crew[crew.size() - 1], Gear.foe_gear(race, int(GameState.story.d("foe_gear")) > 0, Gear.era_tiers(String(c.get("id", "")))))
 		_tint(crew[crew.size() - 1], 0, CK.SEXES[i % 3])
+	_make_captain()
 	foe_charges = int(Gear.foe_extra(race, "charges"))
 	_ai_power()
 	sides[1]["target"] = "WEAPONS"
@@ -594,15 +599,17 @@ func _build_keys() -> void:
 			_key("ALL", false, select_all, 34, not fin),
 			_key("HOLD", false, func(): order_hold(_squad()), 44, not fin and not _squad().is_empty()),
 			_key("RETREAT", false, func(): order_retreat(_squad()), 58, not fin and not _squad().is_empty()),
-			_key("BOARD", false, _board, 50, not fin),
-			_key("PAUSED" if paused else "PAUSE", paused, _toggle_pause, 52, not fin),
+			# touch: inside one ship there is nothing to board, so the picked crew member's DODGE and STANCE are here
+			_key("DODGE", false, func(): dodge(sel), 50, not fin and sel >= 0) if one_ship >= 0 else _key("BOARD", false, _board, 50, not fin),
+			_key("STANCE", false, func(): _cycle_stance(sel), 54, not fin and sel >= 0) if one_ship >= 0 else _key("PAUSED" if paused else "PAUSE", paused, _toggle_pause, 52, not fin),
+			_key("PAUSED" if paused else "PAUSE", paused, _toggle_pause, 52, not fin) if one_ship >= 0 else null,
 			_key("VENT " + sel_room, sides[0]["rooms"][sel_room]["vent"], _vent, 70, not fin) if sel_room != "" else _key("TURN " + v3.view_name(), true, toggle_view, 50),
 			_key(formation.to_upper(), false, toggle_formation, 50, not fin),
 			_key("OVERVIEW" if cam_auto else "ACTION CAM", not cam_auto, toggle_overview, 76),
 			UI.help(func(): TelemetryExplain.show_card("boarding", {})),
 			UI.help(_gear_card),
 			UI.help(_clash_card),
-		])
+		].filter(func(x): return x != null))
 	else:
 		keys_box = UI.row([
 			_key("MISSILE ×%d" % s.missiles, false, _fire_missile, 76, not fin and s.missiles > 0),
@@ -629,7 +636,11 @@ func _build_keys() -> void:
 	add_child(keys_box)
 	if v3:
 		crew_box = GridContainer.new()
-		(crew_box as GridContainer).columns = 3
+		var ours_n := 0
+		for m0 in crew:
+			if int(m0["team"]) == 0:
+				ours_n += 1
+		(crew_box as GridContainer).columns = 4 if ours_n > 6 else 3     # up to 8 in two rows
 		crew_box.add_theme_constant_override("h_separation", 2)
 		crew_box.add_theme_constant_override("v_separation", 1)
 	else:
@@ -646,7 +657,7 @@ func _build_keys() -> void:
 		var b := _key("%d %s %d%s %s" % [n, m["name"], int(maxf(m["hp"], 0.0)), where, String(m["stance"]).substr(0, 1).to_upper()], is_selected(i), func(): _select(idx), 96 if v3 else 54, m["hp"] > 0.0 and not fin)
 		b.add_theme_font_size_override("font_size", 7)
 		if v3:
-			b.custom_minimum_size = Vector2(96, 14)
+			b.custom_minimum_size = Vector2(72 if (crew_box as GridContainer).columns == 4 else 96, 14)
 			b.clip_text = true
 		crew_box.add_child(b)
 	crew_box.position = Vector2(6, 238) if v3 else Vector2(4, 44)
@@ -1060,6 +1071,8 @@ func _input(event: InputEvent) -> void:
 			v3.pan_by(dv)
 		elif event.keycode == KEY_G and sel >= 0:
 			_cycle_stance(sel)
+		elif event.keycode == KEY_N and sel >= 0:
+			dodge(sel)                                 # N: the selected crew member rolls out of the line
 		elif event.keycode == KEY_F:
 			_flash()
 		elif event.keycode == KEY_D:
@@ -1721,7 +1734,7 @@ func _enter_ship(side: int) -> void:
 			if int(crew[i]["team"]) == 0 and String(crew[i]["name"]) in picked and who.size() < cap_n:
 				who.append(i)
 	for i in crew.size():
-		if int(crew[i]["team"]) == team and float(crew[i]["hp"]) > 0.0 and who.size() < cap_n and String(crew[i].get("role", "")) != "captain":
+		if int(crew[i]["team"]) == team and float(crew[i]["hp"]) > 0.0 and who.size() < cap_n and String(crew[i].get("role", "")) != "captain" and not bool(crew[i].get("captain", false)):
 			who.append(i)
 	if who.size() < cap_n:                          # a small crew: the captain comes too
 		for i in crew.size():
@@ -2029,6 +2042,7 @@ func _process(delta: float) -> void:
 		_side_step(side, delta)
 	_crew_step(delta)
 	_casualties(delta)
+	_captain_step()
 	_damage_pops(delta)
 	_reactor_restart(delta)
 	ai_t -= delta
@@ -2175,17 +2189,25 @@ func _side_step(side: int, delta: float) -> void:
 		r["o2"] = clampf(o2, 0.0, 100.0)
 
 func _walk(m: Dictionary, delta: float) -> void:
-	var step := WALK * delta
+	# walk 1.4 m/s or run 3.5 m/s (ordered, or under fire), ramped up and down, turning before going (Locomotion)
+	var top := Locomotion.top_ms(m)
 	if float(sides[m["ship"]]["rooms"].get(m["room"], {"o2": 100.0})["o2"]) < 30.0:
-		step *= 0.7                                 # short of breath
-	step *= float(m["st"]["slow"]) if m.has("st") else 1.0
+		top *= 0.7                                  # short of breath
+	top *= float(m["st"]["slow"]) if m.has("st") else 1.0
 	if m.has("crate"):
-		step *= 0.7                                 # carrying a crate
+		top *= 0.7                                  # carrying a crate
 	if String(m["race"]) == "sylvari":
-		step *= 1.25                                # Sylvari: light and quick on their feet
-	if bool(m.get("run", false)):
-		step *= 1.8                                 # boarding: they run to the airlock and from it
+		top *= 1.25                                 # Sylvari: light and quick on their feet
 	var path: Array = m["path"]
+	while not path.is_empty() and Vector2(path[0]).distance_to(Vector2(m["pos"])) < 0.001:
+		m["tile"] = path[0]                         # already standing on the next waypoint
+		path.pop_front()
+	var step := 0.0
+	if Locomotion.wait_at_door(lay[m["ship"]], m, m, door_busy.get(int(m["ship"]), {}), delta):
+		Locomotion.stop(m)                          # someone else is in the doorway: wait a moment
+		return
+	if not path.is_empty():
+		step = Locomotion.advance(m, delta, top, Vector2(path[0]) - Vector2(m["pos"]), Locomotion.path_left_m(m["pos"], path)) / Locomotion.TILE_M
 	while step > 0.0 and not path.is_empty():
 		# a sealed door stops anyone coming in until it is cut open
 		var into: String = lay[m["ship"]]["walk"].get(Vector2i(path[0]), "")
@@ -2206,8 +2228,9 @@ func _walk(m: Dictionary, delta: float) -> void:
 			step -= L
 		else:
 			m["pos"] = m["pos"] + d / L * step
-			m["face"] = d / L
 			step = 0.0
+	if path.is_empty():
+		Locomotion.stop(m)
 	if path.is_empty() and bool(m.get("xfer", false)):
 		_start_cross(crew.find(m))
 		return
@@ -2229,8 +2252,19 @@ func _crew_step(delta: float) -> void:
 			var rr: Dictionary = sd["rooms"][rn]
 			if float(rr.get("seal", 0.0)) > 0.0:
 				rr["seal"] = maxf(0.0, float(rr["seal"]) - delta)
+	for side in 2:                                  # who is in a doorway right now (one at a time)
+		var on: Array = []
+		for m0 in crew:
+			if int(m0["ship"]) == side and float(m0["fly"]) <= 0.0 and float(m0["hp"]) > 0.0:
+				on.append(m0)
+		door_busy[side] = Locomotion.doors_busy(lay[side], on)
 	for i in crew.size():
 		var m: Dictionary = crew[i]
+		if float(m["hp"]) < float(m.get("hp_seen", m["hp"])) - 0.5:
+			m["under_fire"] = 3.0                    # hit: they run for the next 3 s
+		m["hp_seen"] = float(m["hp"])
+		m["under_fire"] = maxf(0.0, float(m.get("under_fire", 0.0)) - delta)
+		Strikes.tick_timers(m, delta)
 		if m["hp"] <= 0.0:
 			continue
 		m["act"] = ""
@@ -2296,10 +2330,7 @@ func _crew_step(delta: float) -> void:
 		if held > 0.0:
 			m["act"] = "held"
 		elif not foes.is_empty():
-			var f: Dictionary = foes[0]
-			for o in foes:
-				if Vector2(o["pos"]).distance_to(Vector2(m["pos"])) < Vector2(f["pos"]).distance_to(Vector2(m["pos"])):
-					f = o
+			var f: Dictionary = _pick_foe(i, foes)
 			var fc: int = int(m.get("focus", -1))      # the player's target order wins over the nearest foe
 			if fc >= 0 and fc < crew.size() and foes.has(crew[fc]):
 				f = crew[fc]
@@ -2363,7 +2394,8 @@ func _fight(m: Dictionary, f: Dictionary, foes: Array, r: Dictionary, delta: flo
 		m["act"] = "held_ground"                   # HOLD: wait for them to come into reach
 		return
 	if not use_gun and dist > 1.15 + float(st.get("reach", 0.0)):
-		var stepv: Vector2 = d.normalized() * WALK * 0.6 * delta
+		var reach := 1.15 + float(st.get("reach", 0.0))
+		var stepv: Vector2 = d.normalized() * Locomotion.advance(m, delta, Locomotion.WALK_MS, d, (dist - reach) * Locomotion.TILE_M) / Locomotion.TILE_M
 		m["pos"] = _clamp_room(int(m["ship"]), m["room"], Vector2(m["pos"]) + stepv)
 		m["act"] = "close_in"
 		return
@@ -2392,7 +2424,12 @@ func _fight(m: Dictionary, f: Dictionary, foes: Array, r: Dictionary, delta: flo
 		dmg *= maxf(1.0, Gear.foe_extra(String(c["race"]), "claws")) if not use_gun else 1.0
 	if float(fst["shield"]) > 0.0 and f["stance"] != "grapple":
 		dmg *= 1.0 - float(fst["shield"])
-	f["hp"] = float(f["hp"]) - dmg * CLASH * delta
+	if use_gun:
+		f["hp"] = float(f["hp"]) - dmg * CLASH * delta
+		Tactics.melee_reset(m)
+		m["strike"] = null
+	else:
+		_swing(m, f, dmg * CLASH, delta)
 	if use_gun and bool(st["arc"]) and not vacuum and foes.size() > 1:
 		var g2: Dictionary = foes[1] if foes[0] == f else foes[0]
 		g2["hp"] = float(g2["hp"]) - dmg * 0.5 * delta   # the arc jumps to a second foe
@@ -2423,6 +2460,108 @@ func _fight(m: Dictionary, f: Dictionary, foes: Array, r: Dictionary, delta: flo
 		if int(f["team"]) == 1:
 			_say("%s is down." % f["name"])          # ours: the casualty line comes from _casualties
 		booms.append({"p": _px(f["ship"], f["pos"]), "life": 0.4})
+
+## who to fight: one on one where possible (a foe nobody else of ours is fighting), the nearest of those;
+## keep the current foe unless they are being ganged up on and someone is left free
+func _pick_foe(i: int, foes: Array) -> Dictionary:
+	var m: Dictionary = crew[i]
+	var taken := {}
+	for j in crew.size():
+		var o: Dictionary = crew[j]
+		if j != i and int(o["team"]) == int(m["team"]) and float(o["hp"]) > 0.0 and String(o.get("act", "")) in ["fight", "close_in"]:
+			var fj := int(o.get("foe_i", -1))
+			taken[fj] = int(taken.get(fj, 0)) + 1
+	var cur := int(m.get("foe_i", -1))
+	var best: Dictionary = {}
+	var bk := 1 << 30
+	var bd := INF
+	for o in foes:
+		var oi := crew.find(o)
+		var k := int(taken.get(oi, 0))
+		var d := Vector2(o["pos"]).distance_to(Vector2(m["pos"])) - (0.6 if oi == cur else 0.0)
+		if k < bk or (k == bk and d < bd):
+			bk = k
+			bd = d
+			best = o
+	return best
+
+## hand to hand through StrikeClock (Strikes.gd): a readable wind-up with a glint at 60 %, the aim locks,
+## one strike resolves exactly once (hit, block, dodge, miss or cover), then a recovery: the punish window.
+## Hits from behind do ×2 and on a staggered foe ×1.6; poise breaks into a stagger; a block costs stamina.
+func _swing(m: Dictionary, f: Dictionary, rate: float, delta: float) -> void:
+	var mi := crew.find(m)
+	var fi := crew.find(f)
+	for ev in Strikes.engage(m, f, rate, delta, Downed.tier(), crew, rng.randf()):
+		match String(ev["ev"]):
+			"windup":
+				Tactics.push_ev(m, {"ev": "windup", "foe": fi, "impact_s": ev["impact_s"], "glint_s": ev["glint_s"], "move": ev["move"]})
+			"lock":
+				Tactics.push_ev(m, {"ev": "lock", "foe": fi})
+			"hit":
+				var dmg := float(ev["dmg"])
+				f["hp"] = float(f["hp"]) - dmg
+				Tactics.push_ev(f, {"ev": "hurt", "dmg": dmg, "from": mi, "mult": ev["mult"], "stagger": ev["stagger"]})
+				var note := "" if float(ev["mult"]) <= 1.0 else (" ×2 from behind" if bool(ev["behind"]) else " ×1.6 staggered")
+				_say("%s hits %s (−%d%s)%s" % [m["name"], f["name"], roundi(dmg), note, " — staggered!" if bool(ev["stagger"]) else ""])
+				if v3:
+					v3.shake = maxf(v3.shake, 0.12 if float(ev["mult"]) <= 1.0 else 0.22)
+			"block":
+				Tactics.push_ev(f, {"ev": "block", "from": mi})
+			"dodge":
+				Tactics.push_ev(f, {"ev": "dodge", "from": mi})
+				_say("%s dodges %s's blow." % [f["name"], m["name"]])
+			"miss", "cover":
+				Tactics.push_ev(m, {"ev": "miss"})
+			"recover":
+				Tactics.push_ev(m, {"ev": "open"})
+
+## autopilot and demos on our own ship: every couple of seconds each idle defender goes for the nearest
+## boarder that has fewer than three of ours on it already (StrikeClock.MAX_ATTACKERS)
+func _auto_repel() -> void:
+	if t - float(get_meta("repel_t", -9.0)) < 1.5:
+		return
+	set_meta("repel_t", t)
+	var on := {}
+	for j in _my_crew():
+		var oj: Dictionary = crew[j]
+		if int(oj["ship"]) == 0 and float(oj["hp"]) > 0.0 and String(oj.get("act", "")) in ["fight", "close_in"]:
+			on[int(oj.get("foe_i", -1))] = int(on.get(int(oj.get("foe_i", -1)), 0)) + 1
+	for j in _my_crew():
+		var d: Dictionary = crew[j]
+		if int(d["ship"]) != 0 or float(d["hp"]) <= 0.0 or bool(d.get("downed", false)) or float(d["move"]) > 0.0 \
+				or String(d.get("act", "")) in ["fight", "close_in", "grapple"] or bool(d.get("hold", false)):
+			continue
+		var best := -1
+		var bd := INF
+		for i in crew.size():
+			var b: Dictionary = crew[i]
+			if int(b["team"]) != 1 or float(b["hp"]) <= 0.0 or int(b["ship"]) != 0 or float(b["fly"]) > 0.0 or bool(b.get("yield", false)):
+				continue
+			if int(on.get(i, 0)) >= StrikeClock.MAX_ATTACKERS:
+				continue
+			var dd := Vector2(b["pos"]).distance_to(Vector2(d["pos"]))
+			if dd < bd:
+				bd = dd
+				best = i
+		if best >= 0:
+			on[best] = int(on.get(best, 0)) + 1
+			d["focus"] = best
+			_move(j, 0, String(crew[best]["room"]))
+
+## the selected crew member rolls out of the line of whoever is winding up on them (V): i-frames mid-roll
+func dodge(i: int) -> void:
+	var m: Dictionary = crew[i]
+	if float(m["hp"]) <= 0.0 or float(m.get("dodge_t", 0.0)) > 0.0 or bool(m.get("downed", false)):
+		return
+	var away := Vector2(0, 1)
+	for o in crew:
+		if is_same(o.get("strike_on", null), m) and o.get("strike") != null and String(o["strike"]["state"]) in ["windup", "swing"]:
+			var d: Vector2 = Vector2(m["pos"]) - Vector2(o["pos"])
+			away = Vector2(-d.y, d.x).normalized() if d.length() > 0.01 else away
+			break
+	m["dodge_t"] = Strikes.DODGE_S
+	m["pos"] = _clamp_room(int(m["ship"]), m["room"], Vector2(m["pos"]) + away * Strikes.DODGE_M / Locomotion.TILE_M)
+	Tactics.push_ev(m, {"ev": "roll"})
 
 func _clamp_room(side: int, rn: String, p: Vector2) -> Vector2:
 	var tl: Array = lay[side]["tiles"][rn]
@@ -2679,7 +2818,106 @@ func result_for(how: String) -> Dictionary:
 	for m in crew:
 		if int(m["team"]) == 0 and float(m["hp"]) < 50.0:
 			hurt += 1
-	return {"outcome": outcome, "how": how, "prize": outcome == "captured", "crew_hurt": hurt, "salvage_t": float(get_meta("salvage_t", 0.0)), "time_s": t}
+	# their captain: caught = a ransom or intel (more), got away in the pod = less
+	var reward_k := 1.0
+	if captain_state == "caught":
+		reward_k = 1.3
+	elif captain_state == "fled":
+		reward_k = 0.6
+	return {"outcome": outcome, "how": how, "prize": outcome == "captured", "crew_hurt": hurt, "salvage_t": float(get_meta("salvage_t", 0.0)), "time_s": t,
+		"captain": captain_state, "reward_k": reward_k}
+
+# --- their captain (owner: no bosses, just the captain, who can choose to flee) ------------------------
+var captain_i := -1
+var captain_state := ""          # "", "fleeing", "caught", "fled"
+var pod_tile := Vector2i(-1, -1)
+
+## the one on their bridge is the captain: tougher, steadier, better armed, with a signature move
+## (a chain hook: long, narrow, with a clear tell, so it can be sidestepped)
+func _make_captain() -> void:
+	for i in crew.size():
+		var m: Dictionary = crew[i]
+		if int(m["team"]) == 1 and String(m["room"]) == "BRIDGE":
+			captain_i = i
+			m["captain"] = true
+			m["name"] = "Captain " + String(m["name"]).split(" ")[0]
+			m["hp"] = 160.0
+			m["hp_max"] = 160.0
+			m["poise"] = 200.0
+			_set_gear(m, Gear.foe_gear(String(c["race"]), true, Gear.era_tiers(String(c.get("id", "")))))
+			break
+
+## the escape pod: the tile of their ship farthest from the boarding airlock (the stern)
+func _pod() -> Vector2i:
+	if pod_tile.x < 0:
+		var al := _airlock(1)
+		var best: Vector2i = lay[1]["walk"].keys()[0]
+		for tl in lay[1]["walk"]:
+			if Vector2(tl).distance_to(Vector2(al)) > Vector2(best).distance_to(Vector2(al)):
+				best = tl
+		pod_tile = best
+	return pod_tile
+
+## each frame: he runs when it goes badly (StrikeClock.captain_flees); ours next to him cut him off;
+## if he reaches the pod he is gone, and his crew give up
+func _captain_step() -> void:
+	if captain_i < 0 or done != "":
+		return
+	var m: Dictionary = crew[captain_i]
+	if float(m["hp"]) <= 0.0 or int(m["ship"]) != 1 or captain_state in ["caught", "fled"]:
+		return
+	if captain_state == "":
+		if float(m.get("stun", 0.0)) > 0.0 or bool(m.get("yield", false)):
+			return                                      # dazed or given up: not running anywhere
+		var total := 0
+		var left := 0
+		for o in crew:
+			if int(o["team"]) == 1 and not o.get("captain", false):
+				total += 1
+				if float(o["hp"]) > 0.0:
+					left += 1
+		var falling: bool = objective == "capture" and obj_t > 5.0
+		if StrikeClock.captain_flees(float(m["hp"]) / float(m.get("hp_max", 160.0)), float(left) / maxf(1.0, float(total)), falling):
+			captain_state = "fleeing"
+			m["strike"] = null
+			m["path"] = _path(1, m["tile"], _pod())
+			m["dest"] = Vector2(_pod())
+			m["to_room"] = String(lay[1]["walk"].get(_pod(), m["room"]))
+			m["move"] = 1.0
+			m["run"] = true
+			m["hold"] = true
+			_say("Their captain runs for the escape pod!")
+		return
+	# fleeing: caught by anyone of ours beside him, gone if he reaches the pod
+	for o in crew:
+		if int(o["team"]) == 0 and float(o["hp"]) > 0.0 and int(o["ship"]) == 1 and Vector2(o["pos"]).distance_to(Vector2(m["pos"])) <= 1.1:
+			captain_state = "caught"
+			m["path"] = []
+			m["move"] = 0.0
+			m["yield"] = true
+			m["stun"] = 9999.0
+			_say("%s cuts him off: their captain is caught (a ransom, and what he knows)." % o["name"])
+			return
+	if Vector2(m["pos"]).distance_to(Vector2(_pod())) < 0.2 or ((m["path"] as Array).is_empty() and float(m["move"]) <= 0.0):
+		captain_state = "fled"
+		m["fled"] = true                                # in the pod and away (no longer drawn)
+		m["stun"] = 9999.0
+		_say("Their captain got away in the pod. His crew give up.")
+		_finish("surrendered")
+
+## the chase sum for the nearest of ours: his time to the pod against yours to cut him off
+func chase_text() -> String:
+	if captain_state != "fleeing":
+		return ""
+	var m: Dictionary = crew[captain_i]
+	var his_m := Locomotion.path_left_m(m["pos"], m["path"])
+	var best := INF
+	for o in crew:
+		if int(o["team"]) == 0 and float(o["hp"]) > 0.0 and int(o["ship"]) == 1:
+			best = minf(best, Vector2(o["pos"]).distance_to(Vector2(_pod())) * Locomotion.TILE_M)
+	if is_inf(best):
+		return ""
+	return String(StrikeClock.catch_check(his_m, Locomotion.RUN_MS, best, Locomotion.RUN_MS)["text"])
 
 # --- enemy brain -------------------------------------------------------------
 
@@ -2871,7 +3109,23 @@ func _scr(p: Vector2) -> Vector2:
 			best = side
 	return v3.logic_to_screen(best, p)
 
+## labels over heads never overlap: a label that would sit on one already drawn moves up a line
+var label_rects: Array = []
+func _free_spot(r: Rect2) -> Rect2:
+	for k in 6:
+		var hit := false
+		for q in label_rects:
+			if (q as Rect2).intersects(r):
+				hit = true
+				break
+		if not hit:
+			break
+		r.position.y -= r.size.y + 1.0
+	label_rects.append(r)
+	return r
+
 func _draw_overlay3d(font: Font) -> void:
+	label_rects.clear()
 	# name plates on the two frames, one plate per room, then marks, crew bars and shots, all over the diorama
 	var plates: Array = []                     # screen rects already used: nothing is drawn on top of another
 	for side in 2:
@@ -2909,6 +3163,53 @@ func _draw_overlay3d(font: Font) -> void:
 			var mh: Vector2 = v3.world_to_screen(sd, v3.w3(sd, Vector2(m["pos"])) + Vector3(0, 1.2, 0))
 			cv.draw_line(mh, fh, Color(UI.DANGER, 0.75), 1.0, true)
 			cv.draw_arc(fh, 5.0 + sin(t * 6.0), 0, TAU, 16, UI.DANGER, 1.2, true)
+	# who is fighting whom, hand to hand: a thin line between each pair's feet
+	for i in crew.size():
+		var pm: Dictionary = crew[i]
+		var pj := int(pm.get("foe_i", -1))
+		if pj < 0 or pj >= crew.size() or bool(pm.get("gun_on", false)) or String(pm.get("act", "")) != "fight" or float(pm["hp"]) <= 0.0:
+			continue
+		if not shown(i) or not shown(pj) or not v3.crew_spr.has(i) or not v3.crew_spr.has(pj):
+			continue
+		var fa: Vector2 = v3.world_to_screen(int(pm["ship"]), (v3.crew_spr[i] as Node3D).global_position)
+		var fb: Vector2 = v3.world_to_screen(int(pm["ship"]), (v3.crew_spr[pj] as Node3D).global_position)
+		var pc := Color(1, 1, 1, 0.45) if int(pm["team"]) == 0 else Color(1.0, 0.45, 0.4, 0.45)
+		cv.draw_line(fa, fb, pc, 1.0, true)
+		cv.draw_arc(fa, 4.0, 0, TAU, 12, pc, 1.0, true)
+	# strikes being read: the dodge sum over ours who are aimed at (not on Stretch), OPEN over a foe recovering
+	var tier := Downed.tier()
+	for i in crew.size():
+		var am: Dictionary = crew[i]
+		var sf = am.get("strike", null)
+		if sf == null or not shown(i) or float(am["hp"]) <= 0.0:
+			continue
+		var tgt = am.get("strike_on", null)
+		if String(sf["state"]) == "windup" and tgt != null and int(tgt["team"]) == 0 and int(sf["tick"]) >= int(sf["clock"]["lock"]):
+			var txt := Strikes.dodge_text(am, tier)
+			if txt != "":
+				# its own slot just above the head: the health bar is under it, damage numbers in a lane to the right
+				var hp3: Vector2 = v3.world_to_screen(int(tgt["ship"]), v3.w3(int(tgt["ship"]), Vector2(tgt["pos"])) + Vector3(0, 2.4, 0)) + Vector2(0, -8)
+				var tw := font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 6).x
+				var hr := _free_spot(Rect2(hp3 + Vector2(-tw * 0.5 - 3, -9), Vector2(tw + 6, 9)))
+				cv.draw_rect(hr, Color(0.25, 0.02, 0.02, 0.85))
+				cv.draw_string(font, hr.position + Vector2(3, 7), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 6, UI.CREAM)
+		elif String(sf["state"]) == "recovery" and int(am["team"]) == 1:
+			var op: Vector2 = v3.world_to_screen(int(am["ship"]), v3.w3(int(am["ship"]), Vector2(am["pos"])) + Vector3(0, 2.7, 0))
+			cv.draw_string(font, op + Vector2(-10, 0), "OPEN", HORIZONTAL_ALIGNMENT_LEFT, -1, 7, UI.GOLD)
+	# their captain running for the pod: a marker on him, the pod, and the chase sum
+	if captain_state == "fleeing" and captain_i >= 0:
+		var cm: Dictionary = crew[captain_i]
+		var pod_s: Vector2 = v3.world_to_screen(1, v3.w3(1, Vector2(_pod())) + Vector3(0, 0.2, 0))
+		cv.draw_arc(pod_s, 7.0 + 2.0 * sin(t * 6.0), 0, TAU, 16, UI.GOLD, 1.5, true)
+		cv.draw_string(font, pod_s + Vector2(-8, 14), "POD", HORIZONTAL_ALIGNMENT_LEFT, -1, 6, UI.GOLD)
+		if shown(captain_i):
+			var ch: Vector2 = v3.world_to_screen(1, v3.w3(1, Vector2(cm["pos"])) + Vector3(0, 3.0, 0))
+			cv.draw_colored_polygon(PackedVector2Array([ch + Vector2(-5, -8), ch + Vector2(5, -8), ch]), UI.GOLD)
+			var ctx := chase_text()
+			if ctx != "":
+				var tw := font.get_string_size(ctx, HORIZONTAL_ALIGNMENT_LEFT, -1, 6).x
+				cv.draw_rect(Rect2(ch + Vector2(-tw * 0.5 - 3, -20), Vector2(tw + 6, 9)), Color(0.02, 0.03, 0.05, 0.85))
+				cv.draw_string(font, ch + Vector2(-tw * 0.5, -13), ctx, HORIZONTAL_ALIGNMENT_LEFT, -1, 6, UI.GOLD)
 	# the downed: bleed-out bar with the time left and the reach sum for the nearest squadmate
 	for i in crew.size():
 		var dm: Dictionary = crew[i]
@@ -2923,7 +3224,7 @@ func _draw_overlay3d(font: Font) -> void:
 		if float(dm["stab_t"]) > 0.0:
 			cv.draw_rect(Rect2(sp + Vector2(-21, 2), Vector2(42 * clampf(float(dm["stab_t"]) / Downed.STAB_S, 0.0, 1.0), 2)), UI.LOGO)
 		var near := nearest_up(i)
-		var txt: String = Downed.reach_text(near * 2.0, WALK * 2.0, left) if not is_inf(near) else "nobody standing"
+		var txt: String = Downed.reach_text(near * 2.0, Locomotion.RUN_MS, left) if not is_inf(near) else "nobody standing"
 		var tw := font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 6).x
 		cv.draw_rect(Rect2(sp + Vector2(-tw * 0.5 - 3, 5), Vector2(tw + 6, 9)), Color(0, 0, 0, 0.75))
 		cv.draw_string(font, sp + Vector2(-tw * 0.5, 12), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 6, UI.CREAM)
@@ -2971,12 +3272,13 @@ func _draw_overlay3d(font: Font) -> void:
 	for pp in pops:
 		var pm: Dictionary = crew[int(pp["i"])]
 		var psd: int = pm["ship"]
-		var ph: Vector2 = v3.world_to_screen(psd, v3.w3(psd, Vector2(pm["pos"])) + Vector3(0, 2.6, 0))
+		var ph: Vector2 = v3.world_to_screen(psd, v3.w3(psd, Vector2(pm["pos"])) + Vector3(0, 2.4, 0)) + Vector2(12, 4)    # a lane right of the bar
 		var k: float = pp["life"]
 		var big: bool = int(pp["n"]) >= 15
 		var pc: Color = (UI.DANGER if pm["team"] == 0 else Color(1.0, 0.95, 0.75))
 		var fs := (9 if big else 7) + (4 if v3.zoom > 2.0 else 0)
 		var pt := ph + Vector2(4, -6 - (1.0 - k) * 16.0)
+		pt = _free_spot(Rect2(pt + Vector2(0, -float(fs)), Vector2(font.get_string_size("-%d" % int(pp["n"]), HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x, float(fs)))).position + Vector2(0, float(fs))
 		cv.draw_string_outline(font, pt, "-%d" % int(pp["n"]), HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 3, Color(0, 0, 0, minf(1.0, k * 2.0)))
 		cv.draw_string(font, pt, "-%d" % int(pp["n"]), HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(pc, minf(1.0, k * 2.0)))
 	# swing arcs: a bright crescent in front of each blow (a heavy Vaurak blow is wide and orange)
@@ -3738,6 +4040,11 @@ func _demo_hd2d() -> void:
 	hd_step += 1
 
 func _demo() -> void:
+	if one_ship == 0 or objective == "defend":
+		_auto_repel()                                   # defending our ship: keep going for the boarders
+		if offer:
+			_accept()
+		return
 	if t > 7.5 and not has_meta("zoomed"):
 		set_meta("zoomed", true)
 		set_zoom(2.6, sides[0]["rooms"]["SHIELDS"]["rect"].get_center())
@@ -3780,15 +4087,8 @@ func _demo() -> void:
 						over += 1
 				if over < (4 if enc.dead else 2):
 					_board()
-			# boarders in your ship? send your engineer to fight them; fire? vent it
-			for i in crew.size():
-				var m: Dictionary = crew[i]
-				if m["team"] == 1 and m["hp"] > 0.0 and m["ship"] == 0 and float(m["move"]) <= 0.0 and not get_meta("fought", false):
-					set_meta("fought", true)
-					for j in _my_crew():
-						if crew[j]["room"] != "BRIDGE" and crew[j]["ship"] == 0 and float(crew[j]["move"]) <= 0.0 and sel < 0:
-							_select(j)
-							_click_room(0, m["room"])
+			# boarders in your ship? idle defenders keep going for the nearest one; fire? vent it
+			_auto_repel()
 			for rn in sides[0]["rooms"]:
 				var r: Dictionary = sides[0]["rooms"][rn]
 				if float(r["fire"]) > 0.4 and not r["vent"] and not _manned(0, rn) and not get_meta("vented", false):

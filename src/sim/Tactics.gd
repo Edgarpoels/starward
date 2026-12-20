@@ -153,3 +153,45 @@ static func to_next_rank(missions: int) -> int:
 static func rank_bonus(missions: int) -> Dictionary:
 	var r := rank_of(missions)
 	return {"dmg": 1.0 + 0.05 * r, "hp": 5.0 * r}
+
+# --- readable melee (owner, 20 Dec): one blow at a time instead of a steady drain --------------------
+## Each fighter swings every SWING_S: a WINDUP_S telegraph, then the blow lands (a hit, or a miss the foe
+## dodges or blocks), then a pause. Pairs are staggered so they don't all swing on the same frame. The
+## damage per hit is the steady rate × SWING_S ÷ HIT_P, so the average damage per second is unchanged.
+const SWING_S := 1.6
+const WINDUP_S := 0.3
+const HIT_P := 0.75
+
+## step one fighter's swing against foe index fi; rate = damage per second; roll = a 0..1 random number.
+## Returns {} most frames, {"ev": "windup"} as the telegraph starts, or {"ev": "hit", "dmg": n} / {"ev": "miss"}.
+static func melee_step(m: Dictionary, delta: float, rate: float, fi: int, salt: int, roll: float) -> Dictionary:
+	if int(m.get("swing_foe", -1)) != fi or not m.has("swing"):
+		m["swing_foe"] = fi
+		m["swing"] = 0.5 + float(absi(salt) % 5) * 0.25          # first contact: staggered start
+		m["windup"] = false
+	m["swing"] = float(m["swing"]) - delta
+	if not bool(m["windup"]) and float(m["swing"]) <= WINDUP_S:
+		m["windup"] = true
+		return {"ev": "windup"}
+	if float(m["swing"]) <= 0.0:
+		m["swing"] = SWING_S
+		m["windup"] = false
+		if roll < HIT_P:
+			return {"ev": "hit", "dmg": rate * SWING_S / HIT_P}
+		return {"ev": "miss"}
+	return {}
+
+## out of melee: the next contact starts fresh
+static func melee_reset(m: Dictionary) -> void:
+	m.erase("swing")
+	m["swing_foe"] = -1
+	m["windup"] = false
+
+## events for the view (newest last, at most 6 kept so a scene without a view never piles them up)
+static func push_ev(m: Dictionary, ev: Dictionary) -> void:
+	if not m.has("evts"):
+		m["evts"] = []
+	var a: Array = m["evts"]
+	a.append(ev)
+	while a.size() > 6:
+		a.pop_front()

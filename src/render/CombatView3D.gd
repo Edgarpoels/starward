@@ -7,9 +7,13 @@ extends Control
 ## CloseCombat still runs the fight in its 2D "logic" pixels; this class converts.
 
 const Ship3D = preload("res://src/render/Ship3D.gd")
+const EnvKit = preload("res://src/render/EnvKit.gd")
 const PixelSprite3D = preload("res://src/render/PixelSprite3D.gd")
 const FighterSprites = preload("res://src/render/FighterSprites.gd")
+const Locomotion = preload("res://src/sim/Locomotion.gd")
 const Fog = preload("res://src/sim/Fog.gd")
+const SpaceMood = preload("res://src/render/SpaceMood.gd")
+const RuinStone = preload("res://src/render/RuinStone.gd")
 
 const SS := 2                     # render at twice the 640×360 screen for crisp pixels
 const PITCH := -52.0              # the one diorama angle
@@ -45,7 +49,9 @@ var cam_c := Vector3.ZERO         # the eased camera aim and distance
 var cam_d := 0.0
 var spot := {}                    # crew index -> where they stand this frame (before spreading)
 var spot_side := {}
-var spread_off := {}              # crew index -> eased offset that keeps figures apart
+var spread_off := {}
+var slot_off := {}                # crew index -> eased place on their tile (metres)
+var slot_now := {}              # crew index -> eased offset that keeps figures apart
 var crew_spr := {}                # crew index -> RigFighter3D (or PixelSprite3D)
 var crew_ring := {}               # crew index -> selection ring
 var marks: Array = []             # move markers: {node, mat, life}
@@ -92,6 +98,14 @@ func setup(combat, view_rect: Rect2, _unused: Rect2 = Rect2()) -> void:
 	e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	e.ambient_light_color = Color(0.5, 0.56, 0.72)
 	e.ambient_light_energy = 0.5
+	if int(cc.one_ship) >= 0 and not "--brightdeck" in OS.get_cmdline_user_args():
+		e.ambient_light_color = Color8(72, 80, 108)   # inside one ship: dark and cold, the lamps make the pools
+		e.ambient_light_energy = 0.4
+		e.glow_intensity = 0.35                  # less bloom: lamps glow, they don't wash the fight out
+		e.glow_hdr_threshold = 1.2
+		e.fog_enabled = true
+		e.fog_light_color = Color(0.05, 0.06, 0.1)
+		e.fog_density = 0.01
 	e.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	e.glow_enabled = true
 	e.glow_intensity = 0.7
@@ -101,9 +115,11 @@ func setup(combat, view_rect: Rect2, _unused: Rect2 = Rect2()) -> void:
 	vp.add_child(env)
 	var sun := DirectionalLight3D.new()           # a soft key light from the upper left, with shadows
 	sun.rotation_degrees = Vector3(-58, -35, 0)
-	sun.light_energy = 0.55
+	sun.light_energy = 0.55 if int(cc.one_ship) < 0 or "--brightdeck" in OS.get_cmdline_user_args() else 0.12
 	sun.light_color = Color(0.85, 0.9, 1.0)
 	sun.shadow_enabled = true
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL     # one shadow pass, not four (3D crew: 4× fewer shadow triangles)
+	sun.directional_shadow_max_distance = 60.0
 	sun.shadow_blur = 2.0
 	vp.add_child(sun)
 	only = int(cc.one_ship)
@@ -115,6 +131,17 @@ func setup(combat, view_rect: Rect2, _unused: Rect2 = Rect2()) -> void:
 		if side == 1:
 			ship.race = String(cc.c.get("race", ""))          # a hull built from that race's painting, if there is one
 		ship.build(cc.lay[side], _deck_key(side), side)
+		var ek := _envkit_style(side)                     # the env kit's deck for this race (--oldkit: the old ship kit)
+		if ek != "":
+			RuinStone.calm_kit(ek)
+			kit_info[side] = EnvKit.dress_deck(ship, cc.lay[side], ek)
+			RuinStone.grime(ship, cc.lay[side])
+			# low walls seen from far off: half height in the diorama (no cutaway), 1.5 m on a boarded deck
+			RuinStone.low_kit(kit_info[side], 0.6 if int(cc.one_ship) == side else 0.5)
+			if not "--kitfloor" in OS.get_cmdline_user_args():
+				RuinStone.clean_floor(kit_info[side])     # the old kit's plain steel floor behind the figures
+			if (cc.lay[side].get("drops", {}) as Dictionary).size() > 0:
+				EnvKit.pit(ship, ek, cc.lay[side]["drops"])
 		ships.append(ship)
 	# side by side, same scale, middles level: ours on the left (nose right), theirs on the right (nose left)
 	var w0 := float(cc.lay[0]["W"]) * Ship3D.TILE
@@ -139,7 +166,10 @@ func setup(combat, view_rect: Rect2, _unused: Rect2 = Rect2()) -> void:
 		_tube()
 	else:
 		_make_fog()
+		if not "--brightdeck" in OS.get_cmdline_user_args():
+			_mood()
 	_door_marks()
+	fill = RuinStone.fill_light(vp)
 	cam = Camera3D.new()
 	cam.fov = 30.0
 	cam.far = 500.0
@@ -184,12 +214,40 @@ func _make_fog() -> void:
 	fog_tiles = L["walk"].keys()
 	fog_mm.instance_count = fog_tiles.size()
 	for k in fog_tiles.size():
-		fog_mm.set_instance_transform(k, Transform3D(Basis(), w3(only, Vector2(fog_tiles[k])) + Vector3(0, Ship3D.WALL_H + 0.05, 0)))
+		fog_mm.set_instance_transform(k, Transform3D(Basis(), w3(only, Vector2(fog_tiles[k])) + Vector3(0, (2.6 if kit_info.has(only) else Ship3D.WALL_H + 0.05), 0)))
 	var mi := MultiMeshInstance3D.new()
 	mi.multimesh = fog_mm
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	vp.add_child(mi)
 	_look()
+
+## the deck in the dark (Rain Hollow, in space): the white kit takes the race's hull colour, lamps in the
+## race's colours with flicker and strobes, the glow layer, drips, steam, sparks and scorch marks
+var fill: DirectionalLight3D
+var kit_info := {}                # side -> EnvKit.dress_deck info (walls for the cutaway)
+var mood: Node3D
+var key_light: OmniLight3D
+func _mood() -> void:
+	var race := "terran" if only == 0 else String(cc.c.get("race", "terran"))
+	if race in ["sol", "human"]:
+		race = "terran"
+	var ship: Node3D = ships[only]
+	if not kit_info.has(only):
+		SpaceMood.darken(ship, SpaceMood.DECK_TINT.get(race, SpaceMood.DECK_TINT["terran"]))   # the old white kit only
+	# a soft key light that follows the fight, so faces and weapons read (no shadows: it is cheap)
+	key_light = OmniLight3D.new()
+	key_light.light_color = Color(1.0, 0.92, 0.82)
+	key_light.light_energy = 0.9
+	key_light.omni_range = 8.0
+	key_light.omni_attenuation = 1.4
+	vp.add_child(key_light)
+	mood = SpaceMood.new()
+	mood.pool_att = 1.1
+	mood.halls_lit = true                              # wider pools than the ruins: the deck plan must still read
+	ship.add_child(mood)
+	var L: Dictionary = cc.lay[only].duplicate()
+	L["seed"] = "%s|%d" % [race, only]
+	mood.setup(ship, L, race, OS.has_feature("mobile") or OS.has_feature("web"))
 
 ## what our people on this deck can see now (and have seen)
 func _look() -> void:
@@ -553,11 +611,15 @@ func _centre() -> Vector3:
 		# follow our people on this deck (the ship's middle if none are standing)
 		var c0 := Vector3.ZERO
 		var n := 0
-		for i in cc.crew.size():
-			var m: Dictionary = cc.crew[i]
-			if int(m["team"]) == 0 and int(m["ship"]) == only and float(m["hp"]) > 0.0 and float(m["fly"]) <= 0.0:
-				c0 += w3(only, Vector2(m["pos"]))
-				n += 1
+		for pass_i in 2:                           # ours who are fighting first; if none, the whole squad
+			for i in cc.crew.size():
+				var m: Dictionary = cc.crew[i]
+				if int(m["team"]) == 0 and int(m["ship"]) == only and float(m["hp"]) > 0.0 and float(m["fly"]) <= 0.0 \
+						and (pass_i == 1 or String(m.get("act", "")) in ["fight", "close_in"]):
+					c0 += w3(only, Vector2(m["pos"]))
+					n += 1
+			if n > 0:
+				break
 		c0 = c0 / float(n) if n > 0 else ship_box(only).get_center()
 		c0.y = 0.0
 		return c0                                  # the diorama's pans and cuts don't apply: it follows the squad
@@ -600,6 +662,17 @@ func _place_cam(delta: float) -> void:
 		shake = maxf(0.0, shake - delta * 1.5)
 	cam.position = c + dir * dist
 	cam.look_at(c, Vector3.UP)
+	if fill:
+		fill.global_transform.basis = cam.global_transform.basis
+	if key_light:
+		var tc := (cam.global_position - c)
+		tc.y = 0.0
+		key_light.position = c + tc.normalized() * 1.5 + Vector3(0, 3.2, 0)    # above and a little towards us
+	if only >= 0 and not "--nocut" in OS.get_cmdline_user_args():
+		if kit_info.has(only):
+			EnvKit.cutaway(kit_info[only], c - (ships[only] as Node3D).position, cam.global_position - (ships[only] as Node3D).position, delta)
+		else:
+			RuinStone.cutaway(ships[only], c - (ships[only] as Node3D).position, cam.global_position - (ships[only] as Node3D).position, delta)
 
 ## what zoom 1 shows: both ships side by side; turned 90° (one ship behind the other) only the nearer ship
 func _fit_box(c: Vector3) -> AABB:
@@ -845,12 +918,34 @@ func _step_bolts(delta: float) -> void:
 	bolts = bolts.filter(func(bo): return float(bo["t"]) < float(bo["life"]))
 
 func _update_crew(delta: float) -> void:
+	# places on the tiles: one set per ship (the downed take a place too: they are obstacles)
+	slot_now = {}
+	for side in 2:
+		var spots := {}
+		for i in cc.crew.size():
+			var m0: Dictionary = cc.crew[i]
+			if int(m0["ship"]) == side and float(m0["fly"]) <= 0.0:
+				spots[i] = Vector2(m0["pos"])
+		slot_now.merge(Locomotion.slot_offsets(spots))
+	# hand-to-hand pairs square up at arm's length, face to face (over their tile places)
+	for i in cc.crew.size():
+		var m1: Dictionary = cc.crew[i]
+		var j := int(m1.get("foe_i", -1))
+		if j < 0 or j >= cc.crew.size() or bool(m1.get("gun_on", false)) or not String(m1.get("act", "")) in ["fight", "close_in"]:
+			continue
+		var o1: Dictionary = cc.crew[j]
+		if int(o1["ship"]) != int(m1["ship"]) or float(o1["hp"]) <= 0.0 or float(m1["hp"]) <= 0.0 or float(m1["fly"]) > 0.0:
+			continue
+		var sq = Locomotion.square_up(Vector2(m1["pos"]), Vector2(o1["pos"]), i)
+		if sq != null:
+			slot_now[i] = sq
 	# their crew give up when morale breaks, they offer terms or the ship is taken
 	var gave_up: bool = cc.offer or String(cc.done) in ["surrendered", "captured"] or float(cc.morale) < 35.0
 	var ys := clampf(cos(deg_to_rad(28.0)) / cos(deg_to_rad(90.0 + PITCH)), 1.0, 1.45)
 	for i in cc.crew.size():
 		var m: Dictionary = cc.crew[i]
-		m["yield"] = gave_up and int(m["team"]) == 1
+		if not bool(m.get("captain", false)):
+			m["yield"] = gave_up and int(m["team"]) == 1      # their captain decides for himself: flee, or give up when caught
 		var ps = crew_spr[i]
 		var ring: MeshInstance3D = crew_ring[i]
 		if ps.get_parent() != vp:
@@ -883,6 +978,10 @@ func _update_crew(delta: float) -> void:
 			for j in spot.keys():
 				if j != i and int(spot_side.get(j, -1)) == side:
 					others.append(Vector3(spot[j]) + Vector3(spread_off.get(j, Vector3.ZERO)))
+			# each has their own place on the tile (slots), eased so nobody pops; then kept apart from the neighbours
+			var want_slot: Vector3 = slot_now.get(i, Vector3.ZERO)
+			slot_off[i] = Vector3(slot_off.get(i, want_slot)).lerp(want_slot, 1.0 - exp(-delta * 6.0))
+			p += Vector3(slot_off[i])
 			spread_off[i] = FighterSprites.spread(p + Vector3(spread_off.get(i, Vector3.ZERO)), spread_off.get(i, Vector3.ZERO), others, i, delta)
 			spot[i] = p
 			spot_side[i] = side
@@ -898,7 +997,7 @@ func _update_crew(delta: float) -> void:
 		ps.tint = _room_tint(side, String(m.get("to_room", "")) if arriving else String(m.get("room", "")))
 		ps.selected = cc.is_selected(i)
 		ps.step(m, delta, p, cam)
-		ps.visible = crew_shown(i)
+		ps.visible = crew_shown(i) and not bool(m.get("fled", false))
 		ring.position = p + Vector3(0, 0.05, 0)
 		ring.visible = ps.visible and fly <= 0.0 and float(m["hp"]) > 0.0 and (ps.selected or (int(m["team"]) == 1 and cc.is_target(i)))
 		if ring.visible:
@@ -1080,3 +1179,18 @@ func refresh(delta: float) -> void:
 	_step_fx(delta)
 	_step_crates()
 	_update_crew(delta)
+
+## "--envkit": each deck in its race's env-kit style (ours terran, theirs their race), or
+## "--envkit=<style>" for both; "" = off (the ship kit, as before)
+func _envkit_style(side: int) -> String:
+	var args := OS.get_cmdline_user_args()
+	if "--oldkit" in args:
+		return ""                                     # the old ship kit, for comparison
+	for a in args:
+		if a.begins_with("--envkit="):
+			return a.substr(9)
+	# the default: each deck in its race's style (ours terran, theirs their race)
+	var r := "terran" if side == 0 else String(cc.c.get("race", "derelict")).to_lower()
+	if r in ["sol", "human"]:
+		r = "terran"
+	return r if EnvKit.available(r) else ("derelict" if EnvKit.available("derelict") else "")

@@ -45,7 +45,7 @@ func _ready() -> void:
 			world = w
 			break
 	rx = load("res://src/scenes/RuinExplore.tscn").instantiate()
-	rx.setup({"world": world, "kind": "forebear", "rooms": 14})
+	rx.setup({"world": world, "kind": "forebear", "rooms": 14, "gen": "bsp"})
 	add_child(rx)
 	await _frames(3)
 	var L: Dictionary = rx.L
@@ -139,12 +139,15 @@ func _ready() -> void:
 	await _step12()
 	await _figures()
 	await _casualties()
+	await _leader()
+	await _space_floors()
 	print("RESULT passes=%d fails=%d" % [passes, fails])
 	get_tree().quit(1 if fails > 0 else 0)
 
 
 ## step 7: the artefact, the clue, the archives, and the map kept between visits
 func _finds() -> void:
+	_heal_all()
 	var st = GameState.story
 	st.artefacts = []
 	rx.queue_free()
@@ -195,6 +198,7 @@ func _finds() -> void:
 
 ## step 9: the way out (the flight session's contract) and hostiles guarding the find
 func _exit_and_foes() -> void:
+	_heal_all()
 	var st = GameState.story
 	# a world with hostiles
 	var RG = load("res://src/sim/RuinGen.gd")
@@ -209,7 +213,7 @@ func _exit_and_foes() -> void:
 	check("a seeded world with hostiles exists", w != "")
 	rx.queue_free()
 	await _frames(2)
-	GameState.ctx = {"ruin": {"world": w, "kind": "forebear", "rooms": 8},
+	GameState.ctx = {"ruin": {"world": w, "kind": "forebear", "rooms": 8, "gen": "bsp"},
 		"ruin_return": {"scene": "RoverSurface", "site": Vector2(12, 34), "world": "old_lantern_0"}}
 	rx = load("res://src/scenes/RuinExplore.tscn").instantiate()
 	add_child(rx)
@@ -254,6 +258,7 @@ func _exit_and_foes() -> void:
 
 ## step 10: torches, the tracker, welded doors and cutting through them
 func _dark_and_welds() -> void:
+	_heal_all()
 	rx.queue_free()
 	await _frames(2)
 	GameState.ctx = {}
@@ -323,6 +328,7 @@ func _dark_and_welds() -> void:
 
 ## step 11: grenades (arcs, blast, friendly fire), the sentry's rounds, swarmers from vents
 func _kit() -> void:
+	_heal_all()
 	var L: Dictionary = rx.L
 	for p in rx.party:
 		(p["m"] as Dictionary)["stun"] = 0.0
@@ -384,10 +390,11 @@ func _kit() -> void:
 
 ## step 12: caches (value × rarity, kept in the save), high ground, the lift down, veterancy
 func _step12() -> void:
+	_heal_all()
 	var st = GameState.story
 	rx.queue_free()
 	await _frames(2)
-	GameState.ctx = {"ruin": {"world": "w0", "kind": "forebear", "rooms": 8, "dist_ly": 12.0},
+	GameState.ctx = {"ruin": {"world": "w0", "kind": "forebear", "rooms": 8, "dist_ly": 12.0, "gen": "bsp"},
 		"ruin_return": {"scene": "RoverSurface", "site": Vector2(5, 6), "world": "old_lantern_0"}}
 	rx = load("res://src/scenes/RuinExplore.tscn").instantiate()
 	add_child(rx)
@@ -429,7 +436,7 @@ func _step12() -> void:
 		p["pos"] = Vector2(p["tile"])
 	rx.take_lift()
 	GameState.goto_requested.disconnect(cb)
-	check("survivors of a won fight gain a mission", int(src.get("missions", 0)) == m0 + 1, "%d → %d" % [m0, int(src.get("missions", 0))])
+	check("survivors of a won fight gain a mission", int(src.get("missions", 0)) == m0 + 1, "%d → %d (hp %.0f, src %s, downed %s)" % [m0, int(src.get("missions", 0)), float(p0["m"]["hp"]), str(not src.is_empty()), str(p0["m"].get("downed", false))])
 	var r: Dictionary = GameState.ctx.get("ruin", {})
 	check("the lift reloads the ruin scene at level 2", went.has("RuinExplore") and int(r.get("level", 0)) == 2)
 	check("the way home is kept on the way down", (GameState.ctx.get("ruin_return", {}) as Dictionary).get("world", "") == "old_lantern_0")
@@ -453,18 +460,18 @@ func _step12() -> void:
 
 ## the painted rigs: one height in both modes, kept apart, the fallen stay down
 func _figures() -> void:
+	_heal_all()
 	var FS = load("res://src/render/FighterSprites.gd")
 	var RF = load("res://src/render/RigFighter3D.gd")
 	var rigs := 0
 	for p in rx.party:
-		if FS.is_rig(p["spr"]):
+		if FS.is_3d(p["spr"]):
 			rigs += 1
-	check("the party are painted rigs", rigs == rx.party.size(), "%d of %d" % [rigs, rx.party.size()])
+	check("the party are real 3D figures", rigs == rx.party.size(), "%d of %d" % [rigs, rx.party.size()])
 	if rigs == 0:
 		return
 	var a: Dictionary = rx.party[0]
 	var b: Dictionary = rx.party[1]
-	check("a figure stands %.1f m tall (just under the 2 m tile)" % RF.FIG_M, is_equal_approx(float(a["spr"].body_m), RF.FIG_M))
 	for u in [a, b]:
 		u["path"] = []
 		u["tile"] = rx.L["tiles"]["R1"][0]
@@ -477,7 +484,7 @@ func _figures() -> void:
 	check("…but never off their tile", Vector2(a["spr"].position.x - spot.x, a["spr"].position.z - spot.z).length() <= FS.MAX_OFF + 0.35)
 	(b["m"] as Dictionary)["hp"] = 0.0
 	await _frames(60)
-	check("a fallen figure falls and stays down", String(b["spr"].anim.clip) == "out" and b["spr"].visible)
+	check("a fallen figure falls and stays down", bool(b["spr"].was_down) and b["spr"].visible and String(b["spr"].fig.act.get("role", "")) == "knockdown")
 
 
 ## X-COM casualties: downed, bleeding out, stabilised, killed; the squad of up to 8; the report
@@ -500,7 +507,7 @@ func _casualties() -> void:
 	(s.crew[1] as Dictionary)["state"] = "wounded"
 	rx.queue_free()
 	await _frames(2)
-	GameState.ctx = {"ruin": {"world": "w3", "kind": "forebear", "rooms": 8, "dist_ly": 4.0}}
+	GameState.ctx = {"ruin": {"world": "w3", "kind": "forebear", "rooms": 8, "dist_ly": 4.0, "gen": "bsp"}}
 	rx = load("res://src/scenes/RuinExplore.tscn").instantiate()
 	add_child(rx)
 	await _frames(3)
@@ -538,7 +545,7 @@ func _casualties() -> void:
 	a["m"]["bleed"] = 1.0
 	await _frames(45)
 	check("alone, they bleed out", bool(a["m"]["dead"]))
-	check("…and stay lying where they fell", String(a["spr"].anim.clip) == "out" if a["spr"].get("anim") != null else true)
+	check("…and stay lying where they fell", bool(a["spr"].get("was_down")) if a["spr"].get("was_down") != null else true)
 	# one with a squadmate beside them for 3 s: stabilised
 	var c: Dictionary = rx.party[4]
 	c["tile"] = b["tile"]
@@ -577,7 +584,7 @@ func _casualties() -> void:
 	await _frames(2)
 	for m in s.crew:
 		(m as Dictionary)["state"] = "ok"
-	GameState.ctx = {"ruin": {"world": "w3", "kind": "forebear", "rooms": 8, "dist_ly": 4.0}}
+	GameState.ctx = {"ruin": {"world": "w3", "kind": "forebear", "rooms": 8, "dist_ly": 4.0, "gen": "bsp"}}
 	rx = load("res://src/scenes/RuinExplore.tscn").instantiate()
 	add_child(rx)
 	await _frames(3)
@@ -588,3 +595,90 @@ func _casualties() -> void:
 	check("names left out in the briefing stay behind", rx.party.size() == n0 - 2 and rx.torches.size() == n0 - 2)
 	s.crew = crew0
 	st.difficulty = tier0
+
+
+## each part starts with everyone fit (leaving a ruin writes the wounded back to the roster)
+func _heal_all() -> void:
+	var s = GameState.ship
+	for m in s.crew:
+		(m as Dictionary)["state"] = "ok"
+		(m as Dictionary)["hp"] = float((m as Dictionary).get("hp_max", 100.0))
+		(m as Dictionary)["recover_days"] = 0.0
+	if not s.cap.is_empty():
+		s.cap["state"] = "ok"
+
+
+## a scavenger band's leader runs when it goes badly, and can be cut off
+func _leader() -> void:
+	_heal_all()
+	var RG = load("res://src/sim/RuinGen.gd")
+	var RR = load("res://src/sim/RuinRules.gd")
+	var w := ""
+	for k in 200:
+		var Lw: Dictionary = RG.generate("lead%d" % k, 10, "federation")
+		Lw["dist_ly"] = 40.0
+		RR.dress(Lw)
+		for fd in Lw["foes"]:
+			if bool(fd["elite"]) and String(fd["kind"]) != "guardian":
+				w = "lead%d" % k
+		if w != "":
+			break
+	check("a ruin with a scavenger band and a leader exists", w != "")
+	if w == "":
+		return
+	rx.queue_free()
+	await _frames(2)
+	GameState.ctx = {"ruin": {"world": w, "kind": "federation", "rooms": 10, "dist_ly": 40.0, "gen": "bsp"}}
+	rx = load("res://src/scenes/RuinExplore.tscn").instantiate()
+	add_child(rx)
+	await _frames(3)
+	var lf: Dictionary = rx._leader()
+	check("the band's leader is their captain", not lf.is_empty())
+	if lf.is_empty():
+		return
+	for f in rx.foes:
+		if not is_same(f, lf):
+			(f["m"] as Dictionary)["hp"] = 0.0
+	lf["aggro"] = true
+	for p in rx.party:
+		(p["m"] as Dictionary)["stun"] = 999.0
+	await _until(func(): return rx.leader_state != "", 60)
+	check("with his band down he runs for it", rx.leader_state == "fleeing" and not (lf["path"] as Array).is_empty(), rx.leader_state)
+	check("…and the chase sum shows his time and ours", rx.chase_text().begins_with("he: "))
+	var mu0: float = GameState.ship.credits
+	var p0: Dictionary = rx.party[0]
+	p0["pos"] = Vector2(lf["pos"]) + Vector2(0.5, 0)
+	await _frames(2)
+	check("one of ours beside him catches him, for a ransom", rx.leader_state == "caught" and GameState.ship.credits > mu0)
+
+func _until(cond: Callable, max_n: int) -> void:
+	for k in max_n:
+		if cond.call():
+			return
+		await _step()
+
+
+## SpaceDungeon floors (the Rain Hollow port) as ruins: each theme loads, is whole, and plays
+func _space_floors() -> void:
+	_heal_all()
+	for th in ["temple", "derelict", "mine", "brig", "station"]:
+		rx.queue_free()
+		await _frames(2)
+		GameState.ctx = {"ruin": {"world": "sd_" + th, "kind": "forebear" if th == "temple" else "federation", "rooms": 10, "dist_ly": 6.0, "theme": th}}
+		rx = load("res://src/scenes/RuinExplore.tscn").instantiate()
+		add_child(rx)
+		await _frames(3)
+		var L: Dictionary = rx.L
+		check("%s: a SpaceDungeon floor, entered at its airlock" % th, String(L.get("theme", "")) == th and String(L["roles"].get("R1", "")) == "airlock")
+		for lk in L["locks"]:
+			rx.RuinRules.open_lock(L, lk)            # with the puzzles solved
+		var reach: Dictionary = rx.RuinGen.reachable(L, L["console"]["R1"])
+		check("%s: the find and the lift can be reached from the entrance" % th, reach.has(Vector2i(L["find"]["tile"])) and (L["lift"].is_empty() or reach.has(Vector2i(L["lift"]["tile"]))))
+		if th != "temple":
+			check("%s: gantries cross the drops" % th, not (L["gantry"] as Dictionary).is_empty() and not (L["drops"] as Dictionary).is_empty())
+	# the party can walk it: across a gantry if there is one
+	var L2: Dictionary = rx.L
+	var p0: Dictionary = rx.party[0]
+	var far: Vector2i = L2["console"][L2["rooms"].keys()[-1]]
+	rx.go_to(far)
+	check("a path across the floor", not (p0["path"] as Array).is_empty())

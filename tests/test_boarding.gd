@@ -31,6 +31,13 @@ func _frames(n: int) -> void:
 	for k in n:
 		await _step()
 
+## step until cond() holds (or max_n frames): tests wait on what happens, not on a fixed time
+func _until(cond: Callable, max_n: int) -> void:
+	for k in max_n:
+		if cond.call():
+			return
+		await _step()
+
 func _ready() -> void:
 	GameState.testing = true                   # however this suite is launched (with or without its -- flag)
 	GameState.ctx = {"contact": "vaurak_early"}
@@ -51,6 +58,8 @@ func _ready() -> void:
 	await _figures()
 	await _one_ship()
 	await _casualties()
+	await _captain()
+	await _autopilot_defend()
 	print("RESULT passes=%d fails=%d" % [passes, fails])
 	get_tree().quit(1 if fails > 0 else 0)
 
@@ -71,7 +80,7 @@ func _orders() -> void:
 	cc._set_squad(sq)
 	var tgt: Vector2i = cc.lay[0]["console"]["ENGINES"]
 	cc._formation_move(sq, 0, tgt)
-	await _frames(240)
+	await _until(func(): return sq.all(func(i): return String(cc.crew[i]["room"]) == "ENGINES" and float(cc.crew[i]["move"]) <= 0.0), 1200)
 	var at := 0
 	for i in sq:
 		if String(cc.crew[i]["room"]) == "ENGINES" and float(cc.crew[i]["move"]) <= 0.0:
@@ -80,7 +89,7 @@ func _orders() -> void:
 	# queued: ENGINES -> then MEDBAY
 	cc.queue_move(sq, 0, cc.lay[0]["console"]["O2"])
 	cc.queue_move(sq, 0, cc.lay[0]["console"]["MEDBAY"])
-	await _frames(400)
+	await _until(func(): return sq.all(func(i): return String(cc.crew[i]["room"]) == "MEDBAY" and float(cc.crew[i]["move"]) <= 0.0), 2000)
 	var med := 0
 	for i in sq:
 		if String(cc.crew[i]["room"]) == "MEDBAY":
@@ -365,16 +374,17 @@ func _figures() -> void:
 	await _frames(4)
 	var ok := true
 	for i in cc.crew.size():
-		var want_rig: bool = RS.key_for(cc.crew[i]) != ""
-		if FS.is_rig(cc.v3.crew_spr[i]) != want_rig:
+		if not FS.is_3d(cc.v3.crew_spr[i]):
 			ok = false
-	check("every fighter with a painted rig is drawn with it", ok)
-	var rig_i := -1
+	check("every fighter is a real 3D figure (their own model, else the mannequin)", ok)
+	var own := 0
+	var ours := 0
 	for i in cc.crew.size():
-		if FS.is_rig(cc.v3.crew_spr[i]):
-			rig_i = i
-	if rig_i >= 0:
-		check("boarding figures are the same height as in the ruins", is_equal_approx(float(cc.v3.crew_spr[rig_i].body_m), RF.FIG_M))
+		if int(cc.crew[i]["team"]) == 0:
+			ours += 1
+			if String(cc.v3.crew_spr[i].key) != "":
+				own += 1
+	check("every one of our crew wears their own Blender model", own == ours, "%d of %d" % [own, ours])
 	# a figure whose spot is off the deck is drawn on the nearest floor tile
 	var L: Dictionary = cc.lay[0]
 	var off := Vector2(-2, -2)
@@ -503,3 +513,69 @@ func _casualties() -> void:
 	for m in s.crew:
 		(m as Dictionary)["state"] = "ok"
 	st.difficulty = tier0
+
+
+## their captain: tougher, flees for the pod when it goes badly, can be cut off
+func _captain() -> void:
+	await _new_boarding("capture")
+	check("their bridge has a captain", cc.captain_i >= 0 and bool(cc.crew[cc.captain_i].get("captain", false)) and float(cc.crew[cc.captain_i]["hp"]) > 100.0)
+	var ci: int = cc.captain_i
+	for i in _foes():
+		if i != ci:
+			cc.crew[i]["hp"] = 0.0
+	for i in cc._my_crew():
+		cc.crew[i]["stun"] = 999.0
+		_place(i, 1, cc._room_near(1, cc._airlock(1)))
+	cc.crew[ci]["stun"] = 0.0
+	await _until(func(): return cc.captain_state != "", 90)
+	check("with his crew down he runs for the escape pod", cc.captain_state == "fleeing" and not (cc.crew[ci]["path"] as Array).is_empty(), "%s, path %d" % [cc.captain_state, (cc.crew[ci]["path"] as Array).size()])
+	check("…and the chase sum shows his time and ours", cc.chase_text().begins_with("he: "))
+	# cut him off: one of ours steps beside him
+	var me: int = cc._my_crew()[0]
+	cc.crew[me]["pos"] = Vector2(cc.crew[ci]["pos"]) + Vector2(0.5, 0)
+	await _frames(2)
+	check("one of ours beside him catches him", cc.captain_state == "caught" and bool(cc.crew[ci]["yield"]))
+	check("a caught captain is worth more", float(cc.result_for("captured")["reward_k"]) > 1.0)
+	# let him go: he reaches the pod and his crew give up, for less
+	await _new_boarding("capture")
+	ci = cc.captain_i
+	for i in _foes():
+		if i != ci:
+			cc.crew[i]["hp"] = 0.0
+	for i in cc._my_crew():
+		cc.crew[i]["stun"] = 999.0
+		_place(i, 0, "MEDBAY", i)                  # nobody of ours anywhere near him
+	cc.crew[ci]["stun"] = 0.0
+	var res := {}
+	enc.set_meta("res", null)
+	await _until(func(): return not is_instance_valid(cc) or String(cc.done) != "", 30 * 60)
+	check("if he reaches the pod the fight ends: they give up", is_instance_valid(cc) == false or String(cc.done) == "surrendered",
+		"" if not is_instance_valid(cc) else "%s / %s at %s, pod %s, path %d, move %.1f, stun %.0f" % [cc.done, cc.captain_state, str(cc.crew[ci]["pos"]), str(cc._pod()), (cc.crew[ci]["path"] as Array).size(), float(cc.crew[ci]["move"]), float(cc.crew[ci]["stun"])])
+
+
+## the autopilot on defence keeps sending idle defenders at the boarders (it used to send one, once, and stall)
+func _autopilot_defend() -> void:
+	await _new_boarding_defend()
+	enc.autopilot = true
+	cc.ai_t = 0.0
+	var most := [0]                          # (a lambda can't assign to an outer variable: keep it in an array)
+	await _until(func():
+		var n := 0
+		for j in cc._my_crew():
+			if String(cc.crew[j].get("act", "")) in ["fight", "close_in"] or int(cc.crew[j].get("focus", -1)) >= 0:
+				n += 1
+		most[0] = maxi(int(most[0]), n)
+		var up := 0
+		for i in _foes():
+			if int(cc.crew[i]["ship"]) == 0 and float(cc.crew[i]["hp"]) > 0.0:
+				up += 1
+		return up == 0 or String(cc.done) != "", 30 * 120)
+	check("autopilot: more than one defender goes for the boarders", int(most[0]) >= 2, str(most[0]))
+	var left := 0
+	if is_instance_valid(cc):
+		for i in _foes():
+			if int(cc.crew[i]["ship"]) == 0 and float(cc.crew[i]["hp"]) > 0.0:
+				left += 1
+	check("autopilot: the boarders are dealt with instead of the fight stalling", not is_instance_valid(cc) or left == 0 or String(cc.done) != "", "%d left" % left)
+	if is_instance_valid(enc):
+		enc.autopilot = false

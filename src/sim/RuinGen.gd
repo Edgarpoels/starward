@@ -212,3 +212,120 @@ static func manhattan(a: Vector2i, b: Vector2i) -> int:
 ## straight-line distance in metres (Pythagoras), the Stretch-tier comparison
 static func straight_m(a: Vector2i, b: Vector2i) -> float:
 	return Vector2(a - b).length() * TILE_M
+
+# --- SpaceDungeon floors (the Rain Hollow port) as ruin layouts ------------------------------------
+## The coordinator's SpaceDungeon builds 1 m cells (rock, deck, gantry, drop) with roles (airlock,
+## lift, cache, captain, pod). Here every 2 × 2 cells become one 2 m tile, its rooms become R1..Rn
+## (the airlock is R1, the entrance), corridor tiles are HALL, and each corridor path gets one door
+## where it steps into a room, as in generate(). Gantry tiles are kept in L["gantry"], drops (breach,
+## shaft, channel) in L["drops"], roles in L["roles"]. Returns {} if no good floor comes out
+## (then the caller uses generate()).
+const SpaceDungeon = preload("res://src/sim/SpaceDungeon.gd")
+const THEME_OF := {"forebear": "temple", "federation": "derelict"}
+const ROLE_NAME := {"airlock": "ENTRANCE", "lift": "LIFT SHAFT", "cache": "STRONGROOM", "captain": "COMMAND HALL", "pod": "ESCAPE POD"}
+
+static func from_space(seed_text: String, n_rooms: int, kind: String, theme: String = "", depth: int = 1) -> Dictionary:
+	if theme == "":
+		theme = String(THEME_OF.get(kind, "derelict"))
+	for attempt in 6:
+		var seed_i := absi(hash(seed_text + "|%d" % attempt)) % 1000003
+		var fl: Dictionary = SpaceDungeon.build(theme, seed_i, "airlock", maxi(1, depth), clampi(n_rooms, 8, 42))
+		if fl.has("error") or not bool(SpaceDungeon.verify(fl).get("ok", false)):
+			continue
+		var L := _space_layout(fl, seed_text, kind, theme)
+		if not L.is_empty():
+			return L
+	return {}
+
+static func _space_layout(fl: Dictionary, seed_text: String, kind: String, theme: String) -> Dictionary:
+	var cw: int = fl["width"]
+	var ch: int = fl["height"]
+	var cells: PackedByteArray = fl["cells"]
+	var W := cw / 2
+	var H := ch / 2
+	var L := {"W": W, "H": H, "T": 16.0, "o": Vector2.ZERO, "rooms": {}, "halls": [], "walk": {}, "adj": {}, "doors": [],
+		"nb": {}, "console": {}, "cdir": {}, "tiles": {}, "kind": kind, "names": {}, "seed": seed_text,
+		"theme": theme, "gantry": {}, "drops": {}, "roles": {}}
+	var cell := func(x: int, z: int) -> int:
+		return cells[x + z * cw] if x >= 0 and z >= 0 and x < cw and z < ch else SpaceDungeon.ROCK
+	# tiles: walkable when most of the 2 × 2 cells are deck or gantry; a drop when most are a drop
+	var kind_of := {}
+	for ty in H:
+		for tx in W:
+			var walk := 0
+			var drop := 0
+			var gan := 0
+			for c in [cell.call(tx * 2, ty * 2), cell.call(tx * 2 + 1, ty * 2), cell.call(tx * 2, ty * 2 + 1), cell.call(tx * 2 + 1, ty * 2 + 1)]:
+				if c == SpaceDungeon.DECK or c == SpaceDungeon.GANTRY:
+					walk += 1
+				if c == SpaceDungeon.GANTRY:
+					gan += 1
+				if c == SpaceDungeon.DROP:
+					drop += 1
+			var tl := Vector2i(tx, ty)
+			if walk >= 3:
+				kind_of[tl] = "walk"
+				if gan >= 2:
+					L["gantry"][tl] = true
+			elif drop >= 2:
+				L["drops"][tl] = true
+	# rooms: the airlock first (R1, the entrance), then the rest in a stable order
+	var rooms: Array = (fl["rooms"] as Array).duplicate()
+	rooms.sort_custom(func(a, b): return (0 if a["role"] == "airlock" else 1) * 1000 + int(a["id"]) < (0 if b["role"] == "airlock" else 1) * 1000 + int(b["id"]))
+	var names: Array = KINDS.get(kind, KINDS["forebear"])
+	var rid := {}
+	var k := 0
+	for r in rooms:
+		var id := "R%d" % (k + 1)
+		var x0 := int(floor((int(r["x"]) - int(r["rx"])) / 2.0))
+		var x1 := int(floor((int(r["x"]) + int(r["rx"])) / 2.0))
+		var z0 := int(floor((int(r["z"]) - int(r["rz"])) / 2.0))
+		var z1 := int(floor((int(r["z"]) + int(r["rz"])) / 2.0))
+		var tl: Array = []
+		for ty in range(z0, z1 + 1):
+			for tx in range(x0, x1 + 1):
+				var t := Vector2i(tx, ty)
+				if kind_of.get(t, "") == "walk" and not L["walk"].has(t):
+					L["walk"][t] = id
+					tl.append(t)
+		if tl.size() < 4:
+			continue
+		rid[int(r["id"])] = id
+		L["rooms"][id] = Rect2i(x0, z0, x1 - x0 + 1, z1 - z0 + 1)
+		L["tiles"][id] = tl
+		L["roles"][id] = String(r["role"])
+		L["names"][id] = String(ROLE_NAME.get(String(r["role"]), names[k % names.size()]))
+		var c := Vector2i(int(r["x"]) / 2, int(r["z"]) / 2)
+		if not tl.has(c):
+			c = tl[tl.size() / 2]
+		L["console"][id] = c
+		k += 1
+	if not L["rooms"].has("R1"):
+		return {}
+	# corridors: the rest of the walkable tiles; one door where each corridor path steps into a room
+	for t in kind_of:
+		if not L["walk"].has(t):
+			L["walk"][t] = "HALL"
+	for e in fl["edges"]:
+		var prev := Vector2i(-1, -1)
+		for p in e["path"]:
+			var q := Vector2i(int(p.x) / 2, int(p.y) / 2)
+			if q == prev or not L["walk"].has(q):
+				continue
+			if prev.x >= 0 and L["walk"].has(prev) and String(L["walk"][prev]) != String(L["walk"][q]) and absi(prev.x - q.x) + absi(prev.y - q.y) == 1 and not _has_door(L, prev, q):
+				L["doors"].append([prev, q])
+			prev = q
+	_finish(L)
+	# every room reachable from the entrance, or this floor is no good
+	var reach := reachable(L, L["console"]["R1"])
+	for rn in L["rooms"]:
+		if not reach.has(L["console"][rn]):
+			return {}
+	# keep only what can be reached (stray corners behind walls)
+	for t in L["walk"].keys():
+		if not reach.has(t):
+			L["walk"].erase(t)
+			L["adj"].erase(t)
+	for rn in L["tiles"]:
+		L["tiles"][rn] = (L["tiles"][rn] as Array).filter(func(t): return L["walk"].has(t))
+	return L
