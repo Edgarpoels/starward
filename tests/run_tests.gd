@@ -905,3 +905,23 @@ func _ruin_rules() -> void:
 	# hazards: air left = start − rate × t; dose = rate × t
 	check("suit air: 60 s − 2 × 10 s = 40 s", is_equal_approx(RR.air_left(60.0, 10.0), 40.0) and RR.air_left(60.0, 40.0) == 0.0)
 	check("radiation dose = 4 mSv/s × 25 s = 100 mSv", is_equal_approx(RR.dose(25.0), 100.0))
+
+func _station_prices() -> void:
+	# alien stations: base price × Diplomacy.price_factor (allied 0.85 … aggressive 1.2); selling ÷ the factor
+	var P = load("res://src/sim/StationPrices.gd")
+	var st = StoryScript.new()
+	st.difficulty = "core"
+	var f: float = P.factor(st, "oort")
+	check("prices: a neutral race charges the base fuel price", near(f, 1.0, 1e-6) and near(P.fuel(st, "oort"), 84.0, 0.5), str(f))
+	st.stand("oort", 80.0)
+	check("prices: allies charge 0.85 × for fuel", st.allied("oort") and near(P.fuel(st, "oort"), roundf(84.0 * 0.85), 0.5), str(P.fuel(st, "oort")))
+	check("prices: allies pay more for cargo (÷ 0.85)", near(P.sell_mult(st, "oort", true), 1.7 / 0.85, 1e-6))
+	check("prices: repairs follow the factor", near(P.repair(st, "oort", 1000.0), roundf(1000.0 * 1.5 * 0.85), 0.5))
+	st.standing["vaurak"] = -60.0
+	check("prices: an aggressive race charges 1.2 ×", near(P.factor(st, "vaurak"), 1.2, 1e-6) and P.sell_mult(st, "vaurak", false) < 0.85)
+	check("prices: Earth's own stations have no stance factor", near(P.factor(st, "terran"), 1.0, 1e-6))
+	check("prices: the price line shows the reason and the sum", P.note(st, "oort", 84.0, "MU a tonne").begins_with("Allied: ×0.85") and "84 × 0.85 = 71" in P.note(st, "oort", 84.0, "MU a tonne"), P.note(st, "oort", 84.0, "MU a tonne"))
+	st.difficulty = "support"
+	check("prices: Support says it in words", "better price" in P.note(st, "oort", 84.0, "MU a tonne"))
+	st.difficulty = "stretch"
+	check("prices: Stretch adds where the stance comes from", "attitude" in P.note(st, "oort", 84.0, "MU a tonne"))
