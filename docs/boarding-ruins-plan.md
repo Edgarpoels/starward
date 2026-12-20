@@ -1,0 +1,133 @@
+# Plan: RTS boarding and ruin dungeons (HD-2D)
+
+For the owner to approve before building. It follows `docs/next-phase-plan.md` §2: the HD-2D sprites
+and rooms are used only for **boarding** (an isometric RTS mode) and **ruins** (dungeons with
+fog-of-war mapping). Ship-to-ship room combat is gone; space fights are decided in space.
+
+## 1. Controls (one scheme, three inputs)
+| Action | Mouse + keys | Touch | Controller |
+|---|---|---|---|
+| Select one / add | click / shift-click | tap / tap a card | stick cursor + A / X adds |
+| Squad box | drag | two-finger drag, or the **ALL** card | hold A and sweep |
+| Move (in formation) | right-click floor | tap the floor with a squad picked | B on the floor |
+| Attack | right-click a foe | tap a foe | B on a foe |
+| Hold (guard a doorway) | H | HOLD button | Y |
+| Retreat (to the airlock or entrance) | R | RETREAT button | hold Y |
+| Formation (line / wedge / column) | T | button | d-pad down |
+| Pause and order | Space (orders still work while paused) | ❚❚ button | Start |
+| Squads 1–3 | Ctrl+1 saves, 1 recalls | squad tabs | d-pad left/right |
+
+Orders queue with shift (move here, then there). Each order shows a marker; each unit has a ring, a health bar and an order line.
+
+## 2. Camera
+One isometric diorama camera (the current HD-2D one): pitch fixed at about 52°, turned in 90° steps (Q/E or the shoulder buttons).
+- **Zoom** from the room (about 3.5×) out to the whole deck. The wheel, pinch or the triggers control it.
+- **Follow:** the action camera holds on the biggest clash and cuts to events (an alarm, a door blown, a squad member down). F follows the picked unit and O shows the overview.
+- Any manual move pauses the director for 6 s.
+- Tilt-shift and room tones stay. Walls in front of a unit fade (cutaway) so nobody is hidden.
+
+## 3. Squad orders and AI
+- **Cover:** consoles, crates and door frames are cover tiles. A unit in cover takes −50% from guns (not melee). A shield icon shows on cover.
+- **Doors:**
+  - open, shut, sealed (kit), cut (cutters take time) or blown (breach charge: stun inside, air loss);
+  - a door is a chokepoint, where only one attacker per side can melee through;
+  - holding a door in guard stance gives the first blow (the existing rule).
+- **Flanking:** hits from the side or rear of a unit facing a foe deal +25% and ignore cover. The facing comes from the sprite's heading, already tracked.
+- **AI:**
+  - foes defend objectives, fall back to chokepoints when outnumbered, call reinforcements from the next room, and surrender when morale breaks (existing);
+  - our idle units hold, return fire and auto-repair (existing).
+- **Race traits in RTS:**
+  - **Krellid flurry:** three quick hits, weak against armour; best on lightly armoured foes in the open.
+  - **Vaurak heavy blow:** a slow wind-up that can be interrupted, then a big knock-back that can push a foe out of a doorway (breaks a hold).
+  - **Sylvari double strike:** fast and agile, +1 tile of movement.
+  - **Aethel:** pulse-stun in a small radius.
+  - **Oort:** suit armour; no air loss.
+  - **Pyre:** heat aura that ignites fires.
+  - **Humans:** best with guns and kit.
+
+## 4. Boarding flow
+- **Start (hand-off from the fight session):**
+  - the enemy's shields are at 0 (or the ship is dead in space), we are inside pod range, and the player chooses BOARD;
+  - or they board us when our shields are down.
+  - `Encounter` calls `Boarding.start({contact, side: "attack"|"defend", party, their_crew, gear, ship_state})`. The ship state carries the hull damage from the space fight: damaged rooms start broken, with sparks, fire or a breach.
+- **Objectives** (one main, one optional):
+  - **Capture the bridge:** hold it for 10 s.
+  - **Disable the reactor:** the ship goes dead in space; that is a prize.
+  - **Rescue:** reach prisoners or a crashed crew and lead them to the airlock.
+  - **Salvage:** carry cargo crates to the airlock under a time limit.
+  - **Defend:** keep them off our bridge and reactor.
+- **Result back to the space fight and the story:**
+  - `Boarding.finish({outcome: captured|disabled|repelled|lost|retreated, prize, crew_hurt, salvage_t})`;
+  - captured gives the prize panel (existing);
+  - disabled leaves the enemy dead in space;
+  - repelled sends us back to the space fight with the enemy still crewed;
+  - lost costs crew (they wake in the medbay) and cargo, as the existing last-stand rule does;
+  - combat XP and deeds (wins, captures) feed the Combat licence.
+
+## 5. Ruins (dungeons)
+- **Entry:** a landing site with `ruin` (or a rover thermal-pulse find, "regular structures") gives **Enter ruins** in place of today's one-click find. The rover parks at the entrance and the party walks in.
+- **Generation:** seeded by world id, so a ruin is the same on every visit.
+  - BSP rooms on a tile grid, joined by corridors (a spanning tree plus 15% extra loops);
+  - 8–20 rooms by difficulty and distance from Sol;
+  - room kinds: hall, vault, archive, machine room, collapsed area, shrine;
+  - **Forebear** ruins: crystal and stone, rings and machines; **Federation** ruins: metal, terminals and archives.
+- **Doors and traps:**
+  - doors: locked doors need a key from another room, or a puzzle;
+  - traps: pressure plates (darts and stun), collapsing floor, energy fields timed in seconds;
+  - hazards: thin air (a suit-air timer), radiation (dose rate), flooding, unstable ceilings (quake link).
+- **Puzzles** (maths in the scene): aim a light beam (angle of reflection); balance a lever (moments, F × d); a sequence lock (Krellid number patterns, Aethel binary, the existing language systems); power routing (bars, like the reactor).
+- **Map and fog of war:**
+  - tiles start unknown;
+  - line of sight reveals them;
+  - the map keeps what has been seen (walls, doors, traps once spotted, loot);
+  - a map panel (M) shows the explored plan with a grid and a scale bar;
+  - ruins can be left and re-entered; the map is saved.
+- **Rewards:**
+  - one **artefact** per ruin, from `ARTEFACT_DESIGNS` (+100 track XP; two in a track earn its licence: the peaceful road);
+  - clue items (the existing Forebear clues: carvings, the 0.3° aiming dial);
+  - Federation archives (the story in §7);
+  - samples and salvage.
+  - Hostiles are guardian machines or squatters (scavengers of other races), and some ruins have none.
+
+## 6. Maths in the scene (Support / Core / Stretch, on [?] cards with live numbers)
+| Topic | Support | Core | Stretch |
+|---|---|---|---|
+| Clash time | "about 4 s to put them down" | t = health ÷ damage per second | compare both times; n fighters; flanking ×1.25 |
+| Air loss through a breach | "the bar is draining" | air left = start − rate × t | rate ∝ hole area and pressure; time to empty |
+| Grid distance | count tiles | steps = \|Δx\| + \|Δy\| (doors only on the grid) | Pythagoras for line of sight; path vs straight line |
+| Map scale | "1 tile = 2 m" | real distance = tiles × 2 m | ratio and the scale bar; area of rooms |
+| Cover and odds | "cover halves hits" | damage × 0.5 | expected damage = chance × damage |
+| Puzzles | guided | the angle, moment or sequence rule | free solve; then explain why |
+
+## 7. Reuse and remove
+- **Reuse:**
+  - `PixelSprite3D`, `PixelCrew` and the Gemini sheets, `pixel_sprite.gdshader`;
+  - the diorama camera, the action director, tilt-shift, room tones, door sills, plates, markers, arcs, sparks and damage numbers;
+  - squad selection, formations and right-click orders;
+  - from `CloseCombat`: the fight rules (`_fight`, `Gear.dps`, stances, zero g, foam, stun, door seals and breaches, air), the boarding tube, auto-repair and the clash card.
+- **Remove:**
+  - from `CloseCombat` and the HUD: ship guns and room-targeting, missiles, shield and charge bars, the reactor power panel (`_side_step` gun and shield parts, `_shoot`, `_pbtn`);
+  - VENT stays only as a defender's tool.
+- **Split:** `CloseCombat.gd` (2 900 lines) becomes `TacticalMap` (shared: grid, pathing, units, orders, fight rules), `Boarding` (ship decks, objectives, hand-off) and `Ruin` (generator, fog, traps, puzzles, loot). `CombatView3D` becomes `TacticalView3D`, driven by a tile map instead of `Ship3D` only. Ruin rooms are built from a kit: floor, wall, door, pillar and debris.
+
+## 8. Steps in order (each with its tests)
+1. **Split and strip.** TacticalMap, Boarding and TacticalView3D; ship-gun parts removed.
+   - Tests: old fight rules give the same damage; a boarding demo runs; smoke run; clip.
+2. **Orders.** Hold, retreat, queued moves, squad hot-keys; touch and controller mapping.
+   - Tests: orders on a fixed map reach the tiles; a held door blocks; a touch tap gives a move.
+3. **Cover, flanking and chokepoints, plus race traits.**
+   - Tests: cover halves gun damage; a flank adds 25%; a Vaurak blow pushes a holder out; the Krellid flurry is weaker against armour.
+4. **Boarding flow and hand-off** (with the fight session).
+   - Tests: start from shields at 0; each objective wins and loses; the result reaches Encounter and the story; autoplay finishes a career.
+5. **Ruin generator, plus fog and the map panel.**
+   - Tests: the same seed gives the same map; every room is reachable; seen tiles persist; Manhattan distance; the scale bar.
+6. **Traps, hazards and puzzles.**
+   - Tests: each trap triggers and can be disarmed; the air timer follows rate × t; each puzzle has a solution and wrong answers fail.
+7. **Artefacts and story.**
+   - Tests: one artefact per ruin; XP and licence follow `ARTEFACT_DESIGNS`; the clue flags are the same as today's.
+8. **Clips and owner checks:** web, APK, phone frame rate, touch.
+
+## Hand-off to agree with the fight session
+- **Into boarding:** Encounter shows the BOARD button when `them.shield <= 0` and range ≤ `POD_RANGE`, or when we are dead in space and they board. It then calls `Boarding.start(...)` with the contact, both crews and gear, and damaged rooms from hull hits. Space time freezes.
+- **Out of boarding:** `Boarding.finish(result)` returns to Encounter, which applies the outcome (prize, dead in space, repelled, or lost), and resumes the space fight if it isn't over.
+- The fight session owns the space side and the BOARD button. This session owns everything between `start` and `finish`.
