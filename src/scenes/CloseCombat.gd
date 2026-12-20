@@ -3150,12 +3150,25 @@ func _draw_overlay3d(font: Font) -> void:
 		var sd: int = m["ship"]
 		var feet: Vector2 = v3.world_to_screen(sd, v3.w3(sd, Vector2(m["pos"])))
 		if not (m.get("path", []) as Array).is_empty():
+			# the route they will walk, through the doors (a straight line would cut across walls)
 			var to: Vector2 = v3.world_to_screen(sd, v3.w3(sd, Vector2(m["dest"])))
-			var seg := to - feet
-			var n := int(seg.length() / 6.0)
-			for k in n:
-				if k % 2 == 0:
-					cv.draw_line(feet + seg * (float(k) / n), feet + seg * (float(k + 1) / n), Color(UI.GOLD, 0.8), 1.0)
+			var pts := PackedVector2Array([feet])
+			for wp in m["path"]:
+				pts.append(v3.world_to_screen(sd, v3.w3(sd, Vector2(wp))))
+			if pts[pts.size() - 1].distance_to(to) > 1.0:
+				pts.append(to)
+			var run := 0.0                               # dashes 6 px on, 6 px off, carried round the corners
+			for s in pts.size() - 1:
+				var a := pts[s]
+				var seg := pts[s + 1] - a
+				var L := seg.length()
+				var u := 0.0
+				while u < L:
+					var step := minf(6.0 - fmod(run, 6.0), L - u)
+					if int(run / 6.0) % 2 == 0:
+						cv.draw_line(a + seg * (u / L), a + seg * ((u + step) / L), Color(UI.GOLD, 0.8), 1.0)
+					u += step
+					run += step
 			cv.draw_arc(to, 4.0, 0, TAU, 14, UI.GOLD, 1.0, true)
 		var fc: int = int(m.get("focus", -1))
 		if fc >= 0 and fc < crew.size() and float(crew[fc]["hp"]) > 0.0 and int(crew[fc]["ship"]) == sd:
