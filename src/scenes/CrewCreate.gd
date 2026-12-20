@@ -182,7 +182,8 @@ func _launch() -> void:
 		m["sex"] = o["sex"]
 		crew.append(m)
 	s.crew = crew
-	for i in crew.size():
+	s.add_starting_fighters()          # three marines join the five officers (bunks: scout 8)
+	for i in s.crew.size():
 		s._sync(i)
 	GameState.story_start()
 	GameState.save_game(1)
