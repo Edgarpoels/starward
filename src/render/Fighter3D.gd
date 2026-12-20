@@ -58,6 +58,9 @@ const CONTACT_OVERRIDE := {"quaternius": {}, "mixamo": {}}
 const STRIKE_HAND := {"quaternius": {"jab": "hand_l"}, "mixamo": {}}
 
 @export var model_path := "res://assets/models/standin/mannequin.glb"
+## Where clips the model lacks come from: the UAL pack, on the same skeleton. A crew model built
+## in Blender can be exported with no animations at all and still play every clip.
+@export var clip_path := "res://assets/models/standin/mannequin.glb"
 @export var tint := Color(0.25, 0.75, 0.8)
 @export var toon := true
 @export var manual := false
@@ -94,24 +97,31 @@ func _ready() -> void:
 
 func load_model(path: String) -> bool:
 	model_path = path
-	var ps: PackedScene = load(path)
-	if ps == null:
+	var scene := _instance(path)
+	if scene == null:
 		push_error("Fighter3D: cannot load " + path)
 		return false
 	pivot = Node3D.new()
 	pivot.name = "Pivot"
 	add_child(pivot)
-	model = ps.instantiate()
+	model = scene
 	pivot.add_child(model)
 	var sks := model.find_children("*", "Skeleton3D", true, false)
-	var aps := model.find_children("*", "AnimationPlayer", true, false)
-	if sks.is_empty() or aps.is_empty():
-		push_error("Fighter3D: no skeleton or no clips in " + path)
+	if sks.is_empty():
+		push_error("Fighter3D: no skeleton in " + path)
 		return false
 	skeleton = sks[0]
-	player = aps[0]
+	var aps := model.find_children("*", "AnimationPlayer", true, false)
+	if aps.is_empty():
+		player = AnimationPlayer.new()        # a model exported without clips: borrow them all
+		player.name = "AnimationPlayer"
+		model.add_child(player)
+	else:
+		player = aps[0]
 	player.stop()
 	_track_prefix = str(player.get_node(player.root_node).get_path_to(skeleton))
+	if clip_path != "" and clip_path != path:
+		_borrow_clips(clip_path)
 	if not _find_rig():
 		push_error("Fighter3D: unknown skeleton in " + path + " (add a row to RIGS)")
 		return false
@@ -129,10 +139,68 @@ func load_model(path: String) -> bool:
 	_apply()
 	return true
 
+## An imported GLB (res://, the normal case) or one read at run time (user:// or a file path).
+static func _instance(path: String) -> Node3D:
+	if ResourceLoader.exists(path):
+		var ps := load(path) as PackedScene
+		return ps.instantiate() as Node3D if ps else null
+	var doc := GLTFDocument.new()
+	var state := GLTFState.new()
+	if doc.append_from_file(path, state) != OK:
+		return null
+	return doc.generate_scene(state) as Node3D
+
+static var _clip_cache := {}         # clip_path -> [Array of Animation, track prefix]
+
+## Copy in the clips this model lacks from another GLB on the same skeleton, with the track
+## paths moved over to this model's skeleton.
+func _borrow_clips(src_path: String) -> void:
+	if not _clip_cache.has(src_path):
+		var src := _instance(src_path)
+		if src == null:
+			push_error("Fighter3D: cannot load clips from " + src_path)
+			return
+		var sp := src.find_children("*", "AnimationPlayer", true, false)
+		var ss := src.find_children("*", "Skeleton3D", true, false)
+		if sp.is_empty() or ss.is_empty():
+			src.free()
+			return
+		var ap: AnimationPlayer = sp[0]
+		var anims := []
+		for n in ap.get_animation_list():
+			anims.append([n, ap.get_animation(n)])
+		_clip_cache[src_path] = [anims, str(ap.get_node(ap.root_node).get_path_to(ss[0]))]
+		src.free()
+	var have := player.get_animation_list()
+	var lib: AnimationLibrary
+	if player.has_animation_library(""):
+		lib = player.get_animation_library("")
+	else:
+		lib = AnimationLibrary.new()
+		player.add_animation_library("", lib)
+	var prefix: String = _clip_cache[src_path][1]
+	var ours := {}                   # bone names as spelt in this model ("DEF-spine.001" may be "DEF-spine_001")
+	for b in skeleton.get_bone_count():
+		ours[_norm(skeleton.get_bone_name(b))] = skeleton.get_bone_name(b)
+	for pair in _clip_cache[src_path][0]:
+		if pair[0] in have:
+			continue
+		var a: Animation = (pair[1] as Animation).duplicate(true)
+		for i in range(a.get_track_count() - 1, -1, -1):
+			var tp := str(a.track_get_path(i))
+			if not tp.begins_with(prefix + ":"):
+				continue
+			var bn := tp.substr(prefix.length() + 1)
+			if ours.has(_norm(bn)):
+				a.track_set_path(i, NodePath(_track_prefix + ":" + ours[_norm(bn)]))
+			else:
+				a.remove_track(i)            # a bone this model does not have
+		lib.add_animation(pair[0], a)
+
 # --- skeleton and clip tables ---------------------------------------------------------------------
 
 static func _norm(s: String) -> String:
-	return s.to_lower().replace(":", "_").replace("|", "_")
+	return s.to_lower().replace(":", "_").replace("|", "_").replace(".", "_")
 
 func _bone_index(want: String) -> int:
 	var i := skeleton.find_bone(want)

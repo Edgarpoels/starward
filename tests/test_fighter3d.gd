@@ -52,6 +52,7 @@ func _run() -> void:
 	_socket(f)
 	_two(f)
 	_events(f)
+	_bare(f)
 	print("RESULT passes=%d fails=%d" % [passes, fails])
 	quit(1 if fails > 0 else 0)
 
@@ -187,3 +188,30 @@ func _events(f: Node3D) -> void:
 	f.attack(SC.move("hook"))
 	f.on_strike_event({"kind": "cancel"}, "attacker")
 	check("cancel stops the swing", not f.is_busy())
+
+## A crew model exported from Blender with no clips at all borrows the UAL clips, read at run time.
+func _bare(f: Node3D) -> void:
+	var src: Node3D = (load(GLB) as PackedScene).instantiate()
+	for ap in src.find_children("*", "AnimationPlayer", true, false):
+		ap.free()
+	var doc := GLTFDocument.new()
+	var state := GLTFState.new()
+	doc.append_from_scene(src, state)
+	var out := ProjectSettings.globalize_path("user://bare_crew.glb")
+	var err := doc.write_to_filesystem(state, out)
+	src.free()
+	check("bare model written", err == OK, str(err))
+	var g: Node3D = F.new()
+	g.manual = true
+	g.model_path = out
+	root.add_child(g)
+	check("bare model: rig recognised", g.rig == "quaternius", g.rig)
+	check("bare model: clips borrowed", g.clips.has("walk") and g.clips.has("hook") and g.clips.has("block"), str(g.clips.keys()))
+	check("bare model: same contact frame", absf(float(g.info["contact"].get("hook", -1.0)) - float(f.info["contact"]["hook"])) < 0.01,
+		"%s vs %s" % [g.info["contact"].get("hook"), f.info["contact"]["hook"]])
+	g.attack(SC.move("blade"))
+	var h0: Vector3 = g.hand_world_position()
+	for t in 30:
+		g.step(1.0 / 60.0)
+	check("bare model: swings", g.hand_world_position().distance_to(h0) > 0.2)
+	g.queue_free()
