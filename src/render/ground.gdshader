@@ -5,14 +5,13 @@ shader_type canvas_item;
 // with one texel per grid point (Terrain.ground_layers), so they blend smoothly.
 
 uniform sampler2D w_land : filter_linear;    // r beach, g scree, b volcanic, a salt flat
-uniform sampler2D w_life : filter_linear;    // r wetland, g rainforest, b seabed
+uniform sampler2D w_life : filter_linear;    // r the site's biome texture, b seabed
 uniform sampler2D w_water : filter_linear;   // r shallow water, g river
 uniform sampler2D t_beach : repeat_enable, filter_linear_mipmap;
 uniform sampler2D t_scree : repeat_enable, filter_linear_mipmap;
 uniform sampler2D t_volcanic : repeat_enable, filter_linear_mipmap;
 uniform sampler2D t_salt : repeat_enable, filter_linear_mipmap;
-uniform sampler2D t_wetland : repeat_enable, filter_linear_mipmap;
-uniform sampler2D t_rainforest : repeat_enable, filter_linear_mipmap;
+uniform sampler2D t_biome : repeat_enable, filter_linear_mipmap;   // one per site: its biome's ground
 uniform sampler2D t_seabed : repeat_enable, filter_linear_mipmap;
 uniform sampler2D t_deep : repeat_enable, filter_linear_mipmap;
 uniform sampler2D t_shallow : repeat_enable, filter_linear_mipmap;
@@ -103,8 +102,7 @@ void fragment() {
 		// textures take the light and shade but only a hint of that colour
 		vec3 lit = vcol.rgb / max(gmod.rgb, vec3(0.05)) * mix(vec3(1.0), gmod.rgb, 0.25);
 		vec3 c = base.rgb * vcol.rgb;
-		c = mix(c, mix(texture(t_wetland, tuv).rgb, wash.rgb, wash.a * 0.5) * lit, l.r);
-		c = mix(c, mix(texture(t_rainforest, tuv).rgb, wash.rgb, wash.a * 0.5) * lit, l.g);
+		c = mix(c, mix(texture(t_biome, tuv).rgb, wash.rgb, wash.a * 0.35) * lit, l.r);
 		c = mix(c, texture(t_scree, tuv).rgb * lit, a.g);
 		c = mix(c, texture(t_volcanic, tuv).rgb * lit, a.b);
 		c = mix(c, texture(t_salt, tuv).rgb * lit, a.a);

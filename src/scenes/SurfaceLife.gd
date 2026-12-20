@@ -156,11 +156,42 @@ func _food_web(fit: Array, biome: String) -> void:
 				_spawn(f, (c0 + Vector2(rng.randf_range(-14, 14), rng.randf_range(-14, 14)) * kd * 3.0).clamp(area * 0.05, area * 0.95))
 
 func _place_artefact(found: Array) -> void:
-	# an artefact: Forebear ruins always hold one; Triton hides Earth's lost probe; others by chance
+	# an artefact: Forebear ruins always hold one; Triton hides Earth's lost probe; a quest
+	# can plant one (force_artefact); others by chance
+	var sites := artefact_sites(b, found)
+	if not sites.is_empty():
+		artefact = {"id": sites[0]["kind"], "p": Vector2(sites[0]["pos"]) * area, "revealed": false, "taken": false}
+
+## Where artefacts lie on this body, as data (for quests and other scenes):
+## [{body, site_seed, kind, name, race, pos, forced}] — empty if none, or if it was found.
+## kind is the artefact id (life.json "artefacts"). The artefact is not tied to one spot on
+## the globe: it lies in the rover's patch round whichever site the lander picks, at pos
+## (fractions 0..1 of that patch; RoverSurface then nudges it off any liquid). site_seed is
+## the seed its placement uses. Pass found = GameState.story.artefacts to skip taken ones.
+static func artefact_sites(b: Dictionary, found: Array = []) -> Array:
 	var arng := RandomNumberGenerator.new()
 	var pick := artefact_for(b, found, arng)
-	if pick != "" and not pick in found:
-		artefact = {"id": pick, "p": Vector2(arng.randf_range(0.12, 0.88) * area.x, arng.randf_range(0.12, 0.88) * area.y), "revealed": false, "taken": false}
+	if pick == "" or pick in found:
+		return []
+	var info := artefact_info(pick)
+	return [{"body": String(b["id"]), "site_seed": hash(String(b["id"]) + "|artefact"), "kind": pick,
+		"name": String(info.get("name", pick)), "race": String(info.get("race", "")),
+		"pos": Vector2(arng.randf_range(0.12, 0.88), arng.randf_range(0.12, 0.88)), "forced": forced_artefact(String(b["id"])) != ""}]
+
+## A quest plants an artefact on a body: it lies there (seen from orbit, found by the
+## thermal pulse) until it is taken. Saved with the story. artefact_id "" clears it.
+static func force_artefact(body_id: String, artefact_id: String) -> void:
+	var key := "quest_artefact_" + body_id
+	if artefact_id == "":
+		GameState.story.flags.erase(key)
+	else:
+		GameState.story.flags[key] = artefact_id
+
+static func forced_artefact(body_id: String) -> String:
+	var gs = Engine.get_main_loop().root.get_node_or_null("GameState") if Engine.get_main_loop() is SceneTree else null
+	if gs == null:
+		return ""
+	return String(gs.story.flags.get("quest_artefact_" + body_id, ""))
 
 ## Which artefact (if any) lies buried on this world. Also used from orbit, so a careful
 ## sensor sweep can tell the crew that something regular is down there.
@@ -169,7 +200,10 @@ static func artefact_for(b: Dictionary, found: Array, arng: RandomNumberGenerato
 		arng = RandomNumberGenerator.new()
 	arng.seed = hash(String(b["id"]) + "|artefact")
 	var pick := ""
-	if b["id"] == "triton":
+	var forced := forced_artefact(String(b["id"]))
+	if forced != "":
+		pick = forced                         # a quest put it here
+	elif b["id"] == "triton":
 		pick = "first_probe"
 	elif String(b.get("ruin", "")) != "":
 		pick = "forebear_core" if not "forebear_core" in found else "star_disc"

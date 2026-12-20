@@ -357,6 +357,7 @@ static func local_grid(b: Dictionary, site: Vector2, n: int = 64, tile: float = 
 	var tufts: Array = []
 	if not bio.is_empty() and String(bio["plant"]) != "":
 		var kind := String(bio["plant"])
+		var alien := bool(b.get("life", false)) or not w in ["garden", "super_earth"]     # alien life: alien plants
 		var solid := kind in ["conifer", "broadleaf", "jungle", "acacia", "cactus"]
 		# trees grow in groves with clearings between: a noise mask says where
 		var grove := FastNoiseLite.new()
@@ -369,10 +370,34 @@ static func local_grid(b: Dictionary, site: Vector2, n: int = 64, tile: float = 
 				continue
 			if p.distance_to(c) < 7.5 or _h(hgt, n, p.x, p.y) < sea + 0.3:
 				continue
+			var pk := plant_kind(kind, alien, rng)
 			if solid:
-				boulders.append({"p": p * tile, "r": rng.randf_range(2.0, 3.2) * (1.3 if kind == "jungle" else (0.7 if kind == "cactus" else 1.0)), "hp": 4.0, "seed": rng.randi(), "plant": kind})
+				boulders.append({"p": p * tile, "r": rng.randf_range(2.0, 3.2) * (1.3 if kind == "jungle" else (0.7 if kind == "cactus" else 1.0)), "hp": 4.0, "seed": rng.randi(),
+					"plant": pk, "d": plant_size(pk, rng), "v": rng.randi_range(0, 7), "rot": rng.randf() * TAU})
 			else:
-				tufts.append({"p": p * tile, "kind": kind, "s": rng.randf_range(0.7, 1.3)})
+				tufts.append({"p": p * tile, "kind": pk, "s": rng.randf_range(0.7, 1.3), "d": plant_size(pk, rng), "v": rng.randi_range(0, 7), "rot": rng.randf() * TAU})
+		if kind == "acacia":
+			# savanna: grass between the scattered trees
+			for k in int(bio["n"]) * 4:
+				var p := Vector2(rng.randf_range(1, n - 1), rng.randf_range(1, n - 1))
+				if p.distance_to(c) < 7.5 or _h(hgt, n, p.x, p.y) < sea + 0.3:
+					continue
+				var gk := "alien" if alien else "grass"
+				tufts.append({"p": p * tile, "kind": gk, "s": 1.0, "d": plant_size(gk, rng) * (0.5 if alien else 1.0), "v": rng.randi_range(0, 7), "rot": rng.randf() * TAU})
+	if not bio.is_empty() and String(bio["plant"]) in ["grass", "acacia"]:
+		# grassland and savanna: a denser sward, 1.5 more grass tufts for every one so far
+		var ng := 0
+		for tu in tufts:
+			if tu["kind"] in ["grass", "alien"]:
+				ng += 1
+		var gk := "alien" if (bool(b.get("life", false)) or not w in ["garden", "super_earth"]) else "grass"
+		for k in int(ng * 1.5):
+			var p := Vector2(rng.randf_range(1, n - 1), rng.randf_range(1, n - 1))
+			if p.distance_to(c) < 7.5 or _h(hgt, n, p.x, p.y) < sea + 0.3:
+				continue
+			tufts.append({"p": p * tile, "kind": gk, "s": 1.0, "d": plant_size(gk, rng) * (0.5 if gk == "alien" else 1.0), "v": rng.randi_range(0, 7), "rot": rng.randf() * TAU})
+	for tu in tufts:                        # ground height, so drawing needs no lookups
+		tu["z"] = _h(hgt, n, Vector2(tu["p"]).x / tile, Vector2(tu["p"]).y / tile)
 	if cls in ["dunes", "glacier"]:
 		for k in 260:
 			var p := Vector2(rng.randf_range(1, n - 1), rng.randf_range(1, n - 1))
@@ -590,14 +615,34 @@ static func evaporite_here(b: Dictionary, site: Vector2) -> String:
 	return ""
 
 
+# --- plants: which sprite, and how big ----------------------------------------------
+# Sizes are the width of the plant seen from above, in metres.
+
+const PLANT_M := {"conifer": [6.0, 10.0], "broadleaf": [8.0, 14.0], "acacia": [10.0, 16.0], "shrub": [1.5, 3.0],
+	"grass": [0.5, 1.0], "cactus": [0.5, 2.0], "moss": [0.3, 1.0], "reed": [0.5, 1.5], "jungle": [12.0, 20.0], "alien": [3.0, 8.0]}
+
+static func plant_kind(biome_plant: String, alien: bool, rng: RandomNumberGenerator) -> String:
+	# the sprite for a plant of this biome: temperate forests mix in some conifers
+	if alien:
+		return "alien"
+	if biome_plant == "broadleaf" and rng.randf() < 0.25:
+		return "conifer"
+	return biome_plant
+
+static func plant_size(kind: String, rng: RandomNumberGenerator) -> float:
+	var r: Array = PLANT_M.get(kind, [2.0, 4.0])
+	return rng.randf_range(float(r[0]), float(r[1]))
+
 # --- painted ground textures ------------------------------------------------------
 # Real ground textures laid over the world's own painting where the terrain calls for
 # them. Each layer has a weight (0..1) at every grid point; the ground shader blends them.
 
 const TEX_DIR := "res://assets/surface/biome/"
-const GROUND_TEX := ["beach", "scree", "volcanic", "salt_flat", "wetland", "rainforest", "seabed"]
+const GROUND_TEX := ["beach", "scree", "volcanic", "salt_flat", "biome", "seabed"]   # "biome": the site's biome texture
 const WATER_TEX := ["deep_water", "shallow_water", "river"]
-const BIOME_TEX := {"wetland": "wetland", "rainforest": "rainforest", "temperate_rain": "rainforest"}
+const BIOME_TEX := {"ice": "ice", "tundra": "tundra", "taiga": "taiga", "cold_desert": "cold_desert", "grassland": "grassland",
+	"shrubland": "shrubland", "forest": "forest", "temperate_rain": "temperate_rain", "hot_desert": "hot_desert",
+	"savanna": "savanna", "rainforest": "rainforest", "wetland": "wetland"}
 const TEX_M := 32.0            # metres of ground one texture tile covers
 const SCREE_TAN := 0.7         # loose rock piles up on slopes near tan 35°, the angle of repose
 const SHALLOW_M := 8.0         # water deeper than this shows the deep-water texture
@@ -610,7 +655,8 @@ static func biome_texture(biome_id: String) -> String:
 	return String(BIOME_TEX.get(biome_id, ""))
 
 static func ground_layers(g: Dictionary, evaporite := "") -> Dictionary:
-	# {layers: {texture id: PackedFloat32Array of (n+1)^2 weights}, flow: Vector2, water: bool}
+	# {layers: {layer id: PackedFloat32Array of (n+1)^2 weights}, flow: Vector2, water: bool,
+	#  biome_tex: the texture id the "biome" layer shows, or ""}
 	# water layers: shallow_water is 1 at the shore and 0 once it is deep; river marks
 	# flowing water, whose texture runs along flow (grid directions)
 	var n := int(g["n"])
@@ -652,7 +698,7 @@ static func ground_layers(g: Dictionary, evaporite := "") -> Dictionary:
 				volc = maxf(volc, 0.8)
 			out["volcanic"][k] = volc
 			if btex != "":
-				out[btex][k] = 0.85 * patch * (1.0 - scree)
+				out["biome"][k] = 0.85 * patch * (1.0 - scree)
 			if has_sea and not lava:
 				var above := h - sea
 				if above < 0.0:
@@ -676,4 +722,4 @@ static func ground_layers(g: Dictionary, evaporite := "") -> Dictionary:
 	var flow: Vector2 = g.get("dir", Vector2.RIGHT)
 	if cls == "delta":
 		flow = -flow                       # delta channels run down to the sea
-	return {"layers": out, "flow": flow.normalized(), "water": has_sea and not lava}
+	return {"layers": out, "flow": flow.normalized(), "water": has_sea and not lava, "biome_tex": btex}
