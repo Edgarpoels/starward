@@ -86,6 +86,163 @@ static func dress(L: Dictionary) -> void:
 			if lock.has("key"):
 				L["keys"].erase(lock["key"])
 	apply_locks(L)
+	place_finds(L)
+	place_foes(L)
+	place_extras(L)
+
+## the finds: one artefact in the deepest room (the one you reach last), and in Federation ruins
+## an archive terminal in each archive, command and relay room
+const FOREBEAR_FINDS := ["star_disc", "forebear_core", "first_probe"]
+const FEDERATION_FINDS := ["krell_chime", "sylvari_seed", "vaurak_blade", "aethel_lens", "oort_beacon", "pyre_shard"]
+static func place_finds(L: Dictionary) -> void:
+	# depth with every door open: the deepest room is the furthest walk from the entrance
+	var was: Array = []
+	for lk in L["locks"]:
+		was.append(lk["open"])
+		lk["open"] = true
+	apply_locks(L)
+	var order := _rooms_by_depth(L)
+	for k in L["locks"].size():
+		L["locks"][k]["open"] = was[k]
+	apply_locks(L)
+	var deep: String = order[order.size() - 1]
+	var pool: Array = FOREBEAR_FINDS if String(L.get("kind", "forebear")) == "forebear" else FEDERATION_FINDS
+	var start := absi(hash(String(L.get("seed", "x")) + "find")) % pool.size()
+	var picks: Array = []
+	for k in pool.size():
+		picks.append(pool[(start + k) % pool.size()])
+	L["find"] = {"room": deep, "tile": L["console"][deep], "choices": picks, "taken": false}
+	L["terminals"] = {}
+	if String(L.get("kind", "")) == "federation":
+		var n := 0
+		for id in order:
+			if String(L["names"][id]).begins_with("ARCHIVE") or String(L["names"][id]).begins_with("COMMAND") or String(L["names"][id]).begins_with("RELAY"):
+				L["terminals"][id] = {"tile": L["console"][id], "read": false, "n": n}
+				n += 1
+
+## Hostiles (owner: "only some" ruins): about a third, seeded per world, never in the entrance. A pack
+## guards the find (beat it to take the find); in half of those ruins a smaller pack roams a middle room.
+## Forebear ruins: guardian constructs; Federation ruins: scavengers of the local race. Each pack has a named trait.
+const PACK_TRAITS := {
+	"guardian": [["Shielded", "armour +0.5"], ["Swift", "half again as fast"], ["Hard-hitting", "blows ×1.4"]],
+	"scavenger": [["Sharpshooters", "gun range +2 tiles"], ["Desperate", "never fall back"], ["Well armed", "one tier better guns"]],
+}
+const SCAV_RACES := ["krellid", "vaurak", "sylvari", "oort", "aethel"]
+## 0 near Sol (under 5 ly), 1 further out (5–10 ly), 2 the far frontier (over 10 ly)
+static func danger_band(dist_ly: float) -> int:
+	if dist_ly < 5.0:
+		return 0
+	return 1 if dist_ly < 10.0 else 2
+
+static func has_foes(seed_text: String) -> bool:
+	var r := RandomNumberGenerator.new()
+	r.seed = hash(seed_text + "|hostile")
+	return r.randf() < 0.34
+
+static func place_foes(L: Dictionary, local_race: String = "") -> void:
+	L["foes"] = []
+	var seed_text := String(L.get("seed", "x"))
+	if not has_foes(seed_text):
+		return
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(seed_text + "|foes")
+	var kind := "guardian" if String(L.get("kind", "forebear")) == "forebear" else "scavenger"
+	var race: String = local_race if local_race != "" else SCAV_RACES[rng.randi() % SCAV_RACES.size()]
+	# difficulty rises with distance from Sol (the owner's zones): near Sol small packs, no elite, no heavy hitters
+	var band := danger_band(float(L.get("dist_ly", 8.0)))
+	var traits: Array = []
+	for t2 in PACK_TRAITS[kind]:
+		if band > 0 or String(t2[0]) != "Hard-hitting":
+			traits.append(t2)
+	var tr: Array = traits[rng.randi() % traits.size()]
+	var size_lo: int = [1, 2, 2][band]
+	var size_hi: int = [2, 3, 4][band]
+	var packs: Array = [[String(L["find"]["room"]), rng.randi_range(size_lo, size_hi)]]
+	var order := _rooms_by_depth(L)
+	if band > 0 and rng.randf() < 0.5 and order.size() > 3:
+		var mid: String = order[order.size() / 2]
+		if mid != "R1" and mid != String(L["find"]["room"]):
+			packs.append([mid, 2])
+	# vents (Aliens): further out, a vent or two in a room next to the find lets small swarmers through
+	L["vents"] = []
+	if band > 0:
+		var nb: Array = L["nb"].get(String(L["find"]["room"]), [])
+		var vr: String = nb[rng.randi() % nb.size()] if not nb.is_empty() else String(L["find"]["room"])
+		if vr != "R1":
+			var vt: Array = L["tiles"][vr]
+			L["vents"].append(vt[rng.randi() % vt.size()])
+	for pk in packs:
+		var rn: String = pk[0]
+		var tl: Array = L["tiles"][rn]
+		for k in int(pk[1]):
+			L["foes"].append({"kind": kind, "race": race, "room": rn, "tile": tl[(k * 3 + 1) % tl.size()],
+				"trait": tr[0], "trait_text": tr[1], "elite": band > 0 and k == 0 and rn == String(L["find"]["room"])})
+
+## step 12: daises (high ground), loot caches (rarity colours) and the lift down (deeper levels)
+const RARITY := [["common", 1.0, Color(0.9, 0.9, 0.9)], ["rare", 3.0, Color(0.4, 0.6, 1.0)]]
+const CACHE_MU := 200.0
+const MAX_LEVEL := 3
+static func place_extras(L: Dictionary) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(String(L.get("seed", "x")) + "|extras")
+	L["high"] = {}
+	L["caches"] = []
+	var ids: Array = L["rooms"].keys()
+	for id in ids:
+		if id == "R1":
+			continue
+		var r: Rect2i = L["rooms"][id]
+		# a dais (1.2 m) in a corner of some bigger rooms, two squares wide
+		if r.size.x >= 4 and r.size.y >= 3 and rng.randf() < 0.35:
+			var c := r.position
+			for dy in 2:
+				for dx in 2:
+					var tl := c + Vector2i(dx, dy)
+					if not _is_door_tile(L, tl):
+						L["high"][tl] = 1.2
+		# loot caches: one in about half the rooms; a third of them rare
+		if rng.randf() < 0.5:
+			var tl2: Vector2i = L["tiles"][id][rng.randi() % L["tiles"][id].size()]
+			if tl2 != Vector2i(L["find"]["tile"]):
+				var rar: int = 1 if rng.randf() < 0.33 else 0
+				L["caches"].append({"tile": tl2, "rarity": rar, "taken": false})
+	var lvl := int(L.get("level", 1))
+	L["lift"] = {} if lvl >= MAX_LEVEL else {"tile": _lift_tile(L), "to": lvl + 1}
+
+static func _lift_tile(L: Dictionary) -> Vector2i:
+	var room: String = L["find"]["room"]
+	var tl: Array = L["tiles"][room]
+	for t2 in tl:
+		if t2 != Vector2i(L["find"]["tile"]) and not _is_door_tile(L, t2):
+			return t2
+	return tl[0]
+
+## a cache's worth: value × rarity (200 MU common, 3 × 200 = 600 MU rare)
+static func cache_value(rarity: int) -> float:
+	return CACHE_MU * float(RARITY[rarity][1])
+
+## the artefact this ruin holds for a player who has already found `found`: the first of its choices
+## not yet found, or "" (then the vault holds salvage instead)
+static func artefact_for(L: Dictionary, found: Array) -> String:
+	for a in L["find"]["choices"]:
+		if not found.has(a):
+			return a
+	return ""
+
+## which archive entry a terminal holds: entries in order, skipping the ones already read in full
+static func archive_for(entries: Array, read: Dictionary, n: int) -> Dictionary:
+	var left: Array = []
+	for e in entries:
+		if String(read.get(e["id"], "")) != "full":
+			left.append(e)
+	if left.is_empty():
+		return {}
+	return left[n % left.size()]
+
+## can the party read an entry in full? a crew member of that race, or half their words learned
+static func can_read(entry: Dictionary, crew_races: Array, lexicon: Dictionary) -> bool:
+	var r := String(entry.get("race", "terran"))
+	return r == "terran" or crew_races.has(r) or float(lexicon.get(r, 0.0)) >= 0.5
 
 static func _is_door_tile(L: Dictionary, tl: Vector2i) -> bool:
 	for dr in L["doors"]:

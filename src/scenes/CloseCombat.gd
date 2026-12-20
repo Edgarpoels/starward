@@ -12,6 +12,7 @@ const UI = preload("res://src/scenes/ui_kit.gd")
 const RoomProps = preload("res://src/render/RoomProps.gd")
 const CombatView3D = preload("res://src/render/CombatView3D.gd")
 const Gear = preload("res://src/sim/Gear.gd")
+const Tactics = preload("res://src/sim/Tactics.gd")
 const CK = preload("res://src/scenes/crew_kit.gd")
 const STANCES := ["attack", "guard", "grapple"]
 const DEAL := {"attack": 1.3, "guard": 0.6, "grapple": 0.0}
@@ -183,6 +184,7 @@ func _ready() -> void:
 		_set_gear(crew[crew.size() - 1], (m["gear"] as Dictionary).duplicate())
 		_tint(crew[crew.size() - 1], int(m.get("portrait", 0)), String(m.get("sex", "")))
 		crew[crew.size() - 1]["role"] = String(m.get("role", ""))
+		_rank(crew[crew.size() - 1], m)
 	if not s.cap.is_empty():
 		var cr := String(s.cap.get("race", "terran"))
 		var parts: PackedStringArray = String(s.captain).split(" ")
@@ -191,6 +193,7 @@ func _ready() -> void:
 		_set_gear(crew[crew.size() - 1], (s.cap["gear"] as Dictionary).duplicate())
 		_tint(crew[crew.size() - 1], int(s.cap.get("portrait", 0)), String(s.cap.get("sex", "")))
 		crew[crew.size() - 1]["role"] = "captain"
+		_rank(crew[crew.size() - 1], s.cap)
 	var posts := ["BRIDGE", "WEAPONS", "SHIELDS", "ENGINES", "O2", "REACTOR", "WEAPONS", "SHIELDS"]
 	var race := String(c["race"])
 	for i in mini(int(c["crew"]), 8):
@@ -251,6 +254,45 @@ func _ready() -> void:
 			_move(i, 1, tgt)
 			sent += 1
 		_say("Boarding party (%d) cutting in to their %s!" % [sent, tgt])
+	_build_keys()
+	if v3:
+		_brief()
+
+## the short briefing before a boarding (Myth): the objective, their crew, what we know; the fight waits
+var briefing: Control
+func _brief(force: bool = false) -> void:
+	var args := OS.get_cmdline_user_args()
+	if not force and "--boardtest" in args or "--smoke" in args or "--shots" in args or (enc and enc.autopilot):
+		return
+	paused = true
+	var v := VBoxContainer.new()
+	var ob: Array = objective_text()
+	v.add_child(UI.label("BRIEFING — %s" % ("DEFEND THE SHIP" if objective == "defend" else "BOARDING ACTION"), UI.GOLD, 11))
+	var race := String(c.get("race", "")).capitalize()
+	var lines: Array = [
+		"Objective: %s." % String(ob[0]).to_lower().capitalize(),
+		"Their crew: %d %s aboard the %s. They give up when their morale breaks." % [_alive(1), race if race != "" else "crew", c["name"]],
+		"Drag a box round your crew to make a squad; right-click to move or attack. H holds, R retreats, T changes formation.",
+		"Cover (consoles, door frames) halves gunfire. Hits from the side or behind do 25%% more. One defender can hold a doorway.",
+		"Space pauses; orders still work while paused.",
+	]
+	for l in lines:
+		var lb := UI.label(String(l), UI.CREAM, 9)
+		lb.autowrap_mode = TextServer.AUTOWRAP_WORD
+		lb.custom_minimum_size = Vector2(440, 0)
+		v.add_child(lb)
+	v.add_child(UI.button("BEGIN", _begin, 90))
+	var pc := PanelContainer.new()
+	pc.add_child(v)
+	pc.position = Vector2(90, 60)
+	add_child(pc)
+	briefing = pc
+
+func _begin() -> void:
+	if briefing:
+		briefing.queue_free()
+		briefing = null
+	paused = false
 	_build_keys()
 
 func _load_sprites() -> void:
@@ -678,63 +720,18 @@ func _pad_button(b: int) -> void:
 const COVER := 0.5          # gunfire at someone in cover does half damage
 const FLANK := 1.25         # a blow or shot from the side or behind: +25%, and cover does not help
 
-## cover tiles: the room's console (they crouch behind it) and the tiles at its doors (the frame)
+## the rules themselves live in src/sim/Tactics.gd (shared with the ruins)
 func in_cover(side: int, tile: Vector2i) -> bool:
-	var L: Dictionary = lay[side]
-	var rn: String = L["walk"].get(tile, "")
-	if rn == "" or rn == "HALL":
-		return false
-	if L["console"].get(rn, Vector2i(-99, -99)) == tile:
-		return true
-	return door_tile(side, tile)
+	return Tactics.in_cover(lay[side], tile)
 
 func door_tile(side: int, tile: Vector2i) -> bool:
-	for dr in lay[side]["doors"]:
-		if dr[0] == tile or dr[1] == tile:
-			return true
-	return false
+	return Tactics.door_tile(lay[side], tile)
 
-## from the side or behind: the attacker is outside the 110° cone the target faces
 func flanked(m: Dictionary, f: Dictionary) -> bool:
-	var fw: Vector2 = Vector2(f.get("face", Vector2.RIGHT))
-	var d := Vector2(m["pos"]) - Vector2(f["pos"])
-	if fw.length() < 0.01 or d.length() < 0.01:
-		return false
-	return fw.normalized().dot(d.normalized()) < cos(deg_to_rad(55.0))
+	return Tactics.flanked(m, f)
 
-## damage multiplier for one attacker on one target: cover, flanking, the doorway chokepoint and race
 func hit_mods(m: Dictionary, f: Dictionary, use_gun: bool) -> Dictionary:
-	var mult := 1.0
-	var fl := flanked(m, f)
-	var cov := use_gun and in_cover(int(f["ship"]), Vector2i(f["tile"])) and float(f["move"]) <= 0.0
-	if fl:
-		mult *= FLANK
-	elif cov:
-		mult *= COVER
-	# a doorway is a chokepoint: only the nearest attacker can reach a defender standing in it
-	if not use_gun and door_tile(int(f["ship"]), Vector2i(f["tile"])) and (String(f["stance"]) == "guard" or bool(f.get("hold", false))):
-		var fi := crew.find(f)
-		var mi := crew.find(m)
-		var best := mi
-		var bd := Vector2(m["pos"]).distance_to(Vector2(f["pos"]))
-		for j in crew.size():
-			var o: Dictionary = crew[j]
-			if j != mi and int(o["team"]) == int(m["team"]) and float(o["hp"]) > 0.0 and int(o.get("foe_i", -1)) == fi and String(o["act"]) in ["fight", "close_in"]:
-				var dj := Vector2(o["pos"]).distance_to(Vector2(f["pos"]))
-				if dj < bd - 0.01:
-					bd = dj
-					best = j
-		if best != mi:
-			mult = 0.0
-	# race: a Krellid flurry is many light blows (armour stops each one: ÷ (1 + 2 × armour) instead of ÷ (1 + armour));
-	# humans are drilled with guns (+10%)
-	var race := String(m["race"])
-	if race == "krellid" and not use_gun:
-		var arm := float(f["st"]["armour"])
-		mult *= (1.0 + arm) / (1.0 + 2.0 * arm) * 1.15
-	elif race in ["human", "terran", "sol"] and use_gun:
-		mult *= 1.1
-	return {"mult": mult, "flank": fl, "cover": cov and not fl}
+	return Tactics.hit_mods(lay[int(f["ship"])], crew, m, f, use_gun)
 
 ## traits that do more than damage: Vaurak shove a doorway holder out, Aethel stun pulse, Pyre heat lights fires
 func _race_trait(m: Dictionary, f: Dictionary, use_gun: bool, delta: float) -> void:
@@ -1011,7 +1008,8 @@ func _seal() -> void:
 		_say("No door seal kits left (Outfitter), and no blast doors.")
 		return
 	sides[0]["rooms"][rn]["seal"] = 20.0
-	_say("%s: doors of %s sealed for 20 s%s. Boarders must cut through." % [crew[sel]["name"], rn, " from the bridge" if blast else ""])
+	_say("%s: doors of %s sealed%s. Strength %d ÷ their cutting rate %d a second = %d s to cut through." % [crew[sel]["name"], rn, " from the bridge" if blast else "",
+		int(Tactics.WELD_STRENGTH), int(Tactics.CUT_RATE["boarder"]), int(Tactics.cut_time(Tactics.WELD_STRENGTH, Tactics.CUT_RATE["boarder"]))])
 
 func _gear_card() -> void:
 	TelemetryExplain.show_custom("Boarding physics", "F = Δp × A      m₁v₁ = m₂v₂      damage = weapon × strength ÷ (1 + armour)", [
@@ -1886,6 +1884,8 @@ func _process(delta: float) -> void:
 	for sh in shots:
 		sh["life"] = float(sh["life"]) - delta
 	shots = shots.filter(func(x): return float(x["life"]) > 0.0)
+	if briefing and ("--hd2ddemo" in OS.get_cmdline_user_args() or "--fightdemo" in OS.get_cmdline_user_args()) and rt > 2.5:
+		_begin()
 	if v3 and "--hd2ddemo" in OS.get_cmdline_user_args():
 		_demo_hd2d()
 	elif "--fightdemo" in OS.get_cmdline_user_args() or (enc and enc.autopilot):
@@ -2203,7 +2203,7 @@ func _crew_step(delta: float) -> void:
 						r["hp"] = int(r["hp"]) + 1
 			elif m["room"] == "MEDBAY" and int(r["hp"]) > 0 and float(m["hp"]) < 100.0:
 				m["act"] = "heal"
-				m["hp"] = minf(100.0, float(m["hp"]) + 6.0 * delta)
+				m["hp"] = minf(float(m.get("hp_max", 100.0)), float(m["hp"]) + 6.0 * delta)
 			elif m["tile"] == lay[m["ship"]]["console"][m["room"]]:
 				m["act"] = "station"
 				m["face"] = Vector2(cd)
@@ -2258,7 +2258,7 @@ func _fight(m: Dictionary, f: Dictionary, foes: Array, r: Dictionary, delta: flo
 	if float(hm["mult"]) <= 0.0:
 		m["act"] = "close_in" if not use_gun else "fight"     # waiting at the doorway behind a comrade
 		return
-	var dmg: float = Gear.dps(st, fst, use_gun, vacuum) * DEAL[m["stance"]] * TAKE[f["stance"]] * float(hm["mult"])
+	var dmg: float = Gear.dps(st, fst, use_gun, vacuum) * DEAL[m["stance"]] * TAKE[f["stance"]] * float(hm["mult"]) * float(m.get("rank_dmg", 1.0))
 	m["flank"] = bool(hm["flank"])
 	f["in_cover"] = bool(hm["cover"])
 	_race_trait(m, f, use_gun, delta)
@@ -2487,10 +2487,34 @@ func _finish(how: String) -> void:
 				_say("%s jumped back across as their ship broke up!" % m["name"])
 	_build_keys()
 	var res := result_for(how)
+	if String(res["outcome"]) in ["captured", "disabled", "repelled"]:
+		res["promoted"] = _veterancy()
 	if enc.has_method("boarding_done"):
 		enc.boarding_done(res)              # the new hand-off (Boarding.finish), once Encounter has it
 	else:
 		enc.close_done(how)
+
+## veterancy (as in the ruins): ranks carry from fight to fight on the crew's own record
+func _rank(f: Dictionary, src: Dictionary) -> void:
+	f["src"] = src
+	var rb: Dictionary = Tactics.rank_bonus(int(src.get("missions", 0)))
+	f["rank_dmg"] = float(rb["dmg"])
+	f["hp"] = float(f["hp"]) + float(rb["hp"])
+	f["hp_max"] = float(f["hp"])
+
+## everyone of ours still standing after a fight we won gains a mission; returns who went up a rank
+func _veterancy() -> Array:
+	var up: Array = []
+	for m in crew:
+		if int(m["team"]) != 0 or float(m["hp"]) <= 0.0 or not m.has("src"):
+			continue
+		var src: Dictionary = m["src"]
+		var before := int(src.get("missions", 0))
+		src["missions"] = before + 1
+		if Tactics.rank_of(before + 1) > Tactics.rank_of(before):
+			up.append(String(m["name"]))
+			_say("%s is now %s." % [m["name"], Tactics.rank_name(before + 1)])
+	return up
 
 ## what the boarding came to, for the space fight and the story (docs/boarding-ruins-plan.md §4)
 func result_for(how: String) -> Dictionary:

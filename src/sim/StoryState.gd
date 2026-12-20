@@ -36,6 +36,8 @@ var counts: Dictionary = {}        # event -> amount (quakes, worlds scanned, to
 var artefacts: Array = []          # artefact ids found
 var bestiary: Array = []           # creature ids scanned
 var history_seen: Array = []       # history scene ids shown
+var ruins: Dictionary = {}         # world id -> what the party has done there {seen, locks, traps, keys, loot}
+var archives: Dictionary = {}      # Federation archive entry id -> "full" or "part" (read without the language)
 
 func _init() -> void:
 	data = Data.load_json("res://src/data/story.json") if FileAccess.file_exists("res://src/data/story.json") else {}
@@ -221,7 +223,7 @@ func path_progress() -> Dictionary:
 	}
 
 const SAVE_KEYS := ["difficulty", "day", "flags", "clues", "lexicon", "standing", "met", "flares_scanned", "samples", "ending",
-	"mail", "quests", "counts", "artefacts", "bestiary", "history_seen", "colonies"]
+	"mail", "quests", "counts", "artefacts", "bestiary", "history_seen", "colonies", "ruins", "archives"]
 
 func to_dict() -> Dictionary:
 	var d := {}
