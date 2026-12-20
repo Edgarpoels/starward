@@ -423,7 +423,7 @@ func skill(role: String) -> int:
 	if i < 0:
 		return 1
 	_ensure_skills(crew[i])
-	return int(crew[i]["skills"][role]["level"])
+	return int(crew[i]["skills"][role_skill(role)]["level"])
 
 func cruise_burn_multiplier() -> float:
 	# a better Navigator plots tighter burns: 3% less fuel per level above 1
@@ -1000,8 +1000,8 @@ func gear_lock_reason(id: String) -> String:
 # for the memorial. The boarding fights read these; the Spaceport RECRUIT room hires more.
 
 const HP_BASE := 100.0
-const WAGE_OFFICER := 60.0          # MU a day
-const WAGE_FIGHTER := 35.0
+const WAGE_OFFICER := 6.0           # MU a day (a crew of 8 costs about 40 MU a day)
+const WAGE_FIGHTER := 4.0
 const BUNKS := {"scout": 8, "skiff": 10, "vanguard": 14}   # officers + fighters; the captain has a cabin
 const BLEED_OUT_S := {"support": INF, "core": 30.0, "stretch": 15.0}   # seconds a downed member can wait
 const HEAL_BASE := 5.0              # HP a day in the medbay, before the Medicine officer helps
@@ -1097,6 +1097,8 @@ func downed(i: int, bled_out: bool, tier: String = "core", cause: String = "", d
 
 ## days pass (worked out lazily, from the last time): the medbay heals, wages are paid
 func crew_tick(day: float, tier: String = "core") -> Dictionary:
+	if crew_day < 0.0:
+		crew_day = day
 	var dt := day - crew_day
 	if dt <= 0.0:
 		crew_day = maxf(crew_day, day)
@@ -1219,7 +1221,7 @@ func from_dict(d: Dictionary) -> void:
 	for tr in TRACKS:
 		track_xp[tr] = float(track_xp.get(tr, 0.0))
 	trips = int(trips)
-	crew_day = float(crew_day)
+	crew_day = float(crew_day) if d.has("crew_day") else -1.0     # an older save: start the wage clock on load
 	colony_kits = int(colony_kits)
 	for i in crew.size():
 		_ensure_skills(crew[i])
