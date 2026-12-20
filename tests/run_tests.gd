@@ -20,6 +20,7 @@ func _init() -> void:
 	_upgrades()
 	_story()
 	_pixel_crew()
+	_ruins()
 	print("RESULT passes=%d fails=%d" % [passes, fails])
 	quit(1 if fails > 0 else 0)
 
@@ -571,3 +572,49 @@ func _pixel_crew() -> void:
 	kr.free()
 	va.free()
 	check("Gemini sheet: cut into the 12 x 8 grid, background keyed out", out.get_width() == cw * 12 and out.get_height() == ch * 8 and centre.a > 0.5 and corner.a < 0.5)
+
+
+## ruins: the same world gives the same map, every room can be reached, the fog remembers,
+## grid distance and the map's scale
+func _ruins() -> void:
+	var RG = load("res://src/sim/RuinGen.gd")
+	var FogS = load("res://src/sim/Fog.gd")
+	var a: Dictionary = RG.generate("tau_ceti_2", 12, "forebear")
+	var b: Dictionary = RG.generate("tau_ceti_2", 12, "forebear")
+	var c: Dictionary = RG.generate("garden_1", 12, "forebear")
+	check("the same world seed gives the same ruin", str(a["rooms"]) == str(b["rooms"]) and str(a["doors"]) == str(b["doors"]))
+	check("another world gives another ruin", str(a["rooms"]) != str(c["rooms"]))
+	var all_ok := true
+	var sizes_ok := true
+	for seed in ["a", "b", "c", "d", "e", "f", "g", "h"]:
+		for n in [8, 14, 20]:
+			var L: Dictionary = RG.generate(seed, n, "federation" if n == 14 else "forebear")
+			if L["rooms"].size() < 6:
+				sizes_ok = false
+			var start: Vector2i = L["console"]["R1"]
+			var got: Dictionary = RG.reachable(L, start)
+			for rn in L["rooms"]:
+				if not got.has(L["console"][rn]):
+					all_ok = false
+	check("every room of every ruin can be reached from the entrance", all_ok)
+	check("ruins have rooms enough to explore", sizes_ok)
+	var L2: Dictionary = a
+	var fog = FogS.new()
+	var s0: Vector2i = L2["console"]["R1"]
+	var fresh: int = fog.reveal(L2, [s0])
+	check("looking round the entrance reveals tiles", fresh > 4 and fog.state(s0) == 2)
+	var far: Vector2i = L2["console"][L2["rooms"].keys()[L2["rooms"].size() - 1]]
+	fog.reveal(L2, [far])
+	check("tiles once seen stay on the map after the party moves on", fog.state(s0) == 1)
+	var d: Dictionary = fog.to_dict()
+	var fog2 = FogS.new()
+	fog2.from_dict(d)
+	check("the explored map saves and loads", fog2.seen.size() == fog.seen.size() and fog2.state(s0) == 1)
+	# sight stops at walls: a tile in a far room is not seen from the entrance
+	var fog3 = FogS.new()
+	fog3.reveal(L2, [s0])
+	check("walls block sight (a far room stays unknown)", fog3.state(far) == 0)
+	check("grid distance is |dx| + |dy|", RG.manhattan(Vector2i(1, 2), Vector2i(4, 6)) == 7)
+	check("straight-line distance is Pythagoras × 2 m per tile", is_equal_approx(RG.straight_m(Vector2i(0, 0), Vector2i(3, 4)), 10.0))
+	var walked: Array = RG.path(L2, s0, far)
+	check("the walked path is never shorter than the grid distance", walked.size() >= RG.manhattan(s0, far))
