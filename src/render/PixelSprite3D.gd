@@ -283,6 +283,8 @@ func _act(m: Dictionary, act: String, delta: float) -> Array:
 			return ["idle", int(t * 1.6) % 2, true]
 		"held":
 			return ["hit", 0, true]
+		"held_ground":
+			return ["shoot", 0, true]           # HOLD: guard up, waiting for them to come into reach
 		"fix", "fire":
 			return ["shoot", int(t * 3.0) % 2, true]   # hands busy at the panel or the extinguisher
 		"station", "heal":

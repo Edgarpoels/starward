@@ -109,6 +109,9 @@ var formation := "line"         # how a squad stands at a right-click: line or w
 var box_from := Vector2(-1, -1) # left-drag selection box
 var box_to := Vector2.ZERO
 var view_clip: Control
+var saved_squads := {}          # Ctrl+1..3: squads to call back with 1..3
+var pad_cursor := Vector2(320, 140)   # controller: a cursor moved with the left stick
+var pad_used := false
 var cam_auto := true            # the action camera: close on the fight, cutting to events (O: overview)
 var cam_hold := 0.0             # the player moved the camera: the director waits until this time
 var cam_want := {}              # what the camera is on: {kind, side, room / crew}
@@ -536,17 +539,17 @@ func _build_keys() -> void:
 	elif v3:
 		# the boarding RTS: no ship guns here (space fights are decided in space)
 		keys_box = UI.row([
-			_key("BOARD", false, _board, 52, not fin),
-			_key("RECALL", false, _recall, 56, not fin),
-			_key("VENT " + (sel_room if sel_room != "" else "room"), sel_room != "" and sides[0]["rooms"][sel_room]["vent"], _vent, 70, not fin and sel_room != ""),
-			_key("PAUSED" if paused else "PAUSE", paused, _toggle_pause, 58, not fin),
-			_key("TURN " + v3.view_name(), true, toggle_view, 52),
+			_key("ALL", false, select_all, 34, not fin),
+			_key("HOLD", false, func(): order_hold(_squad()), 44, not fin and not _squad().is_empty()),
+			_key("RETREAT", false, func(): order_retreat(_squad()), 58, not fin and not _squad().is_empty()),
+			_key("BOARD", false, _board, 50, not fin),
+			_key("PAUSED" if paused else "PAUSE", paused, _toggle_pause, 52, not fin),
+			_key("VENT " + sel_room, sides[0]["rooms"][sel_room]["vent"], _vent, 70, not fin) if sel_room != "" else _key("TURN " + v3.view_name(), true, toggle_view, 50),
 			_key(formation.to_upper(), false, toggle_formation, 50, not fin),
 			_key("OVERVIEW" if cam_auto else "ACTION CAM", not cam_auto, toggle_overview, 76),
 			UI.help(func(): TelemetryExplain.show_card("boarding", {})),
 			UI.help(_gear_card),
 			UI.help(_clash_card),
-			UI.help(func(): TelemetryExplain.show_card("fire", {})),
 		])
 	else:
 		keys_box = UI.row([
@@ -629,6 +632,47 @@ func _select(i: int) -> void:
 func is_selected(i: int) -> bool:
 	return i == sel or squad.has(i)
 
+# --- controller: left stick moves a cursor, A picks, B orders (docs/boarding-ruins-plan.md §1) ---
+func _pad(delta: float) -> void:
+	var lx := Input.get_joy_axis(0, JOY_AXIS_LEFT_X)
+	var ly := Input.get_joy_axis(0, JOY_AXIS_LEFT_Y)
+	var mv := Vector2(lx, ly)
+	if mv.length() > 0.2:
+		pad_used = true
+		pad_cursor = (pad_cursor + mv * 260.0 * delta).clamp(BATTLE.position, BATTLE.end)
+	var rs := Vector2(Input.get_joy_axis(0, JOY_AXIS_RIGHT_X), Input.get_joy_axis(0, JOY_AXIS_RIGHT_Y))
+	if rs.length() > 0.2:
+		v3.orbit(-rs * 300.0 * delta)
+		cam_hold = rt + 6.0
+	var zt := Input.get_joy_axis(0, JOY_AXIS_TRIGGER_RIGHT) - Input.get_joy_axis(0, JOY_AXIS_TRIGGER_LEFT)
+	if absf(zt) > 0.2:
+		v3.zoom_at(1.0 + zt * delta * 1.5, pad_cursor)
+		cam_hold = rt + 6.0
+
+func _pad_button(b: int) -> void:
+	pad_used = true
+	match b:
+		JOY_BUTTON_A: _left_click(pad_cursor, false)
+		JOY_BUTTON_X: _left_click(pad_cursor, true)
+		JOY_BUTTON_B: _right_click(pad_cursor)
+		JOY_BUTTON_Y: order_hold(_squad())
+		JOY_BUTTON_BACK: order_retreat(_squad())
+		JOY_BUTTON_START: _toggle_pause()
+		JOY_BUTTON_LEFT_SHOULDER: v3.turn(-1)
+		JOY_BUTTON_RIGHT_SHOULDER: v3.turn(1)
+		JOY_BUTTON_DPAD_DOWN: toggle_formation()
+		JOY_BUTTON_DPAD_UP: select_all()
+		JOY_BUTTON_DPAD_LEFT, JOY_BUTTON_DPAD_RIGHT:
+			var mine: Array = []
+			for i in _my_crew():
+				if float(crew[i]["hp"]) > 0.0:
+					mine.append(i)
+			if not mine.is_empty():
+				var k := mine.find(sel)
+				k = posmod(k + (1 if b == JOY_BUTTON_DPAD_RIGHT else -1), mine.size())
+				_set_squad([mine[k]])
+	_build_keys()
+
 ## a foe that one of the picked squad is told to fight
 func is_target(i: int) -> bool:
 	for j in _squad():
@@ -706,6 +750,9 @@ func _toggle_pause() -> void:
 	_build_keys()
 
 func _input(event: InputEvent) -> void:
+	if v3 and event is InputEventJoypadButton and event.pressed and done == "":
+		_pad_button(event.button_index)
+		return
 	if event is InputEventKey and event.pressed and not event.echo:
 		if event.keycode == KEY_SPACE and done == "" and not offer:
 			_toggle_pause()
@@ -733,8 +780,14 @@ func _input(event: InputEvent) -> void:
 			_flash()
 		elif event.keycode == KEY_D:
 			_seal()
+		elif event.keycode == KEY_H and done == "" and event.shift_pressed:
+			_order_medbay()
+		elif event.keycode == KEY_H and done == "" and v3:
+			order_hold(_squad())
 		elif event.keycode == KEY_H and done == "":
 			_order_medbay()
+		elif event.keycode == KEY_R and done == "" and v3:
+			order_retreat(_squad())
 		elif event.keycode == KEY_A and done == "":
 			_order_repel()
 		elif event.keycode == KEY_B and done == "":
@@ -749,6 +802,10 @@ func _input(event: InputEvent) -> void:
 				set_zoom(1.0, VIEW.get_center())
 			else:
 				set_zoom(2.5, _crew_pos(sel) if sel >= 0 else _deck_rect(0).get_center())
+		elif v3 and event.keycode >= KEY_1 and event.keycode <= KEY_3 and event.ctrl_pressed:
+			save_squad(event.keycode - KEY_1)
+		elif v3 and event.keycode >= KEY_1 and event.keycode <= KEY_3 and saved_squads.has(event.keycode - KEY_1) and not event.shift_pressed:
+			recall_squad(event.keycode - KEY_1)
 		elif event.keycode >= KEY_1 and event.keycode <= KEY_5:
 			var n: int = event.keycode - KEY_1
 			var mine := _my_crew()
@@ -976,7 +1033,7 @@ func _auto_repair() -> void:
 		var bd := INF
 		for i in _my_crew():
 			var m: Dictionary = crew[i]
-			if float(m["hp"]) < 40.0 or int(m["ship"]) != 0 or float(m["move"]) > 0.0 or float(m["fly"]) > 0.0 or is_selected(i) or int(m.get("focus", -1)) >= 0:
+			if float(m["hp"]) < 40.0 or int(m["ship"]) != 0 or float(m["move"]) > 0.0 or float(m["fly"]) > 0.0 or is_selected(i) or int(m.get("focus", -1)) >= 0 or bool(m.get("hold", false)):
 				continue
 			if String(m["act"]) in ["fight", "grapple", "close_in", "fix", "fire", "held"] or String(m["room"]) == "BRIDGE":
 				continue
@@ -1136,7 +1193,96 @@ func _right_click(p: Vector2) -> void:
 	var st: Array = v3.screen_to_tile(p)
 	if int(st[0]) < 0:
 		return
+	if Input.is_key_pressed(KEY_SHIFT):
+		queue_move(units, int(st[0]), st[1])        # shift: go here after the current move
+		return
 	_formation_move(units, int(st[0]), st[1])
+
+# --- orders (step 2): hold, retreat, queued moves, saved squads ---------------------------------
+## HOLD: stand fast in guard stance, fight what comes in, do not chase or get sent to repairs
+func order_hold(units: Array) -> void:
+	for i in units:
+		var m: Dictionary = crew[i]
+		if float(m["fly"]) > 0.0:
+			continue
+		m["hold"] = true
+		m["stance"] = "guard"
+		m["focus"] = -1
+		m["queue"] = []
+		if not (m["path"] as Array).is_empty():
+			# stop on the next tile
+			m["path"] = [m["path"][0]]
+			m["dest"] = m["path"][0]
+	if not units.is_empty():
+		_say("%s: HOLD — guard stance, holding the ground." % _who(units))
+		v3.mark(int(crew[units[0]]["ship"]), Vector2(crew[units[0]]["pos"]))
+	_build_keys()
+
+## RETREAT: off their ship back to our airlock, or on our own ship back to the medbay; nobody chases
+func order_retreat(units: Array) -> void:
+	for i in units:
+		var m: Dictionary = crew[i]
+		m["hold"] = false
+		m["focus"] = -1
+		m["queue"] = []
+		m["stance"] = "guard"
+		var home: String = "BAY" if sides[0]["rooms"].has("BAY") else "O2"
+		if int(m["ship"]) == 0 and float(m["fly"]) <= 0.0:
+			home = "MEDBAY" if sides[0]["rooms"].has("MEDBAY") else home
+		_move(i, 0, home)
+		m["run"] = true
+	if not units.is_empty():
+		_say("%s: RETREAT — falling back." % _who(units))
+	_build_keys()
+
+## shift + right-click: a waypoint after the current move (each one shown with a marker)
+func queue_move(units: Array, side: int, tile: Vector2i) -> void:
+	var L: Dictionary = lay[side]
+	var rn: String = L["walk"].get(tile, "")
+	if rn == "" or rn == "HALL" or not sides[side]["rooms"].has(rn):
+		return
+	for i in units:
+		var m: Dictionary = crew[i]
+		if float(m["move"]) <= 0.0 and (m.get("queue", []) as Array).is_empty():
+			_move_tile(i, side, rn, tile)
+		else:
+			if not m.has("queue"):
+				m["queue"] = []
+			(m["queue"] as Array).append([side, rn, tile])
+	v3.mark(side, Vector2(tile))
+	_say("%s: then → %s%s." % [_who(units), "their " if side == 1 else "", NAMES.get(rn, rn)])
+
+## arrived: take the next queued waypoint, if any
+func _next_waypoint(m: Dictionary) -> void:
+	var q: Array = m.get("queue", [])
+	if q.is_empty():
+		return
+	var w: Array = q.pop_front()
+	_move_tile(crew.find(m), int(w[0]), String(w[1]), Vector2i(w[2]))
+
+func save_squad(k: int) -> void:
+	var sq := _squad()
+	if sq.is_empty():
+		return
+	saved_squads[k] = sq.duplicate()
+	_say("Squad %d saved (%d). Press %d to pick them again." % [k + 1, sq.size(), k + 1])
+
+func recall_squad(k: int) -> void:
+	var sq: Array = []
+	for i in saved_squads.get(k, []):
+		if float(crew[i]["hp"]) > 0.0:
+			sq.append(i)
+	_set_squad(sq)
+
+func select_all() -> void:
+	var sq: Array = []
+	for i in _my_crew():
+		if float(crew[i]["hp"]) > 0.0 and String(crew[i]["room"]) != "BRIDGE":
+			sq.append(i)
+	_set_squad(sq)
+
+func _who(units: Array) -> String:
+	return String(crew[units[0]]["name"]) if units.size() == 1 else "Squad (%d)" % units.size()
 
 func _attack(units: Array, foe: int) -> void:
 	for i in units:
@@ -1242,6 +1388,7 @@ func _click_room(side: int, rn: String) -> void:
 
 func _move(i: int, side: int, rn: String) -> void:
 	var m: Dictionary = crew[i]
+	m["hold"] = false
 	if int(m.get("focus", -1)) >= 0 and (int(crew[int(m["focus"])]["ship"]) != side or String(crew[int(m["focus"])]["room"]) != rn):
 		m["focus"] = -1                             # sent somewhere else: the target order ends
 	if float(m["fly"]) > 0.0 and int(m["to_ship"]) == side:
@@ -1347,7 +1494,7 @@ func _order_repel() -> void:
 	var sent := 0
 	for i in _my_crew():
 		var m: Dictionary = crew[i]
-		if m["hp"] > 0.0 and int(m["ship"]) == 0 and m["room"] != worst and float(m["hp"]) >= 30.0:
+		if m["hp"] > 0.0 and int(m["ship"]) == 0 and m["room"] != worst and float(m["hp"]) >= 30.0 and not bool(m.get("hold", false)):
 			_move(i, 0, worst)
 			sent += 1
 	_say("All hands to %s: %d going to repel %d boarder%s." % [worst, sent, int(count[worst]), "" if int(count[worst]) == 1 else "s"])
@@ -1467,6 +1614,7 @@ func _process(delta: float) -> void:
 		_demo()
 	_camera(delta)
 	if v3:
+		_pad(delta)
 		_director(delta)
 		v3.refresh(delta)
 	if paused or done != "" or offer:
@@ -1657,6 +1805,11 @@ func _walk(m: Dictionary, delta: float) -> void:
 		return
 	if path.is_empty():
 		m["run"] = false
+		if not (m.get("queue", []) as Array).is_empty():
+			m["room"] = m["to_room"]
+			m["move"] = 0.0
+			_next_waypoint(m)
+			return
 		if String(m["room"]) != String(m["to_room"]) or float(m["move"]) > 0.0:
 			m["entered_t"] = t                     # just came through the door (see _fight: holding a door)
 		m["room"] = m["to_room"]
@@ -1796,6 +1949,9 @@ func _fight(m: Dictionary, f: Dictionary, foes: Array, r: Dictionary, delta: flo
 	m["foe_at"] = f["pos"]
 	m["foe_i"] = crew.find(f)
 	# hand-to-hand needs reach: close in first (the fighter steps towards the foe in the room)
+	if not use_gun and dist > 1.15 + float(st.get("reach", 0.0)) and bool(m.get("hold", false)):
+		m["act"] = "held_ground"                   # HOLD: wait for them to come into reach
+		return
 	if not use_gun and dist > 1.15 + float(st.get("reach", 0.0)):
 		var stepv: Vector2 = d.normalized() * WALK * 0.6 * delta
 		m["pos"] = _clamp_room(int(m["ship"]), m["room"], Vector2(m["pos"]) + stepv)
@@ -2281,6 +2437,8 @@ func _draw_overlay3d(font: Font) -> void:
 			if float(m.get(k[0], 0.0)) > 0.0:
 				tag = k[1]
 				break
+		if tag == "" and bool(m.get("hold", false)):
+			tag = "HOLD"
 		if tag == "" and m["act"] in ["fight", "grapple"] and m["stance"] != "attack":
 			tag = String(m["stance"]).to_upper()
 		if tag != "" and (close_up or tag == "DOWN"):
@@ -2412,6 +2570,10 @@ func _draw_overlay3d(font: Font) -> void:
 			cv.draw_rect(wr, Color(0.3, 0.02, 0.02, 0.85))
 			cv.draw_string(font, wr.position + Vector2(2, 6.5), warn, HORIZONTAL_ALIGNMENT_LEFT, -1, 6, Color(1.0, 0.75, 0.5))
 			plates.append(wr)
+	if pad_used:
+		cv.draw_arc(pad_cursor, 5.0, 0, TAU, 16, Color(1, 1, 1, 0.9), 1.5, true)
+		cv.draw_line(pad_cursor + Vector2(-8, 0), pad_cursor + Vector2(8, 0), Color(1, 1, 1, 0.7), 1.0)
+		cv.draw_line(pad_cursor + Vector2(0, -8), pad_cursor + Vector2(0, 8), Color(1, 1, 1, 0.7), 1.0)
 	if box_from.x >= 0.0 and box_from.distance_to(box_to) > 5.0:
 		var br := Rect2(box_from, Vector2.ZERO).expand(box_to)
 		cv.draw_rect(br, Color(0.35, 1.0, 0.55, 0.12))
