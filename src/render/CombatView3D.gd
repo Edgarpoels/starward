@@ -556,11 +556,15 @@ func _centre() -> Vector3:
 		# follow our people on this deck (the ship's middle if none are standing)
 		var c0 := Vector3.ZERO
 		var n := 0
-		for i in cc.crew.size():
-			var m: Dictionary = cc.crew[i]
-			if int(m["team"]) == 0 and int(m["ship"]) == only and float(m["hp"]) > 0.0 and float(m["fly"]) <= 0.0:
-				c0 += w3(only, Vector2(m["pos"]))
-				n += 1
+		for pass_i in 2:                           # ours who are fighting first; if none, the whole squad
+			for i in cc.crew.size():
+				var m: Dictionary = cc.crew[i]
+				if int(m["team"]) == 0 and int(m["ship"]) == only and float(m["hp"]) > 0.0 and float(m["fly"]) <= 0.0 \
+						and (pass_i == 1 or String(m.get("act", "")) in ["fight", "close_in"]):
+					c0 += w3(only, Vector2(m["pos"]))
+					n += 1
+			if n > 0:
+				break
 		c0 = c0 / float(n) if n > 0 else ship_box(only).get_center()
 		c0.y = 0.0
 		return c0                                  # the diorama's pans and cuts don't apply: it follows the squad

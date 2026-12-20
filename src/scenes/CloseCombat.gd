@@ -634,7 +634,11 @@ func _build_keys() -> void:
 	add_child(keys_box)
 	if v3:
 		crew_box = GridContainer.new()
-		(crew_box as GridContainer).columns = 3
+		var ours_n := 0
+		for m0 in crew:
+			if int(m0["team"]) == 0:
+				ours_n += 1
+		(crew_box as GridContainer).columns = 4 if ours_n > 6 else 3     # up to 8 in two rows
 		crew_box.add_theme_constant_override("h_separation", 2)
 		crew_box.add_theme_constant_override("v_separation", 1)
 	else:
@@ -651,7 +655,7 @@ func _build_keys() -> void:
 		var b := _key("%d %s %d%s %s" % [n, m["name"], int(maxf(m["hp"], 0.0)), where, String(m["stance"]).substr(0, 1).to_upper()], is_selected(i), func(): _select(idx), 96 if v3 else 54, m["hp"] > 0.0 and not fin)
 		b.add_theme_font_size_override("font_size", 7)
 		if v3:
-			b.custom_minimum_size = Vector2(96, 14)
+			b.custom_minimum_size = Vector2(72 if (crew_box as GridContainer).columns == 4 else 96, 14)
 			b.clip_text = true
 		crew_box.add_child(b)
 	crew_box.position = Vector2(6, 238) if v3 else Vector2(4, 44)
