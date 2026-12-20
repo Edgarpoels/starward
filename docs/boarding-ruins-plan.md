@@ -193,6 +193,14 @@ stay in the repo for other games; `--pixelcrew` shows them again for comparison.
 - The camera eases its aim and distance in both modes.
 - Before/after clip: `docs/figures-before-after.mp4`.
 
+**Boarding inside one ship (owner, 20 Dec):** a boarding started with `Boarding.start(enc, {side})` is fought
+inside one ship only, drawn like the ruins on that ship's fixed deck. "attack": their ship is disabled, so up to four of
+ours come in at their airlock. "defend": ours is disabled, so up to four of theirs come in at ours. Only that deck is
+drawn (no second ship, tube or frames), the camera follows our people, and fog of war from our crew's sight hides
+their crew and the names of unseen rooms (their crew count shows as "?"). The old two-ship diorama remains for
+Encounter's current BOARD button until the fight session switches to `Boarding.start` (`--diorama` forces it).
+Demo: `godot --path . res://tests/demo_boarding.tscn -- --boardone [--defend]`; clip `docs/boarding-one-ship.mp4`.
+
 **Tests:**
 - `tests/run_tests.gd`: the ruin generator, fog of war, traps, hazards, puzzles, locks, finds and archives.
 - `tests/test_boarding.tscn`: orders, cover and flanking, objectives. Run it as a scene so the autoloads are present.

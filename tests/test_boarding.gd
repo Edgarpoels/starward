@@ -47,6 +47,7 @@ func _ready() -> void:
 	await _briefing()
 	await _veterans()
 	await _figures()
+	await _one_ship()
 	print("RESULT passes=%d fails=%d" % [passes, fails])
 	get_tree().quit(1 if fails > 0 else 0)
 
@@ -340,7 +341,7 @@ func _veterans() -> void:
 	check("crew in a boarding carry their own record", i0 >= 0)
 	if i0 < 0:
 		return
-	check("a Trained crew member hits 5% harder and has 105 health", is_equal_approx(float(cc.crew[i0]["rank_dmg"]), 1.05) and is_equal_approx(float(cc.crew[i0]["hp"]), 105.0))
+	check("a Trained crew member hits 5% harder and has 105 health", is_equal_approx(float(cc.crew[i0]["rank_dmg"]), 1.05) and is_equal_approx(float(cc.crew[i0]["hp_max"]), 105.0))
 	var res: Dictionary = cc.result_for("captured")
 	var up: Array = cc._veterancy()
 	check("winning adds a mission to each survivor", int(s.crew[0]["missions"]) == 5)
@@ -379,3 +380,57 @@ func _figures() -> void:
 		if cc.v3.w3(0, Vector2(tl)).distance_to(p) < 0.01:
 			on_deck = true
 	check("a figure off the deck is drawn on the floor", on_deck)
+
+
+## the owner's boarding: inside one ship only, under fog of war
+func _one_ship() -> void:
+	await _new_boarding("capture")
+	check("attack: the fight is inside their ship", cc.one_ship == 1)
+	var aboard := 0
+	for i in cc._my_crew():
+		if int(cc.crew[i]["ship"]) == 1 and Vector2(cc.crew[i]["tile"]).distance_to(Vector2(cc._airlock(1))) <= 3.0:
+			aboard += 1
+	check("our boarders start at their airlock", aboard >= 2, "%d" % aboard)
+	check("only their ship is drawn", not (cc.v3.ships[0] as Node3D).visible and (cc.v3.ships[1] as Node3D).visible)
+	var hidden_ok := true
+	var any_hidden := false
+	for i in cc.crew.size():
+		var m: Dictionary = cc.crew[i]
+		if int(m["team"]) == 1 and int(m["ship"]) == 1 and float(m["hp"]) > 0.0:
+			var sees: bool = cc.v3.fog.now.has(Vector2i(m["tile"]))
+			if cc.v3.crew_shown(i) != sees:
+				hidden_ok = false
+			if not sees:
+				any_hidden = true
+	check("their crew show only where we can see them", hidden_ok)
+	check("…and some are out of sight at the start", any_hidden)
+	var unseen := ""
+	for rn in cc.lay[1]["rooms"]:
+		if not cc.v3.room_seen(rn):
+			unseen = rn
+	check("rooms nobody has seen yet stay unknown", unseen != "")
+	# defend: their boarders come in at our airlock
+	await _new_boarding_defend()
+	check("defend: the fight is inside our ship", cc.one_ship == 0 and (cc.v3.ships[0] as Node3D).visible and not (cc.v3.ships[1] as Node3D).visible)
+	var in_ours := 0
+	for i in _foes():
+		if int(cc.crew[i]["ship"]) == 0:
+			in_ours += 1
+	check("defend: their boarders are aboard ours", in_ours >= 2, "%d" % in_ours)
+
+func _new_boarding_defend() -> void:
+	if is_instance_valid(enc):
+		enc.queue_free()
+		await _frames(2)
+	GameState.ctx = {"contact": "vaurak_early"}
+	enc = load("res://src/scenes/Encounter.tscn").instantiate()
+	add_child(enc)
+	await _frames(2)
+	enc._go_hostile()
+	var B = load("res://src/scenes/Boarding.gd")
+	cc = B.start(enc, {"side": "defend", "objective": "defend"})
+	enc.cc = cc
+	cc.rng.seed = rng_seed
+	cc.offered = true
+	cc.ai_t = 1e9
+	await _frames(2)
