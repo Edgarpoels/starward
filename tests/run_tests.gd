@@ -22,6 +22,7 @@ func _init() -> void:
 	_pixel_crew()
 	_ruins()
 	_ruin_rules()
+	_ruin_finds()
 	print("RESULT passes=%d fails=%d" % [passes, fails])
 	quit(1 if fails > 0 else 0)
 
@@ -686,3 +687,49 @@ func _ruin_rules() -> void:
 	# hazards: air left = start − rate × t; dose = rate × t
 	check("suit air: 60 s − 2 × 10 s = 40 s", is_equal_approx(RR.air_left(60.0, 10.0), 40.0) and RR.air_left(60.0, 40.0) == 0.0)
 	check("radiation dose = 4 mSv/s × 25 s = 100 mSv", is_equal_approx(RR.dose(25.0), 100.0))
+
+
+## step 7: one find per ruin, in the deepest room; artefacts not found before come first; archives need the language
+func _ruin_finds() -> void:
+	var RG = load("res://src/sim/RuinGen.gd")
+	var RR = load("res://src/sim/RuinRules.gd")
+	var Ship = load("res://src/sim/ShipState.gd")
+	var one_ok := true
+	var deep_ok := true
+	for seed in ["a", "b", "c", "d"]:
+		for kind in ["forebear", "federation"]:
+			var L: Dictionary = RG.generate(seed, 12, kind)
+			RR.dress(L)
+			if not L.has("find") or not L["rooms"].has(L["find"]["room"]):
+				one_ok = false
+				continue
+			# the deepest room: no room is further from the entrance (all locks open)
+			for lk in L["locks"]:
+				RR.open_lock(L, lk)
+			var far: int = RG.path(L, L["console"]["R1"], L["find"]["tile"]).size()
+			for rn in L["rooms"]:
+				if RG.path(L, L["console"]["R1"], L["console"][rn]).size() > far + 0:
+					deep_ok = false
+	check("every ruin holds one find", one_ok)
+	check("the find is in the room furthest from the entrance", deep_ok)
+	var L2: Dictionary = RG.generate("tau_ceti_2", 12, "federation")
+	RR.dress(L2)
+	var first: String = RR.artefact_for(L2, [])
+	var second: String = RR.artefact_for(L2, [first])
+	check("an artefact already found is not found twice", first != "" and second != "" and first != second)
+	check("Federation ruins hold race artefacts, Forebear ruins Forebear ones", RR.FEDERATION_FINDS.has(first))
+	var all_found: Array = RR.FEDERATION_FINDS.duplicate()
+	check("with every artefact found, the vault holds salvage", RR.artefact_for(L2, all_found) == "")
+	check("Federation ruins have archive terminals", not L2["terminals"].is_empty())
+	var e := {"race": "krellid"}
+	check("an archive in Krellid is read in full by a Krellid crew member", RR.can_read(e, ["terran", "krellid"], {}))
+	check("…or with half their words learned", RR.can_read(e, ["terran"], {"krellid": 0.55}))
+	check("…and only in part without", not RR.can_read(e, ["terran"], {"krellid": 0.2}))
+	# artefacts feed the experience tracks (the peaceful road)
+	var sh = Ship.new()
+	sh.test_artefacts = []
+	var before: float = sh.tier_xp("science")
+	sh.test_artefacts.append("aethel_lens")
+	check("a science artefact adds 100 science experience", is_equal_approx(sh.tier_xp("science") - before, 100.0))
+	sh.test_artefacts.append("star_disc")
+	check("two science artefacts earn the science licence", sh.has_licence("science"))

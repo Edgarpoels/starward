@@ -1,0 +1,29 @@
+{
+ "about": "Federation archive entries found in Federation ruins (docs/boarding-ruins-plan.md §5). race = the language it is written in; a crew member of that race, or half their words learned, reads it in full.",
+ "entries": [
+  {"id": "charter", "race": "aethel", "title": "The Federation Charter",
+   "short": "…shared … the Forebear knowledge … no member … alone …",
+   "text": "We, the old peoples, share what the Forebears left so that no member holds it alone. Sol, youngest of us, joins this day as a member at the edge of the charts."},
+  {"id": "relic_vote", "race": "krellid", "title": "The relic vote",
+   "short": "…the vote … 4 to 3 … the Kindling's key …",
+   "text": "The Council voted 4 to 3 to seal the Kindling's control key in the archive vault. The Vaurak and the Pyre walked out before the count was read."},
+  {"id": "the_split", "race": "sylvari", "title": "The night the Federation split",
+   "short": "…trade routes dark … every race behind its own frontier …",
+   "text": "The relay at Lastgate went silent. Within a year every trade route was dark and every race had pulled back behind its own frontier. The Federation did not fall in battle; it fell in silence."},
+  {"id": "sol_cutoff", "race": "terran", "title": "Last message to Sol",
+   "short": "",
+   "text": "To the Sol Union: the relays are failing. Keep the archive codes. One day someone will need to read what we wrote about the Kindling's aim."},
+  {"id": "aim_log", "race": "oort", "title": "Kindling aiming log",
+   "short": "…aim … drift … 0.3 … recalibrate …",
+   "text": "Aim checked against the old suns: drift found, 0.3 degrees and growing. Recalibration needs the control key, which the Council sealed away. Nobody will vote to open the vault."},
+  {"id": "pyre_claim", "race": "pyre", "title": "The Pyre claim",
+   "short": "…the fire is ours … the Forebears gave it …",
+   "text": "The Pyre claim the Kindling by right: they say the Forebears lit their sun first. The claim was refused, and the Pyre took two relic ships before the split."},
+  {"id": "vaurak_oath", "race": "vaurak", "title": "The Vaurak oath",
+   "short": "…no clan … kneels … to a vote …",
+   "text": "No Vaurak clan kneels to a vote. The clans left the Council and swore to take back the blade-relics by strength. Their fleets still guard the frontier they drew that year."},
+  {"id": "archive_codes", "race": "aethel", "title": "Archive codes",
+   "short": "…the vault … opens to … all members together …",
+   "text": "The archive vault opens only to the keys of all members together. Whoever would rebuild the Federation must first win back the trust of every race."}
+ ]
+}

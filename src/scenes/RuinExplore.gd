@@ -9,6 +9,7 @@ extends Control
 
 const RuinGen = preload("res://src/sim/RuinGen.gd")
 const RuinRules = preload("res://src/sim/RuinRules.gd")
+const SurfaceLifeData = preload("res://src/scenes/SurfaceLife.gd")
 const Fog = preload("res://src/sim/Fog.gd")
 const Ship3D = preload("res://src/render/Ship3D.gd")
 const PixelSprite3D = preload("res://src/render/PixelSprite3D.gd")
@@ -53,6 +54,9 @@ var trap_nodes := {}                       # tile -> MeshInstance3D (spotted tra
 var lock_nodes: Array = []                 # [lock, glow material]
 var disarm := {}                           # {tile, who, left}
 var hazard_told := {}
+var find_node: Node3D
+var term_nodes := {}
+var archive_entries: Array = []
 var demo_i := 0
 var demo_t := 0.0
 
@@ -69,10 +73,15 @@ func _ready() -> void:
 			params["kind"] = a.substr(11)
 		elif a.begins_with("--ruinworld="):
 			params["world"] = a.substr(12)
+		elif a.begins_with("--ruinrooms="):
+			params["rooms"] = int(a.substr(12))
 	kind = String(params.get("kind", "forebear"))
 	world = String(params.get("world", "tau_ceti_2"))
 	L = RuinGen.generate(world, int(params.get("rooms", 12)), kind)
 	RuinRules.dress(L)
+	var af := FileAccess.open("res://src/data/federation_archives.json", FileAccess.READ)
+	archive_entries = JSON.parse_string(af.get_as_text())["entries"]
+	_load_state()
 	_build_3d()
 	_make_party()
 	_look()
@@ -118,6 +127,7 @@ func _build_3d() -> void:
 		k += 1
 	_props()
 	_lock_marks()
+	_find_marks()
 	_fog_mesh()
 	cam = Camera3D.new()
 	cam.fov = 30.0
@@ -249,6 +259,8 @@ func _look() -> void:
 	var fresh: int = fog.reveal(L, _eyes())
 	_paint_fog()
 	if fresh > 0:
+		_save_state()
+	if fresh > 0:
 		for rn in L["rooms"]:
 			if fog.seen.has(L["console"][rn]) and not has_meta("seen_" + rn):
 				set_meta("seen_" + rn, true)
@@ -373,6 +385,7 @@ func _process(delta: float) -> void:
 	_hazards(delta)
 	_traps(delta)
 	_locks_near()
+	_finds(delta)
 	for pp in pops:
 		pp["life"] = float(pp["life"]) - delta
 	pops = pops.filter(func(pp): return float(pp["life"]) > 0.0)
@@ -611,6 +624,150 @@ func answer(choice: int) -> void:
 	if puzzle_box:
 		puzzle_box.queue_free()
 		puzzle_box = null
+
+# --- step 7: the finds, the archives, and what is kept between visits --------------------------------
+## what this world's ruin remembers (saved with the game): seen tiles, opened locks, spent traps, keys, loot
+func _load_state() -> void:
+	var st = GameState.story
+	if st == null or not st.ruins.has(world):
+		return
+	var d: Dictionary = st.ruins[world]
+	fog.from_dict(d)
+	for k in L["locks"].size():
+		if (d.get("locks", []) as Array).has(k):
+			RuinRules.open_lock(L, L["locks"][k])
+	for tl in L["traps"]:
+		if (d.get("traps", []) as Array).has("%d,%d" % [tl.x, tl.y]):
+			L["traps"][tl]["done"] = true
+	for kk in L["keys"]:
+		if (d.get("keys", []) as Array).has(kk):
+			L["keys"][kk]["taken"] = true
+			keys_held.append(kk)
+	L["find"]["taken"] = bool(d.get("loot", false))
+	for id in L["terminals"]:
+		if (d.get("terms", []) as Array).has(id):
+			L["terminals"][id]["read"] = true
+
+func _save_state() -> void:
+	var st = GameState.story
+	if st == null:
+		return
+	var d: Dictionary = fog.to_dict()
+	var lk: Array = []
+	for k in L["locks"].size():
+		if bool(L["locks"][k]["open"]):
+			lk.append(k)
+	var tr: Array = []
+	for tl in L["traps"]:
+		if bool(L["traps"][tl]["done"]):
+			tr.append("%d,%d" % [tl.x, tl.y])
+	var terms: Array = []
+	for id in L["terminals"]:
+		if bool(L["terminals"][id]["read"]):
+			terms.append(id)
+	d["locks"] = lk
+	d["traps"] = tr
+	d["keys"] = keys_held.duplicate()
+	d["loot"] = bool(L["find"]["taken"])
+	d["terms"] = terms
+	d["kind"] = kind
+	st.ruins[world] = d
+
+func _find_marks() -> void:
+	if not bool(L["find"]["taken"]):
+		var mi := MeshInstance3D.new()
+		var sm := SphereMesh.new()
+		sm.radius = 0.35
+		sm.height = 0.7
+		sm.radial_segments = 6
+		sm.rings = 3
+		sm.material = _glow(Color(1.0, 0.85, 0.4), 2.2)
+		mi.mesh = sm
+		mi.position = (deck as Node3D).tile3(Vector2(L["find"]["tile"])) + Vector3(0, 1.0, 0)
+		vp.add_child(mi)
+		find_node = mi
+	for id in L["terminals"]:
+		var tm: Dictionary = L["terminals"][id]
+		var mi2 := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = Vector3(0.8, 1.2, 0.3)
+		bm.material = _glow(Color(0.35, 0.8, 1.0) if not bool(tm["read"]) else Color(0.3, 0.35, 0.4), 0.9)
+		mi2.mesh = bm
+		mi2.position = (deck as Node3D).tile3(Vector2(tm["tile"])) + Vector3(0, 0.6, -0.6)
+		vp.add_child(mi2)
+		term_nodes[id] = mi2
+
+func _finds(delta: float) -> void:
+	if find_node:
+		find_node.rotation.y += delta * 1.5
+		find_node.position.y = 1.0 + 0.1 * sin(t * 2.0)
+	for p in party:
+		if not bool(L["find"]["taken"]) and Vector2i(p["tile"]) == Vector2i(L["find"]["tile"]):
+			_take_find()
+		for id in L["terminals"]:
+			var tm: Dictionary = L["terminals"][id]
+			if not bool(tm["read"]) and Vector2i(p["tile"]) == Vector2i(tm["tile"]):
+				_read_terminal(id)
+
+## the artefact in the deepest room: it joins the collection, and carries one track's designs
+func _take_find() -> void:
+	L["find"]["taken"] = true
+	if find_node:
+		find_node.visible = false
+	var st = GameState.story
+	var s = GameState.ship
+	var id := RuinRules.artefact_for(L, st.artefacts)
+	if id == "":
+		s.credits += 1500.0
+		_say("The vault holds old salvage: 1 500 MU.")
+	else:
+		var a: Dictionary = SurfaceLifeData.artefact_info(id)
+		st.artefacts.append(id)
+		st.note("artefact")
+		s.credits += float(a.get("mu", 0))
+		s.xp_for("Science", 40.0)
+		if a.has("lex") and st.lexicon.has(String(a["race"])):
+			st.learn(String(a["race"]), float(a["lex"]))
+		var track := String(s.ARTEFACT_DESIGNS.get(id, ""))
+		_say("Artefact found: %s. %s" % [a.get("name", id), a.get("text", "")])
+		if track != "":
+			_say("It carries old %s designs: +%d %s experience%s." % [track, int(s.ARTEFACT_XP), track, (" — and with it the %s licence!" % track) if s.has_licence(track) else ""])
+		GameState.show_history(String(a.get("history", "")))
+	_ruin_clue()
+	_save_state()
+
+## the clue ruins already on the map give the same clue as before, now at the heart of the ruin
+func _ruin_clue() -> void:
+	var st = GameState.story
+	match String(params.get("clue", "")):
+		"forebears":
+			if st.add_clue("forebears"):
+				_say("★ New clue: Forebear ruins! Carvings of a ring of machines round a dark star, breathing fire into old suns.")
+		"array_fault_ruin":
+			st.set_flag("fault_ruin")
+			if st.has_clue("forebears") and st.add_clue("array_fault"):
+				_say("★ New clue: an aiming dial on the ruin's wall, set 0.3° off its mark. The Kindling's aim has drifted!")
+
+## a Federation archive terminal: an entry for the Captain's Log (in COMMS); in full only with the language
+func _read_terminal(id: String) -> void:
+	var tm: Dictionary = L["terminals"][id]
+	tm["read"] = true
+	if term_nodes.has(id):
+		((term_nodes[id] as MeshInstance3D).mesh.material as StandardMaterial3D).emission = Color(0.3, 0.35, 0.4)
+	var st = GameState.story
+	var e: Dictionary = RuinRules.archive_for(archive_entries, st.archives, int(tm["n"]) + absi(hash(world)) % 4)
+	if e.is_empty():
+		_say("The terminal holds nothing new.")
+		return
+	var races: Array = st.crew_races.duplicate()
+	for p in party:
+		races.append(String((p["m"] as Dictionary)["race"]))
+	var full := RuinRules.can_read(e, races, st.lexicon)
+	st.archives[e["id"]] = "full" if full else "part"
+	var body: String = String(e["text"]) if full else String(e["short"]) + "  (Written in %s: a %s crew member, or half their words, would read it all.)" % [String(e["race"]).capitalize(), String(e["race"]).capitalize()]
+	st.send_mail("fed_" + String(e["id"]) + ("" if full else "_part"), "Federation archive", String(e["title"]), body)
+	_say("Federation archive: \"%s\" — %s (in COMMS)." % [e["title"], "read in full" if full else "only partly read"])
+	_save_state()
 
 ## the recorded demo: walk to the nearest room not yet seen, open the map now and then
 func _demo(delta: float) -> void:

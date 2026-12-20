@@ -86,6 +86,60 @@ static func dress(L: Dictionary) -> void:
 			if lock.has("key"):
 				L["keys"].erase(lock["key"])
 	apply_locks(L)
+	place_finds(L)
+
+## the finds: one artefact in the deepest room (the one you reach last), and in Federation ruins
+## an archive terminal in each archive, command and relay room
+const FOREBEAR_FINDS := ["star_disc", "forebear_core", "first_probe"]
+const FEDERATION_FINDS := ["krell_chime", "sylvari_seed", "vaurak_blade", "aethel_lens", "oort_beacon", "pyre_shard"]
+static func place_finds(L: Dictionary) -> void:
+	# depth with every door open: the deepest room is the furthest walk from the entrance
+	var was: Array = []
+	for lk in L["locks"]:
+		was.append(lk["open"])
+		lk["open"] = true
+	apply_locks(L)
+	var order := _rooms_by_depth(L)
+	for k in L["locks"].size():
+		L["locks"][k]["open"] = was[k]
+	apply_locks(L)
+	var deep: String = order[order.size() - 1]
+	var pool: Array = FOREBEAR_FINDS if String(L.get("kind", "forebear")) == "forebear" else FEDERATION_FINDS
+	var start := absi(hash(String(L.get("seed", "x")) + "find")) % pool.size()
+	var picks: Array = []
+	for k in pool.size():
+		picks.append(pool[(start + k) % pool.size()])
+	L["find"] = {"room": deep, "tile": L["console"][deep], "choices": picks, "taken": false}
+	L["terminals"] = {}
+	if String(L.get("kind", "")) == "federation":
+		var n := 0
+		for id in order:
+			if String(L["names"][id]).begins_with("ARCHIVE") or String(L["names"][id]).begins_with("COMMAND") or String(L["names"][id]).begins_with("RELAY"):
+				L["terminals"][id] = {"tile": L["console"][id], "read": false, "n": n}
+				n += 1
+
+## the artefact this ruin holds for a player who has already found `found`: the first of its choices
+## not yet found, or "" (then the vault holds salvage instead)
+static func artefact_for(L: Dictionary, found: Array) -> String:
+	for a in L["find"]["choices"]:
+		if not found.has(a):
+			return a
+	return ""
+
+## which archive entry a terminal holds: entries in order, skipping the ones already read in full
+static func archive_for(entries: Array, read: Dictionary, n: int) -> Dictionary:
+	var left: Array = []
+	for e in entries:
+		if String(read.get(e["id"], "")) != "full":
+			left.append(e)
+	if left.is_empty():
+		return {}
+	return left[n % left.size()]
+
+## can the party read an entry in full? a crew member of that race, or half their words learned
+static func can_read(entry: Dictionary, crew_races: Array, lexicon: Dictionary) -> bool:
+	var r := String(entry.get("race", "terran"))
+	return r == "terran" or crew_races.has(r) or float(lexicon.get(r, 0.0)) >= 0.5
 
 static func _is_door_tile(L: Dictionary, tl: Vector2i) -> bool:
 	for dr in L["doors"]:

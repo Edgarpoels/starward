@@ -119,5 +119,56 @@ func _ready() -> void:
 	await _frames(150)
 	var used: float = a0 - float(p0["m"]["air"])
 	check("in thin air the suits lose about 2 s of air every second", used > 8.0 and used < 12.0, "%.1f s used in 5 s" % used)
+	await _finds()
 	print("RESULT passes=%d fails=%d" % [passes, fails])
 	get_tree().quit(1 if fails > 0 else 0)
+
+
+## step 7: the artefact, the clue, the archives, and the map kept between visits
+func _finds() -> void:
+	var st = GameState.story
+	st.artefacts = []
+	rx.queue_free()
+	await _frames(2)
+	rx = load("res://src/scenes/RuinExplore.tscn").instantiate()
+	rx.setup({"world": "archive_0", "kind": "federation", "rooms": 12, "clue": "forebears"})
+	add_child(rx)
+	await _frames(3)
+	var L: Dictionary = rx.L
+	var p0: Dictionary = rx.party[0]
+	for lk in L["locks"]:
+		lk["open"] = true
+	p0["path"] = []
+	p0["tile"] = L["find"]["tile"]
+	p0["pos"] = Vector2(L["find"]["tile"])
+	await _frames(3)
+	check("walking onto the find takes the artefact", st.artefacts.size() == 1 and bool(L["find"]["taken"]))
+	check("the clue ruins give their clue at the heart of the ruin", st.has_clue("forebears"))
+	# an archive terminal: a mail in COMMS, in part without the language
+	var tid: String = L["terminals"].keys()[0]
+	var mails0: int = st.mail.size()
+	p0["tile"] = L["terminals"][tid]["tile"]
+	p0["pos"] = Vector2(p0["tile"])
+	await _frames(3)
+	check("reading an archive terminal adds a Federation entry to COMMS", st.mail.size() == mails0 + 1 and String(st.mail[0]["from"]) == "Federation archive")
+	# the map is kept: leave and come back
+	var seen_before: int = rx.fog.seen.size()
+	var opened: int = 0
+	for lk in L["locks"]:
+		if bool(lk["open"]):
+			opened += 1
+	rx._save_state()
+	rx.queue_free()
+	await _frames(2)
+	rx = load("res://src/scenes/RuinExplore.tscn").instantiate()
+	rx.setup({"world": "archive_0", "kind": "federation", "rooms": 12})
+	add_child(rx)
+	await _frames(3)
+	check("coming back, the map shows what was seen before", rx.fog.seen.size() >= seen_before)
+	var opened2 := 0
+	for lk in rx.L["locks"]:
+		if bool(lk["open"]):
+			opened2 += 1
+	check("…the doors opened stay open and the artefact stays taken", opened2 == opened and bool(rx.L["find"]["taken"]))
+	var d: Dictionary = st.to_dict()
+	check("the ruin's state goes into the save game", d.has("ruins") and (d["ruins"] as Dictionary).has("archive_0") and d.has("archives"))
