@@ -18,6 +18,7 @@ const Terrain = preload("res://src/sim/Terrain.gd")
 const RoverModel = preload("res://src/render/RoverModel.gd")
 const LaunchSequence = preload("res://src/scenes/LaunchSequence.gd")
 const FieldGuide = preload("res://src/scenes/FieldGuide.gd")
+const Sizes = preload("res://src/sim/Sizes.gd")
 const Ecology = preload("res://src/sim/Ecology.gd")
 
 const K := 3.4                 # screen pixels per metre
@@ -129,7 +130,7 @@ func _ready() -> void:
 	_sky()
 	_build_mesh(PlanetArt.ground(b))
 	lander_pos = Vector2(W, W) * 0.5
-	rp = lander_pos + Vector2(12, 12)
+	rp = lander_pos + Vector2(1, 1).normalized() * (lander_r() + 6.0)    # the TV rolls off the lander's ramp
 	rz = Terrain.surface(grid, rp)
 	last_dry = rp
 	cam = rp
@@ -189,7 +190,14 @@ func _ready() -> void:
 		find_pos = _dry_spot(lander_pos + Vector2.from_angle(a) * fr.randf_range(60.0, 130.0))
 		_msg("Sensors: %s on the surface!" % ("regular structures — ruins?" if find_kind == "ruin" else "movement and warmth — something alive?"))
 	var info: Dictionary = grid["info"]
-	_msg("Landed on %s. %s" % [String(info["name"]).to_lower(), info["text"]])
+	if GameState.ctx.get("from_ruin", false) and find_kind == "ruin":
+		find_done = true
+		tv = _dry_spot(find_pos + Vector2(10, 10))
+		cam = rp
+		overview_t = 0.0
+		_msg("Back out of the ruins. The TV waits at the entrance.")
+	else:
+		_msg("Landed on %s. %s" % [String(info["name"]).to_lower(), info["text"]])
 	hud = UI.label("", UI.CREAM, 8)
 	hud.position = Vector2(12, 292)
 	add_child(hud)
@@ -208,6 +216,10 @@ func _ready() -> void:
 	])
 	helps.position = Vector2(498, 300)
 	add_child(helps)
+	ruin_btn = UI.button("ENTER RUINS", func(): enter_ruins(), 100)
+	ruin_btn.position = Vector2(390, 300)
+	ruin_btn.visible = false
+	add_child(ruin_btn)
 	dialog = PanelContainer.new()
 	dialog.position = Vector2(150, 60)
 	dialog.visible = false
@@ -615,7 +627,7 @@ func _autopilot() -> Vector3:
 		want = heading + 1.4
 	elif _blocked_liquid(rp + Vector2.from_angle(heading) * 14.0) or _blocked_liquid(rp + Vector2.from_angle(want) * 14.0):
 		auto_turn = 1.0
-	var obst := [[lander_pos, 9.0]]
+	var obst := [[lander_pos, lander_r() + 2.0]]
 	for bo in grid["boulders"]:
 		obst.append([bo["p"], float(bo["r"]) + 3.0])
 	for ob in obst:
@@ -738,9 +750,9 @@ func _physics(delta: float) -> void:
 		var liq: Dictionary = grid["liquid"]
 		_say_once("liq", "Lava ahead! The TV would melt. Jump narrow channels with the jets." if _lava() \
 			else "Too deep: the TV would flood in the %s. Pontoons (at the Yard) let it float." % liq["name"])
-	if np.distance_to(lander_pos) < 7.5 and rz < Terrain.ground(grid, lander_pos) + 8.0:   # the lander's legs
+	if np.distance_to(lander_pos) < lander_r() and rz < Terrain.ground(grid, lander_pos) + 16.0:   # the lander's legs
 		var ln := (np - lander_pos).normalized()
-		np = lander_pos + ln * 7.5
+		np = lander_pos + ln * lander_r()
 		if vel.dot(ln) < 0.0:
 			vel -= ln * vel.dot(ln) * 1.2
 	for bo in grid["boulders"]:
@@ -1107,6 +1119,14 @@ func _process(delta: float) -> void:
 		if t > 1.0:
 			_launch()
 			return
+	elif "--enterruins" in OS.get_cmdline_user_args():   # demo: survey the ruin and go in
+		if t > 1.5 and find_kind == "ruin" and not said.has("ruin_in"):
+			said["ruin_in"] = true
+			tv = find_pos + Vector2(6, 6)
+			_find()
+			print("RUIN enter: ", ruins_open(), " rooms ", ruin_rooms())
+			if ruins_open():
+				enter_ruins()
 	elif "--minedemo" in OS.get_cmdline_user_args():
 		overview_t = 0.0                         # the drill is the point of this clip
 		_mine_demo()
@@ -1273,6 +1293,8 @@ func _water_text() -> String:
 
 func _hud() -> void:
 	var s = GameState.ship
+	if ruin_btn:
+		ruin_btn.visible = ruins_open() and find_done and rp.distance_to(find_pos) < 14.0 and launching == null
 	var gt := geo_text()
 	var bt := biome_text()
 	geo_label.text = gt + ("\n" if gt != "" and bt != "" else "") + bt
@@ -1326,8 +1348,8 @@ func _demo() -> void:
 		# drill done: drive back to the lander and stop
 		if said.has("demo_mined") and mining < 0 and arm < 0.3 and not said.has("demo_home"):
 			said["demo_home"] = t
-			auto_goal = lander_pos + Vector2(12, 12)
-		if said.has("demo_home") and rp.distance_to(lander_pos + Vector2(12, 12)) < 6.0 and not said.has("demo_back"):
+			auto_goal = lander_pos + Vector2(1, 1).normalized() * (lander_r() + 8.0)
+		if said.has("demo_home") and rp.distance_to(auto_goal) < 6.0 and not said.has("demo_back"):
 			said["demo_back"] = t
 			auto_goal = Vector2(-1, -1)
 			print("ROVERDEMO back at the lander at t = %.1f s" % t)
@@ -1386,6 +1408,28 @@ func _unhandled_input(event: InputEvent) -> void:
 
 # --- interactions ----------------------------------------------------------------------
 
+# --- ruins: the RuinExplore scene (built by the ruins session) ---------------------------
+const RUIN_SCENE := "res://src/scenes/RuinExplore.tscn"
+var ruin_btn: Button
+
+func ruins_open() -> bool:
+	return find_kind == "ruin" and ResourceLoader.exists(RUIN_SCENE)
+
+func _ruin_prompt() -> void:
+	if ruins_open():
+		_msg("A way in under the carvings. Press E (or ENTER RUINS) to go inside.")
+
+func ruin_rooms() -> int:
+	# the same ruin every visit: its size comes from the world
+	return 8 + posmod(hash(String(b["id"]) + "|ruin"), 13)
+
+func enter_ruins() -> void:
+	# hand over to RuinExplore; it returns with GameState.ctx = {"site": .., "from_ruin": true}
+	GameState.ctx["ruin"] = {"world": String(b["id"]), "kind": "forebear", "rooms": ruin_rooms()}
+	GameState.ctx["ruin_return"] = {"scene": "RoverSurface", "site": site, "world": String(b["id"])}
+	GameState.ctx["site"] = site
+	GameState.goto("RuinExplore")
+
 func _find() -> void:
 	find_done = true
 	var st = GameState.story
@@ -1398,9 +1442,14 @@ func _find() -> void:
 		s.xp_for("Science", 20.0)
 		_msg("The Doctor seals a sample of living cells (%d samples). They are already adapting to the flares' radiation." % st.samples.size())
 	else:
+		if st.flags.has("ruin_surveyed_" + String(b["id"])):
+			_ruin_prompt()
+			return
+		st.flags["ruin_surveyed_" + String(b["id"])] = true
 		s.xp_for("Science", 40.0)
 		s.credits += 2000.0
 		_msg("Earth's Science Council wires a 2,000 MU grant for the ruin survey.")
+		_ruin_prompt()
 		match String(b["ruin"]):
 			"forebears":
 				if st.add_clue("forebears"):
@@ -1441,7 +1490,7 @@ func _interact() -> void:
 	for d in deposits:
 		if d["revealed"] and rp.distance_to(d["pos"]) < 7.0 and rp.distance_to(d["pos"]) < rp.distance_to(lander_pos):
 			ore_near = true
-	if rp.distance_to(lander_pos) < 14.0 and not ore_near:
+	if rp.distance_to(lander_pos) < lander_r() + 7.0 and not ore_near:
 		if load_t > 0.0:
 			_msg("Unloaded %.1f t of ore from the TV's bin into the lander's hold." % load_t)
 			load_t = 0.0
@@ -1452,6 +1501,9 @@ func _interact() -> void:
 		return
 	if find_kind != "" and not find_done and rp.distance_to(find_pos) < 14.0:
 		_find()
+		return
+	if find_kind == "ruin" and find_done and rp.distance_to(find_pos) < 14.0 and ruins_open():
+		enter_ruins()
 		return
 	for i in deposits.size():
 		var d: Dictionary = deposits[i]
@@ -1956,17 +2008,25 @@ func _draw_deposit(d: Dictionary, font: Font) -> void:
 		if a != "":
 			draw_string(font, base + Vector2(-50, -7), a, HORIZONTAL_ALIGNMENT_CENTER, 100, 6, UI.GOLD)
 
+func lander_r() -> float:
+	# the lander's footprint between its legs (m), drawn at the same exaggerated scale as the TV
+	return Sizes.LANDER_M * model.S * 0.32
+
 func _draw_lander(font: Font) -> void:
+	# the lander and the TV come from the one size table (Sizes.gd): both are drawn model.S
+	# times life size so the TV reads on screen, which keeps the lander 14 m : TV 3.6 m
 	var base := PG(lander_pos)
-	var lw := 84.0
+	var lw := Sizes.LANDER_M * model.S * K
 	var lh := lw * lander_tex.get_height() / lander_tex.get_width()
 	draw_set_transform_matrix(plane(lander_pos))
-	draw_circle(Vector2(1.5, 1), 5.0, Color(0, 0, 0, 0.25))
+	draw_circle(Vector2(1.5, 1), lander_r() * 0.9, Color(0, 0, 0, 0.25))
 	draw_set_transform_matrix(Transform2D())
-	var see_through := rp.x + rp.y < lander_pos.x + lander_pos.y and rp.distance_to(lander_pos) < 22.0
+	var see_through := rp.x + rp.y < lander_pos.x + lander_pos.y and rp.distance_to(lander_pos) < lander_r() + 14.0
 	draw_texture_rect(lander_tex, Rect2(base + Vector2(-lw * 0.5, -lh + 4), Vector2(lw, lh)), false, Color(1, 1, 1, 0.45 if see_through else 1.0))
-	if rp.distance_to(lander_pos) < 30.0:
-		draw_string(font, base + Vector2(-50, -lh - 2), "Lander — E to unload / launch", HORIZONTAL_ALIGNMENT_CENTER, 100, 7, UI.GOLD)
+	if rp.distance_to(lander_pos) < lander_r() + 24.0:
+		var ly := -lh - 10.0 if base.y - lh > 40.0 else 14.0     # under the feet when the top would hide under the HUD
+		draw_string(font, base + Vector2(-60, ly), "Lander — E to unload / launch", HORIZONTAL_ALIGNMENT_CENTER, 120, 7, UI.GOLD)
+		draw_string(font, base + Vector2(-60, ly + 9), Sizes.line("lander", "rover"), HORIZONTAL_ALIGNMENT_CENTER, 120, 7, UI.CREAM)
 
 func _draw_find(font: Font) -> void:
 	var base := PG(find_pos)
