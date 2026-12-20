@@ -415,6 +415,38 @@ func _story() -> void:
 	var ex6 := ShipScript.new()
 	ex6.from_dict({"credits": 100.0, "modules": ["laser_3"]})
 	check("a save from before experience starts at tier 2, so class 3 stays open", ex6.track_tier("craft") == 2 and ex6.lock_reason("engine_3") == "")
+	# ship classes and danger zones (plan §4)
+	var chz := ChartScript.new()
+	check("danger rises with distance from Sol: Sol 1, Spur 2, Sagittarius 3, Scutum 4, Core 5",
+		chz.region_danger("sol") == 1 and chz.region_danger("spur") == 2 and chz.region_danger("sagittarius") == 3 and chz.region_danger("scutum") == 4 and chz.region_danger("core") == 5)
+	var near_sol := {"scout": 0, "trader": 0, "frigate": 0, "battleship": 0}
+	var far_out := {"scout": 0, "trader": 0, "frigate": 0, "battleship": 0}
+	for k in 200:
+		near_sol[ChartScript.pick_class(1, (k + 0.5) / 200.0)] += 1
+		far_out[ChartScript.pick_class(5, (k + 0.5) / 200.0)] += 1
+	check("around Sol: only scouts and traders", near_sol["frigate"] == 0 and near_sol["battleship"] == 0 and near_sol["trader"] > 60)
+	check("at the Core: mostly frigates and battleships, no traders", far_out["battleship"] >= 90 and far_out["trader"] == 0)
+	check("a frontier wormhole is often guarded by a battleship", ChartScript.pick_class(2, 0.1, true) == "battleship")
+	check("classes map onto the contacts", ChartScript.class_of("krellid_early") == "scout" and ChartScript.class_of("vaurak_late") == "battleship" and ChartScript.class_of("oort_trader") == "trader")
+	var cids := {}
+	for cc0 in JSON.parse_string(FileAccess.get_file_as_string("res://src/data/contacts.json")):
+		cids[String(cc0["id"])] = cc0
+	var every := true
+	for race in ["terran", "krellid", "sylvari", "vaurak", "aethel", "oort"]:
+		for suffix in ["_early", "_middle", "_late", "_trader"]:
+			if not cids.has(race + suffix):
+				every = false
+	check("every race has scout, frigate, battleship and trader ships", every)
+	check("traders are unarmed civilians", String(cids["oort_trader"]["weapon"]["kind"]) == "none" and bool(cids["oort_trader"].get("civilian", false)))
+	var rr := RandomNumberGenerator.new()
+	rr.seed = 7
+	var bad := ""
+	for k in 400:
+		var star_id: String = ["tau_ceti", "vessa", "kessi", "verdant", "clanhold", "coreward"][k % 6]
+		var who: String = chz.encounter_for(star_id, rr, 200.0)
+		if who != "" and not cids.has(who):
+			bad = who
+	check("every meeting picks a ship that exists", bad == "", bad)
 	# collisions (plan §1): a 2-D elastic collision
 	var CO = load("res://src/sim/Collide.gd")
 	var cr: Dictionary = CO.elastic(80.0, Vector2(30, 0), 180.0, Vector2(-10, 0), Vector2.RIGHT)

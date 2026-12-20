@@ -449,6 +449,9 @@ func _go_hostile() -> void:
 	them["up"] = float(c["shield_mj"]) > 0.0
 	dstate = "in"
 	tactic_side = -1.0 if rng.randf() < 0.5 else 1.0
+	if bool(c.get("civilian", false)) and not tactics_said:
+		tactics_said = true
+		_say("That is a civilian %s: unarmed, it can only run. Attacking traders will not be forgotten." % String(c["name"]))
 	if not tactics_said and String(c.get("id", "")) != "drone":
 		tactics_said = true
 		var d := _doctrine()
@@ -674,6 +677,8 @@ func _sling_point(p: Vector2, side: float) -> Vector2:
 	return pr.orthogonal() * side * PLANET_R * 2.2
 
 func _doctrine_want(to: Vector2, r: float, top: float, far: float, delta: float) -> Vector2:
+	if String(c["weapon"].get("kind", "none")) == "none":
+		return -to.normalized() * top                 # unarmed (traders, surveyors): run for it
 	var d := _doctrine()
 	var rng_m := float(c["range_m"])
 	var mv: Vector2 = me["v"]
@@ -1215,6 +1220,7 @@ func _bumps(delta: float) -> void:
 
 ## ships that touch collide (plan §1): a 2-D elastic collision; both take ½ μ v² of damage
 const Collide = preload("res://src/sim/Collide.gd")
+const StarChartS = preload("res://src/sim/StarChart.gd")
 var crash_cd := 0.0
 var crash_card_shown := false
 
@@ -2026,7 +2032,7 @@ func _missiles_step(delta: float) -> void:
 func _readout(r: float) -> String:
 	var s = GameState.ship
 	var lines := [
-		"CONTACT: %s" % (c["name"] if scanned or not bool(c["talks"]) or hails > 0 else "unknown ship"),
+		"CONTACT: %s%s" % [(c["name"] if scanned or not bool(c["talks"]) or hails > 0 else "unknown ship"), ("  (%s %s)" % [String(c.get("race", "")).capitalize(), StarChartS.class_of(String(c["id"]))]) if scanned and StarChartS.class_of(String(c["id"])) != "other" else ""],
 		"Range %d m   closing %d m/s" % [int(r), int(-(them["v"] - me["v"]).dot(_rel(me["p"], them["p"]).normalized()))],
 		"Posture: %s" % ("HOSTILE" if hostile else ("wary (trust %d)" % int(trust) if bool(c["talks"]) else "?")),
 	]

@@ -549,6 +549,11 @@ func _draw() -> void:
 	draw_rect(MAP, Color(0.4, 0.6, 0.5, 0.5), false, 1.0)
 	var reg: Dictionary = chart.regions[region]
 	draw_string(font, MAP.position + Vector2(6, 12), reg["name"].to_upper(), HORIZONTAL_ALIGNMENT_LEFT, -1, 10, UI.GOLD)
+	# danger by distance from Sol (plan §4): 1 home waters … 5 the Core
+	var dl: int = chart.region_danger(region)
+	var dcol: Color = [UI.LOGO, UI.LOGO, UI.GOLD, Color(1.0, 0.6, 0.3), UI.DANGER, UI.DANGER][dl]
+	var dtx := "DANGER %d/5 · %s" % [dl, ["", "scouts and traders", "scouts, traders, some frigates", "frigates, a few battleships", "frigates and battleships", "battleships"][dl]]
+	draw_string(font, MAP.position + Vector2(6, 12), dtx, HORIZONTAL_ALIGNMENT_RIGHT, MAP.size.x - 12.0, 7, dcol)
 	draw_string(font, MAP.position + Vector2(6, 23), reg["about"], HORIZONTAL_ALIGNMENT_LEFT, 420, 7, UI.PALE)
 	# grid: 5 ly squares
 	for k in range(-20, 80, 5):
@@ -635,6 +640,7 @@ func _draw_galaxy(font: Font) -> void:
 		var a := deg_to_rad(float(r["angle"]) - 90.0)
 		var p := c + Vector2(cos(a), sin(a)) * float(r["core_ly"]) * sc
 		draw_circle(p, 3.0 if rid == region else 2.0, UI.GOLD if rid == region else Color(CK.colour(r["owner"]), 0.9))
+		draw_string(font, p + Vector2(4, 3), str(chart.region_danger(rid)), HORIZONTAL_ALIGNMENT_LEFT, -1, 6, [UI.LOGO, UI.LOGO, UI.GOLD, Color(1.0, 0.6, 0.3), UI.DANGER, UI.DANGER][chart.region_danger(rid)])
 	draw_string(font, Vector2(130, 266), "THE GALAXY", HORIZONTAL_ALIGNMENT_LEFT, -1, 7, UI.GOLD)
 	draw_string(font, Vector2(130, 278), "Wave: %d ly from Core" % int(chart.wave_radius(st.day)), HORIZONTAL_ALIGNMENT_LEFT, -1, 6, Color(1.0, 0.6, 0.4))
 	draw_string(font, Vector2(130, 288), "Sol: 26,000 ly", HORIZONTAL_ALIGNMENT_LEFT, -1, 6, UI.PALE)
