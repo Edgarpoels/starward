@@ -199,7 +199,7 @@ ours come in at their airlock. "defend": ours is disabled, so up to four of thei
 drawn (no second ship, tube or frames), the camera follows our people, and fog of war from our crew's sight hides
 their crew and the names of unseen rooms (their crew count shows as "?"). The old two-ship diorama remains for
 Encounter's current BOARD button until the fight session switches to `Boarding.start` (`--diorama` forces it).
-Demo: `godot --path . res://tests/demo_boarding.tscn -- --boardone [--defend]`; clip `docs/boarding-one-ship.mp4`.
+Demo: `godot --path . res://tests/demo_boarding.tscn -- --boardone [--defend]`; clips `docs/boarding-attack.mp4` and `docs/boarding-defend.mp4`.
 
 **Tests:**
 - `tests/run_tests.gd`: the ruin generator, fog of war, traps, hazards, puzzles, locks, finds and archives.
