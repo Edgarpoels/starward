@@ -340,3 +340,11 @@ func encounter_for(id: String, rng: RandomNumberGenerator, day: float) -> String
 	if owner == "vaurak" and cls == "frigate" and rng.randf() < 0.35:
 		return "vaurak_breacher"               # a Clan frigate with a ram prow (it charges to board)
 	return "%s_%s" % [owner, CLASS_TIER[cls]]
+
+## Every race flies its own ships (owner, 20 Dec: "not borrow"): a contact's own picture, or
+## while its art is still on its way its sprite_fallback, then its race's frigate.
+static func contact_sprite(d: Dictionary) -> String:
+	for p in [String(d.get("sprite", "")), String(d.get("sprite_fallback", "")), "res://assets/ships/%s_middle.png" % String(d.get("race", ""))]:
+		if p != "" and ResourceLoader.exists(p):
+			return p
+	return "res://assets/map/ship.png"

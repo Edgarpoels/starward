@@ -441,6 +441,17 @@ func _story() -> void:
 	for cc1 in JSON.parse_string(FileAccess.get_file_as_string("res://src/data/contacts.json")):
 		if String(cc1["id"]) == "vaurak_breacher":
 			brc = cc1
+	# every race flies its own ships (owner, 20 Dec): no trader or special borrows the frigate picture
+	var own_art := true
+	for cc2 in JSON.parse_string(FileAccess.get_file_as_string("res://src/data/contacts.json")):
+		var cid2 := String(cc2["id"])
+		if cid2.ends_with("_trader") or cid2 == "vaurak_breacher":
+			var sp: String = ChartScript.contact_sprite(cc2)
+			if sp.ends_with("_middle.png") or not ResourceLoader.exists(sp):
+				own_art = false
+				print("  borrows: ", cid2, " ", sp)
+	check("traders and the breacher fly their own pictures", own_art)
+	check("a missing picture falls back to the race's frigate", ChartScript.contact_sprite({"race": "oort", "sprite": "res://nope.png"}).ends_with("oort_middle.png"))
 	check("the Vaurak breacher is a ramming, boarding frigate", String(brc.get("special", "")) == "ram" and bool(brc.get("boarders", false)) and ChartScript.class_of("vaurak_breacher") == "frigate")
 	# stances, gifts and frontiers (plan §5)
 	var DP = load("res://src/sim/Diplomacy.gd")

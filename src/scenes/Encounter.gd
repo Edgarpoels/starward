@@ -212,7 +212,7 @@ func _ready() -> void:
 			foe_lv = int(a.substr(11))
 	c = FoeFit.fit(c, foe_lv)
 	foe_level = foe_lv
-	them_tex = load(c.get("sprite", "res://assets/map/ship.png"))
+	them_tex = load(StarChartS.contact_sprite(c))
 	them_h = clampf(8.0 * pow(float(c["mass_t"]), 0.3), 18.0, 70.0)
 	them["hull"] = float(c["hull_mj"])
 	them["shield"] = float(c["shield_mj"])
@@ -960,7 +960,7 @@ func _ally_setup(contact_id: String) -> void:
 		return
 	for d in Data.load_json("res://src/data/contacts.json"):
 		if d["id"] == race + "_early":
-			ally_tex = load(d.get("sprite", "res://assets/map/ship.png"))
+			ally_tex = load(StarChartS.contact_sprite(d))
 			ally = {"p": Vector2(me["p"]) + Vector2(-70, 60), "v": Vector2(me["v"]), "head": 0.0, "cd": 1.5, "name": String(d["name"]), "race": race}
 
 func _ally_step(delta: float) -> void:
