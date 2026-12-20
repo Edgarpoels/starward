@@ -1,8 +1,9 @@
 extends Node3D
 ## Two rigged fighters on a lit deck, at the boarding game's diorama angle:
 ##   godot --path . res://tests/demo_fighter3d.tscn [-- --quit-after-show]
-## Ours walks in, breaks into a short run, slows to a stop and squares up. Exchange one: our hook,
-## the foe reads the tell and blocks. Exchange two: the foe's maul lands, ours goes down and gets
+## Ours (the captain built in Blender, assets/models/crew/captain.glb) walks in, breaks into a
+## short run, slows to a stop and squares up. Exchange one: our hook, the foe (the Quaternius
+## mannequin) reads the tell and blocks. Exchange two: the foe's maul lands, ours goes down and gets
 ## up. Every blow is a StrikeClock move; feet are held by the foot lock.
 ## Recording (30 fps, as in docs/fighter3d-base.mp4):
 ##   godot --path . --write-movie /tmp/f3d/out.png --fixed-fps 30 res://tests/demo_fighter3d.tscn -- --quit-after-show
@@ -39,7 +40,8 @@ func _ready() -> void:
 	_stage()
 	a = F.new()
 	a.manual = true
-	a.tint = Color(0.2, 0.72, 0.78)
+	a.model_path = "res://assets/models/crew/captain.glb"   # built in Blender from the paintings
+	a.tint = Color(0.8, 0.92, 1.0)                           # a light wash over the painted texture
 	a.position = Vector3(-9.6, 0, 3.0)
 	add_child(a)
 	a.face_towards(stop_at)
@@ -194,7 +196,7 @@ func _process(delta: float) -> void:
 	var txt := ""
 	match phase:
 		"idle":
-			txt = "Quaternius CC0 mannequin, UAL clips"
+			txt = "our captain (Blender, from paintings) and a Quaternius mannequin (red)"
 			if phase_t > 0.6:
 				_goto("walk")
 		"walk":

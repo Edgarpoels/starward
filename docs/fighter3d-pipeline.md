@@ -5,7 +5,9 @@ To's *Rain Hollow*. Everything here is free: the skeleton and the animation clip
 CC0 **Universal Animation Library** (UAL), and the models are built in Blender. No paid tools,
 no Tripo, no Mixamo.
 
-Watch it working: `docs/fighter3d-base.mp4` (recorded from `tests/demo_fighter3d.tscn`).
+Watch it working: `docs/fighter3d-base.mp4` (recorded from `tests/demo_fighter3d.tscn`): our captain,
+built in Blender from three paintings by `tools/blender/crew3d/make_crew3d.py`, against the plain
+Quaternius mannequin.
 
 ## The pieces
 
@@ -14,12 +16,17 @@ Watch it working: `docs/fighter3d-base.mp4` (recorded from `tests/demo_fighter3d
 | `assets/models/base/mannequin.glb` | the UAL mannequin, its skeleton and 17 clips, packed into one 2.0 MB file |
 | `tools/anim/pack_base.py` | builds that file from the UAL sources (standard library Python only) |
 | `src/render/Fighter3D.gd` | plays any GLB on this skeleton: walk/run blend, retimed blows, reactions, hand socket, crew tint |
-| `tests/test_fighter3d.gd` | 75 checks (loads, bones, UAL2 clips really move, loop choice, foot lock, contact on the impact tick, socket, two fighters apart) |
+| `tests/test_fighter3d.gd` | 80 checks (loads, bones, UAL2 clips really move, the captain model, loop choice, foot lock, contact on the impact tick, socket, two fighters apart) |
 | `tests/demo_fighter3d.tscn` | the recorded demo |
 
 The mannequin is the base for every crew member: its skeleton is final.
 
 ## The route: our Blender model on the Quaternius skeleton
+
+The quick way is automatic: `tools/blender/crew3d/make_crew3d.py` turns three paintings (front,
+side, back) into a rigged, textured GLB on this skeleton (see `tools/blender/crew3d/README.md`;
+`assets/models/crew/captain.glb` was made that way). The steps below are the same thing by hand,
+for a model sculpted in Blender.
 
 1. **Get the skeleton.** The UAL sources are on the `claude/assets-cc0` branch:
    ```
@@ -149,7 +156,7 @@ Blender can also do steps 1 and 5 without the window, as a script (`/opt/bl/bin/
 ## Checks
 
 ```
-godot --headless --path . --script tests/test_fighter3d.gd      # RESULT passes=75 fails=0
+godot --headless --path . --script tests/test_fighter3d.gd      # RESULT passes=80 fails=0
 VK_ICD_FILENAMES=/opt/lavapipe/lvp_icd.json xvfb-run -a godot --path . --write-movie /tmp/f3d/out.png \
   --fixed-fps 30 res://tests/demo_fighter3d.tscn -- --quit-after-show
 ffmpeg -framerate 30 -i /tmp/f3d/out%08d.png -c:v libx264 -pix_fmt yuv420p -crf 26 docs/fighter3d-base.mp4
