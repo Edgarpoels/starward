@@ -18,6 +18,7 @@ const DIFF := {
 const RACES := ["terran", "krellid", "sylvari", "vaurak", "aethel", "oort", "pyre"]
 
 var day: float = 0.0               # ship days since the commission
+var colonies: Array = []           # Sol's settlements (src/sim/Colonies.gd has the rules)
 var difficulty := "core"
 var flags: Dictionary = {}         # story beats that have happened
 var clues: Array = []              # clue ids found (see story.json)
@@ -220,7 +221,7 @@ func path_progress() -> Dictionary:
 	}
 
 const SAVE_KEYS := ["difficulty", "day", "flags", "clues", "lexicon", "standing", "met", "flares_scanned", "samples", "ending",
-	"mail", "quests", "counts", "artefacts", "bestiary", "history_seen"]
+	"mail", "quests", "counts", "artefacts", "bestiary", "history_seen", "colonies"]
 
 func to_dict() -> Dictionary:
 	var d := {}
