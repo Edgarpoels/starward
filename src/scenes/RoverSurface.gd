@@ -126,6 +126,7 @@ func _ready() -> void:
 	grid = Terrain.local_grid(b, site)
 	W = float(grid["size"])
 	ground_mod = PlanetArt.ground_tint(b)
+	plant_atlas = load("res://assets/life/plants_atlas.png")
 	lander_tex = load("res://assets/surface/lander_pod.png")   # tools/surface/render_lander.gd
 	_sky()
 	_build_mesh(PlanetArt.ground(b))
@@ -353,7 +354,8 @@ func _draw_overview() -> void:
 	# trees as dots, so forests and groves show as patches
 	for bo in grid["boulders"]:
 		if bo.has("plant"):
-			draw_circle(_ov_pt(bo["p"], Terrain.ground(grid, bo["p"]) + 3.0, zoom), maxf(1.0, float(bo["r"]) * K * zoom), Color(0.2, 0.42, 0.22, 0.9))
+			draw_circle(_ov_pt(bo["p"], Terrain.ground(grid, bo["p"]) + 3.0, zoom), maxf(1.0, float(bo.get("d", 5.0)) * 0.4 * K * zoom),
+				Color(0.55, 0.3, 0.6, 0.9) if bo["plant"] == "alien" else Color(0.2, 0.42, 0.22, 0.9))
 	for c in life.critters:
 		if not SurfaceLife.species(c["sp"]).get("pit", false):
 			draw_circle(_ov_pt(c["p"], Terrain.ground(grid, c["p"]), zoom), 1.6, Color(1.0, 0.85, 0.4))
@@ -440,7 +442,7 @@ func _ground_layers() -> void:
 	var n := int(grid["n"])
 	var L: Dictionary = gl["layers"]
 	var maps := []
-	for ids in [["beach", "scree", "volcanic", "salt_flat"], ["wetland", "rainforest", "seabed", ""], ["shallow_water", "river", "", ""]]:
+	for ids in [["beach", "scree", "volcanic", "salt_flat"], ["biome", "", "seabed", ""], ["shallow_water", "river", "", ""]]:
 		var im := Image.create(n + 1, n + 1, false, Image.FORMAT_RGBA8)
 		for j in n + 1:
 			for i in n + 1:
@@ -455,8 +457,10 @@ func _ground_layers() -> void:
 	ground_mat.set_shader_parameter("w_land", maps[0])
 	ground_mat.set_shader_parameter("w_life", maps[1])
 	ground_mat.set_shader_parameter("w_water", maps[2])
-	for pair in [["t_beach", "beach"], ["t_scree", "scree"], ["t_volcanic", "volcanic"], ["t_salt", "salt_flat"], ["t_wetland", "wetland"],
-			["t_rainforest", "rainforest"], ["t_seabed", "seabed"], ["t_deep", "deep_water"], ["t_shallow", "shallow_water"], ["t_river", "river"]]:
+	if String(gl["biome_tex"]) != "":
+		ground_mat.set_shader_parameter("t_biome", load(Terrain.texture_path(String(gl["biome_tex"]))))
+	for pair in [["t_beach", "beach"], ["t_scree", "scree"], ["t_volcanic", "volcanic"], ["t_salt", "salt_flat"],
+			["t_seabed", "seabed"], ["t_deep", "deep_water"], ["t_shallow", "shallow_water"], ["t_river", "river"]]:
 		ground_mat.set_shader_parameter(pair[0], load(Terrain.texture_path(pair[1])))
 	ground_mat.set_shader_parameter("wn", float(n))
 	ground_mat.set_shader_parameter("reps", W / Terrain.TEX_M)
@@ -1976,65 +1980,68 @@ func _draw_arc_preview() -> void:
 			draw_string(get_theme_default_font(), q + Vector2(6, -6), "%d m" % int(p.distance_to(p0)), HORIZONTAL_ALIGNMENT_LEFT, -1, 7, UI.GOLD)
 			break
 
-func _draw_plant(bo: Dictionary) -> void:
-	# a tree or cactus standing on the ground; it casts a shadow like a boulder
-	var p: Vector2 = bo["p"]
-	var r := float(bo["r"])
-	var base := P(p, Terrain.ground(grid, p))
-	var kind := String(bo["plant"])
-	var rr := RandomNumberGenerator.new()
-	rr.seed = int(bo["seed"])
-	var tall := r * K * rr.randf_range(3.2, 4.4) * (1.5 if kind == "jungle" else 1.0)
-	draw_set_transform_matrix(plane(p))
-	draw_circle(Vector2(2.0, 1.2), r * 1.4, Color(0, 0, 0, 0.28))
+# plant sprites: one atlas, 8 variants across, one kind per row (tools/surface/plant_atlas.py)
+const PLANT_KINDS := ["grass", "alien", "jungle", "reed", "acacia", "cactus", "shrub", "conifer", "broadleaf", "moss"]
+const PLANT_CELL := 128.0
+const PLANT_FIT := 120.0
+# how far the crown is lifted off the ground, per metre of its width: enough to stand
+# the tree up in this view, with a short stub of trunk showing below the crown
+const PLANT_TALL := {"conifer": 0.45, "broadleaf": 0.35, "jungle": 0.4, "acacia": 0.3, "alien": 0.25, "cactus": 0.15, "shrub": 0.08}
+const TREE_DRAW_K := 1.5    # trees drawn 1.5x life size so they read beside the TV (drawn model.S = 2.4x)
+var plant_atlas: Texture2D
+
+func plant_draw_m(d: float) -> float:
+	# everything on the surface is drawn bigger than life so it reads on screen: small
+	# plants as much as the TV, trees (6 m and more) a little less
+	return d * lerpf(model.S, TREE_DRAW_K, smoothstep(1.0, 6.0, d))
+
+func _plant_sprite(p: Vector2, kind: String, d: float, v: int, rot: float, alpha := 1.0) -> void:
+	var row := PLANT_KINDS.find(kind)
+	if row < 0 or plant_atlas == null:
+		return
+	var ds := plant_draw_m(d)
+	var lift := ds * float(PLANT_TALL.get(kind, 0.05))
+	var gp := plane(p)
+	# shadow blob on the ground, then a trunk up to the crown, then the crown seen from above
+	draw_set_transform_matrix(gp)
+	draw_circle(Vector2(ds * 0.12, ds * 0.08), ds * 0.42, Color(0, 0, 0, 0.26))
 	draw_set_transform_matrix(Transform2D())
-	var leaf := Color(String(grid["biome"].get("col", "#3f7a3a"))).darkened(0.1).lerp(Color(0.2, 0.45, 0.2), 0.3)
-	var bark := Color(0.35, 0.25, 0.18)
-	match kind:
-		"conifer":
-			draw_line(base, base - Vector2(0, tall * 0.3), bark, 2.0)
-			for k in 3:
-				var y0 := base.y - tall * (0.2 + 0.25 * k)
-				var w := r * K * (1.3 - 0.3 * k)
-				draw_colored_polygon(PackedVector2Array([Vector2(base.x - w, y0), Vector2(base.x + w, y0), Vector2(base.x, y0 - tall * 0.4)]), leaf.darkened(0.08 * k))
-		"cactus":
-			var cg := Color(0.35, 0.55, 0.3)
-			draw_line(base, base - Vector2(0, tall * 0.8), cg, r * K * 0.55)
-			draw_line(base - Vector2(r * K * 0.6, tall * 0.35), base - Vector2(r * K * 0.6, tall * 0.6), cg, r * K * 0.35)
-			draw_line(base - Vector2(0, tall * 0.35), base - Vector2(r * K * 0.6, tall * 0.35), cg, r * K * 0.35)
-		"acacia":
-			draw_line(base, base - Vector2(0, tall * 0.65), bark, 2.0)
-			var top := base - Vector2(0, tall * 0.7)
-			draw_set_transform(top, 0.0, Vector2(1.0, 0.35))
-			draw_circle(Vector2.ZERO, r * K * 1.8, leaf)
-			draw_set_transform_matrix(Transform2D())
-		_:
-			# broadleaf and jungle: a round crown of a few blobs
-			draw_line(base, base - Vector2(0, tall * 0.55), bark, 2.5 if kind == "jungle" else 2.0)
-			var crown := base - Vector2(0, tall * 0.7)
-			for k in 4:
-				var o := Vector2(rr.randf_range(-0.6, 0.6), rr.randf_range(-0.4, 0.3)) * r * K
-				draw_circle(crown + o, r * K * rr.randf_range(0.8, 1.15), leaf.lightened(0.05 * k))
+	if lift > 1.5:
+		var g0 := PG(p)
+		draw_line(g0, g0 - Vector2(0, lift * K), Color(0.3, 0.22, 0.16, alpha), clampf(ds * 0.1, 1.5, 4.0))
+	draw_set_transform_matrix(plane(p, lift) * Transform2D(rot, Vector2.ONE * ds / PLANT_FIT, 0.0, Vector2.ZERO))
+	draw_texture_rect_region(plant_atlas, Rect2(-PLANT_CELL * 0.5, -PLANT_CELL * 0.5, PLANT_CELL, PLANT_CELL),
+		Rect2(v * PLANT_CELL, row * PLANT_CELL, PLANT_CELL, PLANT_CELL), Color(1, 1, 1, alpha))
+	draw_set_transform_matrix(Transform2D())
+
+func _draw_plant(bo: Dictionary) -> void:
+	# a tree or cactus standing on the ground: its crown seen from above, on its trunk
+	var p: Vector2 = bo["p"]
+	var q := PG(p)
+	if q.x < -80 or q.x > 720 or q.y < -60 or q.y > 420:
+		return
+	var d := float(bo.get("d", float(bo["r"]) * 2.5))
+	# see-through when the crown stands in front of the TV and would hide it
+	var ds := plant_draw_m(d)
+	var crown := q - Vector2(0, ds * float(PLANT_TALL.get(String(bo["plant"]), 0.05)) * K)
+	var near := p.x + p.y > rp.x + rp.y and crown.distance_to(PG(rp)) < ds * K * 0.8 + 10.0
+	_plant_sprite(p, String(bo["plant"]), d, int(bo.get("v", 0)), float(bo.get("rot", 0.0)), 0.4 if near else 1.0)
 
 func _draw_tufts() -> void:
 	# low plants that do not block the rover: grass, moss, shrubs, reeds
 	var tf: Array = grid.get("tufts", [])
 	if tf.is_empty():
 		return
-	var leaf := Color(String(grid["biome"].get("col", "#7a9a50")))
 	for tu in tf:
 		var p: Vector2 = tu["p"]
 		var q := P(p, Terrain.ground(grid, p))
 		if q.x < -20 or q.x > 660 or q.y < -20 or q.y > 300:
 			continue
 		var sc := float(tu["s"]) * K * 2.0
+		if tu.has("d"):                         # a plant sprite: grass, moss, shrub, reed, alien
+			_plant_sprite(p, String(tu["kind"]), float(tu["d"]), int(tu["v"]), float(tu["rot"]))
+			continue
 		match String(tu["kind"]):
-			"grass":
-				for k in 4:
-					var dx := (k - 1.5) * sc * 0.5
-					draw_line(q + Vector2(dx, 0), q + Vector2(dx * 1.6, -sc * 1.4), leaf.lightened(0.08 * k), 1.0)
-			"moss":
-				draw_circle(q, sc * 0.6, leaf.darkened(0.1))
 			"ripple":
 				# wind ripples: short wavy crests across the wind
 				var d2: Vector2 = Vector2(grid.get("dir", Vector2.RIGHT)).orthogonal()
@@ -2046,12 +2053,7 @@ func _draw_tufts() -> void:
 				# wind-carved ridges in the snow, lined up with the wind
 				var d3: Vector2 = grid.get("dir", Vector2.RIGHT)
 				draw_line(PG(p - d3 * 3.0 * float(tu["s"])), PG(p + d3 * 3.0 * float(tu["s"])), Color(0.55, 0.65, 0.8, 0.45), 1.0)
-			"reed":
-				for k in 3:
-					draw_line(q + Vector2((k - 1) * sc * 0.4, 0), q + Vector2((k - 1) * sc * 0.5, -sc * 2.2), leaf.darkened(0.15), 1.0)
-			_:
-				draw_circle(q - Vector2(0, sc * 0.5), sc * 0.8, leaf.darkened(0.15))
-				draw_circle(q - Vector2(sc * 0.4, sc * 0.7), sc * 0.55, leaf)
+
 
 func _draw_boulder(bo: Dictionary) -> void:
 	if bo.has("plant"):

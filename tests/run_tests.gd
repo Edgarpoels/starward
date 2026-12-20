@@ -761,13 +761,31 @@ func _terrain() -> void:
 
 func _ground_textures(T, G, sites: Dictionary) -> void:
 	# the painted ground textures (assets/surface/biome) and where Terrain lays them
-	for id in T.GROUND_TEX + T.WATER_TEX:
+	for id in ["beach", "scree", "volcanic", "salt_flat", "seabed"] + T.WATER_TEX + T.BIOME_TEX.values():
 		var tx = load(T.texture_path(id))
 		check("ground texture %s loads" % id, tx is Texture2D and tx.get_width() >= 256, T.texture_path(id))
-	check("wetland biome -> wetland texture", T.biome_texture("wetland") == "wetland")
-	check("tropical rainforest -> rainforest texture", T.biome_texture("rainforest") == "rainforest")
-	check("temperate rainforest -> rainforest texture", T.biome_texture("temperate_rain") == "rainforest")
-	check("grassland keeps the world's own painting", T.biome_texture("grassland") == "")
+	for bid in T.BIOMES:
+		check("biome %s has its own ground texture" % bid, T.biome_texture(bid) == bid)
+	check("an unknown biome keeps the world's own painting", T.biome_texture("vent") == "")
+	# plants: the sprite kind follows the biome, sized in metres from the plant type
+	var prng := RandomNumberGenerator.new()
+	prng.seed = 5
+	var conifers := 0
+	for k in 400:
+		if T.plant_kind("broadleaf", false, prng) == "conifer":
+			conifers += 1
+	check("temperate forest is mostly broadleaf with some conifers", conifers > 40 and conifers < 160, str(conifers))
+	check("plants on a stranger world are alien", T.plant_kind("conifer", true, prng) == "alien")
+	check("taiga plants are conifers", T.plant_kind("conifer", false, prng) == "conifer")
+	var ok_size := true
+	for kind in T.PLANT_M:
+		for k in 50:
+			var d: float = T.plant_size(kind, prng)
+			if d < float(T.PLANT_M[kind][0]) or d > float(T.PLANT_M[kind][1]):
+				ok_size = false
+	check("plant sizes stay in their ranges (jungle 12-20 m, moss 0.3-1 m)", ok_size)
+	var atlas = load("res://assets/life/plants_atlas.png")
+	check("plant atlas loads: 8 variants x 10 kinds of 128 px", atlas is Texture2D and atlas.get_width() == 1024 and atlas.get_height() == 1280)
 	var mx := func(a: PackedFloat32Array) -> float:
 		var m := 0.0
 		for v in a:
@@ -826,6 +844,9 @@ func _ground_textures(T, G, sites: Dictionary) -> void:
 	var ll: Dictionary = T.ground_layers(lk, "sulfate_salts")["layers"]
 	check("salt crust rings a lake with no outlet", ll["salt_flat"][0] > 0.5 and ll["beach"][0] == 0.0, str(ll["salt_flat"]))
 	check("seabed under the lake", ll["seabed"][4] == 1.0)
+	lk["biome"] = {"id": "wetland"}
+	var lw: Dictionary = T.ground_layers(lk)
+	check("a wetland site shows the wetland texture", String(lw["biome_tex"]) == "wetland" and lw["layers"]["biome"][0] > 0.3)
 
 func _fauna_art() -> void:
 	# painted creatures: every species with a cell has its picture; the rest keep a drawing
@@ -841,9 +862,10 @@ func _fauna_art() -> void:
 			painted += 1
 		else:
 			check("%s keeps its drawing" % f["id"], String(f.get("draw", "")) != "")
-	check("creatures 0-18 are painted", painted >= 19, str(painted))
+	check("every creature is painted", painted == fauna.size(), "%d of %d" % [painted, fauna.size()])
 	var want := {"canopyglider": 9, "herdrunner": 10, "stiltwader": 11, "burrower": 12, "cliffnester": 13, "ridgestalker": 14,
-		"ventcolony": 15, "driftbladder": 16, "sinkseed": 17, "cloudhunter": 18}
+		"ventcolony": 15, "driftbladder": 16, "sinkseed": 17, "cloudhunter": 18, "acidmote": 19, "methanecrawler": 20,
+		"spiregrazer": 21, "pancakecrawler": 22, "kitestrider": 23, "twilightgrazer": 24, "rockeater": 25, "thornback": 26, "lurkpit": 27}
 	for id in want:
 		check("%s uses fauna_%d" % [id, want[id]], int(cells.get(id, -1)) == int(want[id]))
 
