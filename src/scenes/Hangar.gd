@@ -185,7 +185,7 @@ func _build_hangar() -> void:
 	fm.albedo_color = Color(0.24, 0.25, 0.26)
 	fm.metallic = 0.2
 	fm.roughness = 0.5
-	Models.panelled(fm, 0.035)
+	Models.panelled(fm, 0.035, "")
 	fm.normal_scale = 0.4
 	var floor_mesh := PlaneMesh.new()
 	floor_mesh.size = Vector2(200, 200)
@@ -200,12 +200,14 @@ func _build_hangar() -> void:
 		pad.material_override = Models.mat(d[2], 0.05, 0.85)
 	for k in 24:               # hazard stripes and pad lights round the rim
 		var a := TAU * k / 24.0
-		models.box(world, Vector3(cos(a) * 30.25, 0.07, sin(a) * 30.25), Vector3(1.2, 0.03, 2.6), Color(0.1, 0.1, 0.1), Vector3(0, -a + 0.5, 0))
+		var stripe := models.box(world, Vector3(cos(a) * 30.25, 0.07, sin(a) * 30.25), Vector3(1.2, 0.03, 2.6), Color(0.1, 0.1, 0.1), Vector3(0, -a + 0.5, 0))
+		stripe.material_override = Models.textured("hazard_albedo.jpg", 0.25)
 		if k % 3 == 0:
 			models.cyl(world, Vector3(cos(a) * 31.6, 0.1, sin(a) * 31.6), 0.35, 0.35, 0.12, Color(0.4, 1.0, 0.8), Vector3.ZERO, 3.0, 12)
 	for x in [-70.0, 70.0]:     # taxi lines
 		models.box(world, Vector3(x * 0.72, 0.03, 0), Vector3(0.5, 0.02, 200), Models.GOLD)
-	Models.plating = 0.06
+	Models.plating = 0.035
+	Models.skin = "grille"        # vents and pipe runs on the hangar walls
 	# --- back wall, with a window onto space ---
 	var wall := Color(0.3, 0.33, 0.36)
 	models.box(world, Vector3(0, 3.5, -55), Vector3(200, 7, 1.5), wall)
@@ -267,6 +269,7 @@ func _build_hangar() -> void:
 		models.box(cradle, Vector3(0, 12.4, z), Vector3(30, 0.8, 1.4), Models.GOLD)
 	models.parts.clear()
 	Models.plating = 0.13
+	Models.skin = "scout"
 	_blob = MeshInstance3D.new()                  # soft contact shadow under the craft
 	var q := PlaneMesh.new()
 	q.size = Vector2(1, 1)

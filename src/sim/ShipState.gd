@@ -250,10 +250,10 @@ func drill_speed() -> float: return 1.0 + _mod_sum("drill_x")
 const TV_BASE_T := 2.4
 func rover_mass_t() -> float: return TV_BASE_T + _mod_sum("rv_t")
 func rover_grip() -> float: return 0.65 + _mod_sum("rv_mu") + diff_grip
-func rover_motor_kn() -> float: return 6.0 + _mod_sum("rv_kn")
+func rover_motor_kn() -> float: return 11.0 + _mod_sum("rv_kn")   # 11 kN on 2.4 t: brisk, until grip (μ m g) runs out
 func rover_jet_kn() -> float: return 6.0 + _mod_sum("rv_jet") + diff_jet
 func rover_tol() -> float: return 4.0 + _mod_sum("rv_tol")
-func rover_vmax() -> float: return 9.0 + _mod_sum("rv_vmax")
+func rover_vmax() -> float: return 12.0 + _mod_sum("rv_vmax")
 func rover_floats() -> bool: return _mod_sum("rv_float") > 0.0
 func rover_weapons() -> Array:
 	var out := ["stun"]

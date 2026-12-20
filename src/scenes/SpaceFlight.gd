@@ -350,7 +350,7 @@ func _prompt() -> String:
 	if near_id == "earth":
 		return "E: dock at Earth Orbital Spaceport"
 	if b["type"] == "gas_giant":
-		return "%s: %.1f g at the cloud tops — no surface. Try its moon Europa." % [b["name"], float(b["g"])]
+		return "E: orbit %s (%.1f g at the cloud tops, no surface: scan its clouds)" % [b["name"], float(b["g"])]
 	return "E: enter orbit of %s" % b["name"]
 
 static func _turn_to(a: float, b: float, step: float) -> float:
@@ -380,8 +380,6 @@ func _enter() -> void:
 	if near_id == "" or vel.length() > ORBIT_SPEED_MAX:
 		return
 	var b: Dictionary = GameState.galaxy.body(near_id)
-	if b["type"] == "gas_giant":
-		return
 	if inserting:
 		return
 	inserting = true

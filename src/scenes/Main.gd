@@ -113,7 +113,7 @@ func _ready() -> void:
 		for arg in OS.get_cmdline_user_args():
 			if arg.begins_with("--body="):
 				GameState.ship.location = arg.substr(7)
-		GameState.ctx = {"site": Vector2(0.42, 0.08)}
+		GameState.ctx = {"site": Vector2(0.42, 0.4)}    # mid-latitudes: the poles are ice caps now
 		for arg in OS.get_cmdline_user_args():
 			if arg.begins_with("--findsite="):     # first map point of that ground type (shore, valley, mountains...)
 				var want := arg.substr(11)
@@ -124,6 +124,16 @@ func _ready() -> void:
 					if T.classify(bd, sp)["cls"] == want:
 						GameState.ctx = {"site": sp}
 						print("findsite ", want, " at ", sp)
+						break
+			if arg.begins_with("--findbiome="):    # first map point of that biome (forest, grassland, tundra...)
+				var want := arg.substr(12)
+				var bd: Dictionary = GameState.galaxy.body(GameState.ship.location)
+				var T = load("res://src/sim/Terrain.gd")
+				for k in 1500:
+					var sp := Vector2(fposmod(k * 0.618034, 1.0), 0.1 + 0.8 * fposmod(k * 0.381966 * 1.7, 1.0))
+					if String(T.biome(bd, sp).get("id", "")) == want:
+						GameState.ctx = {"site": sp}
+						print("findbiome ", want, " at ", sp)
 						break
 		_goto("RoverSurface")
 	if "--vanguard" in OS.get_cmdline_user_args():   # any demo, flown in the cruiser

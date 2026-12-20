@@ -20,6 +20,8 @@ func _init() -> void:
 	_upgrades()
 	_story()
 	_pixel_crew()
+	_ecology()
+	_terrain()
 	print("RESULT passes=%d fails=%d" % [passes, fails])
 	quit(1 if fails > 0 else 0)
 
@@ -554,3 +556,116 @@ func _pixel_crew() -> void:
 	var centre := out.get_pixel(5 * cw + cw / 2, 3 * ch + ch / 2)
 	var corner := out.get_pixel(5 * cw + 2, 3 * ch + 2)
 	check("Gemini sheet: cut into the 12 x 8 grid, background keyed out", out.get_width() == cw * 12 and out.get_height() == ch * 8 and centre.a > 0.5 and corner.a < 0.5)
+
+func _ecology() -> void:
+	# food webs, Kleiber's law and body shapes (src/sim/Ecology.gd)
+	var E = load("res://src/sim/Ecology.gd")
+	var area := 512.0 * 512.0
+	check("10% rule: each level holds a tenth of the one below", absf(E.level_kj("grassland", area, 2) / E.level_kj("grassland", area, 1) - 0.1) < 1e-6)
+	check("top predators get 0.1% of the plants' energy", absf(E.level_kj("forest", area, 4) / E.level_kj("forest", area, 1) - 0.001) < 1e-6)
+	check("rainforest grows more than tundra", E.npp("rainforest") > 10.0 * E.npp("tundra"))
+	check("Kleiber: 16× the mass needs 8× the food", absf(E.need_kj(160.0) / E.need_kj(10.0) - 8.0) < 0.01)
+	check("fewer predators than plant-eaters of the same size", E.carrying("grassland", area, 3, 100.0) < E.carrying("grassland", area, 2, 100.0) * 0.11)
+	check("square-cube: high g makes animals smaller", E.size_factor(2.0, 15.0) < E.size_factor(1.0, 15.0))
+	check("square-cube: legs thicker in high g", absf(E.leg_factor(4.0) - 2.0) < 1e-6)
+	check("Bergmann: bigger in the cold", E.size_factor(1.0, -20.0) > E.size_factor(1.0, 30.0))
+	check("Allen: shorter limbs in the cold", E.limb_factor(-20.0) < E.limb_factor(30.0))
+	var L: Array = E.pyramid("savanna", area)
+	check("pyramid has four levels, shrinking", L.size() == 4 and float(L[3]["kj"]) < float(L[0]["kj"]))
+	var d: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://src/data/life.json"))
+	var ok := true
+	for f in d["fauna"]:
+		if not (f.has("mass_kg") and f.has("biomes") and f.has("landforms") and int(f["trophic"]) >= 1 and int(f["trophic"]) <= 4):
+			ok = false
+	check("every creature has a mass, biomes, landforms and a food level 1-4", ok)
+	# temperaments in Earth-like shares: mostly timid, few dangerous (addendum, 19 Dec)
+	var cnt := {"timid": 0, "indifferent": 0, "defensive": 0, "predatory": 0}
+	var all_have := true
+	for f in d["fauna"]:
+		var tm := String(f.get("temperament", ""))
+		if not cnt.has(tm) or not f.has("warn") or not f.has("flight_m"):
+			all_have = false
+		else:
+			cnt[tm] += 1
+	var n := float(d["fauna"].size())
+	check("every creature has a temperament, a warning sign and a flight distance", all_have)
+	check("about 60% timid (at least half)", cnt["timid"] / n >= 0.5, str(cnt))
+	check("defensive about 12% (5-20%)", cnt["defensive"] / n >= 0.05 and cnt["defensive"] / n <= 0.2, str(cnt))
+	check("predatory rare (under 10%)", cnt["predatory"] / n < 0.1, str(cnt))
+	var hyp := 0
+	for f in d["fauna"]:
+		if f.get("hypothetical", false):
+			hyp += 1
+	check("at least ten hypothetical-science creatures, flagged", hyp >= 10, str(hyp))
+
+func _terrain() -> void:
+	# landforms, biomes and water flow (src/sim/Terrain.gd), without the GameState autoload
+	var T = load("res://src/sim/Terrain.gd")
+	var G = GalaxyScript.new()
+	T.galaxy = G
+	var sites := {}     # "body|cls" -> first site found
+	for id in ["mars", "io", "moon", "tau_ceti_2", "procyon_1", "titan", "alpha_cen_0", "europa"]:
+		var bd: Dictionary = G.body(id)
+		for k in 260:
+			var sp := Vector2(fposmod(k * 0.618034, 1.0), 0.04 + 0.92 * fposmod(k * 0.7548777, 1.0))
+			var c: String = T.classify(bd, sp)["cls"]
+			if not sites.has(id + "|" + c):
+				sites[id + "|" + c] = sp
+	check("Mars has dunes, canyons and ice caps", sites.has("mars|dunes") and sites.has("mars|canyon") and sites.has("mars|glacier"), str(sites.keys()))
+	check("Io has volcanoes", sites.has("io|volcano"))
+	check("the Moon has no dunes, glaciers or volcanoes", not (sites.has("moon|dunes") or sites.has("moon|glacier") or sites.has("moon|volcano")))
+	check("an Earth-like world has deltas", sites.has("tau_ceti_2|delta") or sites.has("procyon_1|delta"))
+	check("Europa (no air) has no dunes", not sites.has("europa|dunes"))
+	var mars: Dictionary = G.body("mars")
+	if sites.has("mars|glacier"):
+		var gs: Vector2 = sites["mars|glacier"]
+		check("Mars ice caps lie at the poles", gs.y < 0.15 or gs.y > 0.85, str(gs))
+		check("glaciers are below -12 °C", float(T.classify(mars, gs)["temp_c"]) < -12.0)
+	if sites.has("alpha_cen_0|plateau"):
+		var ac: Dictionary = G.body("alpha_cen_0")
+		var pi: Dictionary = T.classify(ac, sites["alpha_cen_0|plateau"])
+		check("a plateau is high ground", float(pi["h"]) > T.q(ac, 0.72))
+	check("dunes give less grip", float(T.classify(mars, sites.get("mars|dunes", Vector2(0.5, 0.5)))["grip"]) < 1.0)
+	# the ground shapes
+	for key in [["mars|canyon", "walls"], ["io|volcano", "cone"], ["mars|dunes", "ridges"], ["alpha_cen_0|plateau", "cliff"]]:
+		if not sites.has(key[0]):
+			continue
+		var bd: Dictionary = G.body(String(key[0]).get_slice("|", 0))
+		var g: Dictionary = T.local_grid(bd, sites[key[0]])
+		var hs: PackedFloat32Array = g["h"]
+		var hmax := -1e9
+		var hmin := 1e9
+		for v in hs:
+			hmax = maxf(hmax, v)
+			hmin = minf(hmin, v)
+		var pad := float(g["pad"])
+		match key[1]:
+			"walls": check("canyon walls stand 30 m above the floor", hmax - pad > 30.0, "%.1f" % (hmax - pad))
+			"cone": check("a volcano cone rises 30 m above the pad", hmax - pad > 30.0, "%.1f" % (hmax - pad))
+			"ridges": check("dune ridges are at least 6 m high", hmax - hmin > 6.0, "%.1f" % (hmax - hmin))
+			"cliff": check("a plateau ends in a 30 m cliff", pad - hmin > 30.0, "%.1f" % (pad - hmin))
+	# biomes: the Whittaker table
+	check("hot and wet: tropical rainforest", T.biome_id(26.0, 0.9) == "rainforest")
+	check("hot and dry: hot desert", T.biome_id(26.0, 0.1) == "hot_desert")
+	check("mild and fairly wet: temperate forest", T.biome_id(10.0, 0.65) == "forest")
+	check("cold: tundra", T.biome_id(-6.0, 0.6) == "tundra")
+	check("a warm delta is wetland", T.biome_id(12.0, 0.5, "delta") == "wetland")
+	check("rain belts: wet at the equator, dry near 30°", absf(T.rain_belt(0.0) - 1.0) < 1e-4 and T.rain_belt(30.0) < 1e-4)
+	check("plants on an Earth-like world, none on Mars", T.has_biomes(G.body("tau_ceti_2")) and not T.has_biomes(mars))
+	check("air cools with height (lapse rate)", T.site_temp_c(G.body("tau_ceti_2"), Vector2(0.5, 0.5), 0.9) < T.site_temp_c(G.body("tau_ceti_2"), Vector2(0.5, 0.5), 0.55))
+	# where does the water go: a steep slope that flattens, ending in a hollow
+	var w := 40
+	var hm := PackedFloat32Array()
+	hm.resize(w * 3)
+	for x in w:
+		var hv := 1.0 - x * 0.04 if x < 15 else 0.4 - (x - 15) * 0.004
+		if x == w - 1:
+			hv = 1.1                       # a rim higher than the start (maps wrap east–west)
+		for y in 3:
+			hm[y * w + x] = hv
+	var fp: Dictionary = T.flow_path(hm, w, 3, Vector2i(0, 1), -1.0)
+	check("water runs downhill to a hollow", String(fp["end"]) == "basin", str(fp["end"]))
+	var pl := int(fp["placer"])
+	check("heavy grains drop where the slope flattens", pl >= 13 and pl <= 17, str(pl))
+	T.galaxy = null
+
