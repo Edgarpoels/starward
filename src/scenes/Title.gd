@@ -74,6 +74,18 @@ const PRACTICE := [
 	["sylvari_middle", "Branch frigate", "Its living hull heals itself.", 3],
 	["terran_late", "Union cruiser", "You fly the Vanguard. Long, hard.", 4],
 ]
+## each race's special-role ship (owner, 20 Dec): every special is telegraphed, then locks its aim
+const PRACTICE_SPECIAL := [
+	["terran_lancer", "Union lancer", "Missile salvoes from long range.", 4],
+	["krellid_brood", "Brood carrier", "Boarding pods that home on you.", 4],
+	["sylvari_grove", "Grove tender", "Spore mines; regrows its hull.", 3],
+	["aethel_blink", "Blink interceptor", "Blinks to your flank and fires.", 4],
+	["oort_lantern", "Lantern-layer", "Decoy lanterns pull your missiles.", 3],
+	["pyre_mother", "Swarm mother", "Launches homing ember drones.", 4],
+	["pyre_cinder", "Cinder ram", "A suicide rammer: dodge the dash.", 3],
+	["vaurak_breacher", "Vaurak breacher", "Rams you, then boards.", 4],
+]
+var practice_special := false     # the picker shows the special-role ships
 
 func _practice() -> void:
 	if picker:
@@ -82,7 +94,7 @@ func _practice() -> void:
 	picker.add_theme_constant_override("separation", 2)
 	picker.position = Vector2(320, 50)
 	picker.add_child(UI.label("Battle practice: choose an opponent", UI.GOLD, 11))
-	for p in PRACTICE:
+	for p in (PRACTICE_SPECIAL if practice_special else PRACTICE):
 		var row := HBoxContainer.new()
 		var cid: String = p[0]
 		row.add_child(UI.button(String(p[1]).to_upper(), func(): _fight(cid), 110))
@@ -106,6 +118,9 @@ func _practice() -> void:
 		al.call())
 	al.call()
 	opts.add_child(ab)
+	opts.add_child(UI.button("STANDARD SHIPS" if practice_special else "SPECIAL SHIPS", func():
+		practice_special = not practice_special
+		_practice(), 110))
 	var pb := UI.button("", func(): pass, 100)
 	var pl := func(): pb.text = "PLANET: " + ("ON" if practice_planet else "OFF")
 	pb.pressed.connect(func():
@@ -132,7 +147,7 @@ static func practice_setup(cid: String, practice_hull: String = "", practice_pla
 	s.credits = 30000.0
 	# the practice ship is fitted to suit the opponent, so every fight is a fair one
 	var lv := 2
-	for p in PRACTICE:
+	for p in PRACTICE + PRACTICE_SPECIAL:
 		if p[0] == cid:
 			lv = int(p[3])
 	for a in OS.get_cmdline_user_args():      # --kit=3 tries any ship against any kit (balance checks)

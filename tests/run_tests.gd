@@ -451,6 +451,24 @@ func _story() -> void:
 				own_art = false
 				print("  borrows: ", cid2, " ", sp)
 	check("traders and the breacher fly their own pictures", own_art)
+	# race special ships (owner, 20 Dec) and their Rain Hollow rules (src/sim/Specials.gd)
+	var SP = load("res://src/sim/Specials.gd")
+	var cmap := {}
+	for cc3 in JSON.parse_string(FileAccess.get_file_as_string("res://src/data/contacts.json")):
+		cmap[String(cc3["id"])] = cc3
+	var all_there := true
+	for race3 in ChartScript.SPECIAL_FRIGATE:
+		var sid3: String = ChartScript.SPECIAL_FRIGATE[race3]
+		if not cmap.has(sid3) or String(cmap[sid3]["race"]) != race3 or not ChartScript.contact_sprite(cmap[sid3]).contains("special") and not ChartScript.contact_sprite(cmap[sid3]).contains("cinder"):
+			all_there = false
+			print("  special ship missing or borrowing: ", sid3)
+	check("every race has its own special frigate, with its own picture", all_there and cmap.has("pyre_mother") and ChartScript.contact_sprite(cmap["pyre_mother"]).ends_with("pyre_mother.png"))
+	check("special ships count as frigates (the mother as a battleship)", ChartScript.class_of("krellid_brood") == "frigate" and ChartScript.class_of("pyre_mother") == "battleship")
+	check("specials: tell → active → recover in order, aim locked for the last part of the tell",
+		SP.phase("salvo", 0.1) == "tell" and not SP.locked("salvo", 0.1) and SP.locked("salvo", 1.0) and SP.phase("salvo", 1.7) == "active" and SP.phase("salvo", 3.0) == "recover" and SP.phase("salvo", 9.0) == "")
+	check("dodge maths: arrives in d ÷ v; clear in √(2s ÷ a)", is_equal_approx(SP.eta(340.0, 170.0), 2.0) and is_equal_approx(SP.clear_time(32.0, 64.0), 1.0))
+	check("you can dodge a 2 s salvo with 64 m/s² (1 s to slide 32 m), not with 8 m/s² (2.8 s)", SP.can_dodge(340.0, 170.0, 32.0, 64.0) and not SP.can_dodge(340.0, 170.0, 32.0, 8.0))
+	check("the salvo's fan widens with range: 2 d tan(spread)", SP.salvo_width("salvo", 400.0) > SP.salvo_width("salvo", 200.0) * 1.9)
 	check("a missing picture falls back to the race's frigate", ChartScript.contact_sprite({"race": "oort", "sprite": "res://nope.png"}).ends_with("oort_middle.png"))
 	check("the Vaurak breacher is a ramming, boarding frigate", String(brc.get("special", "")) == "ram" and bool(brc.get("boarders", false)) and ChartScript.class_of("vaurak_breacher") == "frigate")
 	# stances, gifts and frontiers (plan §5)

@@ -311,11 +311,16 @@ static func pick_class(dl: int, roll: float, frontier: bool = false) -> String:
 	return "frigate"
 
 ## the class of a contact id: scout / frigate / battleship / trader / other
+const SPECIAL_FRIGATE := {"terran": "terran_lancer", "krellid": "krellid_brood", "sylvari": "sylvari_grove",
+	"vaurak": "vaurak_breacher", "aethel": "aethel_blink", "oort": "oort_lantern", "pyre": "pyre_cinder"}
+const SPECIAL_SHARE := 0.35
+const SPECIAL_SHARE_FRONTIER := 0.5
+
 static func class_of(contact_id: String) -> String:
 	if contact_id.ends_with("_trader"): return "trader"
 	if contact_id.ends_with("_early"): return "scout"
-	if contact_id.ends_with("_middle") or contact_id.ends_with("_breacher"): return "frigate"
-	if contact_id.ends_with("_late"): return "battleship"
+	if contact_id.ends_with("_middle") or contact_id in SPECIAL_FRIGATE.values(): return "frigate"
+	if contact_id.ends_with("_late") or contact_id == "pyre_mother": return "battleship"
 	return "other"
 
 func encounter_for(id: String, rng: RandomNumberGenerator, day: float) -> String:
@@ -337,8 +342,13 @@ func encounter_for(id: String, rng: RandomNumberGenerator, day: float) -> String
 		cls = "scout"                         # the Swarm does not trade
 	if cls == "trader":
 		return "%s_trader" % owner
-	if owner == "vaurak" and cls == "frigate" and rng.randf() < 0.35:
-		return "vaurak_breacher"               # a Clan frigate with a ram prow (it charges to board)
+	# each race's special-role ship (owner, 20 Dec): one frigate in three, one in two at a frontier gate;
+	# the Pyre's swarm mother flies with their battleships
+	var sk: float = SPECIAL_SHARE_FRONTIER if is_frontier(id) else SPECIAL_SHARE
+	if cls == "frigate" and SPECIAL_FRIGATE.has(owner) and rng.randf() < sk:
+		return String(SPECIAL_FRIGATE[owner])
+	if cls == "battleship" and owner == "pyre" and rng.randf() < sk:
+		return "pyre_mother"
 	return "%s_%s" % [owner, CLASS_TIER[cls]]
 
 ## Every race flies its own ships (owner, 20 Dec: "not borrow"): a contact's own picture, or
