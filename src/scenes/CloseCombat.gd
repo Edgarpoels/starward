@@ -222,6 +222,7 @@ func _ready() -> void:
 	_say("Orders: H to the medbay · A all repel boarders · B board · X recall · G stance · K finisher cam.")
 	if "--iso" in OS.get_cmdline_user_args():
 		iso = true
+	_setup_objective()
 	if not "--2d" in OS.get_cmdline_user_args():
 		v3 = CombatView3D.new()
 		add_child(v3)
@@ -776,6 +777,178 @@ func vaurak_shove(m: Dictionary, f: Dictionary) -> void:
 	f["hold"] = false
 	f["stun"] = maxf(float(f["stun"]), 0.8)
 	_say("%s's heavy blow throws %s back from the doorway!" % [m["name"], f["name"]])
+
+# --- step 4: objectives (docs/boarding-ruins-plan.md §4) ------------------------------------------
+const HOLD_S := 10.0        # hold their bridge this long, with none of theirs in it, to take the ship
+const REACTOR_S := 6.0      # hold their reactor this long to shut it down: she is dead in space
+const SALVAGE_S := 90.0     # the salvage window before their reinforcements come round
+const CRATE_T := 2.5        # tonnes of cargo in one crate
+var objective := "capture"  # capture | defend | rescue | salvage
+var obj_t := 0.0            # seconds held (capture, defend) or seconds gone (salvage)
+var bonus_t := 0.0
+var bonus_done := false
+var crates: Array = []      # salvage: {tile, carried: crew index or -1, delivered}
+var prisoners: Array = []   # rescue: crew indices of the prisoners (ours, held on their ship)
+var outcome_note := ""      # set for results that are not a plain capture (rescued, salvaged)
+
+func _setup_objective() -> void:
+	var p: Dictionary = get_meta("params", {})
+	objective = String(p.get("objective", "defend" if enc.last_stand else "capture"))
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--objective="):
+			objective = a.substr(12)
+	match objective:
+		"salvage":
+			for rn in ["ENGINES", "O2", "REACTOR"]:
+				if lay[1]["tiles"].has(rn):
+					var tl: Array = lay[1]["tiles"][rn]
+					crates.append({"tile": tl[tl.size() / 2], "carried": -1, "delivered": false})
+			_say("SALVAGE: carry their cargo crates to our airlock within %d s (%.1f t each)." % [int(SALVAGE_S), CRATE_T])
+		"rescue":
+			for k in 2:
+				_add_crew(["Ade", "Mira"][k], 0, "O2", Color(0.85, 0.85, 0.8), "human")
+				var i := crew.size() - 1
+				var m: Dictionary = crew[i]
+				var tl: Array = lay[1]["tiles"]["ENGINES"]
+				m["ship"] = 1
+				m["to_ship"] = 1
+				m["room"] = "ENGINES"
+				m["to_room"] = "ENGINES"
+				m["tile"] = tl[k % tl.size()]
+				m["dest"] = m["tile"]
+				m["pos"] = Vector2(m["tile"])
+				m["stun"] = 9999.0              # bound until one of ours reaches them
+				m["prisoner"] = true
+				m["role"] = "prisoner"
+				prisoners.append(i)
+			_say("RESCUE: two of ours are held in their ENGINES room. Reach them and bring them to our airlock.")
+		"defend":
+			_say("DEFEND: keep them off our BRIDGE. If they hold it for %d s with none of us there, the ship is theirs." % int(HOLD_S))
+		_:
+			_say("OBJECTIVE: take their BRIDGE and hold it %d s. Bonus: hold their REACTOR %d s to shut it down." % [int(HOLD_S), int(REACTOR_S)])
+
+func _count_in(side: int, rn: String) -> Array:
+	var ours := 0
+	var theirs := 0
+	for m in crew:
+		if float(m["hp"]) > 0.0 and float(m["fly"]) <= 0.0 and float(m["move"]) <= 0.0 and int(m["ship"]) == side and String(m["room"]) == rn and not bool(m.get("prisoner", false)):
+			if int(m["team"]) == 0:
+				ours += 1
+			else:
+				theirs += 1
+	return [ours, theirs]
+
+func _objectives(delta: float) -> void:
+	if done != "" or v3 == null:
+		return
+	match objective:
+		"capture":
+			var c2 := _count_in(1, "BRIDGE")
+			if int(c2[0]) > 0 and int(c2[1]) == 0:
+				if obj_t == 0.0:
+					_say("We hold their BRIDGE: keep it for %d s." % int(HOLD_S))
+				obj_t += delta
+			else:
+				obj_t = maxf(0.0, obj_t - delta * 0.5)
+			if obj_t >= HOLD_S:
+				_say("Their bridge is ours. The ship surrenders to us.")
+				_finish("captured")
+				return
+			_bonus_reactor(delta)
+		"defend":
+			var c3 := _count_in(0, "BRIDGE")
+			if int(c3[1]) > 0 and int(c3[0]) == 0:
+				if obj_t == 0.0:
+					_say("They are on our BRIDGE! Get someone in there.")
+				obj_t += delta
+			else:
+				obj_t = maxf(0.0, obj_t - delta * 0.5)
+			if obj_t >= HOLD_S:
+				_say("They held our bridge: the ship is theirs.")
+				_finish("lost")
+		"rescue":
+			var home := 0
+			for i in prisoners:
+				var m: Dictionary = crew[i]
+				if float(m["stun"]) > 100.0:
+					var c4 := _count_in(int(m["ship"]), String(m["room"]))
+					if int(c4[0]) > 0:
+						m["stun"] = 0.0
+						_move(i, 0, "BAY" if lay[0]["rooms"].has("BAY") else "O2")
+						m["run"] = true
+						_say("%s is free! They run for our airlock." % m["name"])
+				elif int(m["ship"]) == 0 and float(m["fly"]) <= 0.0:
+					home += 1
+			if home == prisoners.size() and not prisoners.is_empty():
+				outcome_note = "rescued"
+				_say("Both prisoners are home. We cut the grapple.")
+				_finish("broke")
+		"salvage":
+			obj_t += delta
+			var got := 0
+			for cr in crates:
+				if bool(cr["delivered"]):
+					got += 1
+					continue
+				var ci: int = cr["carried"]
+				if ci < 0:
+					for i in _my_crew():
+						var m: Dictionary = crew[i]
+						if float(m["hp"]) > 0.0 and int(m["ship"]) == 1 and float(m["fly"]) <= 0.0 and Vector2i(m["tile"]) == Vector2i(cr["tile"]) and not m.has("crate"):
+							cr["carried"] = i
+							m["crate"] = true
+							_say("%s picks up a crate (%.1f t): get it to our airlock." % [m["name"], CRATE_T])
+							_move(i, 0, "BAY" if lay[0]["rooms"].has("BAY") else "O2")
+							break
+				else:
+					var m2: Dictionary = crew[ci]
+					if float(m2["hp"]) <= 0.0:
+						cr["carried"] = -1                  # dropped where they fell
+						cr["tile"] = m2["tile"]
+						m2.erase("crate")
+					elif int(m2["ship"]) == 0 and float(m2["fly"]) <= 0.0:
+						cr["delivered"] = true
+						m2.erase("crate")
+						set_meta("salvage_t", float(get_meta("salvage_t", 0.0)) + CRATE_T)
+						_say("Crate aboard: %.1f t salvaged." % float(get_meta("salvage_t", 0.0)))
+			if got == crates.size() or obj_t >= SALVAGE_S:
+				outcome_note = "salvaged" if got > 0 else ""
+				_say("Salvage window closed: %.1f t aboard." % float(get_meta("salvage_t", 0.0)) if got < crates.size() else "Every crate aboard. We cut the grapple.")
+				_finish("broke")
+
+## bonus: hold their reactor and shut it down (she goes dead in space; their crew reel)
+func _bonus_reactor(delta: float) -> void:
+	if bonus_done or not lay[1]["rooms"].has("REACTOR"):
+		return
+	var c5 := _count_in(1, "REACTOR")
+	if int(c5[0]) > 0 and int(c5[1]) == 0:
+		bonus_t += delta
+	if bonus_t >= REACTOR_S:
+		bonus_done = true
+		enc.dead = true
+		enc.stun_t = enc.DEAD_S
+		for m in crew:
+			if int(m["team"]) == 1 and float(m["hp"]) > 0.0:
+				m["stun"] = maxf(float(m["stun"]), 4.0)
+		_say("Their reactor is off: she is DEAD IN SPACE and her crew reel in the dark.")
+
+func objective_text() -> Array:
+	# [title, progress 0..1, detail]
+	match objective:
+		"defend": return ["DEFEND our BRIDGE", obj_t / HOLD_S, "they hold it %.0f / %d s" % [obj_t, int(HOLD_S)] if obj_t > 0.0 else "keep them out"]
+		"rescue":
+			var free := 0
+			for i in prisoners:
+				if float(crew[i]["stun"]) < 100.0:
+					free += 1
+			return ["RESCUE the prisoners (their ENGINES)", float(free) / maxf(1.0, prisoners.size()), "%d of %d freed" % [free, prisoners.size()]]
+		"salvage":
+			var got := 0
+			for cr in crates:
+				if bool(cr["delivered"]):
+					got += 1
+			return ["SALVAGE: crates to our airlock", float(got) / maxf(1.0, crates.size()), "%d of %d · %.0f s left" % [got, crates.size(), maxf(0.0, SALVAGE_S - obj_t)]]
+	return ["TAKE their BRIDGE: hold %d s" % int(HOLD_S), obj_t / HOLD_S, ("%.1f s" % obj_t) + ("   bonus: REACTOR %s" % ("off ✓" if bonus_done else "%.0f / %d s" % [bonus_t, int(REACTOR_S)]))]
 
 ## a foe that one of the picked squad is told to fight
 func is_target(i: int) -> bool:
@@ -1337,6 +1510,7 @@ func order_retreat(units: Array) -> void:
 		m["run"] = true
 	if not units.is_empty():
 		_say("%s: RETREAT — falling back." % _who(units))
+		set_meta("retreating", true)
 	_build_keys()
 
 ## shift + right-click: a waypoint after the current move (each one shown with a marker)
@@ -1738,6 +1912,7 @@ func _process(delta: float) -> void:
 		_ai()
 		if v3:
 			_auto_repair()
+	_objectives(delta)
 	_check_end()
 	if int(t * 4.0) != int((t - delta) * 4.0):
 		_build_keys()
@@ -1879,6 +2054,8 @@ func _walk(m: Dictionary, delta: float) -> void:
 	if float(sides[m["ship"]]["rooms"].get(m["room"], {"o2": 100.0})["o2"]) < 30.0:
 		step *= 0.7                                 # short of breath
 	step *= float(m["st"]["slow"]) if m.has("st") else 1.0
+	if m.has("crate"):
+		step *= 0.7                                 # carrying a crate
 	if String(m["race"]) == "sylvari":
 		step *= 1.25                                # Sylvari: light and quick on their feet
 	if bool(m.get("run", false)):
@@ -2214,6 +2391,10 @@ func _check_end() -> void:
 	elif enc.last_stand and t > 20.0 and _boarders_left() == 0:
 		_say("The last boarder is down: their ship cuts the grapple and pulls away.")
 		_finish("broke")
+	elif has_meta("retreating") and objective != "defend" and _aboard_them() == 0 and _crossing() == 0 and t > 5.0 and _boarders_left() == 0:
+		outcome_note = "retreated"
+		_say("Everyone is back aboard. We cut the grapple and break away.")
+		_finish("broke")
 	elif _alive(1) == 0:
 		var aboard := false
 		for i in _my_crew():
@@ -2276,6 +2457,20 @@ func _defenders_home() -> int:
 	return n
 
 ## enemies still on our ship, or on their way over
+func _aboard_them() -> int:
+	var n := 0
+	for i in _my_crew():
+		if float(crew[i]["hp"]) > 0.0 and int(crew[i]["ship"]) == 1 and float(crew[i]["fly"]) <= 0.0:
+			n += 1
+	return n
+
+func _crossing() -> int:
+	var n := 0
+	for i in _my_crew():
+		if float(crew[i]["fly"]) > 0.0 or bool(crew[i].get("xfer", false)):
+			n += 1
+	return n
+
 func _boarders_left() -> int:
 	var n := 0
 	for m in crew:
@@ -2300,6 +2495,10 @@ func _finish(how: String) -> void:
 ## what the boarding came to, for the space fight and the story (docs/boarding-ruins-plan.md §4)
 func result_for(how: String) -> Dictionary:
 	var outcome: String = {"captured": "captured", "surrendered": "captured", "won": "disabled", "broke": "repelled", "lost": "lost"}.get(how, how)
+	if outcome_note != "":
+		outcome = outcome_note
+	elif how == "broke" and bonus_done:
+		outcome = "disabled"
 	var hurt := 0
 	for m in crew:
 		if int(m["team"]) == 0 and float(m["hp"]) < 50.0:
@@ -2745,6 +2944,15 @@ func _draw_hud3d(font: Font) -> void:
 	cv.draw_line(Vector2(556 + 40 * 0.35, 25), Vector2(556 + 40 * 0.35, 31), UI.CREAM, 1.0)
 	if enc.dead:
 		cv.draw_string(font, Vector2(600, 30), "DEAD", HORIZONTAL_ALIGNMENT_LEFT, 38, 6, UI.DANGER)
+	# the objective, bottom left of the view: what to do and how far along it is
+	var ob: Array = objective_text()
+	var ow := maxf(font.get_string_size(String(ob[0]), HORIZONTAL_ALIGNMENT_LEFT, -1, 7).x, font.get_string_size(String(ob[2]), HORIZONTAL_ALIGNMENT_LEFT, -1, 6).x) + 12.0
+	var orr := Rect2(4, BATTLE.end.y - 34, maxf(ow, 120.0), 30)
+	cv.draw_rect(orr, Color(0.02, 0.03, 0.05, 0.85))
+	cv.draw_rect(Rect2(orr.position, Vector2(2, orr.size.y)), UI.GOLD)
+	cv.draw_string(font, orr.position + Vector2(6, 9), String(ob[0]), HORIZONTAL_ALIGNMENT_LEFT, -1, 7, UI.GOLD)
+	_bar(Rect2(orr.position + Vector2(6, 13), Vector2(orr.size.x - 12, 4)), float(ob[1]), UI.DANGER if objective == "defend" else UI.LOGO)
+	cv.draw_string(font, orr.position + Vector2(6, 26), String(ob[2]), HORIZONTAL_ALIGNMENT_LEFT, -1, 6, UI.CREAM)
 	# the controls line shows for the first seconds (and after T), then fades so it never sits on the plates
 	var ha := 1.0 - smoothstep(6.0, 7.0, rt - help_t)
 	if ha > 0.01:
@@ -3254,7 +3462,7 @@ func _demo_hd2d() -> void:
 				set_meta("repelled", true)
 				_order_repel()                 # boarders are aboard: everyone goes for them
 				break
-	var beats := [1.0, 2.0, 2.8, 3.6, 6.0, 9.5, 13.0, 17.0, 20.0, 24.0, 27.5, 33.0]
+	var beats := [1.0, 2.0, 2.8, 3.6, 6.0, 9.5, 13.0, 16.0, 19.0, 21.0, 25.0, 28.0, 34.0]
 	if hd_step >= beats.size() or rt < float(beats[hd_step]):
 		if hd_step == 3 and box_from.x >= 0.0:
 			box_to = box_to.lerp(Vector2(get_meta("box_end", box_to)), 0.25)
@@ -3314,10 +3522,20 @@ func _demo_hd2d() -> void:
 		8:
 			v3.turn(1)
 		9:
-			toggle_overview()
+			if not "--defend" in OS.get_cmdline_user_args():
+				var sq2: Array = []
+				for i in get_meta("box_list", []):
+					if float(crew[i]["hp"]) > 0.0:
+						sq2.append(i)
+				if not sq2.is_empty():
+					_set_squad(sq2)
+					_formation_move(sq2, 1, lay[1]["console"]["BRIDGE"])
+					_say("Now their BRIDGE: hold it %d s and the ship is ours." % int(HOLD_S))
 		10:
 			toggle_overview()
 		11:
+			toggle_overview()
+		12:
 			_say("Both crews, room by room: the camera follows the fight.")
 	hd_step += 1
 

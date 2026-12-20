@@ -385,6 +385,32 @@ func _step_fx(delta: float) -> void:
 					var p := w3(side, Vector2(ri.position) + Vector2(randf() * (ri.size.x - 1), randf() * (ri.size.y - 1)))
 					spark(p + Vector3(0, randf_range(0.6, 1.4), 0), Color(1.0, 0.8, 0.35), 8)
 
+## salvage crates: on the floor where they lie, or carried over the head of whoever has one
+var crate_nodes: Array = []
+func _step_crates() -> void:
+	while crate_nodes.size() < cc.crates.size():
+		var mi := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = Vector3(0.7, 0.5, 0.5)
+		var m := StandardMaterial3D.new()
+		m.albedo_color = Color(0.75, 0.55, 0.25)
+		m.emission_enabled = true
+		m.emission = Color(0.9, 0.6, 0.2)
+		m.emission_energy_multiplier = 0.35
+		bm.material = m
+		mi.mesh = bm
+		vp.add_child(mi)
+		crate_nodes.append(mi)
+	for k in cc.crates.size():
+		var cr: Dictionary = cc.crates[k]
+		var mi2: MeshInstance3D = crate_nodes[k]
+		mi2.visible = not bool(cr["delivered"])
+		var ci: int = cr["carried"]
+		if ci >= 0 and crew_spr.has(ci):
+			mi2.position = (crew_spr[ci] as Node3D).position + Vector3(0, 2.3, 0)
+		else:
+			mi2.position = w3(1, Vector2(cr["tile"])) + Vector3(0, 0.25, 0)
+
 ## slide and zoom the camera to a point (the recorded demo uses this)
 func look(w: Vector3, z: float) -> void:
 	var a := ship_box(0).merge(ship_box(1))
@@ -919,4 +945,5 @@ func refresh(delta: float) -> void:
 		fm.emission_energy_multiplier = (1.2 + (0.5 * sin(t * 3.0) if k == 1 else 0.2)) * fa
 	_step_doors()
 	_step_fx(delta)
+	_step_crates()
 	_update_crew(delta)

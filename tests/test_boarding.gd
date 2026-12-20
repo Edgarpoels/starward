@@ -30,6 +30,7 @@ func _ready() -> void:
 	await _frames(2)
 	await _orders()
 	_tactics()
+	await _objectives()
 	print("RESULT passes=%d fails=%d" % [passes, fails])
 	get_tree().quit(1 if fails > 0 else 0)
 
@@ -180,3 +181,119 @@ func _tactics() -> void:
 	# restore the foe we borrowed
 	for k in keep:
 		f[k] = keep[k]
+
+## a fresh boarding through the agreed hand-off, with one objective
+func _new_boarding(obj: String) -> void:
+	if is_instance_valid(enc):
+		enc.queue_free()
+		await _frames(2)
+	GameState.ctx = {"contact": "vaurak_early"}
+	enc = load("res://src/scenes/Encounter.tscn").instantiate()
+	add_child(enc)
+	await _frames(2)
+	enc._go_hostile()
+	var B = load("res://src/scenes/Boarding.gd")
+	cc = B.start(enc, {"side": "attack", "objective": obj})
+	enc.cc = cc
+	cc.offered = true                          # no surrender offer: it would pause the clock we are testing
+	cc.ai_t = 1e9                              # and no enemy orders: each test places everyone itself
+	await _frames(2)
+
+func _place(i: int, side: int, rn: String, k: int = 0) -> void:
+	var m: Dictionary = cc.crew[i]
+	var tl: Array = cc.lay[side]["tiles"][rn]
+	m["ship"] = side
+	m["to_ship"] = side
+	m["room"] = rn
+	m["to_room"] = rn
+	m["tile"] = tl[k % tl.size()]
+	m["dest"] = m["tile"]
+	m["pos"] = Vector2(m["tile"])
+	m["path"] = []
+	m["move"] = 0.0
+	m["fly"] = 0.0
+	m["xfer"] = false
+
+func _foes() -> Array:
+	var out: Array = []
+	for i in cc.crew.size():
+		if int(cc.crew[i]["team"]) == 1:
+			out.append(i)
+	return out
+
+## step 4: each objective wins (and defend can be lost), and the result reaches the encounter
+func _objectives() -> void:
+	# capture: two of ours alone on their bridge for 10 s; one foe left, stunned elsewhere
+	await _new_boarding("capture")
+	check("Boarding.start makes a boarding with an objective", cc != null and cc.objective == "capture")
+	var mine: Array = cc._my_crew()
+	_place(mine[0], 1, "BRIDGE", 0)
+	_place(mine[1], 1, "BRIDGE", 1)
+	var fo := _foes()
+	for k in fo.size():
+		if k == 0:
+			_place(fo[k], 1, "ENGINES")
+			cc.crew[fo[k]]["stun"] = 999.0
+		else:
+			cc.crew[fo[k]]["hp"] = 0.0
+	var mid_ok := false
+	for k in 360:
+		await get_tree().process_frame
+		if k == 150 and is_instance_valid(cc) and cc.done == "":
+			mid_ok = cc.obj_t > 3.0 and cc.obj_t < 9.0
+	check("holding their bridge counts up the 10 s", mid_ok)
+	check("10 s on their bridge captures the ship, and the encounter gets the result", enc.cc == null, "cc still there" if enc.cc != null else "")
+	# bonus: their reactor held 6 s shuts it down
+	await _new_boarding("capture")
+	mine = cc._my_crew()
+	_place(mine[0], 1, "REACTOR")
+	for i in _foes():
+		_place(i, 1, "ENGINES", i)
+		cc.crew[i]["stun"] = 999.0
+	await _frames(300)
+	check("6 s on their reactor: she is dead in space", bool(enc.dead) and cc.bonus_done)
+	# defend: a boarder alone on our bridge for 10 s takes the ship
+	await _new_boarding("defend")
+	fo = _foes()
+	_place(fo[0], 0, "BRIDGE")
+	cc.crew[fo[0]]["stun"] = 0.0
+	for k in range(1, fo.size()):
+		cc.crew[fo[k]]["hp"] = 0.0
+	for i in cc._my_crew():
+		_place(i, 0, "MEDBAY", i)
+		cc.crew[i]["stun"] = 999.0
+	var lost := false
+	for k in 480:
+		await get_tree().process_frame
+		if is_instance_valid(cc) and cc.done == "lost":
+			lost = true
+	check("defend: a boarder holding our bridge 10 s wins it for them", lost)
+	# salvage: pick up a crate on their ship, bring it home
+	await _new_boarding("salvage")
+	check("salvage puts crates on their ship", cc.crates.size() >= 2)
+	mine = cc._my_crew()
+	var cr: Dictionary = cc.crates[0]
+	var m: Dictionary = cc.crew[mine[0]]
+	_place(mine[0], 1, cc.lay[1]["walk"][cr["tile"]])
+	m["tile"] = cr["tile"]
+	m["pos"] = Vector2(cr["tile"])
+	for i in _foes():
+		cc.crew[i]["stun"] = 999.0
+	await _frames(3)
+	var picked: bool = int(cr["carried"]) == mine[0]
+	_place(mine[0], 0, "BAY")
+	await _frames(3)
+	check("a crate is picked up and counts when it reaches our ship", picked and bool(cr["delivered"]) and is_equal_approx(float(cc.get_meta("salvage_t", 0.0)), cc.CRATE_T))
+	# rescue: reaching the prisoners frees them and they run for our airlock
+	await _new_boarding("rescue")
+	check("rescue puts two prisoners on their ship", cc.prisoners.size() == 2 and int(cc.crew[cc.prisoners[0]]["ship"]) == 1)
+	mine = cc._my_crew()
+	_place(mine[0], 1, "ENGINES", 3)
+	for i in _foes():
+		cc.crew[i]["stun"] = 999.0
+	await _frames(4)
+	var freed: bool = float(cc.crew[cc.prisoners[0]]["stun"]) < 100.0 and int(cc.crew[cc.prisoners[0]]["to_ship"]) == 0
+	check("reaching the prisoners frees them and sends them home", freed)
+	# the result handed back
+	var res: Dictionary = cc.result_for("captured")
+	check("the result carries outcome, prize, crew hurt and salvage", res.has("outcome") and res.has("prize") and res.has("crew_hurt") and res.has("salvage_t"))
