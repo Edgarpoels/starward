@@ -10,6 +10,7 @@ extends Node3D
 ## the mannequin, tinted with their uniform (ours) or their race's colour (theirs).
 
 const F3 = preload("res://src/render/Fighter3D.gd")
+const RigSprite3D = preload("res://src/render/RigSprite3D.gd")
 const MANNEQUIN := "res://assets/models/base/mannequin.glb"
 const CREW_DIR := "res://assets/models/crew/%s.glb"
 
@@ -39,14 +40,32 @@ var last_pos := Vector3.INF
 var gun_t := 0.0
 var key := ""
 
-## the crew model for this person, or "" (then the mannequin)
+## the model for this body: assets/models/crew/<key>.glb named after the art folders, as RigSprite3D.key_for
+## works it out (human_<caste>_<sex> by their post, <race>_<sex> for the other species); "" → the mannequin
 static func model_key(m: Dictionary) -> String:
-	if int(m.get("team", 0)) != 0:
-		return ""
 	var k := String(m.get("model", ""))
+	if k == "":
+		k = RigSprite3D.key_for(m)
 	if k == "" and String(m.get("role", "")) == "captain":
 		k = "captain"
 	return k if k != "" and ResourceLoader.exists(CREW_DIR % k) else ""
+
+## their side's look until the owner paints enemy outfits: the right species, but our uniform painted over
+## in their faction's colour (near-black with a strong hue), so nobody mistakes a boarder for crew
+const FACTION := {"vaurak": Color(0.55, 0.12, 0.08), "krellid": Color(0.5, 0.35, 0.05), "sylvari": Color(0.12, 0.35, 0.1),
+	"aethel": Color(0.3, 0.15, 0.5), "oort": Color(0.1, 0.3, 0.45), "pyre": Color(0.45, 0.12, 0.02), "human": Color(0.35, 0.08, 0.1)}
+func _faction_look() -> void:
+	var col: Color = FACTION.get(race if race != "terran" else "human", FACTION["human"])
+	for n in fig.model.find_children("*", "MeshInstance3D", true, false):
+		var mi := n as MeshInstance3D
+		if mi.mesh == null:
+			continue
+		for i in mi.mesh.get_surface_count():
+			var src := mi.get_active_material(i)
+			if src is StandardMaterial3D:
+				var mat := (src as StandardMaterial3D).duplicate() as StandardMaterial3D
+				mat.albedo_color = Color(col.r * 2.2, col.g * 2.2, col.b * 2.2)   # bright enough to read on a dark deck
+				mi.set_surface_override_material(i, mat)
 
 static func available() -> bool:
 	return ResourceLoader.exists(MANNEQUIN)
@@ -61,6 +80,8 @@ func setup(m: Dictionary, colours: Dictionary) -> void:
 	var col: Color = colours.get("uniform", m.get("col", Color(0.6, 0.6, 0.6))) if team == 0 else colours.get("skin", Color(0.75, 0.3, 0.25))
 	fig.tint = col
 	add_child(fig)
+	if team != 0 and fig.model != null:
+		_faction_look()
 	atk_t = 0.4 + float(absi(String(m["name"]).hash()) % 10) * 0.12
 
 static func strike_len() -> float:

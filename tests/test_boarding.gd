@@ -377,12 +377,14 @@ func _figures() -> void:
 		if not FS.is_3d(cc.v3.crew_spr[i]):
 			ok = false
 	check("every fighter is a real 3D figure (their own model, else the mannequin)", ok)
-	var cap_i := -1
+	var own := 0
+	var ours := 0
 	for i in cc.crew.size():
-		if String(cc.crew[i].get("role", "")) == "captain":
-			cap_i = i
-	if cap_i >= 0:
-		check("our captain wears the Blender captain model", String(cc.v3.crew_spr[cap_i].key) == "captain")
+		if int(cc.crew[i]["team"]) == 0:
+			ours += 1
+			if String(cc.v3.crew_spr[i].key) != "":
+				own += 1
+	check("every one of our crew wears their own Blender model", own == ours, "%d of %d" % [own, ours])
 	# a figure whose spot is off the deck is drawn on the nearest floor tile
 	var L: Dictionary = cc.lay[0]
 	var off := Vector2(-2, -2)
