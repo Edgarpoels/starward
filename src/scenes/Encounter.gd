@@ -1869,7 +1869,7 @@ func _start_close(boarding: bool = false) -> void:
 	grab_t = -1.0
 	_close_plan()
 	_say("Boarding pods are in! The fight moves inside." if boarding else "Locked together! Neither ship can flee now.")
-	cc = Boarding.start(self, {"side": "attack" if boarding else "defend", "contact": c, "party": GameState.ship.crew.size(),
+	cc = Boarding.start(self, {"side": "attack" if boarding else "defend", "objective": "capture" if boarding else "defend", "contact": c, "party": GameState.ship.crew.size(),
 		"their_crew": int(c.get("crew", 0)), "ship_state": {"hull": GameState.ship.hull, "their_hull": float(them["hull"]) / maxf(1.0, float(c["hull_mj"]))}})
 	keys_box.visible = false
 	if hail_box:
@@ -1881,6 +1881,16 @@ func _start_close(boarding: bool = false) -> void:
 ## the boarding hand-off (docs/boarding-ruins-plan.md §4): the boarding mode reports back here
 const Boarding = preload("res://src/scenes/Boarding.gd")
 func boarding_done(result: Dictionary) -> void:
+	# what the boarding brought back: salvage cut from her hull, and crew who need the medbay
+	var st_t := float(result.get("salvage_t", 0.0))
+	if st_t > 0.0 and not (c.get("salvage", {}) as Dictionary).is_empty():
+		var got: float = GameState.ship.add_cargo(String(c["salvage"]["id"]), st_t, 0.7)
+		if got > 0.0:
+			_say("The boarding party cut %.1f t of %s from her hull." % [got, String(c["salvage"]["id"]).replace("_", " ")])
+	if int(result.get("crew_hurt", 0)) > 0:
+		_say("%d of the crew came back hurt: the medbay will see to them." % int(result["crew_hurt"]))
+	if String(result.get("outcome", "")) in ["rescued", "salvaged", "retreated"] and String(result.get("how", "")) in ["", "broke"]:
+		_say({"rescued": "The prisoners are aboard. The party pulls back across.", "salvaged": "Salvage aboard. The party pulls back across.", "retreated": "The party pulls back across."}[String(result["outcome"])])
 	# the boarding scene's own word ("won", "captured", "surrendered", "lost", "broke") wins; else map the outcome
 	var how := String(result.get("how", ""))
 	if not how in ["won", "captured", "surrendered", "lost", "broke"]:
