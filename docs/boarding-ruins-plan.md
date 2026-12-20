@@ -71,6 +71,19 @@ One isometric diorama camera (the current HD-2D one): pitch fixed at about 52°,
   - 8–20 rooms by difficulty and distance from Sol;
   - room kinds: hall, vault, archive, machine room, collapsed area, shrine;
   - **Forebear** ruins: crystal and stone, rings and machines; **Federation** ruins: metal, terminals and archives.
+- **Two kinds of ruin** (the owner's confirmed backstory):
+
+| | Forebear ruins (ancient) | Federation ruins (about 200 years old) |
+|---|---|---|
+| What they were | Forebear machine halls and shrines, older than any living race | Federation outposts, embassies, relay stations and labs, abandoned when the Federation crumbled over Forebear relics |
+| Look (room kit) | crystal and stone, rings, glowing machines, no straight corridors | metal decks, bulkheads, terminals, flags of the member races; some looted or burnt |
+| Where | far worlds and old suns; deeper and harder further from Sol | along the old trade routes and frontiers, some inside races' territory; nearer Sol is the Union's own abandoned posts |
+| Dangers | guardian machines, energy fields, puzzles in Forebear logic (rings, light, resonance) | failing power, thin air, collapsed decks, scavengers or squatters of the races that broke away, old security drones |
+| What you find | an ARTEFACT_DESIGNS artefact; Forebear carvings and the existing clues (the ring of machines, the 0.3° aiming dial) | **Federation archives**: logs and records that hold clues to the Kindling and to why the Federation fell (who took which relic); member-race keys and charts that can open alliances (next-phase plan §5) |
+| Puzzles | beam angles, resonance and number patterns | power routing (reactor bars), terminal passwords in the member races' scripts (Krellid numbers, Aethel binary), door codes found in other rooms |
+
+  - Archive finds go to the Captain's Log as a new **Federation** thread beside the Kindling clues. Some need a crew member who speaks that race's language (the existing language skill) to read in full.
+  - A world's `ruin` entry gets a `kind`: `forebear` or `federation`. Today's two ruins stay Forebear.
 - **Doors and traps:**
   - doors: locked doors need a key from another room, or a puzzle;
   - traps: pressure plates (darts and stun), collapsing floor, energy fields timed in seconds;
@@ -124,7 +137,7 @@ One isometric diorama camera (the current HD-2D one): pitch fixed at about 52°,
 6. **Traps, hazards and puzzles.**
    - Tests: each trap triggers and can be disarmed; the air timer follows rate × t; each puzzle has a solution and wrong answers fail.
 7. **Artefacts and story.**
-   - Tests: one artefact per ruin; XP and licence follow `ARTEFACT_DESIGNS`; the clue flags are the same as today's.
+   - Tests: one artefact per ruin; XP and licence follow `ARTEFACT_DESIGNS`; the clue flags are the same as today's; Federation archives add log entries and need the right language for the full text.
 8. **Clips and owner checks:** web, APK, phone frame rate, touch.
 
 ## Hand-off to agree with the fight session
