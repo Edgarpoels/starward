@@ -26,6 +26,7 @@ func _init() -> void:
 	_ruin_foes()
 	_ruin_foe_bands()
 	_tracker_weld()
+	_sentry_throw()
 	print("RESULT passes=%d fails=%d" % [passes, fails])
 	quit(1 if fails > 0 else 0)
 
@@ -816,3 +817,14 @@ func _tracker_weld() -> void:
 	check("a contact that is not closing has no time to contact", T.time_to_contact(12.0, -1.0) < 0.0)
 	check("tracker pings quicken as contacts close", T.ping_period(2.0) < T.ping_period(20.0))
 	check("cut time = strength ÷ rate (60 ÷ 4 = 15 s)", is_equal_approx(T.cut_time(60.0, 4.0), 15.0))
+
+## step 11: sentry cover time and throws
+func _sentry_throw() -> void:
+	var T = load("res://src/sim/Tactics.gd")
+	check("a sentry's cover = rounds ÷ fire rate (60 ÷ 4 = 15 s)", is_equal_approx(T.sentry_seconds(60.0, 4.0), 15.0))
+	check("range = v² sin 2θ ÷ g (12 m/s at 45° on Earth ≈ 14.7 m)", absf(T.throw_range(12.0, 45.0, 9.81) - 14.68) < 0.05)
+	var th: float = T.throw_angle(10.0, 12.0, 9.81)
+	check("the angle found lands the throw where aimed", th > 0.0 and absf(T.throw_range(12.0, th, 9.81) - 10.0) < 0.01)
+	check("too far to reach gives no angle", T.throw_angle(30.0, 12.0, 9.81) < 0.0)
+	check("on the Moon (g = 1.62) the same throw goes 6 times further", absf(T.max_range(12.0, 1.62) / T.max_range(12.0, 9.81) - 6.06) < 0.05)
+	check("the blast is strongest at the centre and nothing beyond its radius", T.blast(0.0) > T.blast(1.0) and T.blast(2.0) == 0.0)

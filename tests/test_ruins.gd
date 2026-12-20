@@ -122,6 +122,7 @@ func _ready() -> void:
 	await _finds()
 	await _exit_and_foes()
 	await _dark_and_welds()
+	await _kit()
 	print("RESULT passes=%d fails=%d" % [passes, fails])
 	get_tree().quit(1 if fails > 0 else 0)
 
@@ -302,3 +303,64 @@ func _dark_and_welds() -> void:
 	g2["path"] = [g2["tile"]]
 	await _frames(10)
 	check("the motion tracker picks up a moving contact", rx.track.has(0))
+
+
+## step 11: grenades (arcs, blast, friendly fire), the sentry's rounds, swarmers from vents
+func _kit() -> void:
+	var L: Dictionary = rx.L
+	for p in rx.party:
+		(p["m"] as Dictionary)["stun"] = 0.0
+		(p["m"] as Dictionary)["hp"] = 100.0
+		p["path"] = []
+	var f: Dictionary = rx.foes[0]
+	(f["m"] as Dictionary)["hp"] = 120.0
+	(f["m"] as Dictionary)["stun"] = 999.0
+	# put the foe 4 squares from the leader, one of ours next to the foe (to be caught by the blast)
+	var p0: Dictionary = rx.party[0]
+	var tiles: Array = L["walk"].keys()
+	var ft: Vector2i = f["tile"]
+	var near_t := ft
+	var far_t := ft
+	for tl in tiles:
+		var d := Vector2(tl).distance_to(Vector2(ft))
+		if d > 0.5 and d < 1.2:
+			near_t = tl
+		if d > 3.5 and d < 5.0:
+			far_t = tl
+	p0["tile"] = far_t
+	p0["pos"] = Vector2(far_t)
+	var p1: Dictionary = rx.party[1]
+	p1["tile"] = near_t
+	p1["pos"] = Vector2(near_t)
+	var fh: float = f["m"]["hp"]
+	var ph: float = p1["m"]["hp"]
+	rx.throw_at(ft)
+	check("a throw uses up a grenade", rx.grenades_left == 2)
+	await _frames(60)
+	check("the blast hurts the foe it lands on", float(f["m"]["hp"]) < fh)
+	check("…and one of ours standing next to it (friendly fire)", float(p1["m"]["hp"]) < ph)
+	var before: int = rx.grenades_left
+	var far_away := Vector2i(-1, -1)
+	for tl in tiles:
+		if Vector2(tl).distance_to(Vector2(p0["tile"])) * 2.0 > 1.1 * rx.Tactics.max_range(rx.Tactics.THROW_V, rx.g_ms2):
+			far_away = tl
+	if far_away.x >= 0:
+		rx.throw_at(far_away)
+		check("a target beyond v² ÷ g is out of reach (no grenade used)", rx.grenades_left == before)
+	# the sentry: rounds ÷ fire rate seconds of shooting, then dry
+	(f["m"] as Dictionary)["hp"] = 5000.0
+	p0["tile"] = far_t
+	p0["pos"] = Vector2(far_t)
+	rx.deploy_sentry()
+	check("S sets a sentry down with 60 rounds", not rx.sentry.is_empty() and int(rx.sentry["rounds"]) == 60)
+	if rx._sees(rx.sentry["tile"], f["tile"], 6.0):
+		await _frames(30 * 17)
+		check("the sentry fires for about 15 s and runs dry", int(rx.sentry["rounds"]) == 0)
+	# vents: once the pack is roused, swarmers come
+	if not (L.get("vents", []) as Array).is_empty():
+		f["aggro"] = true
+		(f["m"] as Dictionary)["hp"] = 5000.0
+		rx.swarm_t = 0.1
+		var n0: int = rx.foes.size()
+		await _frames(10)
+		check("a roused pack brings swarmers through the vents", rx.foes.size() > n0)

@@ -162,6 +162,14 @@ static func place_foes(L: Dictionary, local_race: String = "") -> void:
 		var mid: String = order[order.size() / 2]
 		if mid != "R1" and mid != String(L["find"]["room"]):
 			packs.append([mid, 2])
+	# vents (Aliens): further out, a vent or two in a room next to the find lets small swarmers through
+	L["vents"] = []
+	if band > 0:
+		var nb: Array = L["nb"].get(String(L["find"]["room"]), [])
+		var vr: String = nb[rng.randi() % nb.size()] if not nb.is_empty() else String(L["find"]["room"])
+		if vr != "R1":
+			var vt: Array = L["tiles"][vr]
+			L["vents"].append(vt[rng.randi() % vt.size()])
 	for pk in packs:
 		var rn: String = pk[0]
 		var tl: Array = L["tiles"][rn]

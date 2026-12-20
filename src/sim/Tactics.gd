@@ -89,3 +89,37 @@ static func ping_period(d: float) -> float:
 ## seconds to cut through a welded door (time = strength ÷ cutting rate)
 static func cut_time(strength: float, rate: float) -> float:
 	return strength / maxf(0.01, rate)
+
+# --- step 11: sentries and grenades -------------------------------------------------------------------
+const SENTRY_ROUNDS := 60
+const SENTRY_RATE := 4.0        # rounds a second
+const SENTRY_DMG := 3.0         # per round
+const SENTRY_RANGE := 6.0       # tiles
+const THROW_V := 12.0           # m/s: how hard the party throws a grenade
+const BLAST_R := 1.6            # tiles
+const BLAST_DMG := 40.0
+
+## seconds of cover a sentry gives (rounds ÷ fire rate)
+static func sentry_seconds(rounds: float, rate: float) -> float:
+	return rounds / maxf(0.01, rate)
+
+## range of a throw on flat ground: R = v² sin 2θ ÷ g
+static func throw_range(v: float, theta_deg: float, g: float) -> float:
+	return v * v * sin(deg_to_rad(2.0 * theta_deg)) / maxf(0.01, g)
+
+## the (low) angle that lands a throw at range R: sin 2θ = R g ÷ v²; -1 if it is out of reach
+static func throw_angle(R: float, v: float, g: float) -> float:
+	var s2 := R * g / (v * v)
+	if s2 > 1.0:
+		return -1.0
+	return rad_to_deg(asin(s2)) * 0.5
+
+## the furthest throw (at 45°): v² ÷ g
+static func max_range(v: float, g: float) -> float:
+	return v * v / maxf(0.01, g)
+
+## blast damage falls off with distance from the centre (none beyond the radius)
+static func blast(dist_tiles: float) -> float:
+	if dist_tiles >= BLAST_R:
+		return 0.0
+	return BLAST_DMG * (1.0 - dist_tiles / BLAST_R)

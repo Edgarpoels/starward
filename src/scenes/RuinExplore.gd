@@ -75,6 +75,13 @@ var track_sweep := 0.0
 var callout_t := -99.0
 var briefing: Control
 var briefed := false
+var grenades_left := 3
+var throws: Array = []                     # grenades in flight: {node, a, b, t, T, vy, vx}
+var debris: Array = []
+var sentry := {}                           # {tile, rounds, cd, node}
+var swarm_t := 6.0
+var swarmers := 0
+var g_ms2 := 9.81
 var demo_i := 0
 var demo_t := 0.0
 
@@ -97,6 +104,7 @@ func _ready() -> void:
 	world = String(params.get("world", "tau_ceti_2"))
 	L = RuinGen.generate(world, int(params.get("rooms", 12)), kind)
 	L["dist_ly"] = _dist_from_sol()
+	g_ms2 = _gravity()
 	RuinRules.dress(L)
 	var af := FileAccess.open("res://src/data/federation_archives.json", FileAccess.READ)
 	archive_entries = JSON.parse_string(af.get_as_text())["entries"]
@@ -372,6 +380,8 @@ func _input(event: InputEvent) -> void:
 			KEY_D: disarm_nearest()
 			KEY_X: exit_ruin()
 			KEY_W: weld_nearest()
+			KEY_S: deploy_sentry()
+			KEY_G: throw_at(screen_to_tile(get_viewport().get_mouse_position() - global_position))
 			KEY_Q: yaw_i -= 1
 			KEY_E: yaw_i += 1
 
@@ -429,6 +439,9 @@ func _process(delta: float) -> void:
 	_finds(delta)
 	_exit_check()
 	_combat(delta)
+	_step_throws(delta)
+	_step_sentry(delta)
+	_vents(delta)
 	_torches()
 	_tracker(delta)
 	_cutting(delta)
@@ -878,9 +891,9 @@ func _cutting(delta: float) -> void:
 				cutting = true
 				if int(w["cutter"]) != k:
 					w["cutter"] = k
-					var rate: float = Tactics.CUT_RATE.get(String(L["foes"][int(f["i"])]["kind"]), 4.0)
+					var rate: float = Tactics.CUT_RATE.get(String(L["foes"][int(f["i"])]["kind"]) if int(f["i"]) >= 0 else "scavenger", 4.0)
 					_say("%s is cutting through the weld: %d ÷ %d = %d s." % [m["name"], int(w["hp"]), int(rate), int(Tactics.cut_time(float(w["hp"]), rate))])
-				w["hp"] = float(w["hp"]) - float(Tactics.CUT_RATE.get(String(L["foes"][int(f["i"])]["kind"]), 4.0)) * delta
+				w["hp"] = float(w["hp"]) - float(Tactics.CUT_RATE.get(String(L["foes"][int(f["i"])]["kind"]) if int(f["i"]) >= 0 else "scavenger", 4.0)) * delta
 			elif (f["path"] as Array).is_empty():
 				# no way to the party: go to whichever side of the weld they can reach
 				for side_t in w["door"]:
@@ -893,6 +906,195 @@ func _cutting(delta: float) -> void:
 		if float(w["hp"]) <= 0.0:
 			_unweld(key)
 			_say("They're through the door!")
+
+# --- step 11: sentries, grenades and vents ---------------------------------------------------------
+## the world's surface gravity (m/s²): a grenade flies much further on a small moon
+func _gravity() -> float:
+	if params.has("g"):
+		return float(params["g"]) * 9.81
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--ruing="):
+			return float(a.substr(8)) * 9.81
+	if GameState.galaxy and GameState.ship:
+		var b: Dictionary = GameState.galaxy.body(String(GameState.ship.location))
+		if b.has("g"):
+			return float(b["g"]) * 9.81
+	return 9.81
+
+## G: throw a grenade at a tile. The angle comes from R = v² sin 2θ ÷ g; it flies a real arc;
+## the blast hurts everyone near it, friend or foe, and knocks them back
+func throw_at(tile: Vector2i) -> void:
+	if grenades_left <= 0:
+		_say("No grenades left.")
+		return
+	if not L["walk"].has(tile):
+		return
+	var from: Vector2 = party[0]["pos"]
+	var R := Vector2(tile).distance_to(from) * RuinGen.TILE_M
+	var th := Tactics.throw_angle(R, Tactics.THROW_V, g_ms2)
+	if th < 0.0:
+		_say("Out of reach: the furthest throw here is v² ÷ g = %d² ÷ %.1f = %.0f m." % [int(Tactics.THROW_V), g_ms2, Tactics.max_range(Tactics.THROW_V, g_ms2)])
+		return
+	grenades_left -= 1
+	var v := Tactics.THROW_V
+	var vx := v * cos(deg_to_rad(th))
+	var vy := v * sin(deg_to_rad(th))
+	var T := R / maxf(0.01, vx)
+	var mi := MeshInstance3D.new()
+	var sm := SphereMesh.new()
+	sm.radius = 0.15
+	sm.height = 0.3
+	sm.material = _glow(Color(1.0, 0.6, 0.2), 1.5)
+	mi.mesh = sm
+	vp.add_child(mi)
+	var a3: Vector3 = (deck as Node3D).tile3(from) + Vector3(0, 1.4, 0)
+	var b3: Vector3 = (deck as Node3D).tile3(Vector2(tile))
+	throws.append({"node": mi, "a": a3, "b": b3, "t": 0.0, "T": T, "vy": vy, "tile": tile})
+	match _tier():
+		"support": _say("Grenade away! (%d left)" % grenades_left)
+		"stretch": _say("Grenade: R = %.0f m, sin 2θ = R g ÷ v² = %.0f × %.1f ÷ %d² → θ = %.0f°, flight %.1f s. (%d left)" % [R, R, g_ms2, int(v), th, T, grenades_left])
+		_: _say("Grenade at %.0f m: thrown at %.0f° (R = v² sin 2θ ÷ g). %d left." % [R, th, grenades_left])
+
+func _step_throws(delta: float) -> void:
+	for th in throws:
+		th["t"] = float(th["t"]) + delta
+		var k := clampf(float(th["t"]) / float(th["T"]), 0.0, 1.0)
+		var tt: float = th["t"]
+		var p: Vector3 = Vector3(th["a"]).lerp(th["b"], k)
+		p.y = Vector3(th["a"]).y * (1.0 - k) + float(th["vy"]) * tt - 0.5 * g_ms2 * tt * tt
+		p.y = maxf(p.y, 0.15)
+		(th["node"] as Node3D).position = p
+		if k >= 1.0:
+			(th["node"] as Node3D).queue_free()
+			_blast(th["tile"])
+	throws = throws.filter(func(th): return float(th["t"]) < float(th["T"]))
+	for d in debris:
+		d["v"] = Vector3(d["v"]) + Vector3(0, -g_ms2, 0) * delta
+		(d["node"] as Node3D).position += Vector3(d["v"]) * delta
+		d["life"] = float(d["life"]) - delta
+		if float(d["life"]) <= 0.0 or (d["node"] as Node3D).position.y < 0.0:
+			(d["node"] as Node3D).queue_free()
+			d["life"] = 0.0
+	debris = debris.filter(func(d): return float(d["life"]) > 0.0)
+
+func _blast(tile: Vector2i) -> void:
+	var c: Vector3 = (deck as Node3D).tile3(Vector2(tile))
+	Sound.play("explosion", -6.0)
+	var hit := 0
+	var friends := 0
+	var units: Array = []
+	for p in party:
+		units.append(p)
+	for f in foes:
+		units.append(f)
+	for u in units:
+		var m: Dictionary = u["m"]
+		if float(m["hp"]) <= 0.0:
+			continue
+		var d := Vector2(u["pos"]).distance_to(Vector2(tile))
+		var dmg := Tactics.blast(d)
+		if dmg <= 0.0:
+			continue
+		m["hp"] = maxf(0.0, float(m["hp"]) - dmg)
+		m["stun"] = maxf(float(m.get("stun", 0.0)), 0.6)
+		var away: Vector3 = (u["spr"] as Node3D).position - c
+		(u["spr"] as PixelSprite3D).react(away if away.length() > 0.05 else Vector3(1, 0, 0), 0.6)
+		pops.append({"at": (u["spr"] as Node3D).position + Vector3(0, 2.4, 0), "text": "-%d" % int(dmg), "col": Color(1, 0.7, 0.3), "life": 1.2})
+		if int(m["team"]) == 0:
+			friends += 1
+		else:
+			hit += 1
+			u["aggro"] = true
+	# debris: chunks flung out on real arcs
+	for k in 14:
+		var mi := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = Vector3(0.12, 0.12, 0.12)
+		bm.material = _glow(Color(1.0, 0.75, 0.35), 2.5) if k % 3 == 0 else _glow(Color(0.45, 0.45, 0.5), 0.2)
+		mi.mesh = bm
+		mi.position = c + Vector3(0, 0.3, 0)
+		vp.add_child(mi)
+		var an := TAU * k / 14.0
+		debris.append({"node": mi, "v": Vector3(cos(an) * randf_range(2, 5), randf_range(3, 7), sin(an) * randf_range(2, 5)), "life": 1.5})
+	_say("BOOM — %d hostile%s hit%s." % [hit, "" if hit == 1 else "s", (" — and %d of ours (friendly fire!)" % friends) if friends > 0 else ""])
+
+## S: set a sentry gun down where the leader stands: it fires at hostiles it can see until its rounds run out
+func deploy_sentry() -> void:
+	if not sentry.is_empty():
+		_say("The sentry is already set up (%d rounds left)." % int(sentry["rounds"]))
+		return
+	var tl: Vector2i = party[0]["tile"]
+	var mi := MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	cm.top_radius = 0.18
+	cm.bottom_radius = 0.35
+	cm.height = 0.9
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(0.45, 0.5, 0.55)
+	cm.material = mat
+	mi.mesh = cm
+	mi.position = (deck as Node3D).tile3(Vector2(tl)) + Vector3(0.6, 0.45, 0.4)
+	vp.add_child(mi)
+	sentry = {"tile": tl, "rounds": float(Tactics.SENTRY_ROUNDS), "cd": 0.0, "node": mi}
+	_say("Sentry up: %d rounds at %d a second = %d s of cover." % [Tactics.SENTRY_ROUNDS, int(Tactics.SENTRY_RATE), int(Tactics.sentry_seconds(Tactics.SENTRY_ROUNDS, Tactics.SENTRY_RATE))])
+
+func _step_sentry(delta: float) -> void:
+	if sentry.is_empty() or float(sentry["rounds"]) <= 0.0:
+		return
+	sentry["cd"] = float(sentry["cd"]) - delta
+	if float(sentry["cd"]) > 0.0:
+		return
+	var best := -1
+	var bd := INF
+	for k in foes.size():
+		var f: Dictionary = foes[k]
+		if float((f["m"] as Dictionary)["hp"]) <= 0.0:
+			continue
+		var d := Vector2(f["pos"]).distance_to(Vector2(sentry["tile"]))
+		if d < bd and _sees(sentry["tile"], f["tile"], Tactics.SENTRY_RANGE):
+			bd = d
+			best = k
+	if best < 0:
+		return
+	sentry["cd"] = 1.0 / Tactics.SENTRY_RATE
+	sentry["rounds"] = float(sentry["rounds"]) - 1.0
+	var fm: Dictionary = foes[best]["m"]
+	fm["hp"] = maxf(0.0, float(fm["hp"]) - Tactics.SENTRY_DMG)
+	foes[best]["aggro"] = true
+	_bolt((sentry["node"] as Node3D).position + Vector3(0, 0.3, 0), (foes[best]["spr"] as PixelSprite3D).chest(), Color(1.0, 0.95, 0.6))
+	if float(fm["hp"]) <= 0.0:
+		_say("The sentry drops %s." % fm["name"])
+	if float(sentry["rounds"]) <= 0.0:
+		_say("Sentry: out of rounds.")
+
+## vents: once the pack is roused, small swarmers crawl out every few seconds (at most four)
+func _vents(delta: float) -> void:
+	if (L.get("vents", []) as Array).is_empty() or swarmers >= 4:
+		return
+	var roused := false
+	for f in foes:
+		if bool(f["aggro"]) and float((f["m"] as Dictionary)["hp"]) > 0.0:
+			roused = true
+	if not roused:
+		return
+	swarm_t -= delta
+	if swarm_t > 0.0:
+		return
+	swarm_t = 6.0
+	var tl: Vector2i = L["vents"][0]
+	var m := {"name": "Swarmer %d" % (swarmers + 1), "team": 1, "race": "krellid", "sex": "x", "role": "boarder", "hp": 30.0,
+		"col": Color(0.6, 0.5, 0.3), "face": Vector2(1, 0), "path": [], "act": "", "stun": 0.0, "stance": "attack", "ship": 0, "move": 0.0,
+		"gear": Gear.default_gear()}
+	m["st"] = Gear.stats(m["gear"], "krellid")
+	var spr := PixelSprite3D.new()
+	spr.setup(m, {"skin": Color(0.6, 0.55, 0.3), "hair": Color(0.2, 0.2, 0.2), "uniform": m["col"], "trim": Color(0.2, 0.15, 0.1), "feature": Color(0.8, 0.7, 0.4)})
+	spr.scale = Vector3.ONE * 0.7
+	vp.add_child(spr)
+	foes.append({"m": m, "spr": spr, "tile": tl, "pos": Vector2(tl), "path": [], "aggro": true, "repath": 0.0, "i": -1, "swarm": true})
+	fighters.append(m)
+	swarmers += 1
+	if swarmers == 1:
+		_say("Something is coming through the vents!")
 
 # --- step 9: the way out (Diablo-style recall to the entrance) -------------------------------------
 func _exit_mark() -> void:
@@ -1001,7 +1203,7 @@ func _save_state() -> void:
 	d["terms"] = terms
 	var down: Array = []
 	for f in foes:
-		if float((f["m"] as Dictionary)["hp"]) <= 0.0:
+		if float((f["m"] as Dictionary)["hp"]) <= 0.0 and int(f["i"]) >= 0:
 			down.append(int(f["i"]))
 	d["foes_down"] = down
 	d["kind"] = kind
@@ -1331,6 +1533,18 @@ func _demo(delta: float) -> void:
 			answer(int(pz["answer"]) if has_meta("pz_once") else wrong)
 			set_meta("pz_once", true)
 		return
+	# hostiles in sight: set the sentry, lob a grenade at the leader, then fight
+	for k in foes.size():
+		var fm: Dictionary = foes[k]["m"]
+		if float(fm["hp"]) > 0.0 and fog.now.has(Vector2i(foes[k]["tile"])):
+			if sentry.is_empty():
+				deploy_sentry()
+			if grenades_left == 3 and Vector2(foes[k]["pos"]).distance_to(Vector2(party[0]["pos"])) > 2.5:
+				throw_at(foes[k]["tile"])
+			if demo_t <= 0.0:
+				attack(k)
+				demo_t = 1.5
+			return
 	var busy := false
 	for p in party:
 		if not (p["path"] as Array).is_empty():
@@ -1347,13 +1561,6 @@ func _demo(delta: float) -> void:
 	if not track.is_empty() and not has_meta("welded_once"):
 		set_meta("welded_once", true)
 		weld_nearest()
-	# hostiles in sight: fight them first (the find is guarded)
-	for k in foes.size():
-		var fm: Dictionary = foes[k]["m"]
-		if float(fm["hp"]) > 0.0 and fog.now.has(Vector2i(foes[k]["tile"])):
-			attack(k)
-			demo_t = 1.5
-			return
 	# a spotted trap close by: disarm it first
 	for tl in L["traps"]:
 		var tr: Dictionary = L["traps"][tl]
@@ -1404,7 +1611,9 @@ func _draw() -> void:
 	draw_string(font, Vector2(120, 13), "explored %d%%" % int(share * 100.0), HORIZONTAL_ALIGNMENT_LEFT, -1, 7, UI.CREAM)
 	draw_rect(Rect2(186, 7, 80, 5), Color(0, 0, 0, 0.7))
 	draw_rect(Rect2(186, 7, 80 * share, 5), UI.LOGO)
-	draw_string(font, Vector2(280, 13), "M: map · click: walk · D: disarm · X: exit · Q/E: turn", HORIZONTAL_ALIGNMENT_LEFT, -1, 6, Color(UI.PALE, 0.8))
+	var kit := "grenades %d" % grenades_left + ("  ·  sentry %d rounds" % int(sentry["rounds"]) if not sentry.is_empty() else "")
+	draw_string(font, Vector2(470, 13), kit, HORIZONTAL_ALIGNMENT_LEFT, -1, 6, UI.CREAM)
+	draw_string(font, Vector2(272, 13), "M map · D disarm · W weld · S sentry · G grenade · X exit", HORIZONTAL_ALIGNMENT_LEFT, -1, 6, Color(UI.PALE, 0.8))
 	var ly := VIEW.end.y + 10.0
 	draw_rect(Rect2(0, VIEW.end.y, 640, 360 - VIEW.end.y), Color(UI.INK, 0.95))
 	for l in log_lines:
