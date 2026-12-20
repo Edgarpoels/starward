@@ -8,6 +8,7 @@ const ART = preload("res://src/render/PixelArtGen.gd")
 const PE = preload("res://src/sim/PhysicsEconomy.gd")
 const PlanetArt = preload("res://src/render/PlanetArt.gd")
 const Terrain = preload("res://src/sim/Terrain.gd")
+const Sizes = preload("res://src/sim/Sizes.gd")
 const SurfaceLife = preload("res://src/scenes/SurfaceLife.gd")
 
 const MAP_W := 384
@@ -1396,9 +1397,11 @@ func _draw_entry(ci: RID) -> void:
 		# the ship stays in orbit at the start; the lander drops away from it
 		var sh := path[0] + Vector2(-26.0 * f * 4.0 if anim_t >= 0.0 else 0.0, -8.0)
 		draw_set_transform(sh, PI / 2.0, Vector2.ONE)
-		draw_texture_rect(ship_tex, Rect2(-13, -15, 26, 30), false)
+		var ek := 30.0 / Sizes.SHIP_M                    # entry view: ship 30 px long, lander to the same scale
+		draw_texture_rect(ship_tex, Rect2(-15.0 * ship_tex.get_width() / ship_tex.get_height(), -15, 30.0 * ship_tex.get_width() / ship_tex.get_height(), 30), false)
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-		draw_texture_rect(lander_top, Rect2(pos - Vector2(6, 6), Vector2(12, 12)), false)
+		var lpx := Sizes.LANDER_M * 30.0 / Sizes.SHIP_M
+		draw_texture_rect(lander_top, Rect2(pos - Vector2(lpx, lpx) * 0.5, Vector2(lpx, lpx)), false)
 		draw_arc(pos, 8.0, 0, TAU, 16, Color(UI.GOLD, 0.8), 1.0, true)
 	if anim_t >= 0.0 and anim_t < DEORBIT_T:
 		_draw_deorbit(ci, anim_t / DEORBIT_T)
@@ -1447,7 +1450,10 @@ func _draw_deorbit(ci: RID, f: float) -> void:
 		draw_polyline(top, Color(b.get("glow", "#9fc7ff"), 0.6), 2.0, true)
 	var ship_p := Vector2(box.position.x + 60.0 + f * 20.0, box.position.y + 58.0)
 	draw_set_transform(ship_p, PI / 2.0, Vector2.ONE)
-	draw_texture_rect(ship_tex, Rect2(-20, -23, 40, 46), false)
+	var dk := 60.0 / Sizes.SHIP_M                         # cut-in: ship 60 px long, lander and bar to the same scale
+	var dh := Sizes.SHIP_M * dk
+	var dw := dh * ship_tex.get_width() / ship_tex.get_height()
+	draw_texture_rect(ship_tex, Rect2(-dw * 0.5, -dh * 0.5, dw, dh), false)
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	# separation, turn round, burn
 	var sep := smoothstep(0.0, 0.35, f)
@@ -1460,13 +1466,16 @@ func _draw_deorbit(ci: RID, f: float) -> void:
 		draw_texture_rect(flame_tex, Rect2(-5, 6, 10, fl), false)
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	draw_set_transform(lp, ang, Vector2.ONE)
-	draw_texture_rect(lander_top, Rect2(-8, -8, 16, 16), false)
+	var lw2 := Sizes.LANDER_M * 60.0 / Sizes.SHIP_M
+	draw_texture_rect(lander_top, Rect2(-lw2 * 0.5, -lw2 * 0.5, lw2, lw2), false)
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	var dv := deorbit_dv()
 	draw_string(font, box.position + Vector2(8, 14), "DEORBIT BURN" if f > 0.5 else ("UNDOCK" if f < 0.3 else "TURN TAIL-FIRST"), HORIZONTAL_ALIGNMENT_LEFT, -1, 9, UI.GOLD)
 	draw_string(font, box.position + Vector2(8, 96), "orbit v = √(GM ÷ r) = %d m/s" % int(dv[0]), HORIZONTAL_ALIGNMENT_LEFT, -1, 7, UI.CREAM)
 	draw_string(font, box.position + Vector2(8, 108), "slow to %d m/s: the low point drops to the ground" % int(dv[1]), HORIZONTAL_ALIGNMENT_LEFT, -1, 7, UI.CREAM)
 	draw_string(font, box.position + Vector2(8, 122), "Δv = %d m/s" % int(dv[2]), HORIZONTAL_ALIGNMENT_LEFT, -1, 8, UI.GOLD)
+	draw_string(font, box.position + Vector2(150, 14), Sizes.line("ship", "lander"), HORIZONTAL_ALIGNMENT_LEFT, -1, 7, UI.CREAM)
+	Sizes.draw_bar(self, font, box.position + Vector2(150, 22), 60.0 / Sizes.SHIP_M, 10.0)
 
 func _draw_descent(ci: RID) -> void:
 	draw_texture_rect(horizon, Rect2(0, -70, 640, 360), false, PlanetArt.ground_tint(b))
