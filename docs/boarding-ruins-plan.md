@@ -144,3 +144,32 @@ One isometric diorama camera (the current HD-2D one): pitch fixed at about 52°,
 - **Into boarding:** Encounter shows the BOARD button when `them.shield <= 0` and range ≤ `POD_RANGE`, or when we are dead in space and they board. It then calls `Boarding.start(...)` with the contact, both crews and gear, and damaged rooms from hull hits. Space time freezes.
 - **Out of boarding:** `Boarding.finish(result)` returns to Encounter, which applies the outcome (prize, dead in space, repelled, or lost), and resumes the space fight if it isn't over.
 - The fight session owns the space side and the BOARD button. This session owns everything between `start` and `finish`.
+
+## Status (built 20 Dec, branch claude/boarding-hd2d)
+All eight steps are built. Clips: `docs/boarding-step4.mp4`, `docs/ruins-step5.mp4`, `docs/ruins-step6.mp4`,
+`docs/ruins-step7.mp4`, and all of them joined in `docs/boarding-ruins-overview.mp4`.
+
+**Tests:**
+- `tests/run_tests.gd`: the ruin generator, fog of war, traps, hazards, puzzles, locks, finds and archives.
+- `tests/test_boarding.tscn`: orders, cover and flanking, objectives. Run it as a scene so the autoloads are present.
+- `tests/test_ruins.tscn`: traps, locks, puzzles, keys, thin air, artefacts, archives, saving.
+
+```
+godot --headless --path . --fixed-fps 30 res://tests/test_boarding.tscn -- --boardtest
+godot --headless --path . --fixed-fps 30 res://tests/test_ruins.tscn -- --ruintest
+```
+
+**Demos:**
+- `-- --fightdemo --contact=vaurak_early --closedemo --hd2ddemo --nokillcam`: boarding, ending in a bridge capture.
+- `-- --ruindemo [--ruinkind=federation] [--ruinrooms=8] [--ruinworld=<id>]`: a ruin.
+
+**Hand-offs still with other sessions:**
+- **Fight session:** add `boarding_done(result)` to `Encounter` and call `Boarding.start(enc, {...})` from the BOARD button once shields are at 0. Until then the old `close_done` path works.
+- **Rover/flight session:** an "Enter ruins" button at a ruin find. It sets `GameState.ctx["ruin"] = {world, kind, rooms, clue}` and opens `RuinExplore`, plus a way back to the rover.
+
+**Owner checks (not possible in the cloud):**
+- web build and APK;
+- frame rate on a phone (boarding and ruins);
+- touch: tap to select and order, the ALL / HOLD / RETREAT buttons, the puzzle buttons;
+- a real controller (stick cursor, A/B/X/Y);
+- how the Gemini crew sheets look at the ruin zoom.

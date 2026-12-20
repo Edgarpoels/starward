@@ -247,6 +247,23 @@ Owner: "the FTL [boarding] with new characters is our weakest point".
 - 200 tests, hangar suite 85, smoke 0 script errors
 - Balance note for the owner: a four-crew boarding party beats the Vaurak skiff but loses to Krellid early (claws)
 
+## 20 Dec 2026: RTS boarding and ruin dungeons (Claude, cloud session)
+Owner's new direction: FTL-style room combat is gone (space fights are decided in space). The HD-2D assets are now used for
+**boarding** (an RTS) and **ruins** (dungeons with fog of war). Plan approved: `docs/boarding-ruins-plan.md`; all 8 steps are built.
+- [x] Boarding: ship guns, missiles, shields and the reactor panel removed. The hand-off is `Boarding.start` / `Boarding.finish`,
+      with a result {outcome, prize, crew_hurt, salvage_t}
+- [x] Orders: hold, retreat, queued moves, saved squads, ALL; controller and touch
+- [x] Cover (×0.5 gunfire), flanking (×1.25), doorway chokepoints, race traits in the rules
+- [x] Objectives: capture (hold their bridge 10 s), reactor bonus, defend, rescue, salvage; retreat breaks away
+- [x] Ruins: seeded generator (rooms, corridors, doors), fog of war, map with grid and scale bar, Forebear and Federation styles
+- [x] Traps (plate, timed field, weak floor), hazards (thin air, radiation, flooding), locks opened by a key or a puzzle
+      (reflection, sequences, binary, power bars, moments; 2/3/4 options by tier)
+- [x] One artefact per ruin (designs, XP, licences), the two clue ruins, Federation archives in COMMS (language needed
+      for the full text), ruin state in the save (`StoryState.ruins`, `archives`)
+- Tests: run_tests 237, boarding scene suite 25, ruin scene suite 18, hangar 85, smoke 0 script errors
+- Clips: `docs/boarding-ruins-overview.mp4` (2 min 17 s)
+- Still to wire (other sessions): BOARD button → `Boarding.start`, `Encounter.boarding_done`; "Enter ruins" on the rover
+
 ## Next
 - Owner checks the HD-2D look (`docs/hd2d-close-combat.mp4`) and the animation tests (`docs/anim-test2-*.mp4`)
 - Rig for the Pyre (no painted body yet: Drive prompts written); front and back rigs (build plan step 7)
