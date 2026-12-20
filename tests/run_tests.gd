@@ -22,6 +22,7 @@ func _init() -> void:
 	_pixel_crew()
 	_ecology()
 	_terrain()
+	_colonies()
 	print("RESULT passes=%d fails=%d" % [passes, fails])
 	quit(1 if fails > 0 else 0)
 
@@ -669,3 +670,39 @@ func _terrain() -> void:
 	check("heavy grains drop where the slope flattens", pl >= 13 and pl <= 17, str(pl))
 	T.galaxy = null
 
+
+func _colonies() -> void:
+	# colonies (plan §6): suitability, logistic growth, supply and demand, influence, the kit
+	var C = load("res://src/sim/Colonies.gd")
+	var g = GalaxyScript.new()
+	var mars: Dictionary = g.body("mars")
+	check("colony: Earth is not a colony site", not C.suitability(g.body("earth"), true)["ok"])
+	check("colony: no colony on a gas giant", not C.suitability(g.body("jupiter"), true)["ok"])
+	check("colony: must land and survey first", not C.suitability(mars, false)["ok"])
+	var su: Dictionary = C.suitability(mars, true)
+	check("colony: Mars takes a domed colony with water", su["ok"] and su["kind"] == "dome" and su["water"], str(su))
+	var c: Dictionary = C.found(mars, "dome", 10.0, "sol")
+	check("colony: starts with 100 settlers", near(C.population(c, 10.0), 100.0, 0.01))
+	var p30: float = C.population(c, 40.0)
+	check("colony: grows by the logistic rule", p30 > 100.0 and p30 < float(c["k"]), str(p30))
+	check("colony: levels off near K", near(C.population(c, 2000.0), float(c["k"]), 1.0))
+	check("colony: rule of 70 (2%% a day doubles in 35 days)", near(C.doubling_days(c), 35.0, 0.01))
+	var dly: Dictionary = C.daily(c, 40.0)
+	check("colony: supply minus demand is net fuel", dly["what"] == "FUEL" and near(dly["net"], dly["made"] - dly["used"], 1e-6))
+	check("colony: nothing to collect on day one", near(C.stock(c, 10.0), 0.0, 1e-6))
+	check("colony: stock grows with time", C.stock(c, 60.0) > C.stock(c, 30.0))
+	check("colony: the store holds 30 days at most", C.stock(c, 3000.0) <= float(C.daily(c, 3000.0)["net"]) * 30.0 + 1e-6)
+	check("colony: influence widens as it grows", C.influence_ly(c, 300.0) > C.influence_ly(c, 10.0))
+	check("colony: freighter time = distance ÷ speed", near(C.freighter_days(10.0, 2.0), 5.0, 1e-6))
+	var s = ShipScript.new()
+	s.materials = {"steel": 3.0, "glass": 1.5, "titanium": 0.5, "magnesium": 0.5}
+	var kit: Dictionary = {}
+	for r in s.craft_data()["build"]:
+		if r["id"] == "colony_kit":
+			kit = r
+	check("colony: the workshop builds a colony kit", not kit.is_empty() and s.build(kit, []) and s.colony_kits == 1)
+	var st = StoryScript.new()
+	st.colonies.append(c)
+	var back = StoryScript.new()
+	back.from_dict(st.to_dict())
+	check("colony: colonies are saved", back.colonies.size() == 1 and String(back.colonies[0]["id"]) == "mars")

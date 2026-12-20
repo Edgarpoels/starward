@@ -244,6 +244,22 @@ Branch `claude/boarding-hd2d`. Owner feedback: "the FTL mode is a mess, the char
 - Owed: painted art for fauna 9–15; CommsPanel's "BESTIARY (n of 9)" should count life.json; field-guide clicks by
   touch; frame rate with trees and herds on phones; web and APK builds
 
+## 20 Dec 2026 — colonies and the Federation story (Claude, branch `claude/depot-comms`, plan §6–7)
+- [x] Colonies, first version (`src/sim/Colonies.gd`, saved in `StoryState.colonies`): build a **colony kit** at the
+      workshop (3 t steel, 1.5 t glass, 0.5 t titanium, 0.5 t magnesium), land on and survey a world, then found a colony
+      from Comms → COLONIES while in orbit. Open-air if the world passes the four habitability tests, domed otherwise;
+      not on Earth, gas giants or worlds too hot or cold. Logistic growth (100 settlers, K 20,000 open / 2,000 domed,
+      ×1.5 where plants grow; r 4% / 2% a day). Water worlds make fuel (made − used = spare, 30-day store), dry worlds
+      dig ore; Collect when there. Each colony widens Sol's **sphere of influence** on the star map;
+      `Colonies.influence_value()` is the number for race stances. Maths by tier: rule of 70 (Support), ΔP = rP(1 − P/K)
+      (Core), P(t) with e^(−rt) (Stretch); freighter time t = d ÷ v
+- [x] Story confirmed by the owner: the old Galactic Federation and its fall, in the intro (two new slides),
+      story.json (backstory notes, the Forebears and Kindling clues, the Coalition ending) and four comms messages
+- Screenshots: `docs/colonies-comms.png`, `docs/colonies-starmap.png`, `docs/federation-intro.png`,
+  `docs/federation-comms.png`. Flags: `-- --commsdemo --colonydemo`, `-- --tradedemo --colonymap`, `-- --introdemo`
+- Not yet: colonies supplying parts and crew, freighters that carry supply home, colonies round other stars from the
+  star map without orbiting (found from OrbitalScan's comms for now), race reactions to influence (fight/build chat)
+
 ## Next
 - Owner checks the HD-2D look (`docs/hd2d-close-combat.mp4`) and the animation tests (`docs/anim-test2-*.mp4`)
 - Rig for the Pyre (no painted body yet: Drive prompts written); front and back rigs (build plan step 7)

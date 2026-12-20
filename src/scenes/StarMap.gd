@@ -62,6 +62,8 @@ func _ready() -> void:
 	backdrop = load("res://assets/map/starfield.jpg") if ResourceLoader.exists("res://assets/map/starfield.jpg") else load("res://assets/map/backdrop.jpg")
 	galaxy_tex = load("res://assets/map/galaxy.jpg") if ResourceLoader.exists("res://assets/map/galaxy.jpg") else null
 	var s = GameState.ship
+	if "--colonymap" in OS.get_cmdline_user_args() and GameState.story.colonies.is_empty():
+		_seed_colony_map()
 	region = chart.star(s.star).get("region", "sol")
 	s.location = ""
 	GameState.story.set_crew(s.crew)
@@ -575,6 +577,7 @@ func _draw() -> void:
 					draw_arc(p, 9.0 + k * 3.0 + fmod(t * 6.0, 3.0), t * 2.0 + k, t * 2.0 + k + 4.0, 12, Color(0.6, 0.5, 1.0, 0.6 - k * 0.15), 1.0)
 				var other: String = chart.wormhole_other(w, end)
 				draw_string(font, p + Vector2(10, 14), "→ " + chart.regions[chart.star(other)["region"]]["name"].split(" ")[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 6, Color(0.75, 0.65, 1.0))
+	_draw_colonies(font)
 	# stars
 	for id in chart.in_region(region):
 		var stt: Dictionary = chart.star(id)
@@ -658,3 +661,63 @@ func smoke_test() -> void:
 	_scan_star()
 	_log()
 	queue_redraw()
+
+## Sol's sphere of influence and its colonies (src/sim/Colonies.gd, plan §6)
+func _draw_colonies(font: Font) -> void:
+	var Col = load("res://src/sim/Colonies.gd")
+	var st = GameState.story
+	var cols: Array = st.colonies
+	var by_star := {}
+	for c in cols:
+		by_star[String(c["star"])] = by_star.get(String(c["star"]), []) + [c]
+	if chart.star("sol").get("region", "") == region:
+		var sp := _to_px(chart.pos("sol"))
+		var sr: float = Col.sol_radius_ly(cols, st.day) * _fit_s
+		_sphere(sp, sr)
+		var lp := sp + Vector2(-40, -sr - 3)
+		if MAP.has_point(lp + Vector2(40, -4)):
+			draw_string(font, lp, "Sol's sphere of influence", HORIZONTAL_ALIGNMENT_CENTER, 80, 6, Color(0.6, 0.8, 1.0, 0.8))
+	for sid in by_star:
+		if chart.star(sid).get("region", "") != region:
+			continue
+		var p := _to_px(chart.pos(sid))
+		if sid != "sol":
+			var rr := 0.0
+			for c in by_star[sid]:
+				rr = maxf(rr, Col.influence_ly(c, st.day))
+			_sphere(p, rr * _fit_s)
+		# a little dome for each colony
+		var n: int = by_star[sid].size()
+		for k in n:
+			var dp := p + Vector2(-8 - k * 7, 8)
+			draw_arc(dp, 3.0, PI, TAU, 8, Color(0.6, 0.85, 1.0), 1.5)
+			draw_line(dp + Vector2(-3.5, 0), dp + Vector2(3.5, 0), Color(0.6, 0.85, 1.0), 1.0)
+		draw_string(font, p + Vector2(-60, 18), "%d %s" % [n, "colony" if n == 1 else "colonies"], HORIZONTAL_ALIGNMENT_RIGHT, 52, 6, Color(0.6, 0.85, 1.0))
+
+## recordings (-- --tradedemo --colonymap): Sol colonies plus one round Alpha Centauri, 200 days on
+func _seed_colony_map() -> void:
+	var Col = load("res://src/sim/Colonies.gd")
+	var st = GameState.story
+	st.day = 200.0
+	for d in [["moon", 5.0], ["mars", 40.0]]:
+		var b: Dictionary = GameState.galaxy.body(d[0])
+		st.colonies.append(Col.found(b, String(Col.suitability(b, true)["kind"]), d[1], "sol"))
+	for b in GameState.galaxy.star_bodies("alpha_cen"):
+		if Col.suitability(b, true)["ok"]:
+			st.colonies.append(Col.found(b, String(Col.suitability(b, true)["kind"]), 60.0, "alpha_cen"))
+			break
+	GameState.ship.star = "sol"
+
+## a sphere of influence, clipped to the map frame
+func _sphere(c: Vector2, r: float) -> void:
+	var ring := PackedVector2Array()
+	for i in 64:
+		ring.append(c + Vector2(cos(TAU * i / 64.0), sin(TAU * i / 64.0)) * r)
+	var frame := PackedVector2Array([MAP.position + Vector2(0, 28), Vector2(MAP.end.x, MAP.position.y + 28), MAP.end, Vector2(MAP.position.x, MAP.end.y)])
+	for poly in Geometry2D.intersect_polygons(ring, frame):
+		draw_colored_polygon(poly, Color(0.35, 0.6, 1.0, 0.07))
+	for i in 64:
+		var a := ring[i]
+		var b := ring[(i + 1) % 64]
+		if MAP.has_point(a) and MAP.has_point(b) and a.y > MAP.position.y + 28 and b.y > MAP.position.y + 28:
+			draw_line(a, b, Color(0.45, 0.7, 1.0, 0.45), 1.0, true)
