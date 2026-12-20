@@ -24,7 +24,7 @@ static func is_rig(n: Node) -> bool:
 ## Keep figures from standing inside one another: each one is eased away from any other figure
 ## closer than GAP (m), never more than MAX_OFF from its own spot, so it stays on its floor tile.
 ## p: where the figure is drawn now; off: its current offset (eased); others: where the others are drawn.
-const GAP := 0.8
+const GAP := 0.7
 const MAX_OFF := 0.45
 
 static func spread(p: Vector3, off: Vector3, others: Array, salt: int, delta: float) -> Vector3:
@@ -42,3 +42,5 @@ static func spread(p: Vector3, off: Vector3, others: Array, salt: int, delta: fl
 	# push from where it is now; with nothing close it drifts back to its own spot
 	var want := (off + push * 0.5).limit_length(MAX_OFF) if push.length() > 0.0 else Vector3.ZERO
 	return off.lerp(want, 1.0 - exp(-delta * (6.0 if push.length() > 0.0 else 1.0)))     # back home slowly: no jitter
+
+

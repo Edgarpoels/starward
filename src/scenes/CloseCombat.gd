@@ -11,6 +11,7 @@ const ShipParts = preload("res://src/render/ShipParts.gd")
 const UI = preload("res://src/scenes/ui_kit.gd")
 const RoomProps = preload("res://src/render/RoomProps.gd")
 const Downed = preload("res://src/sim/Downed.gd")
+const Locomotion = preload("res://src/sim/Locomotion.gd")
 const CombatView3D = preload("res://src/render/CombatView3D.gd")
 const Gear = preload("res://src/sim/Gear.gd")
 const Tactics = preload("res://src/sim/Tactics.gd")
@@ -122,6 +123,7 @@ var cam_event := {}
 var cam_event_t := -10.0
 var help_t := 0.0               # when the controls line was last shown
 const SQUAD_MAX := 8
+var door_busy := {}             # ship -> {door: the crew member crossing it}
 var one_ship := -1             # Boarding.start: the fight is inside this one ship only (1 theirs, 0 ours), shown under fog
 var tube_walk := false          # 3D view: crossings go on foot through the boarding tube (airlock to airlock)
 var airlocks := {}              # side -> the deck tile at the tube's mouth
@@ -2175,17 +2177,25 @@ func _side_step(side: int, delta: float) -> void:
 		r["o2"] = clampf(o2, 0.0, 100.0)
 
 func _walk(m: Dictionary, delta: float) -> void:
-	var step := WALK * delta
+	# walk 1.4 m/s or run 3.5 m/s (ordered, or under fire), ramped up and down, turning before going (Locomotion)
+	var top := Locomotion.top_ms(m)
 	if float(sides[m["ship"]]["rooms"].get(m["room"], {"o2": 100.0})["o2"]) < 30.0:
-		step *= 0.7                                 # short of breath
-	step *= float(m["st"]["slow"]) if m.has("st") else 1.0
+		top *= 0.7                                  # short of breath
+	top *= float(m["st"]["slow"]) if m.has("st") else 1.0
 	if m.has("crate"):
-		step *= 0.7                                 # carrying a crate
+		top *= 0.7                                  # carrying a crate
 	if String(m["race"]) == "sylvari":
-		step *= 1.25                                # Sylvari: light and quick on their feet
-	if bool(m.get("run", false)):
-		step *= 1.8                                 # boarding: they run to the airlock and from it
+		top *= 1.25                                 # Sylvari: light and quick on their feet
 	var path: Array = m["path"]
+	while not path.is_empty() and Vector2(path[0]).distance_to(Vector2(m["pos"])) < 0.001:
+		m["tile"] = path[0]                         # already standing on the next waypoint
+		path.pop_front()
+	var step := 0.0
+	if Locomotion.wait_at_door(lay[m["ship"]], m, m, door_busy.get(int(m["ship"]), {}), delta):
+		Locomotion.stop(m)                          # someone else is in the doorway: wait a moment
+		return
+	if not path.is_empty():
+		step = Locomotion.advance(m, delta, top, Vector2(path[0]) - Vector2(m["pos"]), Locomotion.path_left_m(m["pos"], path)) / Locomotion.TILE_M
 	while step > 0.0 and not path.is_empty():
 		# a sealed door stops anyone coming in until it is cut open
 		var into: String = lay[m["ship"]]["walk"].get(Vector2i(path[0]), "")
@@ -2206,8 +2216,9 @@ func _walk(m: Dictionary, delta: float) -> void:
 			step -= L
 		else:
 			m["pos"] = m["pos"] + d / L * step
-			m["face"] = d / L
 			step = 0.0
+	if path.is_empty():
+		Locomotion.stop(m)
 	if path.is_empty() and bool(m.get("xfer", false)):
 		_start_cross(crew.find(m))
 		return
@@ -2229,8 +2240,18 @@ func _crew_step(delta: float) -> void:
 			var rr: Dictionary = sd["rooms"][rn]
 			if float(rr.get("seal", 0.0)) > 0.0:
 				rr["seal"] = maxf(0.0, float(rr["seal"]) - delta)
+	for side in 2:                                  # who is in a doorway right now (one at a time)
+		var on: Array = []
+		for m0 in crew:
+			if int(m0["ship"]) == side and float(m0["fly"]) <= 0.0 and float(m0["hp"]) > 0.0:
+				on.append(m0)
+		door_busy[side] = Locomotion.doors_busy(lay[side], on)
 	for i in crew.size():
 		var m: Dictionary = crew[i]
+		if float(m["hp"]) < float(m.get("hp_seen", m["hp"])) - 0.5:
+			m["under_fire"] = 3.0                    # hit: they run for the next 3 s
+		m["hp_seen"] = float(m["hp"])
+		m["under_fire"] = maxf(0.0, float(m.get("under_fire", 0.0)) - delta)
 		if m["hp"] <= 0.0:
 			continue
 		m["act"] = ""
@@ -2296,10 +2317,7 @@ func _crew_step(delta: float) -> void:
 		if held > 0.0:
 			m["act"] = "held"
 		elif not foes.is_empty():
-			var f: Dictionary = foes[0]
-			for o in foes:
-				if Vector2(o["pos"]).distance_to(Vector2(m["pos"])) < Vector2(f["pos"]).distance_to(Vector2(m["pos"])):
-					f = o
+			var f: Dictionary = _pick_foe(i, foes)
 			var fc: int = int(m.get("focus", -1))      # the player's target order wins over the nearest foe
 			if fc >= 0 and fc < crew.size() and foes.has(crew[fc]):
 				f = crew[fc]
@@ -2363,7 +2381,8 @@ func _fight(m: Dictionary, f: Dictionary, foes: Array, r: Dictionary, delta: flo
 		m["act"] = "held_ground"                   # HOLD: wait for them to come into reach
 		return
 	if not use_gun and dist > 1.15 + float(st.get("reach", 0.0)):
-		var stepv: Vector2 = d.normalized() * WALK * 0.6 * delta
+		var reach := 1.15 + float(st.get("reach", 0.0))
+		var stepv: Vector2 = d.normalized() * Locomotion.advance(m, delta, Locomotion.WALK_MS, d, (dist - reach) * Locomotion.TILE_M) / Locomotion.TILE_M
 		m["pos"] = _clamp_room(int(m["ship"]), m["room"], Vector2(m["pos"]) + stepv)
 		m["act"] = "close_in"
 		return
@@ -2392,7 +2411,11 @@ func _fight(m: Dictionary, f: Dictionary, foes: Array, r: Dictionary, delta: flo
 		dmg *= maxf(1.0, Gear.foe_extra(String(c["race"]), "claws")) if not use_gun else 1.0
 	if float(fst["shield"]) > 0.0 and f["stance"] != "grapple":
 		dmg *= 1.0 - float(fst["shield"])
-	f["hp"] = float(f["hp"]) - dmg * CLASH * delta
+	if use_gun:
+		f["hp"] = float(f["hp"]) - dmg * CLASH * delta
+		Tactics.melee_reset(m)
+	else:
+		_swing(m, f, dmg * CLASH, delta)
 	if use_gun and bool(st["arc"]) and not vacuum and foes.size() > 1:
 		var g2: Dictionary = foes[1] if foes[0] == f else foes[0]
 		g2["hp"] = float(g2["hp"]) - dmg * 0.5 * delta   # the arc jumps to a second foe
@@ -2423,6 +2446,49 @@ func _fight(m: Dictionary, f: Dictionary, foes: Array, r: Dictionary, delta: flo
 		if int(f["team"]) == 1:
 			_say("%s is down." % f["name"])          # ours: the casualty line comes from _casualties
 		booms.append({"p": _px(f["ship"], f["pos"]), "life": 0.4})
+
+## who to fight: one on one where possible (a foe nobody else of ours is fighting), the nearest of those;
+## keep the current foe unless they are being ganged up on and someone is left free
+func _pick_foe(i: int, foes: Array) -> Dictionary:
+	var m: Dictionary = crew[i]
+	var taken := {}
+	for j in crew.size():
+		var o: Dictionary = crew[j]
+		if j != i and int(o["team"]) == int(m["team"]) and float(o["hp"]) > 0.0 and String(o.get("act", "")) in ["fight", "close_in"]:
+			var fj := int(o.get("foe_i", -1))
+			taken[fj] = int(taken.get(fj, 0)) + 1
+	var cur := int(m.get("foe_i", -1))
+	var best: Dictionary = {}
+	var bk := 1 << 30
+	var bd := INF
+	for o in foes:
+		var oi := crew.find(o)
+		var k := int(taken.get(oi, 0))
+		var d := Vector2(o["pos"]).distance_to(Vector2(m["pos"])) - (0.6 if oi == cur else 0.0)
+		if k < bk or (k == bk and d < bd):
+			bk = k
+			bd = d
+			best = o
+	return best
+
+## hand to hand, one readable blow at a time (Tactics.melee_step): a 0.3 s wind-up the view shows,
+## then a hit (flash, knock-back, number, a log line) or a miss the foe dodges or blocks
+func _swing(m: Dictionary, f: Dictionary, rate: float, delta: float) -> void:
+	var mi := crew.find(m)
+	var fi := crew.find(f)
+	var sw: Dictionary = Tactics.melee_step(m, delta, rate, fi, mi * 3 + 7, rng.randf())
+	match String(sw.get("ev", "")):
+		"windup":
+			Tactics.push_ev(m, {"ev": "windup", "foe": fi})
+		"hit":
+			var dmg := float(sw["dmg"])
+			f["hp"] = float(f["hp"]) - dmg
+			Tactics.push_ev(m, {"ev": "strike", "foe": fi})
+			Tactics.push_ev(f, {"ev": "hurt", "dmg": dmg, "from": mi})
+			_say("%s hits %s (−%d)" % [m["name"], f["name"], roundi(dmg)])
+		"miss":
+			Tactics.push_ev(m, {"ev": "strike", "foe": fi})
+			Tactics.push_ev(f, {"ev": "block" if String(f.get("stance", "")) == "guard" or rng.randf() < 0.5 else "dodge", "from": mi})
 
 func _clamp_room(side: int, rn: String, p: Vector2) -> Vector2:
 	var tl: Array = lay[side]["tiles"][rn]
@@ -2909,6 +2975,19 @@ func _draw_overlay3d(font: Font) -> void:
 			var mh: Vector2 = v3.world_to_screen(sd, v3.w3(sd, Vector2(m["pos"])) + Vector3(0, 1.2, 0))
 			cv.draw_line(mh, fh, Color(UI.DANGER, 0.75), 1.0, true)
 			cv.draw_arc(fh, 5.0 + sin(t * 6.0), 0, TAU, 16, UI.DANGER, 1.2, true)
+	# who is fighting whom, hand to hand: a thin line between each pair's feet
+	for i in crew.size():
+		var pm: Dictionary = crew[i]
+		var pj := int(pm.get("foe_i", -1))
+		if pj < 0 or pj >= crew.size() or bool(pm.get("gun_on", false)) or String(pm.get("act", "")) != "fight" or float(pm["hp"]) <= 0.0:
+			continue
+		if not shown(i) or not shown(pj) or not v3.crew_spr.has(i) or not v3.crew_spr.has(pj):
+			continue
+		var fa: Vector2 = v3.world_to_screen(int(pm["ship"]), (v3.crew_spr[i] as Node3D).global_position)
+		var fb: Vector2 = v3.world_to_screen(int(pm["ship"]), (v3.crew_spr[pj] as Node3D).global_position)
+		var pc := Color(1, 1, 1, 0.45) if int(pm["team"]) == 0 else Color(1.0, 0.45, 0.4, 0.45)
+		cv.draw_line(fa, fb, pc, 1.0, true)
+		cv.draw_arc(fa, 4.0, 0, TAU, 12, pc, 1.0, true)
 	# the downed: bleed-out bar with the time left and the reach sum for the nearest squadmate
 	for i in crew.size():
 		var dm: Dictionary = crew[i]
@@ -2923,7 +3002,7 @@ func _draw_overlay3d(font: Font) -> void:
 		if float(dm["stab_t"]) > 0.0:
 			cv.draw_rect(Rect2(sp + Vector2(-21, 2), Vector2(42 * clampf(float(dm["stab_t"]) / Downed.STAB_S, 0.0, 1.0), 2)), UI.LOGO)
 		var near := nearest_up(i)
-		var txt: String = Downed.reach_text(near * 2.0, WALK * 2.0, left) if not is_inf(near) else "nobody standing"
+		var txt: String = Downed.reach_text(near * 2.0, Locomotion.RUN_MS, left) if not is_inf(near) else "nobody standing"
 		var tw := font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 6).x
 		cv.draw_rect(Rect2(sp + Vector2(-tw * 0.5 - 3, 5), Vector2(tw + 6, 9)), Color(0, 0, 0, 0.75))
 		cv.draw_string(font, sp + Vector2(-tw * 0.5, 12), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 6, UI.CREAM)

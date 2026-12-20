@@ -33,6 +33,7 @@ func _init() -> void:
 	_tracker_weld()
 	_sentry_throw()
 	_step12()
+	_locomotion()
 	print("RESULT passes=%d fails=%d" % [passes, fails])
 	quit(1 if fails > 0 else 0)
 
@@ -1140,3 +1141,104 @@ func _squad() -> void:
 	var back = ShipScript.new()
 	back.from_dict(s.to_dict())
 	check("squad: the memorial and the pool are saved", back.memorial.size() == 1 and back.pool.size() == s.pool.size())
+
+
+## movement feel (owner, 20 Dec): ramps, walk and run, turn then go
+func _locomotion() -> void:
+	var LM = load("res://src/sim/Locomotion.gd")
+	var dt := 1.0 / 30.0
+	# from standing, along a long straight path: full walking speed after about 0.45 s, not at once
+	var m := {"face": Vector2(1, 0)}
+	var first: float = LM.advance(m, dt, LM.WALK_MS, Vector2(1, 0), 20.0) / dt
+	check("no jump from standing to full speed", first < LM.WALK_MS * 0.2, "%.2f m/s on the first frame" % first)
+	var t := 0.0
+	while float(m["spd"]) < LM.WALK_MS - 0.01 and t < 2.0:
+		LM.advance(m, dt, LM.WALK_MS, Vector2(1, 0), 20.0)
+		t += dt
+	check("full walking speed after about 0.45 s", t > 0.35 and t < 0.6, "%.2f s" % t)
+	# braking: it stops at the end instead of overshooting
+	var left := 1.0
+	var moved := 0.0
+	for k in 120:
+		var d: float = LM.advance(m, dt, LM.WALK_MS, Vector2(1, 0), maxf(0.0, left - moved))
+		moved += d
+	check("eases to a stop at the end of the path", moved <= left + 0.25, "%.2f m for 1 m" % moved)
+	# an about-turn: no ground covered until they have turned (about a third of a second)
+	var m2 := {"face": Vector2(1, 0), "spd": 0.0}
+	var back := 0.0
+	for k in 6:
+		back += LM.advance(m2, dt, LM.WALK_MS, Vector2(-1, 0), 20.0)
+	check("they turn before they go", back < 0.02, "%.3f m in 0.2 s" % back)
+	check("…and the turn takes about a third of a second", Vector2(m2["face"]).dot(Vector2(-1, 0)) < 0.9)
+	# walk and run
+	check("walk 1.4 m/s, run 3.5 m/s", is_equal_approx(LM.top_ms({}), 1.4) and is_equal_approx(LM.top_ms({"run": true}), 3.5) and is_equal_approx(LM.top_ms({"under_fire": 2.0}), 3.5))
+
+	_no_stacking()
+	_readable_melee()
+
+func _no_stacking() -> void:
+	var LM = load("res://src/sim/Locomotion.gd")
+	var FS = LM
+	# up to 8 on one tile: every pair at least 0.7 m apart
+	var worst := INF
+	for n in range(2, 9):
+		var sl: Array = FS.slots(n)
+		for a in n:
+			for b in range(a + 1, n):
+				worst = minf(worst, Vector2(sl[a]).distance_to(Vector2(sl[b])))
+	check("no two figures on one tile closer than 0.7 m", worst >= 0.7, "%.2f m" % worst)
+	var off: Dictionary = FS.slot_offsets({0: Vector2(3, 3), 1: Vector2(3.1, 2.9), 2: Vector2(5, 5)})
+	check("figures sharing a tile get different places; one alone keeps the middle", Vector3(off[0]) != Vector3(off[1]) and Vector3(off[2]) == Vector3.ZERO)
+	# a doorway takes one at a time
+	var L := {"walk": {Vector2i(0, 0): "A", Vector2i(1, 0): "B"}, "doors": [[Vector2i(0, 0), Vector2i(1, 0)]]}
+	var crossing := {"tile": Vector2i(0, 0), "pos": Vector2(0.3, 0), "path": [Vector2i(1, 0)]}
+	var waiting := {"tile": Vector2i(0, 0), "pos": Vector2(0, 0), "path": [Vector2i(1, 0)]}
+	var busy: Dictionary = LM.doors_busy(L, [crossing, waiting])
+	var wm := {}
+	check("the next one waits while someone is in the doorway", LM.wait_at_door(L, waiting, wm, busy, 1.0 / 30.0))
+	wm["door_wait"] = 2.0
+	check("…but never more than 1.5 s (no lock-ups)", not LM.wait_at_door(L, waiting, wm, busy, 1.0 / 30.0))
+	check("…and walks through once the doorway is clear", not LM.wait_at_door(L, waiting, {}, {}, 1.0 / 30.0))
+
+
+func _readable_melee() -> void:
+	var T = load("res://src/sim/Tactics.gd")
+	var LM = load("res://src/sim/Locomotion.gd")
+	var dt := 1.0 / 30.0
+	var m := {}
+	var t := 0.0
+	var t_wind := -1.0
+	var t_land := -1.0
+	var dealt := 0.0
+	var hits := 0
+	var misses := 0
+	var rolls := [0.1, 0.5, 0.9, 0.3]
+	for k in int(60.0 / dt):
+		var sw: Dictionary = T.melee_step(m, dt, 10.0, 1, 0, rolls[(hits + misses) % rolls.size()])
+		t += dt
+		match String(sw.get("ev", "")):
+			"windup":
+				if t_wind < 0.0:
+					t_wind = t
+			"hit":
+				if t_land < 0.0:
+					t_land = t
+				dealt += float(sw["dmg"])
+				hits += 1
+			"miss":
+				if t_land < 0.0:
+					t_land = t
+				misses += 1
+	check("each blow has a 0.3 s wind-up before it lands", absf((t_land - t_wind) - T.WINDUP_S) < 0.05, "%.2f s" % (t_land - t_wind))
+	check("one blow every 1.6 s, not a stream", hits + misses >= 35 and hits + misses <= 38, "%d blows in 60 s" % (hits + misses))
+	check("misses happen (shown as a dodge or block)", misses > 0)
+	check("same damage per second on average as before", absf(dealt / 60.0 - 10.0 * float(hits) / float(hits + misses) / T.HIT_P) < 1.0, "%.1f per s" % (dealt / 60.0))
+	var a := {}
+	var b := {}
+	T.melee_step(a, dt, 10.0, 1, 0, 0.5)
+	T.melee_step(b, dt, 10.0, 1, 7, 0.5)
+	check("pairs start their swings at different moments", not is_equal_approx(float(a["swing"]), float(b["swing"])))
+	var off = LM.square_up(Vector2(3, 3), Vector2(3.2, 3), 0)
+	var spot := Vector2(3, 3) * 2.0 + Vector2(off.x, off.z)
+	var other := Vector2(3.2, 3) * 2.0 - Vector2(off.x, off.z)       # the foe's mirror place
+	check("a melee pair squares up at arm's length (1.1 m)", is_equal_approx(spot.distance_to(other), 1.1))

@@ -31,6 +31,13 @@ func _frames(n: int) -> void:
 	for k in n:
 		await _step()
 
+## step until cond() holds (or max_n frames): tests wait on what happens, not on a fixed time
+func _until(cond: Callable, max_n: int) -> void:
+	for k in max_n:
+		if cond.call():
+			return
+		await _step()
+
 func _ready() -> void:
 	GameState.testing = true                   # however this suite is launched (with or without its -- flag)
 	GameState.ctx = {"contact": "vaurak_early"}
@@ -71,7 +78,7 @@ func _orders() -> void:
 	cc._set_squad(sq)
 	var tgt: Vector2i = cc.lay[0]["console"]["ENGINES"]
 	cc._formation_move(sq, 0, tgt)
-	await _frames(240)
+	await _until(func(): return sq.all(func(i): return String(cc.crew[i]["room"]) == "ENGINES" and float(cc.crew[i]["move"]) <= 0.0), 1200)
 	var at := 0
 	for i in sq:
 		if String(cc.crew[i]["room"]) == "ENGINES" and float(cc.crew[i]["move"]) <= 0.0:
@@ -80,7 +87,7 @@ func _orders() -> void:
 	# queued: ENGINES -> then MEDBAY
 	cc.queue_move(sq, 0, cc.lay[0]["console"]["O2"])
 	cc.queue_move(sq, 0, cc.lay[0]["console"]["MEDBAY"])
-	await _frames(400)
+	await _until(func(): return sq.all(func(i): return String(cc.crew[i]["room"]) == "MEDBAY" and float(cc.crew[i]["move"]) <= 0.0), 2000)
 	var med := 0
 	for i in sq:
 		if String(cc.crew[i]["room"]) == "MEDBAY":

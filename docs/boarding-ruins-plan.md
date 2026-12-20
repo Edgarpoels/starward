@@ -212,6 +212,12 @@ when the roster has it). The ruin briefing lets you leave names behind. A boardi
   ShipState.downed / wound / kill. The captain is always got out.
 - Clip: `docs/boarding-casualty.mp4` (`tests/demo_boarding.tscn -- --boardone --casualty`).
 
+**Feel fixes (owner's feedback on the casualty clip, 20 Dec):** shared by boarding and ruins (`src/sim/Locomotion.gd`, `Tactics.melee_step`).
+- Movement: speed ramps up over 0.45 s and eases down over 0.3 s before the end of the path. Turning is limited to 540°/s, so they turn first and then go. Walk is 1.4 m/s and run 3.5 m/s; they run only when ordered, under fire, recalling, or when a hostile is in sight. The rig plays a walk below 2 m/s and a run above, and its cycle follows the distance walked.
+- No stacking: everyone on a tile has their own place (2 side by side, 3 in a triangle, 4 in a square, more on a ring; at least 0.7 m apart). Neighbours on other tiles are eased apart. Doorways take one figure at a time (the rest wait, at most 1.5 s). The downed keep their place as obstacles.
+- Melee: fights are one-on-one where possible. Each pair squares up at arm's length (1.1 m), with a thin line between their feet. Every blow has a 0.3 s wind-up that the figure plays, then lands as a hit (flash, flinch or stagger, knock-back, number, a log line such as "Rin hits Vaurak 2 (−12)") or a miss the foe blocks or dodges. Swings come every 1.6 s, staggered between pairs. Average damage per second is unchanged.
+- Clip: `docs/feel-before-after.mp4` (side by side, 1× speed), from `tests/demo_boarding.tscn -- --boardone --duel`.
+
 **Tests:**
 - `tests/run_tests.gd`: the ruin generator, fog of war, traps, hazards, puzzles, locks, finds and archives.
 - `tests/test_boarding.tscn`: orders, cover and flanking, objectives. Run it as a scene so the autoloads are present.

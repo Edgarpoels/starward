@@ -9,6 +9,7 @@ extends Control
 const Ship3D = preload("res://src/render/Ship3D.gd")
 const PixelSprite3D = preload("res://src/render/PixelSprite3D.gd")
 const FighterSprites = preload("res://src/render/FighterSprites.gd")
+const Locomotion = preload("res://src/sim/Locomotion.gd")
 const Fog = preload("res://src/sim/Fog.gd")
 
 const SS := 2                     # render at twice the 640×360 screen for crisp pixels
@@ -45,7 +46,9 @@ var cam_c := Vector3.ZERO         # the eased camera aim and distance
 var cam_d := 0.0
 var spot := {}                    # crew index -> where they stand this frame (before spreading)
 var spot_side := {}
-var spread_off := {}              # crew index -> eased offset that keeps figures apart
+var spread_off := {}
+var slot_off := {}                # crew index -> eased place on their tile (metres)
+var slot_now := {}              # crew index -> eased offset that keeps figures apart
 var crew_spr := {}                # crew index -> RigFighter3D (or PixelSprite3D)
 var crew_ring := {}               # crew index -> selection ring
 var marks: Array = []             # move markers: {node, mat, life}
@@ -845,6 +848,27 @@ func _step_bolts(delta: float) -> void:
 	bolts = bolts.filter(func(bo): return float(bo["t"]) < float(bo["life"]))
 
 func _update_crew(delta: float) -> void:
+	# places on the tiles: one set per ship (the downed take a place too: they are obstacles)
+	slot_now = {}
+	for side in 2:
+		var spots := {}
+		for i in cc.crew.size():
+			var m0: Dictionary = cc.crew[i]
+			if int(m0["ship"]) == side and float(m0["fly"]) <= 0.0:
+				spots[i] = Vector2(m0["pos"])
+		slot_now.merge(Locomotion.slot_offsets(spots))
+	# hand-to-hand pairs square up at arm's length, face to face (over their tile places)
+	for i in cc.crew.size():
+		var m1: Dictionary = cc.crew[i]
+		var j := int(m1.get("foe_i", -1))
+		if j < 0 or j >= cc.crew.size() or bool(m1.get("gun_on", false)) or not String(m1.get("act", "")) in ["fight", "close_in"]:
+			continue
+		var o1: Dictionary = cc.crew[j]
+		if int(o1["ship"]) != int(m1["ship"]) or float(o1["hp"]) <= 0.0 or float(m1["hp"]) <= 0.0 or float(m1["fly"]) > 0.0:
+			continue
+		var sq = Locomotion.square_up(Vector2(m1["pos"]), Vector2(o1["pos"]), i)
+		if sq != null:
+			slot_now[i] = sq
 	# their crew give up when morale breaks, they offer terms or the ship is taken
 	var gave_up: bool = cc.offer or String(cc.done) in ["surrendered", "captured"] or float(cc.morale) < 35.0
 	var ys := clampf(cos(deg_to_rad(28.0)) / cos(deg_to_rad(90.0 + PITCH)), 1.0, 1.45)
@@ -883,6 +907,10 @@ func _update_crew(delta: float) -> void:
 			for j in spot.keys():
 				if j != i and int(spot_side.get(j, -1)) == side:
 					others.append(Vector3(spot[j]) + Vector3(spread_off.get(j, Vector3.ZERO)))
+			# each has their own place on the tile (slots), eased so nobody pops; then kept apart from the neighbours
+			var want_slot: Vector3 = slot_now.get(i, Vector3.ZERO)
+			slot_off[i] = Vector3(slot_off.get(i, want_slot)).lerp(want_slot, 1.0 - exp(-delta * 6.0))
+			p += Vector3(slot_off[i])
 			spread_off[i] = FighterSprites.spread(p + Vector3(spread_off.get(i, Vector3.ZERO)), spread_off.get(i, Vector3.ZERO), others, i, delta)
 			spot[i] = p
 			spot_side[i] = side

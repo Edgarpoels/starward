@@ -17,6 +17,7 @@ const Ship3D = preload("res://src/render/Ship3D.gd")
 const PixelSprite3D = preload("res://src/render/PixelSprite3D.gd")
 const FighterSprites = preload("res://src/render/FighterSprites.gd")
 const Downed = preload("res://src/sim/Downed.gd")
+const Locomotion = preload("res://src/sim/Locomotion.gd")
 const MAX_SQUAD := 8                         # X-COM: officers and fighters, picked in the briefing
 const UI = preload("res://src/scenes/ui_kit.gd")
 const TILT := preload("res://src/render/tiltshift.gdshader")
@@ -440,28 +441,20 @@ func _process(delta: float) -> void:
 		return
 	t += delta
 	var moved := false
+	var threat := _threat_seen()
+	_slots()
 	for p in party:
-		var path: Array = p["path"]
 		var m: Dictionary = p["m"]
 		m["stun"] = maxf(0.0, float(m["stun"]) - delta)
+		_under_fire(m, delta)
+		m["run"] = threat or recalling                 # walk while it is quiet; run when something is coming
 		var here_rn: String = L["walk"].get(p["tile"], "")
-		var step := WALK * delta * (RuinRules.FLOOD_SLOW if L["hazards"].get(here_rn, "") == "flood" else 1.0) * (0.5 if float(m["hp"]) <= 0.0 else 1.0)
-		if float(m["stun"]) > 0.0:
-			step = 0.0
-		while step > 0.0 and not path.is_empty():
-			var nx := Vector2(path[0])
-			var d: Vector2 = nx - Vector2(p["pos"])
-			if d.length() <= step:
-				p["pos"] = nx
-				p["tile"] = path[0]
-				path.pop_front()
-				step -= d.length()
-				moved = true
-			else:
-				p["pos"] = Vector2(p["pos"]) + d.normalized() * step
-				m["face"] = d.normalized()
-				step = 0.0
-		m["path"] = path
+		var top := Locomotion.top_ms(m) * (RuinRules.FLOOD_SLOW if L["hazards"].get(here_rn, "") == "flood" else 1.0)
+		if float(m["stun"]) > 0.0 or float(m["hp"]) <= 0.0:
+			top = 0.0
+			Locomotion.stop(m)
+		if _move_unit(p, delta, top):
+			moved = true
 		var spr = p["spr"]
 		spr.y_stretch = clampf(cos(deg_to_rad(28.0)) / cos(deg_to_rad(90.0 + PITCH)), 1.0, 1.45)
 		spr.step(m, delta, _spread_pos(p, delta), cam)
@@ -1707,7 +1700,8 @@ func _combat(delta: float) -> void:
 		var h_them := _h(best["tile"])
 		var use_gun: bool = String(st["gun"]) != "" and bd <= Tactics.high_range(float(st["range"]), h_me, h_them) and bd > 1.2
 		var reach := 1.15 + float(st.get("reach", 0.0))
-		m["face"] = (Vector2(best["pos"]) - Vector2(u["pos"])).normalized()
+		if (u["path"] as Array).is_empty():
+			Locomotion.turn_to(m, Vector2(best["pos"]) - Vector2(u["pos"]), delta)    # square up, no snap
 		m["foe_i"] = fighters.find(e2)
 		m["foe_at"] = best["pos"]
 		m["gun_on"] = use_gun
@@ -1728,13 +1722,33 @@ func _combat(delta: float) -> void:
 		m["act"] = "fight"
 		var mods: Dictionary = Tactics.hit_mods(L, fighters, m, e2, use_gun)
 		mods["mult"] = float(mods["mult"]) * float(m.get("rank_dmg", 1.0)) * (Tactics.HIGH_DMG if use_gun and h_me > h_them + 0.5 else 1.0)
-		var dmg := Tactics.dps(m, e2, use_gun, false, mods) * delta
-		e2["hp"] = float(e2["hp"]) - dmg
 		var ei: int = fighters.find(e2)
-		dmg_acc[ei] = float(dmg_acc.get(ei, 0.0)) + dmg
-		if float(e2["hp"]) <= 0.0:
+		var hp_before := float(e2["hp"])
+		if use_gun:
+			var dmg := Tactics.dps(m, e2, use_gun, false, mods) * delta
+			e2["hp"] = float(e2["hp"]) - dmg
+			dmg_acc[ei] = float(dmg_acc.get(ei, 0.0)) + dmg
+			Tactics.melee_reset(m)
+		else:
+			# hand to hand: one readable blow at a time (wind-up, hit or miss, pause)
+			var sw: Dictionary = Tactics.melee_step(m, delta, Tactics.dps(m, e2, false, false, mods), ei, fighters.find(m) * 3 + 7, randf())
+			match String(sw.get("ev", "")):
+				"windup":
+					Tactics.push_ev(m, {"ev": "windup", "foe": ei})
+				"hit":
+					var hit := float(sw["dmg"])
+					e2["hp"] = float(e2["hp"]) - hit
+					Tactics.push_ev(m, {"ev": "strike", "foe": ei})
+					Tactics.push_ev(e2, {"ev": "hurt", "dmg": hit, "from": fighters.find(m)})
+					pops.append({"at": best["spr"].position + Vector3(0, 2.4, 0), "text": "-%d" % roundi(hit), "col": Color(1, 0.6, 0.4) if int(e2["team"]) == 0 else Color(1, 0.95, 0.75), "life": 1.0})
+					_say("%s hits %s (−%d)" % [m["name"], e2["name"], roundi(hit)])
+				"miss":
+					Tactics.push_ev(m, {"ev": "strike", "foe": ei})
+					Tactics.push_ev(e2, {"ev": "dodge" if randf() < 0.5 else "block", "from": fighters.find(m)})
+		if float(e2["hp"]) <= 0.0 and hp_before > 0.0:
 			e2["hp"] = 0.0
-			_say("%s is down%s." % [e2["name"], "" if int(e2["team"]) == 1 else " (hurt, will recover at the rover)"])
+			if int(e2["team"]) == 1:
+				_say("%s is down." % e2["name"])
 			if int(e2["team"]) == 1:
 				foes_beaten += 1
 				_save_state()
@@ -1777,9 +1791,38 @@ func _combat(delta: float) -> void:
 		_say("The whole party is down. The rover crew drag them out.")
 		_leave()
 
-## where a figure is drawn: its spot on the floor, eased apart from anyone standing too close
+var door_busy := {}
+
+## everyone's place on their tile this frame (FighterSprites.slots): nobody stands inside anyone, the downed included
+func _slots() -> void:
+	var units: Array = party + foes
+	door_busy = Locomotion.doors_busy(L, units)
+	var spots := {}
+	for k in units.size():
+		var u: Dictionary = units[k]
+		if (u["spr"] as Node3D).visible or float((u["m"] as Dictionary)["hp"]) > 0.0:
+			spots[k] = Vector2(u["pos"])
+	var off: Dictionary = Locomotion.slot_offsets(spots)
+	for k in units.size():
+		units[k]["slot_want"] = off.get(k, Vector3.ZERO)
+	# hand-to-hand pairs square up at arm's length, face to face
+	for u in units:
+		var um: Dictionary = u["m"]
+		var fi := int(um.get("foe_i", -1))
+		if fi < 0 or fi >= fighters.size() or bool(um.get("gun_on", false)) or not String(um.get("act", "")) in ["fight", "close_in"] or float(um["hp"]) <= 0.0:
+			continue
+		for v in units:
+			if is_same(v["m"], fighters[fi]) and float((v["m"] as Dictionary)["hp"]) > 0.0:
+				var sq = Locomotion.square_up(Vector2(u["pos"]), Vector2(v["pos"]), units.find(u))
+				if sq != null:
+					u["slot_want"] = sq
+				break
+
+## where a figure is drawn: its spot on the floor plus its place on the tile, eased apart from anyone too close
 func _spread_pos(u: Dictionary, delta: float) -> Vector3:
-	var p: Vector3 = (deck as Node3D).tile3(Vector2(u["pos"])) + Vector3(0, _h(u["tile"]), 0)
+	var want: Vector3 = u.get("slot_want", Vector3.ZERO)
+	u["slot"] = Vector3(u.get("slot", want)).lerp(want, 1.0 - exp(-delta * 6.0))
+	var p: Vector3 = (deck as Node3D).tile3(Vector2(u["pos"])) + Vector3(0, _h(u["tile"]), 0) + Vector3(u["slot"])
 	var others: Array = []
 	for q in party + foes:
 		if not is_same(q, u) and q.has("spot"):
@@ -1797,9 +1840,27 @@ func _spr_of(m: Dictionary) -> Node3D:
 			return f["spr"]
 	return null
 
-func _walk_unit(u: Dictionary, delta: float, speed: float) -> void:
+## hostiles: they walk while they wander and run once roused
+func _walk_unit(u: Dictionary, delta: float, _speed: float) -> void:
+	var m: Dictionary = u["m"]
+	_under_fire(m, delta)
+	m["run"] = bool(u.get("aggro", false))
+	_move_unit(u, delta, Locomotion.top_ms(m) * (1.2 if bool(u.get("swarm", false)) else 1.0))      # swarmers scuttle a little faster
+
+## one figure along its path: ramped speed, turning before going (Locomotion). Returns true if a tile was reached.
+func _move_unit(u: Dictionary, delta: float, top_ms: float) -> bool:
+	var m: Dictionary = u["m"]
 	var path: Array = u["path"]
-	var step := speed * delta
+	var reached := false
+	while not path.is_empty() and Vector2(path[0]).distance_to(Vector2(u["pos"])) < 0.001:
+		u["tile"] = path[0]                         # already standing on the next waypoint
+		path.pop_front()
+		reached = true
+	if path.is_empty() or top_ms <= 0.0 or Locomotion.wait_at_door(L, u, m, door_busy, delta):
+		Locomotion.stop(m)                          # (or someone else is in the doorway: wait a moment)
+		m["path"] = path
+		return reached
+	var step := Locomotion.advance(m, delta, top_ms, Vector2(path[0]) - Vector2(u["pos"]), Locomotion.path_left_m(u["pos"], path)) / Locomotion.TILE_M
 	while step > 0.0 and not path.is_empty():
 		var nx := Vector2(path[0])
 		var d: Vector2 = nx - Vector2(u["pos"])
@@ -1808,11 +1869,26 @@ func _walk_unit(u: Dictionary, delta: float, speed: float) -> void:
 			u["tile"] = path[0]
 			path.pop_front()
 			step -= d.length()
+			reached = true
 		else:
 			u["pos"] = Vector2(u["pos"]) + d.normalized() * step
-			(u["m"] as Dictionary)["face"] = d.normalized()
 			step = 0.0
-	(u["m"] as Dictionary)["path"] = path
+	m["path"] = path
+	return reached
+
+## hit in the last 3 s: they run
+func _under_fire(m: Dictionary, delta: float) -> void:
+	if float(m["hp"]) < float(m.get("hp_seen", m["hp"])) - 0.5:
+		m["under_fire"] = 3.0
+	m["hp_seen"] = float(m["hp"])
+	m["under_fire"] = maxf(0.0, float(m.get("under_fire", 0.0)) - delta)
+
+## a live hostile in sight of the party
+func _threat_seen() -> bool:
+	for f in foes:
+		if float((f["m"] as Dictionary)["hp"]) > 0.0 and fog.now.has(Vector2i(f["tile"])):
+			return true
+	return false
 
 ## a tracer from shooter to target, chest high
 func _bolt(a: Vector3, b: Vector3, col: Color) -> void:
@@ -1989,6 +2065,24 @@ func _on_overlay_draw() -> void:
 			var mx := 150.0 if int(m["team"]) == 1 and float(m["hp"]) > 100.0 else 100.0
 			overlay.draw_rect(Rect2(sp + Vector2(-9, 0), Vector2(18, 3)), Color(0, 0, 0, 0.75))
 			overlay.draw_rect(Rect2(sp + Vector2(-9, 0), Vector2(18 * clampf(float(m["hp"]) / maxf(mx, float(m["hp"])), 0.0, 1.0), 3)), UI.LOGO if int(m["team"]) == 0 else UI.DANGER)
+		# who is fighting whom, hand to hand: a thin line between each pair's feet
+		for u in party + foes:
+			var um: Dictionary = u["m"]
+			var fi := int(um.get("foe_i", -1))
+			if fi < 0 or fi >= fighters.size() or bool(um.get("gun_on", false)) or String(um.get("act", "")) != "fight" or float(um["hp"]) <= 0.0:
+				continue
+			var vs = _spr_of(fighters[fi])
+			if vs == null or not (vs as Node3D).visible:
+				continue
+			var a3: Vector3 = (u["spr"] as Node3D).position
+			var b3: Vector3 = (vs as Node3D).position
+			if cam.is_position_behind(a3) or cam.is_position_behind(b3):
+				continue
+			var fa: Vector2 = cam.unproject_position(a3) / float(SS) + VIEW.position
+			var fb: Vector2 = cam.unproject_position(b3) / float(SS) + VIEW.position
+			var pc := Color(1, 1, 1, 0.45) if int(um["team"]) == 0 else Color(1.0, 0.45, 0.4, 0.45)
+			overlay.draw_line(fa, fb, pc, 1.0, true)
+			overlay.draw_arc(fa, 4.0, 0, TAU, 12, pc, 1.0, true)
 		# the downed: a bleed-out bar with the time left, and the sum for the nearest squadmate to reach them
 		for p in party:
 			var dm: Dictionary = p["m"]
@@ -2005,7 +2099,7 @@ func _on_overlay_draw() -> void:
 			if float(dm["stab_t"]) > 0.0:
 				overlay.draw_rect(Rect2(sd + Vector2(-21, 2), Vector2(42 * clampf(float(dm["stab_t"]) / Downed.STAB_S, 0.0, 1.0), 2)), UI.LOGO)
 			var near := _nearest_up(p)
-			var txt: String = Downed.reach_text(near * Ship3D.TILE, WALK * Ship3D.TILE, left) if not is_inf(near) else "nobody standing"
+			var txt: String = Downed.reach_text(near * Ship3D.TILE, Locomotion.RUN_MS, left) if not is_inf(near) else "nobody standing"
 			var font2 := get_theme_default_font()
 			var tw := font2.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 6).x
 			overlay.draw_rect(Rect2(sd + Vector2(-tw * 0.5 - 3, 5), Vector2(tw + 6, 9)), Color(0, 0, 0, 0.75))

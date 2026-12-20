@@ -24,6 +24,9 @@ func _ready() -> void:
 		for i in cc.crew.size():
 			if int(cc.crew[i]["team"]) == 1:
 				cc.crew[i]["hp"] = 35.0               # a winnable fight: only the scripted casualty goes down
+	if "--duel" in OS.get_cmdline_user_args():
+		_duel_setup()
+		return
 	# their rooms by walking distance from the airlock, then the bridge last
 	var side: int = cc.one_ship
 	var al: Vector2i = cc._airlock(side)
@@ -109,3 +112,70 @@ func _exit_tree() -> void:
 		for i in cc._my_crew():
 			var m: Dictionary = cc.crew[i]
 			print("CREW %s hp %.0f downed %s stable %s dead %s" % [m["name"], m["hp"], m.get("downed", false), m.get("stable", false), m.get("dead", false)])
+
+
+## --duel: two of ours walk through a door into a room where two of theirs wait; fists and blades only
+var duel_room := ""
+func _duel_setup() -> void:
+	var side := 1
+	var ours: Array = []
+	for i in cc._my_crew():
+		if int(cc.crew[i]["ship"]) == side:
+			ours.append(i)
+	var theirs: Array = []
+	for i in cc.crew.size():
+		if int(cc.crew[i]["team"]) == 1:
+			theirs.append(i)
+	# everyone else waits on the other ship, out of the picture
+	var park: Vector2i = cc.lay[0]["walk"].keys()[0]
+	for k in range(2, ours.size()):
+		_park(ours[k], 0, park)
+	for k in range(2, theirs.size()):
+		_park(theirs[k], 0, park)
+	# the room next to the airlock's room, through a door
+	# the nearest real room to the airlock that is not the one they stand in: they go through its door
+	var al: Vector2i = cc._airlock(side)
+	var here := String(cc.crew[ours[0]]["room"])
+	var bd := INF
+	for rn in cc.lay[side]["rooms"]:
+		if rn == here or not cc.sides[side]["rooms"].has(rn):
+			continue
+		var r: Rect2i = cc.lay[side]["rooms"][rn]
+		var d := Vector2(r.get_center()).distance_to(Vector2(al))
+		if d < bd:
+			bd = d
+			duel_room = rn
+	var tl: Array = cc.lay[side]["tiles"][duel_room]
+	for k in 2:
+		var j: int = theirs[k]
+		var m: Dictionary = cc.crew[j]
+		m["ship"] = side
+		m["to_ship"] = side
+		m["room"] = duel_room
+		m["to_room"] = duel_room
+		m["tile"] = tl[(k * 2) % tl.size()]
+		m["pos"] = Vector2(m["tile"])
+		m["path"] = []
+		m["move"] = 0.0
+		m["fly"] = 0.0
+	for j in ours.slice(0, 2) + theirs.slice(0, 2):
+		var m: Dictionary = cc.crew[j]
+		m["hp"] = 100.0
+		if m.has("st"):
+			m["st"]["gun"] = ""                     # hand to hand only, to show the melee
+		if m.has("gear"):
+			m["gear"]["gun"] = ""
+	cc.ai_t = 1e9
+	route = [duel_room]
+
+func _park(i: int, side: int, tl: Vector2i) -> void:
+	var m: Dictionary = cc.crew[i]
+	m["ship"] = side
+	m["to_ship"] = side
+	m["tile"] = tl
+	m["pos"] = Vector2(tl)
+	m["path"] = []
+	m["move"] = 0.0
+	m["stun"] = 9999.0
+	m["room"] = cc._room_near(side, tl) if cc.has_method("_room_near") else m["room"]
+	m["to_room"] = m["room"]

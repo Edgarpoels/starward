@@ -177,6 +177,9 @@ func step(m: Dictionary, delta: float, pos: Vector3, cam: Camera3D) -> void:
 		anim.play("getup", "guard")
 	elif walking:
 		anim.move_to = 1.0 if String(m.get("act", "")) == "close_in" else 2.0    # crew cross rooms at a run; close in at a walk
+		if m.has("spd"):
+			# scenes with ramped movement (Locomotion): the cycle follows the real speed, walk below 2 m/s
+			anim.move_to = 2.0 if float(m["spd"]) > 2.0 else (1.0 if float(m["spd"]) > 0.05 else 0.0)
 		if String(m.get("act", "")) != "close_in":
 			weapon = ""
 		if anim.busy():
