@@ -75,6 +75,32 @@ func _ship_decks() -> void:
 		check("deck %d: boarders come in at the airlock" % side, String(L["walk"].get(cc._airlock(side), "")) == "R1")
 		for rn in ["BRIDGE", "REACTOR", "ENGINES", "SHIELDS", "WEAPONS", "O2", "MEDBAY"]:
 			check("deck %d has %s" % [side, rn], L["rooms"].has(rn))
+	# compartment codes: deck-frame-side, frames from the bow, 0 centreline, odd starboard, even port
+	var re := RegEx.new()
+	re.compile("^1-\\d+-[012]$")
+	for side in 2:
+		var L2: Dictionary = cc.lay[side]
+		var all_ok := true
+		for rn in L2["rooms"]:
+			if re.search(SL.code(L2, rn)) == null:
+				all_ok = false
+		check("deck %d: every room has a deck-frame-side code" % side, all_ok)
+		var bf := int(SL.code(L2, "BRIDGE").split("-")[1])
+		var ef := int(SL.code(L2, "ENGINES").split("-")[1])
+		check("deck %d: the bridge is on the centreline, frames rise towards the engines" % side, SL.code(L2, "BRIDGE").ends_with("-0") and bf < ef, "%s, %s" % [SL.code(L2, "BRIDGE"), SL.code(L2, "ENGINES")])
+	var up_side := -1
+	for rn in cc.lay[1]["rooms"]:
+		if Rect2i(cc.lay[1]["rooms"][rn]).end.y <= int(cc.lay[1]["mid"]):
+			up_side = SL.side_of(cc.lay[1], rn)
+	var up0 := -1
+	for rn in cc.lay[0]["rooms"]:
+		if Rect2i(cc.lay[0]["rooms"][rn]).end.y <= int(cc.lay[0]["mid"]):
+			up0 = SL.side_of(cc.lay[0], rn)
+	check("starboard flips when the ship is turned end for end", up_side == 1 and up0 == 2)
+	check("the objective names the bridge by its code", String(cc.objective_text()[0]).contains(SL.code(cc.lay[1], "BRIDGE")) and not String(cc.objective_text()[0]).contains("BRIDGE"), String(cc.objective_text()[0]))
+	var cl: String = SL.clue(cc.lay[1], "BRIDGE", "stretch")
+	check("Stretch: a relative clue (frames from the reactor, which side)", cl.contains("frames") and cl.contains("reactor") and cl.contains(SL.code(cc.lay[1], "REACTOR")), cl)
+	check("Support: the code and which way frames run", SL.clue(cc.lay[1], "BRIDGE", "support").contains("bow"))
 	check("their captain's pod is in the POD room", String(cc.lay[1]["walk"].get(cc._pod(), "")) == "POD")
 	var again: Dictionary = cc._ship_deck(1)
 	check("the same ship gives the same deck", again["rooms"] == cc.lay[1]["rooms"] and again["doors"] == cc.lay[1]["doors"])

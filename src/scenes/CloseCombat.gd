@@ -295,6 +295,9 @@ func _brief(force: bool = false) -> void:
 		"Cover (consoles, door frames) halves gunfire. Hits from the side or behind do 25%% more. One defender can hold a doorway.",
 		"Space pauses; orders still work while paused.",
 	]
+	if lay[1].get("kind", "") == "ship":
+		lines[0] = "Objective: %s." % String(ob[0])
+		lines.insert(1, "Every door carries its room's code, deck-frame-side: frames count up from the bow, 2 m apart; 0 is the centreline, odd starboard, even port.")
 	for l in lines:
 		var lb := UI.label(String(l), UI.CREAM, 9)
 		lb.autowrap_mode = TextServer.AUTOWRAP_WORD
@@ -517,6 +520,35 @@ func _make_deck(key: String, side: int) -> Dictionary:
 				break
 		L["cdir"][rn] = cd
 	return L
+
+## Support: a compass in the corner showing which way the frame numbers rise on screen (bow to stern),
+## so a code like 1-26-2 can be walked to; it turns with the camera
+func _frame_arrow(font: Font) -> void:
+	if one_ship < 0 or lay[one_ship].get("kind", "") != "ship" or Downed.tier() != "support":
+		return
+	var L: Dictionary = lay[one_ship]
+	var mid := float(L.get("mid", int(L["H"]) / 2))
+	var bow := 0.0 if not bool(L.get("mirrored", false)) else float(L["W"]) - 1.0
+	var stern := float(L["W"]) - 1.0 - bow
+	var s0: Vector2 = v3.world_to_screen(one_ship, v3.w3(one_ship, Vector2(bow, mid)))
+	var s1: Vector2 = v3.world_to_screen(one_ship, v3.w3(one_ship, Vector2(stern, mid)))
+	if s0.distance_to(s1) < 1.0:
+		return
+	var d := (s1 - s0).normalized()
+	var at := Vector2(BATTLE.end.x - 46.0, BATTLE.position.y + 26.0)
+	cv.draw_circle(at, 19.0, Color(0.02, 0.03, 0.05, 0.75))
+	cv.draw_line(at - d * 13.0, at + d * 13.0, UI.GOLD, 2.0, true)
+	var n := Vector2(-d.y, d.x)
+	cv.draw_colored_polygon(PackedVector2Array([at + d * 16.0, at + d * 8.0 + n * 5.0, at + d * 8.0 - n * 5.0]), UI.GOLD)
+	cv.draw_string(font, at + Vector2(-22, 29), "frames rise", HORIZONTAL_ALIGNMENT_LEFT, -1, 7, UI.GOLD)
+	cv.draw_string(font, at - d * 17.0 + Vector2(-6, 3), "BOW", HORIZONTAL_ALIGNMENT_LEFT, -1, 5, UI.CREAM)
+
+## how an order names a room on a full-size deck: by its compartment code at this tier (ShipLayout.clue),
+## never by name; the small decks keep the name
+func _where(side: int, rn: String, plain: String) -> String:
+	if lay[side].get("kind", "") != "ship" or not lay[side]["rooms"].has(rn):
+		return plain
+	return ShipLayout.clue(lay[side], rn, Downed.tier())
 
 ## where crates and the retreating go on our ship: the loading bay (small deck), the hangar (full size), else O2
 func _cargo_room() -> String:
@@ -871,7 +903,7 @@ func _setup_objective() -> void:
 		"defend":
 			_say("DEFEND: keep them off our BRIDGE. If they hold it for %d s with none of us there, the ship is theirs." % int(HOLD_S))
 		_:
-			_say("OBJECTIVE: take their BRIDGE and hold it %d s. Bonus: hold their REACTOR %d s to shut it down." % [int(HOLD_S), int(REACTOR_S)])
+			_say("OBJECTIVE: take %s and hold it %d s. Bonus: hold %s %d s to shut it down." % [_where(1, "BRIDGE", "their BRIDGE"), int(HOLD_S), _where(1, "REACTOR", "their REACTOR"), int(REACTOR_S)])
 
 func _count_in(side: int, rn: String) -> Array:
 	var ours := 0
@@ -987,14 +1019,14 @@ func objective_text() -> Array:
 			for i in prisoners:
 				if float(crew[i]["stun"]) < 100.0:
 					free += 1
-			return ["RESCUE the prisoners (their ENGINES)", float(free) / maxf(1.0, prisoners.size()), "%d of %d freed" % [free, prisoners.size()]]
+			return ["RESCUE the prisoners (%s)" % _where(1, "ENGINES", "their ENGINES"), float(free) / maxf(1.0, prisoners.size()), "%d of %d freed" % [free, prisoners.size()]]
 		"salvage":
 			var got := 0
 			for cr in crates:
 				if bool(cr["delivered"]):
 					got += 1
 			return ["SALVAGE: crates to our airlock", float(got) / maxf(1.0, crates.size()), "%d of %d · %.0f s left" % [got, crates.size(), maxf(0.0, SALVAGE_S - obj_t)]]
-	return ["TAKE their BRIDGE: hold %d s" % int(HOLD_S), obj_t / HOLD_S, ("%.1f s" % obj_t) + ("   bonus: REACTOR %s" % ("off ✓" if bonus_done else "%.0f / %d s" % [bonus_t, int(REACTOR_S)]))]
+	return ["TAKE %s: hold %d s" % [_where(1, "BRIDGE", "their BRIDGE"), int(HOLD_S)], obj_t / HOLD_S, ("%.1f s" % obj_t) + ("   bonus: REACTOR %s" % ("off ✓" if bonus_done else "%.0f / %d s" % [bonus_t, int(REACTOR_S)]))]
 
 ## a foe that one of the picked squad is told to fight
 func is_target(i: int) -> bool:
@@ -3168,6 +3200,7 @@ func _free_spot(r: Rect2) -> Rect2:
 
 func _draw_overlay3d(font: Font) -> void:
 	label_rects.clear()
+	_frame_arrow(font)
 	# name plates on the two frames, one plate per room, then marks, crew bars and shots, all over the diorama
 	var plates: Array = []                     # screen rects already used: nothing is drawn on top of another
 	for side in 2:
@@ -3403,6 +3436,8 @@ func _draw_overlay3d(font: Font) -> void:
 			if ep.y < mid.y:
 				mid = ep
 		var nm: String = NAMES.get(rn, rn)
+		if lay[side].get("kind", "") == "ship":
+			nm = "%s · %s" % [ShipLayout.code(lay[side], rn), nm]     # the code on its door, and what it turned out to be
 		var hp := int(r["hp"])
 		var tw := font.get_string_size(nm, HORIZONTAL_ALIGNMENT_LEFT, -1, 6).x
 		var pw := 12.0 + tw + 2.0 + ROOM_HP * 4.0 + 2.0

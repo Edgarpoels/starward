@@ -61,7 +61,7 @@ static func generate(seed_text: String, race: String = "terran") -> Dictionary:
 	var mid := 1 + band_h + 1            # the spine's middle row
 	var L := {"W": W, "H": H, "T": 16.0, "o": Vector2.ZERO, "rooms": {}, "halls": [], "walk": {}, "adj": {}, "doors": [],
 		"nb": {}, "console": {}, "cdir": {}, "tiles": {}, "kind": "ship", "names": {}, "seed": seed_text,
-		"theme": "ship", "race": race, "roles": {}, "gantry": {}, "drops": {}}
+		"theme": "ship", "race": race, "roles": {}, "gantry": {}, "drops": {}, "mid": 1 + HANGAR.y + 1}
 	var put_room := func(name: String, r: Rect2i) -> void:
 		var id := "R1" if name == "AIRLOCK" else name    # the airlock is the entrance (R1), as in the ruins
 		L["rooms"][id] = r
@@ -116,6 +116,7 @@ static func generate(seed_text: String, race: String = "terran") -> Dictionary:
 				spare -= gap
 	L["roles"] = {"R1": "airlock", "BRIDGE": "captain", "POD": "pod", "HANGAR": "hangar"}
 	_finish(L)
+	codes(L)
 	return L
 
 static func _shuffle(a: Array, rng: RandomNumberGenerator) -> void:
@@ -166,4 +167,51 @@ static func mirrored(L: Dictionary) -> Dictionary:
 		M["doors"].append([fx.call(d[0]), fx.call(d[1])])
 	M["mirrored"] = not bool(L.get("mirrored", false))
 	_finish(M)
+	codes(M)
 	return M
+
+# --- compartment codes ------------------------------------------------------------------------------
+## Every room gets a code deck-frame-side, as on a real warship: deck 1 (one deck), the frame of its
+## forward bulkhead (frames count up from the bow, one per 2 m tile), and its side: 0 on the centreline,
+## odd to starboard, even to port. A ship heading for -x (bow on the left) has starboard at -z (the
+## upper band on the plan); turned end for end, starboard is the lower band.
+static func frame_at(L: Dictionary, x: int) -> int:
+	return (int(L["W"]) - 1 - x if bool(L.get("mirrored", false)) else x)
+
+static func side_of(L: Dictionary, rn: String) -> int:
+	var r: Rect2i = L["rooms"][rn]
+	var mid: int = int(L.get("mid", int(L["H"]) / 2))
+	if r.position.y <= mid and r.end.y > mid:
+		return 0                                       # across the centreline
+	var upper := r.end.y <= mid
+	var starboard := upper != bool(L.get("mirrored", false))
+	return 1 if starboard else 2
+
+static func codes(L: Dictionary) -> void:
+	L["codes"] = {}
+	for rn in L["rooms"]:
+		var r: Rect2i = L["rooms"][rn]
+		var f := mini(frame_at(L, r.position.x), frame_at(L, r.end.x - 1))
+		L["codes"][rn] = "1-%d-%d" % [f, side_of(L, rn)]
+
+static func code(L: Dictionary, rn: String) -> String:
+	return String(L.get("codes", {}).get(rn, rn))
+
+const SIDE_WORD := {0: "on the centreline", 1: "to starboard", 2: "to port"}
+
+## how an order names a room at each tier: Support the code and which way frames run, Core the code,
+## Stretch only where it lies from a room you can find (frames fore or aft, and which side)
+static func clue(L: Dictionary, rn: String, tier: String) -> String:
+	var c := code(L, rn)
+	match tier:
+		"support":
+			return "%s (frames count up from the bow)" % c
+		"stretch":
+			var ref := "REACTOR" if rn != "REACTOR" and L["rooms"].has("REACTOR") else "ENGINES"
+			if not L["rooms"].has(ref) or ref == rn:
+				return c
+			var d := int(String(c).split("-")[1]) - int(code(L, ref).split("-")[1])
+			var name := String(L.get("names", {}).get(ref, ref)).to_lower()
+			var way := "level with" if d == 0 else ("%d frames %s of" % [absi(d), "aft" if d > 0 else "forward"])
+			return "the room %s the %s (%s), %s" % [way, name, code(L, ref), SIDE_WORD[side_of(L, rn)]]
+	return c

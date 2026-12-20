@@ -13,6 +13,7 @@ const FighterSprites = preload("res://src/render/FighterSprites.gd")
 const Locomotion = preload("res://src/sim/Locomotion.gd")
 const Fog = preload("res://src/sim/Fog.gd")
 const SpaceMood = preload("res://src/render/SpaceMood.gd")
+const ShipLayout = preload("res://src/sim/ShipLayout.gd")
 const RuinStone = preload("res://src/render/RuinStone.gd")
 
 const SS := 2                     # render at twice the 640×360 screen for crisp pixels
@@ -454,11 +455,40 @@ func _door_marks() -> void:
 			var half := Vector3(0, 0, 0.55) if along_z else Vector3(0.55, 0, 0)
 			var mat := _glow_mat(Color(1.0, 0.75, 0.25), 1.2)
 			_bar(vp, mid - half + Vector3(0, 0.07, 0), mid + half + Vector3(0, 0.07, 0), 0.16, mat)
-			door_marks.append({"side": side, "a": a, "b": b, "mat": mat})
+			door_marks.append({"side": side, "a": a, "b": b, "mat": mat, "signs": _door_signs(side, a, b, mid)})
+
+## full-size decks: a plate over each door with the code of the room it opens into, on the side you
+## read it from before going in (Label3D, facing the camera, shown once that spot has been seen)
+func _door_signs(side: int, a: Vector2i, b: Vector2i, mid: Vector3) -> Array:
+	var out: Array = []
+	var L: Dictionary = cc.lay[side]
+	if L.get("kind", "") != "ship":
+		return out
+	for pair in [[a, b], [b, a]]:
+		var inside: Vector2i = pair[0]
+		var outside: Vector2i = pair[1]
+		var rn: String = L["walk"].get(inside, "")
+		if not L["rooms"].has(rn):
+			continue
+		var lb := Label3D.new()
+		lb.text = ShipLayout.code(L, rn)
+		lb.font_size = 44
+		lb.pixel_size = 0.0085
+		lb.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		lb.modulate = Color(1.0, 0.82, 0.4)
+		lb.outline_size = 12
+		lb.outline_modulate = Color(0.02, 0.02, 0.03, 0.95)
+		lb.position = mid + Vector3(float(outside.x - inside.x), 0.0, float(outside.y - inside.y)) * 0.45 + Vector3(0, 1.95, 0)
+		lb.visible = false
+		vp.add_child(lb)
+		out.append({"label": lb, "at": outside})
+	return out
 
 func _step_doors() -> void:
 	for d in door_marks:
 		var side: int = d["side"]
+		for sg in d.get("signs", []):
+			(sg["label"] as Label3D).visible = only == side and fog != null and fog.seen.has(sg["at"])
 		var sealed := false
 		for tl in [d["a"], d["b"]]:
 			var rn: String = cc.lay[side]["walk"].get(tl, "")
