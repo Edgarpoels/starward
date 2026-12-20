@@ -17,6 +17,7 @@ const LOAN_RATE := 0.02            # per trip
 const FUEL_PRICE := 25.0           # MU per tonne at Earth
 const TOW_COST := 900.0
 const ROLES := ["Science", "Navigation", "Engineering", "Communications", "Medicine"]
+const SKILLS := ["Science", "Navigation", "Engineering", "Communications", "Medicine", "Combat"]   # posts + fighting
 
 var credits: float = 3000.0
 var diff_damage := 1.0     # set from the difficulty (Support / Core / Stretch)
@@ -65,6 +66,7 @@ func _init() -> void:
 		make_officer("Juno Adeyemi", "terran", 3, "Communications"),
 		make_officer("Ezra Lind", "terran", 0, "Medicine"),
 	]
+	add_starting_fighters()
 
 # --- Officers ------------------------------------------------------------------
 # Every officer has all five skills as levels with XP; only the one for their
@@ -73,9 +75,10 @@ func _init() -> void:
 
 func make_officer(nm: String, race: String, portrait: int, role: String) -> Dictionary:
 	var sk := {}
-	for r in ROLES:
+	for r in SKILLS:
 		sk[r] = {"level": 1, "xp": 0.0}
-	var o := {"name": nm, "race": race, "portrait": portrait, "role": role, "skills": sk, "level": 1, "xp": 0.0}
+	var o := {"name": nm, "race": race, "portrait": portrait, "role": role, "skills": sk, "level": 1, "xp": 0.0,
+		"state": "ok", "hp_max": HP_BASE, "hp": HP_BASE, "recover_days": 0.0, "wage": WAGE_OFFICER, "hired_day": 0.0, "missions": 0}
 	return o
 
 func max_level(race: String, skill_name: String) -> int:
@@ -92,12 +95,16 @@ func officer(role: String) -> int:
 			return i
 	return -1
 
+## the skill a member's role uses: their post, or Combat for fighters
+static func role_skill(role: String) -> String:
+	return "Combat" if role == "Fighter" else role
+
 func _sync(i: int) -> void:
 	# "level" and "xp" on an officer always mirror the skill of their post
 	var c: Dictionary = crew[i]
 	_ensure_skills(c)
-	c["level"] = int(c["skills"][c["role"]]["level"])
-	c["xp"] = float(c["skills"][c["role"]]["xp"])
+	c["level"] = int(c["skills"][role_skill(c["role"])]["level"])
+	c["xp"] = float(c["skills"][role_skill(c["role"])]["xp"])
 
 func _ensure_skills(c: Dictionary) -> void:
 	Gear.ensure(c)
@@ -110,6 +117,16 @@ func _ensure_skills(c: Dictionary) -> void:
 		c["race"] = "terran"
 	if not c.has("portrait"):
 		c["portrait"] = 0
+	# the squad fields (20 Dec): older saves get them here
+	if not (c["skills"] as Dictionary).has("Combat"):
+		c["skills"]["Combat"] = {"level": 1, "xp": 0.0}
+	for k in [["state", "ok"], ["hp_max", HP_BASE], ["recover_days", 0.0], ["hired_day", 0.0], ["missions", 0]]:
+		if not c.has(k[0]):
+			c[k[0]] = k[1]
+	if not c.has("hp"):
+		c["hp"] = float(c["hp_max"])
+	if not c.has("wage"):
+		c["wage"] = WAGE_FIGHTER if String(c.get("role", "")) == "Fighter" else WAGE_OFFICER
 
 func skill_xp(i: int, skill_name: String, xp: float) -> void:
 	var c: Dictionary = crew[i]
@@ -406,7 +423,7 @@ func skill(role: String) -> int:
 	if i < 0:
 		return 1
 	_ensure_skills(crew[i])
-	return int(crew[i]["skills"][role]["level"])
+	return int(crew[i]["skills"][role_skill(role)]["level"])
 
 func cruise_burn_multiplier() -> float:
 	# a better Navigator plots tighter burns: 3% less fuel per level above 1
@@ -604,18 +621,18 @@ func repair() -> bool:
 func train_cost(i: int, skill_name: String = "") -> float:
 	var c: Dictionary = crew[i]
 	_ensure_skills(c)
-	var sn: String = skill_name if skill_name != "" else c["role"]
+	var sn: String = skill_name if skill_name != "" else role_skill(c["role"])
 	return 200.0 * int(c["skills"][sn]["level"])
 
 func can_train(i: int, skill_name: String = "") -> bool:
 	var c: Dictionary = crew[i]
 	_ensure_skills(c)
-	var sn: String = skill_name if skill_name != "" else c["role"]
+	var sn: String = skill_name if skill_name != "" else role_skill(c["role"])
 	return int(c["skills"][sn]["level"]) < max_level(c["race"], sn)
 
 func train(i: int, skill_name: String = "") -> bool:
 	# a training session at the Spaceport: 60 XP (times the race's learning rate)
-	var sn: String = skill_name if skill_name != "" else crew[i]["role"]
+	var sn: String = skill_name if skill_name != "" else role_skill(crew[i]["role"])
 	var c := train_cost(i, sn)
 	if c > credits or not can_train(i, sn):
 		return false
@@ -627,7 +644,7 @@ func add_xp(i: int, xp: float) -> void:
 	# on-the-job experience goes to the skill of the officer's post
 	if i < 0 or i >= crew.size():
 		return
-	skill_xp(i, crew[i]["role"], xp)
+	skill_xp(i, role_skill(crew[i]["role"]), xp)
 
 func xp_for(role: String, xp: float) -> void:
 	add_xp(officer(role), xp)
@@ -978,10 +995,215 @@ func gear_lock_reason(id: String) -> String:
 		return "Needs the %s." % LICENCES["combat"]["name"]
 	return ""
 
+# --- Squad: officers and fighters, wounds, deaths, wages (owner, 20 Dec) ------------------------
+# X-COM style: everyone on board has hp, a state (ok / wounded) and a wage. The dead leave the crew
+# for the memorial. The boarding fights read these; the Spaceport RECRUIT room hires more.
+
+const HP_BASE := 100.0
+const WAGE_OFFICER := 6.0           # MU a day (a crew of 8 costs about 40 MU a day)
+const WAGE_FIGHTER := 4.0
+const BUNKS := {"scout": 8, "skiff": 10, "vanguard": 14}   # officers + fighters; the captain has a cabin
+const BLEED_OUT_S := {"support": INF, "core": 30.0, "stretch": 15.0}   # seconds a downed member can wait
+const HEAL_BASE := 5.0              # HP a day in the medbay, before the Medicine officer helps
+var memorial: Array = []            # {name, race, role, day, cause}
+var crew_day := 0.0                 # the day wages and healing were last worked out
+
+func bunks() -> int:
+	return int(BUNKS.get(hull_id, 8))
+
+## a new career: three marines join the five officers
+func add_starting_fighters() -> void:
+	for f in [["Sam Okafor", "terran", 2, 3], ["Lena Brandt", "terran", 1, 2], ["Kofi Mensah", "terran", 3, 2]]:
+		crew.append(make_fighter(f[0], f[1], f[2], f[3]))
+
+func make_fighter(nm: String, race: String, portrait: int, combat_lv: int) -> Dictionary:
+	var o := make_officer(nm, race, portrait, "Fighter")
+	o["skills"]["Combat"]["level"] = combat_lv
+	o["level"] = combat_lv
+	o["wage"] = WAGE_FIGHTER
+	return o
+
+## who can be sent into a fight: everyone not in the medbay
+func deployable() -> Array:
+	var out := []
+	for i in crew.size():
+		_ensure_skills(crew[i])
+		if String(crew[i]["state"]) == "ok":
+			out.append(i)
+	return out
+
+func wages_per_day() -> float:
+	var w := 0.0
+	for c in crew:
+		w += float(c.get("wage", 0.0))
+	return w
+
+## HP healed a day: 5 + 2 × the Medicine officer's level, ×1.5 with a medbay fitted, ×0.6 on Stretch
+func heal_rate(tier: String = "core") -> float:
+	var r := HEAL_BASE + 2.0 * float(skill("Medicine"))
+	if "medbay" in outfit or "medbay" in modules:
+		r *= 1.5
+	if tier == "stretch":
+		r *= 0.6
+	return r
+
+## hurt in a fight: to the medbay until healed (recover_days = HP missing ÷ heal rate)
+func wound(i: int, hp_left: float, tier: String = "core") -> void:
+	if i < 0 or i >= crew.size():
+		return
+	var c: Dictionary = crew[i]
+	_ensure_skills(c)
+	c["hp"] = clampf(hp_left, 1.0, float(c["hp_max"]))
+	c["state"] = "wounded"
+	c["recover_days"] = snappedf((float(c["hp_max"]) - float(c["hp"])) / heal_rate(tier), 0.1)
+
+## killed: off the crew and onto the memorial; a post they held passes to the best of the rest
+func kill(i: int, cause: String = "", day: float = -1.0) -> void:
+	if i < 0 or i >= crew.size():
+		return
+	var c: Dictionary = crew[i]
+	memorial.append({"name": c["name"], "race": c.get("race", "terran"), "role": c["role"], "day": day if day >= 0.0 else crew_day, "cause": cause})
+	var post := String(c["role"])
+	crew.remove_at(i)
+	if post in ROLES:
+		fill_post(post)
+
+## the best ok member who is not already an officer takes the post, with their own skill
+func fill_post(post: String) -> int:
+	var best := -1
+	var top := -1.0
+	for j in crew.size():
+		_ensure_skills(crew[j])
+		if String(crew[j]["role"]) in ROLES:
+			continue
+		# the highest skill for the post wins; someone fit for duty beats someone in the medbay
+		var score := float(crew[j]["skills"][post]["level"]) * 10.0 + (1.0 if String(crew[j]["state"]) == "ok" else 0.0)
+		if score > top:
+			top = score
+			best = j
+	if best >= 0:
+		crew[best]["role"] = post
+		_sync(best)
+	return best
+
+## a crew member went down in a fight: Support evacuates everyone wounded; Core and Stretch lose
+## those who bled out before anyone reached them (BLEED_OUT_S)
+func downed(i: int, bled_out: bool, tier: String = "core", cause: String = "", day: float = -1.0) -> String:
+	if tier == "support" or not bled_out:
+		wound(i, 1.0, tier)
+		return "wounded"
+	kill(i, cause, day)
+	return "dead"
+
+## days pass (worked out lazily, from the last time): the medbay heals, wages are paid
+func crew_tick(day: float, tier: String = "core") -> Dictionary:
+	if crew_day < 0.0:
+		crew_day = day
+	var dt := day - crew_day
+	if dt <= 0.0:
+		crew_day = maxf(crew_day, day)
+		return {"days": 0.0, "paid": 0.0, "healed": []}
+	var healed := []
+	for c in crew:
+		_ensure_skills(c)
+		if String(c["state"]) == "wounded":
+			c["recover_days"] = maxf(0.0, float(c["recover_days"]) - dt)
+			c["hp"] = minf(float(c["hp_max"]), float(c["hp"]) + heal_rate(tier) * dt)
+			if float(c["recover_days"]) <= 0.0:
+				c["state"] = "ok"
+				c["hp"] = float(c["hp_max"])
+				healed.append(String(c["name"]))
+	var paid := wages_per_day() * dt
+	credits -= paid
+	crew_day = day
+	return {"days": dt, "paid": paid, "healed": healed}
+
+# --- Recruit pool (Spaceport RECRUIT room) ----------------------------------------------------
+# 3-6 people wait at the Spaceport. The list is new every 30 days. Who turns up depends on which
+# races are friendly and how far Sol's frontier reaches; each has a hire fee and a daily wage.
+
+var pool: Array = []
+var pool_day := -999.0
+const POOL_DAYS := 30.0
+const FIRST := ["Ari", "Bex", "Cato", "Dara", "Eli", "Fen", "Gus", "Hana", "Ivo", "Jai", "Kai", "Lior", "Mae", "Noor", "Oren", "Pia", "Quin", "Rhea", "Sol", "Tam", "Uma", "Vik", "Wren", "Yara", "Zed"]
+const LAST := ["Ash", "Brook", "Crane", "Dale", "Eck", "Frost", "Gale", "Hale", "Imre", "Jory", "Kade", "Lune", "Marsh", "North", "Orr", "Pike", "Quay", "Reyes", "Stone", "Thorne", "Vale", "Wynn"]
+
+## races that send recruits: always humans; a race once you are on good terms (standing 20+), more if allied
+func recruit_races(standing: Dictionary, allied: Array) -> Array:
+	var out := ["terran", "terran"]
+	for r in ["krellid", "sylvari", "vaurak", "aethel", "oort"]:
+		var sd := float(standing.get(r, 0.0))
+		if r in allied:
+			out += [r, r]
+		elif sd >= 20.0:
+			out.append(r)
+	return out
+
+func refresh_pool(day: float, standing: Dictionary, allied: Array, seed_k: int = 0) -> bool:
+	if not pool.is_empty() and day - pool_day < POOL_DAYS:
+		return false
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash("pool%d_%d" % [int(day / POOL_DAYS), seed_k])
+	var races := recruit_races(standing, allied)
+	pool.clear()
+	var n := rng.randi_range(3, 6)
+	for k in n:
+		var race: String = races[rng.randi() % races.size()]
+		var nm: String = "%s %s" % [FIRST[rng.randi() % FIRST.size()], LAST[rng.randi() % LAST.size()]]
+		var officer_kind := k == 0 or rng.randf() < 0.3
+		var m: Dictionary
+		if officer_kind:
+			var post: String = ROLES[rng.randi() % ROLES.size()]
+			m = make_officer(nm, race, rng.randi() % 4, "Fighter")
+			m["skills"][post]["level"] = 1
+			m["offer"] = post            # an officer recruit: can fill an empty post
+			m["wage"] = WAGE_OFFICER
+		else:
+			m = make_fighter(nm, race, rng.randi() % 4, 1)
+		m["sex"] = ["f", "m", "x"][rng.randi() % 3]
+		m["fee"] = 400.0 if officer_kind else 250.0
+		pool.append(m)
+	pool_day = day
+	return true
+
+## why someone cannot be hired now ("" if they can)
+func hire_block(k: int) -> String:
+	if k < 0 or k >= pool.size():
+		return "Nobody there."
+	if crew.size() >= bunks():
+		return "No free bunk: %d of %d are taken." % [crew.size(), bunks()]
+	if float(pool[k]["fee"]) > credits:
+		return "The hire fee is %d MU; you have %d MU." % [int(pool[k]["fee"]), int(credits)]
+	return ""
+
+## hire from the pool: pays the fee; an officer recruit takes their post if it is empty
+func hire(k: int, day: float) -> Dictionary:
+	if hire_block(k) != "":
+		return {}
+	var m: Dictionary = pool[k]
+	pool.remove_at(k)
+	credits -= float(m["fee"])
+	var post := String(m.get("offer", ""))
+	m.erase("fee")
+	m.erase("offer")
+	m["hired_day"] = day
+	m["role"] = post if post != "" and officer(post) < 0 else "Fighter"
+	crew.append(m)
+	_sync(crew.size() - 1)
+	return m
+
+## posts with nobody in them (after a death with no one to step up)
+func empty_posts() -> Array:
+	var out := []
+	for r in ROLES:
+		if officer(r) < 0:
+			out.append(r)
+	return out
+
 # --- Save -------------------------------------------------------------------
 
 const SAVE_KEYS := ["credits", "fuel_t", "hull", "modules", "cargo", "crew", "location",
-		"logged", "active", "done", "loan", "trips", "missiles", "captain", "cap", "star", "survey", "materials", "kit", "outfit", "hull_id", "impound", "track_xp", "deeds", "licences", "colony_kits"]
+		"logged", "active", "done", "loan", "trips", "missiles", "captain", "cap", "star", "survey", "materials", "kit", "outfit", "hull_id", "impound", "track_xp", "deeds", "licences", "colony_kits", "memorial", "crew_day", "pool", "pool_day"]
 
 func to_dict() -> Dictionary:
 	var d := {}
@@ -999,6 +1221,7 @@ func from_dict(d: Dictionary) -> void:
 	for tr in TRACKS:
 		track_xp[tr] = float(track_xp.get(tr, 0.0))
 	trips = int(trips)
+	crew_day = float(crew_day) if d.has("crew_day") else -1.0     # an older save: start the wage clock on load
 	colony_kits = int(colony_kits)
 	for i in crew.size():
 		_ensure_skills(crew[i])

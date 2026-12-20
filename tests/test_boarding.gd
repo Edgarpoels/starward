@@ -32,13 +32,15 @@ func _frames(n: int) -> void:
 		await _step()
 
 func _ready() -> void:
+	GameState.testing = true                   # however this suite is launched (with or without its -- flag)
 	GameState.ctx = {"contact": "vaurak_early"}
 	enc = load("res://src/scenes/Encounter.tscn").instantiate()
 	add_child(enc)
 	await _frames(2)
 	enc._go_hostile()
-	enc._start_close(true)
-	cc = enc.cc
+	# the order tests walk our own deck, so they use the two-ship view ({diorama: true})
+	cc = load("res://src/scenes/Boarding.gd").start(enc, {"side": "attack", "objective": "capture", "diorama": true})
+	enc.cc = cc
 	cc.rng.seed = rng_seed                     # the same rolls every run
 	await _frames(2)
 	await _orders()
@@ -46,6 +48,9 @@ func _ready() -> void:
 	await _objectives()
 	await _briefing()
 	await _veterans()
+	await _figures()
+	await _one_ship()
+	await _casualties()
 	print("RESULT passes=%d fails=%d" % [passes, fails])
 	get_tree().quit(1 if fails > 0 else 0)
 
@@ -331,6 +336,7 @@ func _veterans() -> void:
 		check("there is crew to test veterancy on", false)
 		return
 	s.crew[0]["missions"] = 4                 # one short of Veteran
+	s.crew[0]["state"] = "ok"                 # fit (earlier fights in this suite can leave people wounded)
 	await _new_boarding("capture")
 	var i0 := -1
 	for i in cc.crew.size():
@@ -339,9 +345,161 @@ func _veterans() -> void:
 	check("crew in a boarding carry their own record", i0 >= 0)
 	if i0 < 0:
 		return
-	check("a Trained crew member hits 5% harder and has 105 health", is_equal_approx(float(cc.crew[i0]["rank_dmg"]), 1.05) and is_equal_approx(float(cc.crew[i0]["hp"]), 105.0))
+	check("a Trained crew member hits 5% harder and has 105 health", is_equal_approx(float(cc.crew[i0]["rank_dmg"]), 1.05) and is_equal_approx(float(cc.crew[i0]["hp_max"]), 105.0))
 	var res: Dictionary = cc.result_for("captured")
 	var up: Array = cc._veterancy()
 	check("winning adds a mission to each survivor", int(s.crew[0]["missions"]) == 5)
 	check("…and names whoever went up a rank", up.has(String(cc.crew[i0]["name"])))
 	check("a captured ship counts as a win", String(res["outcome"]) == "captured")
+
+
+## the painted rigs in the boarding view: every body with a rig uses it, same height as the ruins, on the deck
+func _figures() -> void:
+	await _new_boarding("capture")
+	if cc.v3 == null:
+		check("the 3D view is up", false)
+		return
+	var FS = load("res://src/render/FighterSprites.gd")
+	var RS = load("res://src/render/RigSprite3D.gd")
+	var RF = load("res://src/render/RigFighter3D.gd")
+	await _frames(4)
+	var ok := true
+	for i in cc.crew.size():
+		var want_rig: bool = RS.key_for(cc.crew[i]) != ""
+		if FS.is_rig(cc.v3.crew_spr[i]) != want_rig:
+			ok = false
+	check("every fighter with a painted rig is drawn with it", ok)
+	var rig_i := -1
+	for i in cc.crew.size():
+		if FS.is_rig(cc.v3.crew_spr[i]):
+			rig_i = i
+	if rig_i >= 0:
+		check("boarding figures are the same height as in the ruins", is_equal_approx(float(cc.v3.crew_spr[rig_i].body_m), RF.FIG_M))
+	# a figure whose spot is off the deck is drawn on the nearest floor tile
+	var L: Dictionary = cc.lay[0]
+	var off := Vector2(-2, -2)
+	var p: Vector3 = cc.v3._on_floor(0, off, cc.v3.w3(0, off))
+	var on_deck := false
+	for tl in L["walk"]:
+		if cc.v3.w3(0, Vector2(tl)).distance_to(p) < 0.01:
+			on_deck = true
+	check("a figure off the deck is drawn on the floor", on_deck)
+
+
+## the owner's boarding: inside one ship only, under fog of war
+func _one_ship() -> void:
+	await _new_boarding("capture")
+	check("attack: the fight is inside their ship", cc.one_ship == 1)
+	var aboard := 0
+	for i in cc._my_crew():
+		if int(cc.crew[i]["ship"]) == 1 and Vector2(cc.crew[i]["tile"]).distance_to(Vector2(cc._airlock(1))) <= 3.0:
+			aboard += 1
+	check("our boarders start at their airlock", aboard >= 2, "%d" % aboard)
+	check("only their ship is drawn", not (cc.v3.ships[0] as Node3D).visible and (cc.v3.ships[1] as Node3D).visible)
+	var hidden_ok := true
+	var any_hidden := false
+	for i in cc.crew.size():
+		var m: Dictionary = cc.crew[i]
+		if int(m["team"]) == 1 and int(m["ship"]) == 1 and float(m["hp"]) > 0.0:
+			var sees: bool = cc.v3.fog.now.has(Vector2i(m["tile"]))
+			if cc.v3.crew_shown(i) != sees:
+				hidden_ok = false
+			if not sees:
+				any_hidden = true
+	check("their crew show only where we can see them", hidden_ok)
+	check("…and some are out of sight at the start", any_hidden)
+	var unseen := ""
+	for rn in cc.lay[1]["rooms"]:
+		if not cc.v3.room_seen(rn):
+			unseen = rn
+	check("rooms nobody has seen yet stay unknown", unseen != "")
+	# defend: their boarders come in at our airlock
+	await _new_boarding_defend()
+	check("defend: the fight is inside our ship", cc.one_ship == 0 and (cc.v3.ships[0] as Node3D).visible and not (cc.v3.ships[1] as Node3D).visible)
+	var in_ours := 0
+	for i in _foes():
+		if int(cc.crew[i]["ship"]) == 0:
+			in_ours += 1
+	check("defend: their boarders are aboard ours", in_ours >= 2, "%d" % in_ours)
+
+func _new_boarding_defend() -> void:
+	if is_instance_valid(enc):
+		enc.queue_free()
+		await _frames(2)
+	GameState.ctx = {"contact": "vaurak_early"}
+	enc = load("res://src/scenes/Encounter.tscn").instantiate()
+	add_child(enc)
+	await _frames(2)
+	enc._go_hostile()
+	var B = load("res://src/scenes/Boarding.gd")
+	cc = B.start(enc, {"side": "defend", "objective": "defend"})
+	enc.cc = cc
+	cc.rng.seed = rng_seed
+	cc.offered = true
+	cc.ai_t = 1e9
+	await _frames(2)
+
+
+## X-COM casualties in a boarding: up to 8 board, the wounded stay home, downed / stabilised / killed, the report
+func _casualties() -> void:
+	var s = GameState.ship
+	var st = GameState.story
+	var tier0 := String(st.difficulty)
+	st.difficulty = "core"
+	var crew0: Array = s.crew.duplicate()
+	while s.crew.size() < 9:
+		var extra: Dictionary = (s.crew[0] as Dictionary).duplicate(true)
+		extra["name"] = "Marine %d" % s.crew.size()
+		extra["role"] = "Fighter"
+		s.crew.append(extra)
+	for m in s.crew:
+		(m as Dictionary)["state"] = "ok"
+	(s.crew[2] as Dictionary)["state"] = "wounded"
+	var hurt_name: String = String(s.crew[2]["name"]).split(" ")[0]
+	await _new_boarding("capture")
+	var aboard: Array = _mine_on(1)
+	check("up to 8 of ours board", aboard.size() == 8, str(aboard.size()))
+	var hurt_in := false
+	for i in cc._my_crew():
+		if String(cc.crew[i]["name"]) == hurt_name:
+			hurt_in = true
+	check("the wounded stay home", not hurt_in)
+	for i in _foes():
+		cc.crew[i]["stun"] = 999.0
+	var a: int = aboard[0]
+	var b: int = aboard[1]
+	var c: int = aboard[2]
+	# everyone else far away from a; c next to b
+	var tiles: Array = cc.lay[1]["walk"].keys()
+	var far_t: Vector2i = tiles[0]
+	var bt: Vector2i = tiles[tiles.size() - 1]
+	for i in aboard:
+		_place(i, 1, cc._room_near(1, bt))
+		cc.crew[i]["tile"] = bt
+		cc.crew[i]["pos"] = Vector2(bt)
+		cc.crew[i]["stun"] = 999.0
+	cc.crew[a]["tile"] = far_t
+	cc.crew[a]["pos"] = Vector2(far_t)
+	cc.crew[a]["hp"] = 0.0
+	cc.crew[b]["hp"] = 0.0
+	await _frames(2)
+	check("at 0 health ours are downed, not dead", bool(cc.crew[a]["downed"]) and not bool(cc.crew[a]["dead"]))
+	cc._move(a, 1, "BRIDGE")
+	check("the downed can't be ordered to walk", (cc.crew[a]["path"] as Array).is_empty())
+	cc.crew[a]["bleed"] = 1.0
+	await _frames(int(30 * (cc.Downed.STAB_S + 0.4)))
+	check("alone, they bleed out", bool(cc.crew[a]["dead"]))
+	check("with a squadmate beside them for 3 s they are stabilised", bool(cc.crew[b]["stable"]) and not bool(cc.crew[b]["dead"]))
+	var a_src: Dictionary = cc.crew[a]["src"]
+	var b_src: Dictionary = cc.crew[b]["src"]
+	var rows: Array = cc.squad_report()
+	var res := {}
+	for r in rows:
+		res[String(r["name"])] = String(r["result"])
+	check("the report: killed, wounded and fit", res.get(String(cc.crew[a]["name"]), "") == "killed" and res.get(String(cc.crew[b]["name"]), "") == "wounded" and res.values().has("ok"), str(res))
+	check("the killed leave the roster", not s.crew.has(a_src))
+	check("the stabilised come home wounded", String(b_src.get("state", "")) == "wounded")
+	s.crew = crew0
+	for m in s.crew:
+		(m as Dictionary)["state"] = "ok"
+	st.difficulty = tier0

@@ -405,6 +405,11 @@ func _goto(scene_name: String) -> void:
 
 func _refresh_hud() -> void:
 	var s = GameState.ship
+	if GameState.story and not s.crew.is_empty():
+		# the squad: days that passed heal the medbay and cost wages (ShipState.crew_tick)
+		var ct: Dictionary = s.crew_tick(float(GameState.story.day), String(GameState.story.difficulty))
+		if float(ct["days"]) >= 0.5:
+			_toast("Crew wages for %.1f days: %d MU%s" % [ct["days"], int(ct["paid"]), (". Back from the medbay: " + ", ".join(ct["healed"])) if not (ct["healed"] as Array).is_empty() else ""])
 	var where: String = "Earth Orbital Spaceport" if s.location == "earth" else str(GameState.galaxy.body(s.location).get("name", s.location))
 	comms_btn.visible = not (current and current.name in ["Title", "CrewCreate", "Intro"])
 	if GameState.story:

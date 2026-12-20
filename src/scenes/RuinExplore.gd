@@ -15,6 +15,9 @@ const Tactics = preload("res://src/sim/Tactics.gd")
 const Fog = preload("res://src/sim/Fog.gd")
 const Ship3D = preload("res://src/render/Ship3D.gd")
 const PixelSprite3D = preload("res://src/render/PixelSprite3D.gd")
+const FighterSprites = preload("res://src/render/FighterSprites.gd")
+const Downed = preload("res://src/sim/Downed.gd")
+const MAX_SQUAD := 8                         # X-COM: officers and fighters, picked in the briefing
 const UI = preload("res://src/scenes/ui_kit.gd")
 const TILT := preload("res://src/render/tiltshift.gdshader")
 const VIEW := Rect2(0, 18, 640, 268)
@@ -41,7 +44,7 @@ var show: TextureRect
 var yaw_i := 0
 var yaw := 0.0
 var zoom := 1.6
-var zoom_to := 1.6
+var zoom_to := 2.9 if "--closeup" in OS.get_cmdline_user_args() else 1.6     # --closeup: recordings of the figures
 var focus := Vector3.ZERO
 var map_open := false
 var overlay: Control                       # drawn over the 3D picture: the map
@@ -269,11 +272,11 @@ func _make_party() -> void:
 		cp["role"] = "captain"
 		cp["name"] = String(s.captain).split(" ")[-1]
 		people.append(cp)
-	for m in s.crew:
-		if people.size() >= 4:
+	for i in Downed.deployable():                # the wounded stay in the medbay
+		if people.size() >= MAX_SQUAD:
 			break
-		people.append(m)
-		srcs.append(m)
+		people.append(s.crew[i])
+		srcs.append(s.crew[i])
 	if people.is_empty():
 		people = [{"name": "Rin", "race": "terran", "sex": "f", "role": "Science"}, {"name": "Tomas", "race": "terran", "sex": "m", "role": "Engineering"}]
 	var start: Array = L["tiles"]["R1"]
@@ -294,8 +297,7 @@ func _make_party() -> void:
 		m["stance"] = "attack"
 		m["ship"] = 0
 		m["move"] = 0.0
-		var spr := PixelSprite3D.new()
-		spr.setup(m, {"skin": RACE_SKIN.get(m["race"], Color(0.8, 0.6, 0.45)), "hair": Color(0.2, 0.14, 0.1), "uniform": m["col"],
+		var spr := FighterSprites.make(m, {"skin": RACE_SKIN.get(m["race"], Color(0.8, 0.6, 0.45)), "hair": Color(0.2, 0.14, 0.1), "uniform": m["col"],
 			"trim": Color(0.95, 0.8, 0.35), "feature": Color(0.8, 0.8, 0.8)})
 		vp.add_child(spr)
 		var tl: Vector2i = start[k % start.size()]
@@ -304,6 +306,15 @@ func _make_party() -> void:
 		m["hp"] = 100.0 + float(rb["hp"])
 		m["rank_dmg"] = float(rb["dmg"])
 		m["missions"] = int(src.get("missions", 0))
+		m["hp_max"] = float(m["hp"])
+		var carry: Dictionary = (params.get("carry", {}) as Dictionary).get(String(m["name"]), {})
+		if bool(carry.get("dead", false)):
+			spr.queue_free()
+			continue                                   # fell on the level above
+		if not carry.is_empty():
+			for key in ["hp", "downed", "bleed", "bleed0", "stab_t", "stable"]:
+				if carry.has(key):
+					m[key] = carry[key]
 		party.append({"m": m, "spr": spr, "tile": tl, "pos": Vector2(tl), "path": [], "repath": 0.0, "aggro": true, "src": src})
 
 func _eyes() -> Array:
@@ -345,6 +356,8 @@ func go_to(tile: Vector2i) -> void:
 							best = c
 			goal = best
 		taken[goal] = true
+		if bool((p["m"] as Dictionary).get("downed", false)):
+			continue                                   # the downed can't walk
 		p["path"] = RuinGen.path(L, p["tile"], goal)
 
 # --- camera and input ------------------------------------------------------------------------
@@ -356,7 +369,7 @@ func _place_cam(delta: float) -> void:
 	for p in party:
 		c += (p["spr"] as Node3D).position
 	c /= maxf(1.0, float(party.size()))
-	focus = focus.lerp(c, k) if focus != Vector3.ZERO else c
+	focus = focus.lerp(c, 1.0 - exp(-delta * 3.0)) if focus != Vector3.ZERO else c    # a soft follow, no jumps
 	var yr := deg_to_rad(yaw)
 	var pr := deg_to_rad(PITCH)
 	var dist := 34.0 / zoom
@@ -449,11 +462,12 @@ func _process(delta: float) -> void:
 				m["face"] = d.normalized()
 				step = 0.0
 		m["path"] = path
-		var spr: PixelSprite3D = p["spr"]
+		var spr = p["spr"]
 		spr.y_stretch = clampf(cos(deg_to_rad(28.0)) / cos(deg_to_rad(90.0 + PITCH)), 1.0, 1.45)
-		spr.step(m, delta, (deck as Node3D).tile3(Vector2(p["pos"])) + Vector3(0, _h(p["tile"]), 0), cam)
+		spr.step(m, delta, _spread_pos(p, delta), cam)
 	if moved:
 		_look()
+	_casualties(delta)
 	_hazards(delta)
 	_traps(delta)
 	_locks_near()
@@ -485,7 +499,7 @@ func _hurt(p: Dictionary, dmg: float, why: String) -> void:
 	var m: Dictionary = p["m"]
 	m["hp"] = maxf(0.0, float(m["hp"]) - dmg)
 	pops.append({"at": (p["spr"] as Node3D).position + Vector3(0, 2.4, 0), "text": "-%d" % int(dmg), "col": Color(1, 0.6, 0.4), "life": 1.0})
-	(p["spr"] as PixelSprite3D).react(-Vector3(Vector2(m["face"]).x, 0, Vector2(m["face"]).y), 0.3)
+	p["spr"].react(-Vector3(Vector2(m["face"]).x, 0, Vector2(m["face"]).y), 0.3)
 	if why != "":
 		_say(why)
 
@@ -720,7 +734,7 @@ func _dist_from_sol() -> float:
 # --- step 10: briefing, darkness, the motion tracker, welded doors ----------------------------------
 ## the short briefing before going in (Myth): what we are here for and what is known
 func _brief() -> void:
-	if "--ruintest" in OS.get_cmdline_user_args():
+	if GameState.test_mode("--ruintest"):
 		briefed = true
 		return
 	var v := VBoxContainer.new()
@@ -737,6 +751,16 @@ func _brief() -> void:
 		lb.autowrap_mode = TextServer.AUTOWRAP_WORD
 		lb.custom_minimum_size = Vector2(440, 0)
 		v.add_child(lb)
+	# the squad (X-COM): everyone fit is picked; click a name to leave them on the rover
+	v.add_child(UI.label("Squad (%d fit, up to %d) — click a name to leave them behind:" % [party.size(), MAX_SQUAD], UI.GOLD, 9))
+	var row := HFlowContainer.new()
+	row.custom_minimum_size = Vector2(440, 0)
+	for k in party.size():
+		var b: Button = UI.button("", func(): pass, 100)
+		b.pressed.connect(_toggle_pick.bind(k, b))
+		_pick_label(k, b)
+		row.add_child(b)
+	v.add_child(row)
 	v.add_child(UI.button("BEGIN", begin, 90))
 	var pc := PanelContainer.new()
 	pc.add_child(v)
@@ -744,11 +768,40 @@ func _brief() -> void:
 	add_child(pc)
 	briefing = pc
 
+var left_behind := {}                         # party index -> true: not picked in the briefing
+
+func _pick_label(k: int, b: Button) -> void:
+	var m: Dictionary = party[k]["m"]
+	var role := String(m.get("role", ""))
+	b.text = ("✗ " if left_behind.has(k) else "✓ ") + String(m["name"]) + (" (fighter)" if role == "Fighter" else "")
+
+func _toggle_pick(k: int, b: Button) -> void:
+	if left_behind.has(k):
+		left_behind.erase(k)
+	elif party.size() - left_behind.size() > 1:
+		left_behind[k] = true
+	_pick_label(k, b)
+
 func begin() -> void:
 	briefed = true
 	if briefing:
 		briefing.queue_free()
 		briefing = null
+	# those left behind wait on the rover
+	var keys: Array = left_behind.keys()
+	keys.sort()
+	keys.reverse()
+	for k in keys:
+		var gone: Dictionary = party[k]["m"]
+		fighters = fighters.filter(func(x): return not is_same(x, gone))
+		(party[k]["spr"] as Node3D).queue_free()
+		for lt in torches[k]:
+			(lt as Node3D).queue_free()
+		party.remove_at(k)
+		torches.remove_at(k)
+	left_behind.clear()
+	if not keys.is_empty():
+		_look()
 
 ## each of the party carries a torch (a cone where they face) and a small helmet light
 func _make_torches() -> void:
@@ -1020,7 +1073,7 @@ func _blast(tile: Vector2i) -> void:
 		m["hp"] = maxf(0.0, float(m["hp"]) - dmg)
 		m["stun"] = maxf(float(m.get("stun", 0.0)), 0.6)
 		var away: Vector3 = (u["spr"] as Node3D).position - c
-		(u["spr"] as PixelSprite3D).react(away if away.length() > 0.05 else Vector3(1, 0, 0), 0.6)
+		u["spr"].react(away if away.length() > 0.05 else Vector3(1, 0, 0), 0.6)
 		pops.append({"at": (u["spr"] as Node3D).position + Vector3(0, 2.4, 0), "text": "-%d" % int(dmg), "col": Color(1, 0.7, 0.3), "life": 1.2})
 		if int(m["team"]) == 0:
 			friends += 1
@@ -1083,7 +1136,7 @@ func _step_sentry(delta: float) -> void:
 	var fm: Dictionary = foes[best]["m"]
 	fm["hp"] = maxf(0.0, float(fm["hp"]) - Tactics.SENTRY_DMG)
 	foes[best]["aggro"] = true
-	_bolt((sentry["node"] as Node3D).position + Vector3(0, 0.3, 0), (foes[best]["spr"] as PixelSprite3D).chest(), Color(1.0, 0.95, 0.6))
+	_bolt((sentry["node"] as Node3D).position + Vector3(0, 0.3, 0), foes[best]["spr"].chest(), Color(1.0, 0.95, 0.6))
 	if float(fm["hp"]) <= 0.0:
 		_say("The sentry drops %s." % fm["name"])
 	if float(sentry["rounds"]) <= 0.0:
@@ -1235,7 +1288,81 @@ func _go_level(n: int, arrive: String) -> void:
 		"dist_ly": _dist_from_sol() if not params.has("dist_ly") else float(params["dist_ly"]), "g": g_ms2 / 9.81, "clue": params.get("clue", "")}}
 	if not keep.is_empty():
 		GameState.ctx["ruin_return"] = keep
+	var carry := {}                                   # health and the downed go down (or up) the lift with them
+	for p in party:
+		var m: Dictionary = p["m"]
+		carry[String(m["name"])] = {"hp": m["hp"], "downed": m.get("downed", false), "bleed": m.get("bleed", 0.0), "bleed0": m.get("bleed0", 0.0),
+			"stab_t": m.get("stab_t", 0.0), "stable": m.get("stable", false), "dead": m.get("dead", false)}
+	(GameState.ctx["ruin"] as Dictionary)["carry"] = carry
 	GameState.goto("RuinExplore")
+
+# --- X-COM casualties: downed, bleeding out, stabilised, killed ------------------------------------
+## at 0 health one of ours falls and the bleed-out clock starts; a squadmate beside them for 3 s saves them
+func _casualties(delta: float) -> void:
+	var tr := Downed.tier()
+	for p in party:
+		var m: Dictionary = p["m"]
+		if float(m["hp"]) <= 0.0 and not bool(m.get("downed", false)):
+			Downed.fall(m, tr)
+			p["path"] = []
+			m["path"] = []
+			_say("%s is down! %s" % [m["name"], "Get someone beside them for %d s." % int(Downed.STAB_S) if not is_inf(float(m["bleed"])) else "They will be carried out."])
+		if not bool(m.get("downed", false)):
+			continue
+		match Downed.step(m, delta, _nearest_up(p) if not is_inf(float(m["bleed"])) else INF):
+			"stable":
+				_say("%s is stable: down, but they will live." % m["name"])
+			"dead":
+				_say("%s has bled out." % m["name"])
+
+## how far (tiles) the nearest squadmate still standing is from this one
+func _nearest_up(p: Dictionary) -> float:
+	var best := INF
+	for q in party:
+		if is_same(q, p) or float((q["m"] as Dictionary)["hp"]) <= 0.0:
+			continue
+		best = minf(best, Vector2(q["pos"]).distance_to(Vector2(p["pos"])))
+	return best
+
+## leaving: the squad report (who is fine, wounded and for how long, or killed), written to the roster.
+## Returns true when there is nothing to show (everyone fine) or the report has been read.
+var report_rows: Array = []
+var report_box: Control
+func _squad_report() -> bool:
+	if not report_rows.is_empty():
+		return true
+	var entries: Array = []
+	var all_down := party_up() == 0
+	for p in party:
+		var m: Dictionary = p["m"]
+		if all_down and bool(m.get("downed", false)) and not bool(m.get("dead", false)):
+			m["stable"] = true                         # carried out by the rover crew
+		entries.append({"m": m, "src": p.get("src", {}), "hp_max": float(m.get("hp_max", 100.0)), "role": String(m.get("role", ""))})
+	report_rows = Downed.write_back(entries, Downed.tier())
+	GameState.ctx["squad_report"] = report_rows
+	var hurt := false
+	for r in report_rows:
+		if String(r["result"]) != "ok":
+			hurt = true
+	if not hurt or GameState.test_mode("--ruintest"):
+		return true
+	var v := VBoxContainer.new()
+	v.add_child(UI.label("SQUAD REPORT", UI.GOLD, 11))
+	for r in report_rows:
+		var res := String(r["result"])
+		var txt := "%s — %s" % [r["name"], {"ok": "fit", "wounded": "wounded", "killed": "killed in action"}.get(res, res)]
+		if res == "wounded" and float(r["days"]) > 0.0:
+			txt += " (medbay %.0f days)" % float(r["days"])
+		v.add_child(UI.label(txt, UI.DANGER if res == "killed" else (UI.GOLD if res == "wounded" else UI.CREAM), 9))
+	v.add_child(UI.button("CONTINUE", _leave_now, 100))
+	var pc := PanelContainer.new()
+	pc.add_child(v)
+	pc.position = Vector2(200, 80)
+	add_child(pc)
+	report_box = pc
+	if "--ruindemo" in OS.get_cmdline_user_args():
+		get_tree().create_timer(4.0).timeout.connect(_leave_now)
+	return false
 
 ## veterancy (Myth): everyone who walks out of a fight they won gains a mission; ranks carry over
 func _veterancy() -> void:
@@ -1313,10 +1440,15 @@ func _leave() -> void:
 		# deeper levels: the way out is the lift back up
 		_go_level(level - 1, "lift")
 		return
+	if not _squad_report():
+		return                                        # the report is up: CONTINUE finishes leaving
+	_leave_now()
+
+func _leave_now() -> void:
 	var rr: Dictionary = GameState.ctx.get("ruin_return", {})
 	if rr.is_empty():
 		_say("Out of the ruins.")
-		if not "--ruindemo" in OS.get_cmdline_user_args() and not "--ruintest" in OS.get_cmdline_user_args():
+		if not "--ruindemo" in OS.get_cmdline_user_args() and not GameState.test_mode("--ruintest"):
 			GameState.goto("Title")
 		return
 	if rr.has("world"):
@@ -1500,11 +1632,17 @@ func _make_foes() -> void:
 			m["hp"] = float(m["hp"]) * 1.5
 		if dead.has(k):
 			m["hp"] = 0.0
-		var spr := PixelSprite3D.new()
 		var look := m.duplicate()
 		look["race"] = "aethel" if guardian else race          # constructs wear the crystal body
-		spr.setup(look, {"skin": Color(0.5, 0.95, 1.0) if guardian else RACE_SKIN.get(race, Color(0.7, 0.6, 0.5)), "hair": Color(0.2, 0.2, 0.25),
-			"uniform": m["col"], "trim": Color(0.2, 0.1, 0.12), "feature": Color(0.6, 1.0, 1.0) if guardian else Color(0.8, 0.8, 0.8)})
+		var colours := {"skin": Color(0.5, 0.95, 1.0) if guardian else RACE_SKIN.get(race, Color(0.7, 0.6, 0.5)), "hair": Color(0.2, 0.2, 0.25),
+			"uniform": m["col"], "trim": Color(0.2, 0.1, 0.12), "feature": Color(0.6, 1.0, 1.0) if guardian else Color(0.8, 0.8, 0.8)}
+		var spr: Node3D
+		if guardian:                                           # crystal guardians have no painted rig: they keep the crystal sprite
+			var crystal := PixelSprite3D.new()
+			crystal.setup(look, colours)
+			spr = crystal
+		else:
+			spr = FighterSprites.make(look, colours)
 		vp.add_child(spr)
 		foes.append({"m": m, "spr": spr, "tile": fd["tile"], "pos": Vector2(fd["tile"]), "path": [], "aggro": false, "repath": 0.0, "i": k})
 	fighters = []
@@ -1612,11 +1750,11 @@ func _combat(delta: float) -> void:
 		var m: Dictionary = f["m"]
 		if float(m["hp"]) > 0.0:
 			_walk_unit(f, delta, 2.2)
-		(f["spr"] as PixelSprite3D).y_stretch = clampf(cos(deg_to_rad(28.0)) / cos(deg_to_rad(90.0 + PITCH)), 1.0, 1.45)
-		(f["spr"] as PixelSprite3D).step(m, delta, (deck as Node3D).tile3(Vector2(f["pos"])) + Vector3(0, _h(f["tile"]), 0), cam)
+		f["spr"].y_stretch = clampf(cos(deg_to_rad(28.0)) / cos(deg_to_rad(90.0 + PITCH)), 1.0, 1.45)
+		f["spr"].step(m, delta, _spread_pos(f, delta), cam)
 		(f["spr"] as Node3D).visible = fog.now.has(Vector2i(f["tile"])) or float(m["hp"]) <= 0.0 and fog.seen.has(Vector2i(f["tile"]))
 	for u in all:
-		var ps: PixelSprite3D = u["spr"]
+		var ps = u["spr"]
 		var m: Dictionary = u["m"]
 		var fi: int = int(m.get("foe_i", -1))
 		if ps.shots > 0:
@@ -1625,7 +1763,7 @@ func _combat(delta: float) -> void:
 				_bolt(ps.muzzle(), _spr_of(fighters[fi]).chest(), Color(1.0, 0.85, 0.4) if int(m["team"]) == 0 else Color(0.5, 0.9, 1.0))
 		for stk in ps.strikes:
 			if fi >= 0:
-				var vs := _spr_of(fighters[fi])
+				var vs = _spr_of(fighters[fi])
 				vs.hit_later(0.05, vs.global_position - ps.global_position, float(stk["power"]))
 		ps.strikes.clear()
 		ps.struck = false
@@ -1639,7 +1777,18 @@ func _combat(delta: float) -> void:
 		_say("The whole party is down. The rover crew drag them out.")
 		_leave()
 
-func _spr_of(m: Dictionary) -> PixelSprite3D:
+## where a figure is drawn: its spot on the floor, eased apart from anyone standing too close
+func _spread_pos(u: Dictionary, delta: float) -> Vector3:
+	var p: Vector3 = (deck as Node3D).tile3(Vector2(u["pos"])) + Vector3(0, _h(u["tile"]), 0)
+	var others: Array = []
+	for q in party + foes:
+		if not is_same(q, u) and q.has("spot"):
+			others.append(Vector3(q["spot"]) + Vector3(q.get("off", Vector3.ZERO)))
+	u["spot"] = p
+	u["off"] = FighterSprites.spread(p + Vector3(u.get("off", Vector3.ZERO)), u.get("off", Vector3.ZERO), others, int(String((u["m"] as Dictionary)["name"]).hash() % 97), delta)
+	return p + Vector3(u["off"])
+
+func _spr_of(m: Dictionary) -> Node3D:
 	for p in party:
 		if p["m"] == m:
 			return p["spr"]
@@ -1809,12 +1958,15 @@ func _draw() -> void:
 		draw_rect(Rect2(px + 50, py + 2, 60, 4), Color(0, 0, 0, 0.7))
 		draw_rect(Rect2(px + 50, py + 2, 60 * clampf(float(m["hp"]) / hp_max, 0.0, 1.0), 4), UI.LOGO if float(m["hp"]) > 40.0 else UI.DANGER)
 		var air_f := float(m["air"]) / RuinRules.SUIT_AIR_S
-		if air_f < 0.999:
+		if bool(m.get("downed", false)):
+			var st := "KILLED" if bool(m.get("dead", false)) else ("STABLE" if bool(m.get("stable", false)) else ("DOWN" if is_inf(float(m["bleed"])) else "DOWN %d s" % ceili(float(m["bleed"]))))
+			draw_string(font, Vector2(px + 114, py + 7), st, HORIZONTAL_ALIGNMENT_LEFT, -1, 6, UI.DANGER if st != "STABLE" else UI.GOLD)
+		elif air_f < 0.999:
 			draw_rect(Rect2(px + 114, py + 2, 40 * air_f, 4), Color(0.45, 0.8, 1.0))
 			draw_string(font, Vector2(px + 156, py + 7), "air %d s" % int(m["air"]), HORIZONTAL_ALIGNMENT_LEFT, -1, 6, UI.PALE)
 		elif float(m["dose"]) > 0.0:
 			draw_string(font, Vector2(px + 114, py + 7), "dose %d mSv" % int(m["dose"]), HORIZONTAL_ALIGNMENT_LEFT, -1, 6, UI.DANGER if float(m["dose"]) > RuinRules.DOSE_LIMIT else UI.PALE)
-		py += 10.0
+		py += minf(10.0, 72.0 / maxf(1.0, float(party.size())))      # up to 8 rows in the strip
 
 func _on_overlay_draw() -> void:
 	var font := get_theme_default_font()
@@ -1837,6 +1989,27 @@ func _on_overlay_draw() -> void:
 			var mx := 150.0 if int(m["team"]) == 1 and float(m["hp"]) > 100.0 else 100.0
 			overlay.draw_rect(Rect2(sp + Vector2(-9, 0), Vector2(18, 3)), Color(0, 0, 0, 0.75))
 			overlay.draw_rect(Rect2(sp + Vector2(-9, 0), Vector2(18 * clampf(float(m["hp"]) / maxf(mx, float(m["hp"])), 0.0, 1.0), 3)), UI.LOGO if int(m["team"]) == 0 else UI.DANGER)
+		# the downed: a bleed-out bar with the time left, and the sum for the nearest squadmate to reach them
+		for p in party:
+			var dm: Dictionary = p["m"]
+			if not bool(dm.get("downed", false)) or bool(dm.get("dead", false)) or bool(dm.get("stable", false)):
+				continue
+			var wd: Vector3 = (p["spr"] as Node3D).position + Vector3(0, 1.2, 0)
+			if cam.is_position_behind(wd):
+				continue
+			var sd: Vector2 = cam.unproject_position(wd) / float(SS) + VIEW.position
+			var left := float(dm["bleed"])
+			var share := 1.0 if is_inf(left) else clampf(left / maxf(1.0, float(dm["bleed0"])), 0.0, 1.0)
+			overlay.draw_rect(Rect2(sd + Vector2(-22, -4), Vector2(44, 5)), Color(0, 0, 0, 0.8))
+			overlay.draw_rect(Rect2(sd + Vector2(-21, -3), Vector2(42 * share, 3)), UI.DANGER.lerp(UI.GOLD, share))
+			if float(dm["stab_t"]) > 0.0:
+				overlay.draw_rect(Rect2(sd + Vector2(-21, 2), Vector2(42 * clampf(float(dm["stab_t"]) / Downed.STAB_S, 0.0, 1.0), 2)), UI.LOGO)
+			var near := _nearest_up(p)
+			var txt: String = Downed.reach_text(near * Ship3D.TILE, WALK * Ship3D.TILE, left) if not is_inf(near) else "nobody standing"
+			var font2 := get_theme_default_font()
+			var tw := font2.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 6).x
+			overlay.draw_rect(Rect2(sd + Vector2(-tw * 0.5 - 3, 5), Vector2(tw + 6, 9)), Color(0, 0, 0, 0.75))
+			overlay.draw_string(font2, sd + Vector2(-tw * 0.5, 12), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 6, UI.CREAM)
 		for pp in pops:
 			var w2: Vector3 = pp["at"]
 			if cam.is_position_behind(w2):

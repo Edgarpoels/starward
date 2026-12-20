@@ -180,6 +180,38 @@ step 12 (`docs/ruins-step12.mp4`):
 - **Deeper levels:** a lift in the find room goes down to levels 2 and 3. Each level is bigger and as hard as 3 ly further from Sol, and is saved under its own key (`world|L2`). EXIT on a deep level goes up the lift.
 - The demo flag `--ruindeep` takes the lift after the find.
 
+**Figures (owner's decision, 20 Dec):** boarding and ruins draw every fighter with the first painted, rigged
+figures (`assets/deckcrew` via `RigSprite3D`, `CutoutRig`, `FightAnim`), through `RigFighter3D` and
+`FighterSprites.make()`. The art in `assets/deckcrew` is only read. Crystal guardians and swarmers keep their
+pixel sprites (they have no painted rig). `PixelCrew`, `PixelSprite3D` and `art/crew_px` / `art/crew_sheets`
+stay in the repo for other games; `--pixelcrew` shows them again for comparison.
+- One height in both modes: 1.9 m, just under the 2 m tile.
+- The walk cycle is driven by distance, so feet don't slide; easing into and out of moving comes from FightAnim.
+- Turning round narrows the figure to its edge and opens it the other way (0.14 s), with no 180° snap.
+- Hits flash, flinch and push the figure back; the fallen fall and stay down.
+- Figures are eased apart (0.8 m) but stay within 0.45 m of their spot. A figure whose spot is off the deck is drawn on the nearest floor tile.
+- The camera eases its aim and distance in both modes.
+- Before/after clip: `docs/figures-before-after.mp4`.
+
+**Boarding inside one ship (owner, 20 Dec):** a boarding started with `Boarding.start(enc, {side})` is fought
+inside one ship only, drawn like the ruins on that ship's fixed deck. "attack": their ship is disabled, so up to four of
+ours come in at their airlock. "defend": ours is disabled, so up to four of theirs come in at ours. Only that deck is
+drawn (no second ship, tube or frames), the camera follows our people, and fog of war from our crew's sight hides
+their crew and the names of unseen rooms (their crew count shows as "?"). The old two-ship diorama remains for
+Encounter's current BOARD button until the fight session switches to `Boarding.start` (`--diorama` forces it).
+Demo: `godot --path . res://tests/demo_boarding.tscn -- --boardone [--defend]`; clips `docs/boarding-attack.mp4` and `docs/boarding-defend.mp4`.
+
+**X-COM squad (owner, 20 Dec):** up to 8 deployed: officers and fighters, fit crew only (ShipState.deployable()
+when the roster has it). The ruin briefing lets you leave names behind. A boarding takes up to 8 (params
+`squad: [names]` to pick). On defence, whoever is aboard and fit fights.
+- At 0 health one of ours is downed (`src/sim/Downed.gd`). The bleed-out clock is ShipState.BLEED_OUT_S for the
+  tier (fallback: core 20 s, stretch 12 s, Support never). A squadmate beside them for 3 s stabilises them, and
+  they come home wounded. If the clock runs out, they are killed.
+- The bar over the downed shows the time left and the reach sum: distance ÷ speed against the time left.
+- After the fight there is a squad report (fit / wounded with medbay days / killed), written to the roster through
+  ShipState.downed / wound / kill. The captain is always got out.
+- Clip: `docs/boarding-casualty.mp4` (`tests/demo_boarding.tscn -- --boardone --casualty`).
+
 **Tests:**
 - `tests/run_tests.gd`: the ruin generator, fog of war, traps, hazards, puzzles, locks, finds and archives.
 - `tests/test_boarding.tscn`: orders, cover and flanking, objectives. Run it as a scene so the autoloads are present.

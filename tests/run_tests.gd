@@ -23,6 +23,8 @@ func _init() -> void:
 	_ecology()
 	_terrain()
 	_colonies()
+	_station_prices()
+	_squad()
 	_ruins()
 	_ruin_rules()
 	_ruin_finds()
@@ -933,6 +935,25 @@ func _ruin_rules() -> void:
 	check("suit air: 60 s − 2 × 10 s = 40 s", is_equal_approx(RR.air_left(60.0, 10.0), 40.0) and RR.air_left(60.0, 40.0) == 0.0)
 	check("radiation dose = 4 mSv/s × 25 s = 100 mSv", is_equal_approx(RR.dose(25.0), 100.0))
 
+func _station_prices() -> void:
+	# alien stations: base price × Diplomacy.price_factor (allied 0.85 … aggressive 1.2); selling ÷ the factor
+	var P = load("res://src/sim/StationPrices.gd")
+	var st = StoryScript.new()
+	st.difficulty = "core"
+	var f: float = P.factor(st, "oort")
+	check("prices: a neutral race charges the base fuel price", near(f, 1.0, 1e-6) and near(P.fuel(st, "oort"), 84.0, 0.5), str(f))
+	st.stand("oort", 80.0)
+	check("prices: allies charge 0.85 × for fuel", st.allied("oort") and near(P.fuel(st, "oort"), roundf(84.0 * 0.85), 0.5), str(P.fuel(st, "oort")))
+	check("prices: allies pay more for cargo (÷ 0.85)", near(P.sell_mult(st, "oort", true), 1.7 / 0.85, 1e-6))
+	check("prices: repairs follow the factor", near(P.repair(st, "oort", 1000.0), roundf(1000.0 * 1.5 * 0.85), 0.5))
+	st.standing["vaurak"] = -60.0
+	check("prices: an aggressive race charges 1.2 ×", near(P.factor(st, "vaurak"), 1.2, 1e-6) and P.sell_mult(st, "vaurak", false) < 0.85)
+	check("prices: Earth's own stations have no stance factor", near(P.factor(st, "terran"), 1.0, 1e-6))
+	check("prices: the price line shows the reason and the sum", P.note(st, "oort", 84.0, "MU a tonne").begins_with("Allied: ×0.85") and "84 × 0.85 = 71" in P.note(st, "oort", 84.0, "MU a tonne"), P.note(st, "oort", 84.0, "MU a tonne"))
+	st.difficulty = "support"
+	check("prices: Support says it in words", "better price" in P.note(st, "oort", 84.0, "MU a tonne"))
+	st.difficulty = "stretch"
+	check("prices: Stretch adds where the stance comes from", "attitude" in P.note(st, "oort", 84.0, "MU a tonne"))
 
 ## step 7: one find per ruin, in the deepest room; artefacts not found before come first; archives need the language
 func _ruin_finds() -> void:
@@ -1095,3 +1116,44 @@ func _step12() -> void:
 		hi += Lk["high"].size()
 		ca += Lk["caches"].size()
 	check("ruins have daises and loot caches", hi > 0 and ca > 0)
+
+func _squad() -> void:
+	# the X-COM squad: 5 officers + fighters, bunks, wounds and the medbay, deaths and the memorial, wages, recruits
+	var s = ShipScript.new()
+	check("squad: a new crew is 5 officers and 3 fighters", s.crew.size() == 8 and s.officer("Medicine") >= 0 and String(s.crew[7]["role"]) == "Fighter")
+	check("squad: the scout has 8 bunks, the Vanguard 14", s.bunks() == 8 and int(s.BUNKS["vanguard"]) == 14 and int(s.BUNKS["skiff"]) == 10)
+	check("squad: everyone starts fit to deploy", s.deployable().size() == 8)
+	var old := {"name": "Old Hand", "race": "terran", "role": "Science", "level": 2, "xp": 0.0}
+	s._ensure_skills(old)
+	check("squad: old saves get the new fields", old["state"] == "ok" and float(old["hp"]) == 100.0 and old["skills"].has("Combat"))
+	var hr: float = s.heal_rate("core")
+	s.wound(5, 40.0, "core")
+	check("squad: recover days = HP missing ÷ heal rate", near(float(s.crew[5]["recover_days"]), snappedf(60.0 / hr, 0.1), 0.01) and s.deployable().size() == 7, str(s.crew[5]["recover_days"]))
+	check("squad: Stretch heals slower", s.heal_rate("stretch") < hr)
+	var c0: float = s.credits
+	var r: Dictionary = s.crew_tick(30.0, "core")
+	check("squad: the medbay heals in time", String(s.crew[5]["state"]) == "ok" and (r["healed"] as Array).size() == 1)
+	check("squad: wages are paid each day", near(c0 - s.credits, s.wages_per_day() * 30.0, 0.01))
+	check("squad: Support never loses anyone", s.downed(0, true, "support") == "wounded" and s.crew.size() == 8)
+	var sci_before: String = String(s.crew[s.officer("Science")]["name"])
+	var out: String = s.downed(s.officer("Science"), true, "core", "bled out on a boarding")
+	check("squad: Core loses those who bleed out", out == "dead" and s.crew.size() == 7 and s.memorial.size() == 1 and String(s.memorial[0]["name"]) == sci_before)
+	check("squad: the best of the rest takes the dead officer's post", s.officer("Science") >= 0 and String(s.crew[s.officer("Science")]["name"]) != sci_before)
+	check("squad: bleed-out is shorter on Stretch", float(s.BLEED_OUT_S["stretch"]) < float(s.BLEED_OUT_S["core"]))
+	# recruits
+	s.credits = 5000.0
+	s.refresh_pool(40.0, {"krellid": 70.0}, ["krellid"])
+	check("squad: 3 to 6 recruits wait at the Spaceport", s.pool.size() >= 3 and s.pool.size() <= 6)
+	check("squad: the pool is the same until 30 days pass", not s.refresh_pool(50.0, {}, []) and s.refresh_pool(71.0, {}, []))
+	var races: Array = s.recruit_races({"krellid": 70.0, "sylvari": 25.0}, ["krellid"])
+	check("squad: allies and friends send recruits", races.count("krellid") == 2 and races.count("sylvari") == 1 and not races.has("vaurak"))
+	var n0: int = s.crew.size()
+	var hired: Dictionary = s.hire(0, 71.0)
+	check("squad: hiring pays the fee and fills a bunk", not hired.is_empty() and s.crew.size() == n0 + 1 and s.credits < 5000.0)
+	while s.crew.size() < s.bunks():
+		s.crew.append(s.make_fighter("Extra", "terran", 0, 1))
+	s.refresh_pool(200.0, {}, [])
+	check("squad: no hiring without a free bunk", s.hire_block(0).begins_with("No free bunk"))
+	var back = ShipScript.new()
+	back.from_dict(s.to_dict())
+	check("squad: the memorial and the pool are saved", back.memorial.size() == 1 and back.pool.size() == s.pool.size())

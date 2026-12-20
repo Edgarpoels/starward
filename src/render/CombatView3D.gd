@@ -2,12 +2,14 @@ extends Control
 ## The close fight as one HD-2D diorama: both locked ships side by side in the same lit 3D world,
 ## at the same scale, joined by the boarding tube and grapples. Ours is framed in teal, theirs in red.
 ## One tilted camera (like a pixel-art RPG): Q / E turn it in 90° steps, the wheel zooms towards
-## the pointer, middle-drag or the arrow keys pan. Crew are pixel-art sprites (PixelSprite3D) that
+## the pointer, middle-drag or the arrow keys pan. Crew are the painted rigs (RigFighter3D; pixel sprites for bodies without one) that
 ## pick their facing from the camera, so turning the camera turns the figures with it.
 ## CloseCombat still runs the fight in its 2D "logic" pixels; this class converts.
 
 const Ship3D = preload("res://src/render/Ship3D.gd")
 const PixelSprite3D = preload("res://src/render/PixelSprite3D.gd")
+const FighterSprites = preload("res://src/render/FighterSprites.gd")
+const Fog = preload("res://src/sim/Fog.gd")
 
 const SS := 2                     # render at twice the 640×360 screen for crisp pixels
 const PITCH := -52.0              # the one diorama angle
@@ -35,7 +37,16 @@ var zoom_to := 1.0
 var pan := Vector3.ZERO           # metres the view has been slid from the middle
 var pan_to := Vector3.ZERO
 var focus_room := ""              # --focus=ROOM centres the camera on one of our rooms (for close shots)
-var crew_spr := {}                # crew index -> PixelSprite3D
+var only := -1                    # a one-ship boarding: just this deck, under fog of war (cc.one_ship)
+var fog: Fog
+var fog_mm: MultiMesh
+var fog_tiles: Array = []
+var cam_c := Vector3.ZERO         # the eased camera aim and distance
+var cam_d := 0.0
+var spot := {}                    # crew index -> where they stand this frame (before spreading)
+var spot_side := {}
+var spread_off := {}              # crew index -> eased offset that keeps figures apart
+var crew_spr := {}                # crew index -> RigFighter3D (or PixelSprite3D)
 var crew_ring := {}               # crew index -> selection ring
 var marks: Array = []             # move markers: {node, mat, life}
 var sparks: Array = []            # one-shot spark bursts: {node, life}
@@ -95,7 +106,9 @@ func setup(combat, view_rect: Rect2, _unused: Rect2 = Rect2()) -> void:
 	sun.shadow_enabled = true
 	sun.shadow_blur = 2.0
 	vp.add_child(sun)
-	_stars()
+	only = int(cc.one_ship)
+	if only < 0:
+		_stars()
 	for side in 2:
 		var ship: Node3D = Ship3D.new()
 		vp.add_child(ship)
@@ -116,10 +129,16 @@ func setup(combat, view_rect: Rect2, _unused: Rect2 = Rect2()) -> void:
 		# a cutaway diorama: the outer hull model is hidden and each deck sits on a dark plinth
 		var hold: Node3D = ships[side].get_child(0)        # Ship3D.build adds the hull holder first
 		hold.visible = false
+		if only >= 0 and side != only:
+			(ships[side] as Node3D).visible = false      # one ship at a time: the other is not drawn at all
+			continue
 		_plinth(side)
-	_frame(0, Color(0.25, 0.85, 0.8))
-	_frame(1, Color(1.0, 0.22, 0.18))
-	_tube()
+	if only < 0:
+		_frame(0, Color(0.25, 0.85, 0.8))
+		_frame(1, Color(1.0, 0.22, 0.18))
+		_tube()
+	else:
+		_make_fog()
 	_door_marks()
 	cam = Camera3D.new()
 	cam.fov = 30.0
@@ -145,6 +164,66 @@ func setup(combat, view_rect: Rect2, _unused: Rect2 = Rect2()) -> void:
 	shows = [show, show]
 	_make_crew()
 	_place_cam(1.0)
+
+# --- one-ship boarding: fog of war over the deck, as in the ruins ---------------------------------
+func _make_fog() -> void:
+	fog = Fog.new()
+	var L: Dictionary = cc.lay[only]
+	fog_mm = MultiMesh.new()
+	fog_mm.transform_format = MultiMesh.TRANSFORM_3D
+	fog_mm.use_colors = true
+	var qm := QuadMesh.new()
+	qm.size = Vector2(Ship3D.TILE, Ship3D.TILE) * 1.02
+	qm.orientation = PlaneMesh.FACE_Y
+	var fm := StandardMaterial3D.new()
+	fm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	fm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	fm.vertex_color_use_as_albedo = true
+	qm.material = fm
+	fog_mm.mesh = qm
+	fog_tiles = L["walk"].keys()
+	fog_mm.instance_count = fog_tiles.size()
+	for k in fog_tiles.size():
+		fog_mm.set_instance_transform(k, Transform3D(Basis(), w3(only, Vector2(fog_tiles[k])) + Vector3(0, Ship3D.WALL_H + 0.05, 0)))
+	var mi := MultiMeshInstance3D.new()
+	mi.multimesh = fog_mm
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	vp.add_child(mi)
+	_look()
+
+## what our people on this deck can see now (and have seen)
+func _look() -> void:
+	var eyes: Array = []
+	for i in cc.crew.size():
+		var m: Dictionary = cc.crew[i]
+		if int(m["team"]) == 0 and int(m["ship"]) == only and float(m["hp"]) > 0.0 and float(m["fly"]) <= 0.0:
+			eyes.append(Vector2i(m["tile"]))
+	fog.reveal(cc.lay[only], eyes)
+	for k in fog_tiles.size():
+		fog_mm.set_instance_color(k, Color(0, 0, 0, [0.97, 0.55, 0.0][fog.state(fog_tiles[k])]))
+
+## is this person drawn? Ours on this deck always; theirs only where we can see them (the fallen where we saw them)
+func crew_shown(i: int) -> bool:
+	if only < 0:
+		return true
+	var m: Dictionary = cc.crew[i]
+	if int(m["ship"]) != only or float(m["fly"]) > 0.0:
+		return false
+	if int(m["team"]) == 0:
+		return true
+	var tl := Vector2i(m["tile"])
+	return fog.now.has(tl) or (float(m["hp"]) <= 0.0 and fog.seen.has(tl))
+
+## has anyone of ours seen into this room?
+func room_seen(rn: String) -> bool:
+	if only < 0:
+		return true
+	var r: Rect2i = cc.lay[only]["rooms"][rn]
+	for y in range(r.position.y, r.end.y):
+		for x in range(r.position.x, r.end.x):
+			if fog.seen.has(Vector2i(x, y)):
+				return true
+	return false
 
 func _deck_key(side: int) -> String:
 	if side == 0:
@@ -470,6 +549,18 @@ func zoom_at(f: float, screen_p: Vector2) -> void:
 		pan_to += (hit - c) * (1.0 - old / zoom_to)
 
 func _centre() -> Vector3:
+	if only >= 0:
+		# follow our people on this deck (the ship's middle if none are standing)
+		var c0 := Vector3.ZERO
+		var n := 0
+		for i in cc.crew.size():
+			var m: Dictionary = cc.crew[i]
+			if int(m["team"]) == 0 and int(m["ship"]) == only and float(m["hp"]) > 0.0 and float(m["fly"]) <= 0.0:
+				c0 += w3(only, Vector2(m["pos"]))
+				n += 1
+		c0 = c0 / float(n) if n > 0 else ship_box(only).get_center()
+		c0.y = 0.0
+		return c0                                  # the diorama's pans and cuts don't apply: it follows the squad
 	var a := ship_box(0).merge(ship_box(1))
 	var c := a.get_center()
 	c.y = 0.0
@@ -488,11 +579,22 @@ func _place_cam(delta: float) -> void:
 	var yr := deg_to_rad(yaw)
 	var pr := deg_to_rad(PITCH)
 	var dist := _dist_for(both, yaw) / zoom
+	if only >= 0:
+		dist = 22.0 / clampf(zoom, 0.7, 1.8)       # close over the squad, as in the ruins
 	var w := _killcam_w()
 	if w > 0.0:
 		c = c.lerp(kc_at + Vector3(0, 0.8, 0), w)
 		dist = lerpf(dist, minf(dist, 11.0), w)
 	var dir := Vector3(cos(pr) * sin(yr), -sin(pr), cos(pr) * cos(yr))
+	# ease the aim and the distance, so a new focus (a room, a fight) glides rather than jumps
+	var ke := 1.0 - exp(-delta * 4.0)
+	if cam_d <= 0.0:
+		cam_c = c
+		cam_d = dist
+	cam_c = cam_c.lerp(c, ke)
+	cam_d = lerpf(cam_d, dist, ke)
+	c = cam_c
+	dist = cam_d
 	if shake > 0.0:
 		c += Vector3(randf_range(-1, 1), 0, randf_range(-1, 1)) * shake
 		shake = maxf(0.0, shake - delta * 1.5)
@@ -531,8 +633,7 @@ func look_box(box: AABB, fill: float = 0.8) -> void:
 func _make_crew() -> void:
 	for i in cc.crew.size():
 		var m: Dictionary = cc.crew[i]
-		var ps := PixelSprite3D.new()
-		ps.setup(m, _colours(m))
+		var ps := FighterSprites.make(m, _colours(m))       # the painted rig where the body has one
 		crew_spr[i] = ps
 		crew_ring[i] = _ring(int(m["team"]))
 
@@ -737,7 +838,7 @@ func _step_bolts(delta: float) -> void:
 				bo["flare"] = null
 			var vi: int = int(bo.get("victim", -1))
 			if vi >= 0 and crew_spr.has(vi) and float(cc.crew[vi]["hp"]) > 0.0:
-				(crew_spr[vi] as PixelSprite3D).react(b - a, 0.22)     # the sprite throws its own sparks
+				crew_spr[vi].react(b - a, 0.22)     # the sprite throws its own sparks
 			else:
 				spark(b, Color(bo["col"]).lightened(0.3), 10)
 			mi.queue_free()
@@ -750,7 +851,7 @@ func _update_crew(delta: float) -> void:
 	for i in cc.crew.size():
 		var m: Dictionary = cc.crew[i]
 		m["yield"] = gave_up and int(m["team"]) == 1
-		var ps: PixelSprite3D = crew_spr[i]
+		var ps = crew_spr[i]
 		var ring: MeshInstance3D = crew_ring[i]
 		if ps.get_parent() != vp:
 			vp.add_child(ps)
@@ -776,6 +877,18 @@ func _update_crew(delta: float) -> void:
 				bm = clampf(1.0 - fly, 0.0, 1.0)          # arriving: 0 → 1
 			ps.beam = bm
 			_beam_fx(i, side, p, fly)
+		if fly <= 0.0:
+			p = _on_floor(side, tp, p)
+			var others: Array = []
+			for j in spot.keys():
+				if j != i and int(spot_side.get(j, -1)) == side:
+					others.append(Vector3(spot[j]) + Vector3(spread_off.get(j, Vector3.ZERO)))
+			spread_off[i] = FighterSprites.spread(p + Vector3(spread_off.get(i, Vector3.ZERO)), spread_off.get(i, Vector3.ZERO), others, i, delta)
+			spot[i] = p
+			spot_side[i] = side
+			p += spread_off[i]
+		else:
+			spot.erase(i)
 		var walking := not (m.get("path", []) as Array).is_empty()
 		if walking:
 			var fw := (Vector2(m["path"][0]) - tp)
@@ -785,8 +898,9 @@ func _update_crew(delta: float) -> void:
 		ps.tint = _room_tint(side, String(m.get("to_room", "")) if arriving else String(m.get("room", "")))
 		ps.selected = cc.is_selected(i)
 		ps.step(m, delta, p, cam)
+		ps.visible = crew_shown(i)
 		ring.position = p + Vector3(0, 0.05, 0)
-		ring.visible = fly <= 0.0 and float(m["hp"]) > 0.0 and (ps.selected or (int(m["team"]) == 1 and cc.is_target(i)))
+		ring.visible = ps.visible and fly <= 0.0 and float(m["hp"]) > 0.0 and (ps.selected or (int(m["team"]) == 1 and cc.is_target(i)))
 		if ring.visible:
 			ring.scale = Vector3(1.0 + 0.06 * sin(t * 6.0), 0.25, 1.0 + 0.06 * sin(t * 6.0))
 		# turn-taking: the foe answers only after this exchange has played out
@@ -794,13 +908,13 @@ func _update_crew(delta: float) -> void:
 		if ps.struck:
 			ps.struck = false
 			if fi >= 0 and crew_spr.has(fi) and String(m.get("act", "")) in ["fight", "grapple", "sabotage"]:
-				var vr: PixelSprite3D = crew_spr[fi]
+				var vr = crew_spr[fi]
 				vr.atk_t = maxf(vr.atk_t, PixelSprite3D.strike_len() + 0.6)
 		# each blow: a swing arc in front of the striker, and the foe flinches and is pushed back
 		for st in ps.strikes:
 			arcs.append({"at": ps.chest(), "dir": ps.face3, "side": int(st["side"]), "big": bool(st["big"]), "life": 0.22, "team": int(m["team"])})
 			if fi >= 0 and crew_spr.has(fi) and float(cc.crew[fi]["hp"]) > -50.0:
-				var vr2: PixelSprite3D = crew_spr[fi]
+				var vr2 = crew_spr[fi]
 				vr2.hit_later(0.05, vr2.global_position - ps.global_position, float(st["power"]))
 				if bool(st["big"]):
 					shake = maxf(shake, 0.35)
@@ -810,7 +924,7 @@ func _update_crew(delta: float) -> void:
 		if ps.shots > 0:
 			ps.shots = 0
 			if m.has("foe_at") and bool(m.get("gun_on", false)):
-				var target: Vector3 = (crew_spr[fi] as PixelSprite3D).chest() if fi >= 0 and crew_spr.has(fi) else w3(int(m["ship"]), Vector2(m["foe_at"])) + Vector3(0, 1.0, 0)
+				var target: Vector3 = crew_spr[fi].chest() if fi >= 0 and crew_spr.has(fi) else w3(int(m["ship"]), Vector2(m["foe_at"])) + Vector3(0, 1.0, 0)
 				_bolt(side, ps.muzzle(), target, FightAnim.TIER_COL[clampi(ps.tier, 1, 8) - 1] if ps.tier > 1 else Color(1.0, 0.85, 0.4), fi)
 		for at in ps.blows:
 			spark(at, Color(1.0, 0.92, 0.6), 8)
@@ -819,6 +933,23 @@ func _update_crew(delta: float) -> void:
 			ps.felled = false
 			if float(m.get("fly", 0.0)) <= 0.0:
 				_killcam(side, p)
+
+## a figure is only ever drawn on its ship's floor: a spot off the deck (mid-cut, a hull tile)
+## shows them on the nearest floor tile instead
+func _on_floor(side: int, tp: Vector2, p: Vector3) -> Vector3:
+	var walk: Dictionary = cc.lay[side]["walk"]
+	var tl := Vector2i(roundi(tp.x), roundi(tp.y))
+	if walk.has(tl):
+		return p
+	var best := Vector2i(-999, -999)
+	var bd := INF
+	for dy in range(-3, 4):
+		for dx in range(-3, 4):
+			var c := tl + Vector2i(dx, dy)
+			if walk.has(c) and Vector2(c).distance_to(tp) < bd:
+				bd = Vector2(c).distance_to(tp)
+				best = c
+	return p if best.x == -999 else w3(side, Vector2(best))
 
 ## the light a person stands in: the room's warm or cool lamp, dimmer without power, red when the ship is dead
 func _room_tint(side: int, rn: String) -> Color:
@@ -943,6 +1074,8 @@ func refresh(delta: float) -> void:
 		var fm: StandardMaterial3D = frames[k]["mat"]
 		fm.albedo_color.a = fa
 		fm.emission_energy_multiplier = (1.2 + (0.5 * sin(t * 3.0) if k == 1 else 0.2)) * fa
+	if only >= 0:
+		_look()
 	_step_doors()
 	_step_fx(delta)
 	_step_crates()

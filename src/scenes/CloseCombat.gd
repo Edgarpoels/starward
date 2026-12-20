@@ -10,6 +10,7 @@ extends Control
 const ShipParts = preload("res://src/render/ShipParts.gd")
 const UI = preload("res://src/scenes/ui_kit.gd")
 const RoomProps = preload("res://src/render/RoomProps.gd")
+const Downed = preload("res://src/sim/Downed.gd")
 const CombatView3D = preload("res://src/render/CombatView3D.gd")
 const Gear = preload("res://src/sim/Gear.gd")
 const Tactics = preload("res://src/sim/Tactics.gd")
@@ -120,6 +121,8 @@ var cam_since := 0.0
 var cam_event := {}
 var cam_event_t := -10.0
 var help_t := 0.0               # when the controls line was last shown
+const SQUAD_MAX := 8
+var one_ship := -1             # Boarding.start: the fight is inside this one ship only (1 theirs, 0 ours), shown under fog
 var tube_walk := false          # 3D view: crossings go on foot through the boarding tube (airlock to airlock)
 var airlocks := {}              # side -> the deck tile at the tube's mouth
 const MY_WIN := Rect2(0, 20, 402, 212)
@@ -178,6 +181,8 @@ func _ready() -> void:
 	sides[1]["power"] = {"SHIELDS": 0, "WEAPONS": 0, "ENGINES": 0, "O2": 0}
 	sides[1]["shield"] = float(enc.them["shield"]) if enc.them["up"] else 0.0
 	for m in s.crew:
+		if String(m.get("state", "ok")) != "ok":
+			continue                                   # the wounded are in the medbay, not in the fight
 		var rc := String(m.get("race", "terran"))
 		_add_crew(String(m["name"]).split(" ")[0], 0, HOME.get(m["role"], "O2"), ROLE_COL.get(m["role"], UI.LOGO), "human" if rc == "terran" else rc)
 		Gear.ensure(m)
@@ -226,6 +231,8 @@ func _ready() -> void:
 	if "--iso" in OS.get_cmdline_user_args():
 		iso = true
 	_setup_objective()
+	if has_meta("params") and not bool((get_meta("params") as Dictionary).get("diorama", false)) and not "--diorama" in OS.get_cmdline_user_args():
+		one_ship = 1 if boarding else 0
 	if not "--2d" in OS.get_cmdline_user_args():
 		v3 = CombatView3D.new()
 		add_child(v3)
@@ -242,7 +249,9 @@ func _ready() -> void:
 				v3.zoom_to = v3.zoom
 			elif a.begins_with("--focus="):
 				v3.focus_room = a.substr(8)
-	if boarding:
+	if one_ship >= 0:
+		_enter_ship(one_ship)
+	elif boarding:
 		# the pods carry the best fighters across; on a dead ship they go for the reactor
 		var tgt := "REACTOR" if enc.dead else "WEAPONS"
 		var sent := 0
@@ -262,7 +271,7 @@ func _ready() -> void:
 var briefing: Control
 func _brief(force: bool = false) -> void:
 	var args := OS.get_cmdline_user_args()
-	if not force and "--boardtest" in args or "--smoke" in args or "--shots" in args or (enc and enc.autopilot):
+	if not force and GameState.test_mode("--boardtest") or "--smoke" in args or "--shots" in args or (enc and enc.autopilot):
 		return
 	paused = true
 	var v := VBoxContainer.new()
@@ -1664,6 +1673,8 @@ func _click_room(side: int, rn: String) -> void:
 
 func _move(i: int, side: int, rn: String) -> void:
 	var m: Dictionary = crew[i]
+	if bool(m.get("downed", false)):
+		return                                         # the downed can't walk
 	m["hold"] = false
 	if int(m.get("focus", -1)) >= 0 and (int(crew[int(m["focus"])]["ship"]) != side or String(crew[int(m["focus"])]["room"]) != rn):
 		m["focus"] = -1                             # sent somewhere else: the target order ends
@@ -1697,6 +1708,119 @@ func _move(i: int, side: int, rn: String) -> void:
 		m["move"] = 0.0
 	else:
 		m["move"] = 1.0
+
+## inside one ship (the owner's boarding): the boarders come in at its airlock, everyone else is at their posts.
+## Attack: up to four of ours in their airlock. Defend: up to four of theirs in ours. The fight stays on that deck.
+func _enter_ship(side: int) -> void:
+	var team := 0 if side == 1 else 1
+	var cap_n := SQUAD_MAX if team == 0 else 4      # X-COM: up to 8 of ours (officers and fighters); their boarding party is 4
+	var picked: Array = (get_meta("params", {}) as Dictionary).get("squad", [])
+	var who: Array = []
+	if team == 0 and not picked.is_empty():          # names picked before the boarding
+		for i in crew.size():
+			if int(crew[i]["team"]) == 0 and String(crew[i]["name"]) in picked and who.size() < cap_n:
+				who.append(i)
+	for i in crew.size():
+		if int(crew[i]["team"]) == team and float(crew[i]["hp"]) > 0.0 and who.size() < cap_n and String(crew[i].get("role", "")) != "captain":
+			who.append(i)
+	if who.size() < cap_n:                          # a small crew: the captain comes too
+		for i in crew.size():
+			if int(crew[i]["team"]) == team and float(crew[i]["hp"]) > 0.0 and not i in who and who.size() < cap_n:
+				who.append(i)
+	var L: Dictionary = lay[side]
+	var tiles: Array = [_airlock(side)]
+	var k := 0
+	while tiles.size() < who.size() + 2 and k < tiles.size():     # the free floor nearest the airlock
+		for dv in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+			var tl: Vector2i = tiles[k] + dv
+			if L["walk"].has(tl) and not tl in tiles:
+				tiles.append(tl)
+		k += 1
+	for n in who.size():
+		var m: Dictionary = crew[who[n]]
+		var tl: Vector2i = tiles[n % tiles.size()]
+		m["ship"] = side
+		m["to_ship"] = side
+		m["room"] = _room_near(side, tl)
+		m["to_room"] = m["room"]
+		m["tile"] = tl
+		m["pos"] = Vector2(tl)
+		m["dest"] = Vector2(tl)
+		m["path"] = []
+		m["move"] = 0.0
+		m["fly"] = 0.0
+		m["xfer"] = false
+		m["face"] = Vector2(1, 0) if side == 1 else Vector2(-1, 0)
+	boarded = true                                  # no second boarding party from their side
+	if side == 1:
+		_say("Through their airlock: %d of us aboard. Nothing past the next door is known yet." % who.size())
+	else:
+		_say("Boarders! %d of them are through our airlock." % who.size())
+
+# --- X-COM casualties (Downed.gd): ours fall, bleed out unless a squadmate stays beside them 3 s ---
+func _casualties(delta: float) -> void:
+	var tr := Downed.tier()
+	for i in crew.size():
+		var m: Dictionary = crew[i]
+		if int(m["team"]) != 0:
+			continue
+		if float(m["hp"]) <= 0.0 and not bool(m.get("downed", false)):
+			Downed.fall(m, tr)
+			m["path"] = []
+			m["move"] = 0.0
+			_say("%s is down! %s" % [m["name"], "A squadmate beside them for %d s saves them." % int(Downed.STAB_S) if not is_inf(float(m["bleed"])) else "They will be carried out."])
+		if not bool(m.get("downed", false)):
+			continue
+		match Downed.step(m, delta, nearest_up(i)):
+			"stable":
+				_say("%s is stable: down, but they will live." % m["name"])
+			"dead":
+				_say("%s has bled out." % m["name"])
+
+## tiles to the nearest of ours still standing on the same deck
+func nearest_up(i: int) -> float:
+	var m: Dictionary = crew[i]
+	var best := INF
+	for j in crew.size():
+		var o: Dictionary = crew[j]
+		if j == i or int(o["team"]) != 0 or float(o["hp"]) <= 0.0 or int(o["ship"]) != int(m["ship"]) or float(o["fly"]) > 0.0:
+			continue
+		best = minf(best, Vector2(o["pos"]).distance_to(Vector2(m["pos"])))
+	return best
+
+## after the fight: the squad report, written to the roster (Downed.write_back)
+func squad_report() -> Array:
+	var entries: Array = []
+	var all_down := true
+	for m in crew:
+		if int(m["team"]) == 0 and float(m["hp"]) > 0.0:
+			all_down = false
+	for m in crew:
+		if int(m["team"]) != 0:
+			continue
+		if all_down and bool(m.get("downed", false)) and not bool(m.get("dead", false)) and String(done) != "lost":
+			m["stable"] = true
+		entries.append({"m": m, "src": m.get("src", {}), "hp_max": float(m.get("hp_max", 100.0)), "role": String(m.get("role", ""))})
+	return Downed.write_back(entries, Downed.tier())
+
+## the room a deck tile belongs to, or (in a corridor) the nearest room
+func _room_near(side: int, tl: Vector2i) -> String:
+	var L: Dictionary = lay[side]
+	var rn := String(L["walk"].get(tl, ""))
+	if sides[side]["rooms"].has(rn):
+		return rn
+	var best := ""
+	var bd := INF
+	for t2 in L["walk"]:
+		var r2 := String(L["walk"][t2])
+		if sides[side]["rooms"].has(r2) and Vector2(t2).distance_to(Vector2(tl)) < bd:
+			bd = Vector2(t2).distance_to(Vector2(tl))
+			best = r2
+	return best
+
+## is this person drawn (and their bar shown)? In a one-ship boarding only what our people can see
+func shown(i: int) -> bool:
+	return v3 == null or v3.crew_shown(i)
 
 ## the deck tile at the boarding tube's mouth: our ship's right side, their ship's nose (left), mid-deck
 func _airlock(side: int) -> Vector2i:
@@ -1904,6 +2028,7 @@ func _process(delta: float) -> void:
 	for side in 2:
 		_side_step(side, delta)
 	_crew_step(delta)
+	_casualties(delta)
 	_damage_pops(delta)
 	_reactor_restart(delta)
 	ai_t -= delta
@@ -2295,7 +2420,8 @@ func _fight(m: Dictionary, f: Dictionary, foes: Array, r: Dictionary, delta: flo
 		m["pos"] = _clamp_room(int(m["ship"]), m["room"], Vector2(m["pos"]) - dir * float(v[0]) * 0.6)
 		_hint("zerog", "Zero g (their engines are out): each blow pushes both apart. p = 30 kg·m/s → %s %.2f m/s, %s %.2f m/s. Heavier moves less." % [m["name"], v[0], f["name"], v[1]])
 	if f["hp"] <= 0.0:
-		_say("%s is down%s." % [f["name"], " (hurt, will recover)" if f["team"] == 0 else ""])
+		if int(f["team"]) == 1:
+			_say("%s is down." % f["name"])          # ours: the casualty line comes from _casualties
 		booms.append({"p": _px(f["ship"], f["pos"]), "life": 0.4})
 
 func _clamp_room(side: int, rn: String, p: Vector2) -> Vector2:
@@ -2489,10 +2615,36 @@ func _finish(how: String) -> void:
 	var res := result_for(how)
 	if String(res["outcome"]) in ["captured", "disabled", "repelled"]:
 		res["promoted"] = _veterancy()
+	res["squad"] = squad_report()
+	_show_report(res["squad"])
 	if enc.has_method("boarding_done"):
 		enc.boarding_done(res)              # the new hand-off (Boarding.finish), once Encounter has it
 	else:
 		enc.close_done(how)
+
+## the squad report panel: it stays over the encounter after the boarding scene closes (CONTINUE shuts it)
+func _show_report(rows: Array) -> void:
+	var hurt := false
+	for r in rows:
+		if String(r["result"]) != "ok":
+			hurt = true
+	if not hurt or enc == null or GameState.test_mode("--boardtest"):
+		return
+	var v := VBoxContainer.new()
+	v.add_child(UI.label("SQUAD REPORT", UI.GOLD, 11))
+	for r in rows:
+		var res := String(r["result"])
+		var txt := "%s — %s" % [r["name"], {"ok": "fit", "wounded": "wounded", "killed": "killed in action"}.get(res, res)]
+		if res == "wounded" and float(r["days"]) > 0.0:
+			txt += " (medbay %.0f days)" % float(r["days"])
+		v.add_child(UI.label(txt, UI.DANGER if res == "killed" else (UI.GOLD if res == "wounded" else UI.CREAM), 9))
+	var pc := PanelContainer.new()
+	v.add_child(UI.button("CONTINUE", pc.queue_free, 100))
+	pc.add_child(v)
+	pc.position = Vector2(200, 80)
+	enc.add_child(pc)
+	if "--fightdemo" in OS.get_cmdline_user_args() or "--boardone" in OS.get_cmdline_user_args():
+		get_tree().create_timer(5.0).timeout.connect(pc.queue_free)
 
 ## veterancy (as in the ruins): ranks carry from fight to fight on the crew's own record
 func _rank(f: Dictionary, src: Dictionary) -> void:
@@ -2723,6 +2875,8 @@ func _draw_overlay3d(font: Font) -> void:
 	# name plates on the two frames, one plate per room, then marks, crew bars and shots, all over the diorama
 	var plates: Array = []                     # screen rects already used: nothing is drawn on top of another
 	for side in 2:
+		if one_ship >= 0:
+			break                                 # one ship, no frames: nothing to label
 		var at: Vector2 = v3.frame_label_at(side)
 		var nm: String = "OUR SHIP" if side == 0 else "ENEMY · " + String(c["name"]).to_upper()
 		var col: Color = Color(0.35, 0.95, 0.85) if side == 0 else Color(1.0, 0.35, 0.3)
@@ -2755,9 +2909,27 @@ func _draw_overlay3d(font: Font) -> void:
 			var mh: Vector2 = v3.world_to_screen(sd, v3.w3(sd, Vector2(m["pos"])) + Vector3(0, 1.2, 0))
 			cv.draw_line(mh, fh, Color(UI.DANGER, 0.75), 1.0, true)
 			cv.draw_arc(fh, 5.0 + sin(t * 6.0), 0, TAU, 16, UI.DANGER, 1.2, true)
+	# the downed: bleed-out bar with the time left and the reach sum for the nearest squadmate
+	for i in crew.size():
+		var dm: Dictionary = crew[i]
+		if not bool(dm.get("downed", false)) or bool(dm.get("dead", false)) or bool(dm.get("stable", false)) or not shown(i):
+			continue
+		var dsd: int = dm["ship"]
+		var sp: Vector2 = v3.world_to_screen(dsd, v3.w3(dsd, Vector2(dm["pos"])) + Vector3(0, 1.0, 0))
+		var left := float(dm["bleed"])
+		var share := 1.0 if is_inf(left) else clampf(left / maxf(1.0, float(dm["bleed0"])), 0.0, 1.0)
+		cv.draw_rect(Rect2(sp + Vector2(-22, -4), Vector2(44, 5)), Color(0, 0, 0, 0.8))
+		cv.draw_rect(Rect2(sp + Vector2(-21, -3), Vector2(42 * share, 3)), UI.DANGER.lerp(UI.GOLD, share))
+		if float(dm["stab_t"]) > 0.0:
+			cv.draw_rect(Rect2(sp + Vector2(-21, 2), Vector2(42 * clampf(float(dm["stab_t"]) / Downed.STAB_S, 0.0, 1.0), 2)), UI.LOGO)
+		var near := nearest_up(i)
+		var txt: String = Downed.reach_text(near * 2.0, WALK * 2.0, left) if not is_inf(near) else "nobody standing"
+		var tw := font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 6).x
+		cv.draw_rect(Rect2(sp + Vector2(-tw * 0.5 - 3, 5), Vector2(tw + 6, 9)), Color(0, 0, 0, 0.75))
+		cv.draw_string(font, sp + Vector2(-tw * 0.5, 12), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 6, UI.CREAM)
 	for i in crew.size():
 		var m: Dictionary = crew[i]
-		if m["hp"] <= 0.0 or float(m["fly"]) > 0.0:
+		if m["hp"] <= 0.0 or float(m["fly"]) > 0.0 or not shown(i):
 			continue
 		var sd: int = m["ship"]
 		var head: Vector2 = v3.world_to_screen(sd, v3.w3(sd, Vector2(m["pos"])) + Vector3(0, 2.4, 0))
@@ -2849,6 +3021,8 @@ func _draw_overlay3d(font: Font) -> void:
 	for o in order:
 		var side: int = o[1]
 		var rn: String = o[2]
+		if one_ship >= 0 and (side != one_ship or not v3.room_seen(rn)):
+			continue                              # rooms nobody has seen yet keep their names to themselves
 		var r: Dictionary = sides[side]["rooms"][rn]
 		var ri: Rect2i = lay[side]["rooms"][rn]
 		var corners: Array = []
@@ -2961,7 +3135,7 @@ func _draw_hud3d(font: Font) -> void:
 		if int(m["team"]) == 1:
 			total += 1
 	_bar(Rect2(452, 25, 40, 5), float(_alive(1)) / maxf(1.0, float(total)), red)
-	cv.draw_string(font, Vector2(496, 30), "crew %d" % _alive(1), HORIZONTAL_ALIGNMENT_LEFT, -1, 6, UI.CREAM)
+	cv.draw_string(font, Vector2(496, 30), "crew %d" % _alive(1) if one_ship < 0 else "crew ?", HORIZONTAL_ALIGNMENT_LEFT, -1, 6, UI.CREAM)
 	var mk := clampf(morale / 100.0, 0.0, 1.0)
 	cv.draw_string(font, Vector2(528, 30), "morale", HORIZONTAL_ALIGNMENT_LEFT, -1, 6, UI.PALE)
 	_bar(Rect2(556, 26, 40, 4), mk, UI.GOLD if mk > 0.35 else UI.DANGER)

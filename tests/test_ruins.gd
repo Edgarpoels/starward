@@ -30,6 +30,7 @@ func _frames(n: int) -> void:
 		await _step()
 
 func _ready() -> void:
+	GameState.testing = true                   # however this suite is launched (with or without its -- flag)
 	# pick a world whose ruin has both a puzzle lock and a key lock
 	var RG = load("res://src/sim/RuinGen.gd")
 	var RR = load("res://src/sim/RuinRules.gd")
@@ -136,6 +137,8 @@ func _ready() -> void:
 	await _dark_and_welds()
 	await _kit()
 	await _step12()
+	await _figures()
+	await _casualties()
 	print("RESULT passes=%d fails=%d" % [passes, fails])
 	get_tree().quit(1 if fails > 0 else 0)
 
@@ -446,3 +449,142 @@ func _step12() -> void:
 	GameState.goto_requested.disconnect(cb)
 	var r2: Dictionary = GameState.ctx.get("ruin", {})
 	check("leaving level 2 goes back up to level 1, at its lift", went.has("RuinExplore") and int(r2.get("level", 0)) == 1 and String(r2.get("arrive", "")) == "lift")
+
+
+## the painted rigs: one height in both modes, kept apart, the fallen stay down
+func _figures() -> void:
+	var FS = load("res://src/render/FighterSprites.gd")
+	var RF = load("res://src/render/RigFighter3D.gd")
+	var rigs := 0
+	for p in rx.party:
+		if FS.is_rig(p["spr"]):
+			rigs += 1
+	check("the party are painted rigs", rigs == rx.party.size(), "%d of %d" % [rigs, rx.party.size()])
+	if rigs == 0:
+		return
+	var a: Dictionary = rx.party[0]
+	var b: Dictionary = rx.party[1]
+	check("a figure stands %.1f m tall (just under the 2 m tile)" % RF.FIG_M, is_equal_approx(float(a["spr"].body_m), RF.FIG_M))
+	for u in [a, b]:
+		u["path"] = []
+		u["tile"] = rx.L["tiles"]["R1"][0]
+		u["pos"] = Vector2(u["tile"])
+		(u["m"] as Dictionary)["stun"] = 999.0
+	await _frames(30)
+	var gap: float = Vector2(a["spr"].position.x, a["spr"].position.z).distance_to(Vector2(b["spr"].position.x, b["spr"].position.z))
+	check("two figures on one tile are eased apart", gap > 0.5, "%.2f m" % gap)
+	var spot: Vector3 = a["spot"]
+	check("…but never off their tile", Vector2(a["spr"].position.x - spot.x, a["spr"].position.z - spot.z).length() <= FS.MAX_OFF + 0.35)
+	(b["m"] as Dictionary)["hp"] = 0.0
+	await _frames(60)
+	check("a fallen figure falls and stays down", String(b["spr"].anim.clip) == "out" and b["spr"].visible)
+
+
+## X-COM casualties: downed, bleeding out, stabilised, killed; the squad of up to 8; the report
+func _casualties() -> void:
+	var D = load("res://src/sim/Downed.gd")
+	var s = GameState.ship
+	var st = GameState.story
+	var tier0 := String(st.difficulty)
+	st.difficulty = "core"
+	# a roster with a wounded member and enough fit crew for a full squad
+	var crew0: Array = s.crew.duplicate()
+	while s.crew.size() < 9:
+		var extra: Dictionary = (s.crew[0] as Dictionary).duplicate(true)
+		extra["name"] = "Marine %d" % s.crew.size()
+		extra["role"] = "Fighter"
+		extra["missions"] = 0
+		s.crew.append(extra)
+	for m in s.crew:
+		(m as Dictionary)["state"] = "ok"
+	(s.crew[1] as Dictionary)["state"] = "wounded"
+	rx.queue_free()
+	await _frames(2)
+	GameState.ctx = {"ruin": {"world": "w3", "kind": "forebear", "rooms": 8, "dist_ly": 4.0}}
+	rx = load("res://src/scenes/RuinExplore.tscn").instantiate()
+	add_child(rx)
+	await _frames(3)
+	check("the squad is up to 8", rx.party.size() == 8, str(rx.party.size()))
+	var wounded_in := false
+	for p in rx.party:
+		if is_same(p["src"], s.crew[1]):
+			wounded_in = true
+	check("the wounded stay in the medbay", not wounded_in)
+	for f in rx.foes:
+		(f["m"] as Dictionary)["hp"] = 0.0
+	for p in rx.party:
+		p["path"] = []
+		(p["m"] as Dictionary)["stun"] = 999.0
+	var tl: Array = rx.L["tiles"]["R1"]
+	# one alone: bleeds out
+	var a: Dictionary = rx.party[2]
+	var b: Dictionary = rx.party[3]
+	var far_t: Vector2i = tl[0]
+	for p in rx.party:
+		p["tile"] = tl[tl.size() - 1]
+		p["pos"] = Vector2(p["tile"])
+	a["tile"] = far_t
+	a["pos"] = Vector2(far_t)
+	# move everyone else well away so nobody is next to a
+	for p in rx.party:
+		if not is_same(p, a):
+			var t2: Vector2i = rx.L["tiles"][rx.L["rooms"].keys()[1]][0]
+			p["tile"] = t2
+			p["pos"] = Vector2(t2)
+	(a["m"] as Dictionary)["hp"] = 0.0
+	await _frames(2)
+	check("at 0 health they are downed, not dead", bool(a["m"]["downed"]) and not bool(a["m"]["dead"]))
+	check("the bleed-out clock is the tier's (core %.0f s)" % D.limit("core"), is_equal_approx(float(a["m"]["bleed0"]), D.limit("core")))
+	a["m"]["bleed"] = 1.0
+	await _frames(45)
+	check("alone, they bleed out", bool(a["m"]["dead"]))
+	check("…and stay lying where they fell", String(a["spr"].anim.clip) == "out" if a["spr"].get("anim") != null else true)
+	# one with a squadmate beside them for 3 s: stabilised
+	var c: Dictionary = rx.party[4]
+	c["tile"] = b["tile"]
+	c["pos"] = Vector2(b["tile"])
+	(b["m"] as Dictionary)["hp"] = 0.0
+	await _frames(2)
+	check("downed with a squadmate beside them", bool(b["m"]["downed"]))
+	await _frames(int(30 * (D.STAB_S + 0.4)))
+	check("3 s beside them stabilises them", bool(b["m"]["stable"]) and not bool(b["m"]["dead"]))
+	check("the downed can't be walked", (b["path"] as Array).is_empty())
+	# the reach sum on the bar
+	check("the bar's sum: distance ÷ speed against time left", D.reach_text(8.0, 4.0, 10.0).begins_with("8 m ÷ 4.0 m/s = 2.0 s"))
+	check("too far shows as too far", D.reach_text(40.0, 4.0, 10.0).ends_with("too far!"))
+	# Support: nobody dies
+	st.difficulty = "support"
+	var e: Dictionary = rx.party[5]
+	e["tile"] = far_t
+	e["pos"] = Vector2(far_t)
+	(e["m"] as Dictionary)["hp"] = 0.0
+	await _frames(60)
+	check("on Support the downed are never lost", bool(e["m"]["downed"]) and not bool(e["m"]["dead"]))
+	st.difficulty = "core"
+	# leaving: the report and the roster
+	var dead_src: Dictionary = a["src"]
+	var stab_src: Dictionary = b["src"]
+	rx._squad_report()
+	var rows: Array = GameState.ctx.get("squad_report", [])
+	var res := {}
+	for r in rows:
+		res[String(r["name"])] = String(r["result"])
+	check("the report: killed, wounded and fit", res.get(String(a["m"]["name"]), "") == "killed" and res.get(String(b["m"]["name"]), "") == "wounded" and res.values().has("ok"), str(res))
+	check("the killed leave the roster", not s.crew.has(dead_src))
+	check("the stabilised come home wounded", String(stab_src.get("state", "")) == "wounded")
+	# the briefing picker leaves people behind
+	rx.queue_free()
+	await _frames(2)
+	for m in s.crew:
+		(m as Dictionary)["state"] = "ok"
+	GameState.ctx = {"ruin": {"world": "w3", "kind": "forebear", "rooms": 8, "dist_ly": 4.0}}
+	rx = load("res://src/scenes/RuinExplore.tscn").instantiate()
+	add_child(rx)
+	await _frames(3)
+	var n0: int = rx.party.size()
+	rx.left_behind[1] = true
+	rx.left_behind[2] = true
+	rx.begin()
+	check("names left out in the briefing stay behind", rx.party.size() == n0 - 2 and rx.torches.size() == n0 - 2)
+	s.crew = crew0
+	st.difficulty = tier0

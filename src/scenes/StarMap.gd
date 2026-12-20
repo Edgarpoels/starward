@@ -62,6 +62,10 @@ func _ready() -> void:
 	backdrop = load("res://assets/map/starfield.jpg") if ResourceLoader.exists("res://assets/map/starfield.jpg") else load("res://assets/map/backdrop.jpg")
 	galaxy_tex = load("res://assets/map/galaxy.jpg") if ResourceLoader.exists("res://assets/map/galaxy.jpg") else null
 	var s = GameState.ship
+	if "--pricedemo" in OS.get_cmdline_user_args() and s.hull > 80.0:   # with --tradedemo: allied with the Krellid, low fuel, dented hull
+		s.fuel_t = 12.0
+		s.hull = 70.0
+		GameState.story.stand("krellid", 70.0)
 	if "--colonymap" in OS.get_cmdline_user_args() and GameState.story.colonies.is_empty():
 		_seed_colony_map()
 	region = chart.star(s.star).get("region", "sol")
@@ -165,6 +169,7 @@ func _at_star() -> void:
 		fb.add_theme_font_size_override("font_size", 7)
 		fb.disabled = want < 1.0
 		side.add_child(fb)
+		_line("Fuel: " + Prices.note(st, owner, Prices.FUEL_BASE, "MU a tonne"), UI.PALE, 6)
 	if here != "sol" and owner != "pyre" and s.hull < 99.5:
 		# an alien yard can weld plate too, at a mark-up (their plate, their rules); friends pay less
 		var rc := alien_repair_cost(owner)
@@ -172,6 +177,7 @@ func _at_star() -> void:
 		rb.add_theme_font_size_override("font_size", 7)
 		rb.disabled = rc > s.credits
 		side.add_child(rb)
+		_line("Repairs: " + Prices.note(st, owner, s.repair_cost() * Prices.REPAIR_MARKUP, "MU"), UI.PALE, 6)
 	if here != "sol" and owner != "pyre" and not s.cargo.is_empty():
 		var total := 0.0
 		for lot in s.cargo:
@@ -186,6 +192,10 @@ func _at_star() -> void:
 		var sb := UI.button("Sell all cargo to the %s: %s" % [CK.race(owner)["short"], TelemetryExplain.mu(total)], func(): _sell_all(owner), 172)
 		sb.add_theme_font_size_override("font_size", 7)
 		side.add_child(sb)
+		var base := 0.0
+		for lot in s.cargo:
+			base += s.lot_value(lot) * (Prices.WANTED if String(lot["id"]) in wants else Prices.OTHER)
+		_line("Selling: " + Prices.note(st, owner, base, "MU", true), UI.PALE, 6)
 	if here != "sol":
 		for b in GameState.galaxy.star_bodies(here):
 			var body: Dictionary = b
@@ -211,10 +221,12 @@ const WANTS := {
 	"oort": ["hydrocarbons", "sulfur", "nitrogen_ice"],
 }
 
+const Prices = preload("res://src/sim/StationPrices.gd")
+
 func trade_mult(owner: String, item: String) -> float:
-	# wanted goods fetch 70% more, the rest 15% less than at Earth; friends pay up to 20% more
-	var stand: float = clampf(float(GameState.story.standing.get(owner, 0.0)), -50.0, 100.0)
-	return (1.7 if item in WANTS.get(owner, []) else 0.85) * (1.0 + stand / 500.0)
+	# wanted goods fetch 70% more, the rest 15% less than at Earth; divided by the stance factor
+	# (src/sim/StationPrices.gd): allies pay more, hostile races less
+	return Prices.sell_mult(GameState.story, owner, item in WANTS.get(owner, []))
 
 func _sell_all(owner: String) -> void:
 	var s = GameState.ship
@@ -229,14 +241,11 @@ func _sell_all(owner: String) -> void:
 	_build()
 
 func fuel_price(owner: String) -> float:
-	# dearer far from home, cheaper with friends
-	var st = GameState.story
-	var stand: float = float(st.standing.get(owner, 0.0))
-	return roundf(60.0 * (1.4 - clampf(stand, -50.0, 100.0) / 200.0))
+	# dearer far from home; × the stance factor (allies 0.85 … aggressive 1.2)
+	return Prices.fuel(GameState.story, owner)
 
 func alien_repair_cost(owner: String) -> float:
-	var stand: float = clampf(float(GameState.story.standing.get(owner, 0.0)), -50.0, 100.0)
-	return roundf(GameState.ship.repair_cost() * 1.5 * (1.0 - stand / 400.0))
+	return Prices.repair(GameState.story, owner, GameState.ship.repair_cost())
 
 func _alien_repair(owner: String) -> void:
 	var s = GameState.ship
