@@ -87,6 +87,7 @@ static func dress(L: Dictionary) -> void:
 				L["keys"].erase(lock["key"])
 	apply_locks(L)
 	place_finds(L)
+	place_foes(L)
 
 ## the finds: one artefact in the deepest room (the one you reach last), and in Federation ruins
 ## an archive terminal in each archive, command and relay room
@@ -117,6 +118,43 @@ static func place_finds(L: Dictionary) -> void:
 			if String(L["names"][id]).begins_with("ARCHIVE") or String(L["names"][id]).begins_with("COMMAND") or String(L["names"][id]).begins_with("RELAY"):
 				L["terminals"][id] = {"tile": L["console"][id], "read": false, "n": n}
 				n += 1
+
+## Hostiles (owner: "only some" ruins): about a third, seeded per world, never in the entrance. A pack
+## guards the find (beat it to take the find); in half of those ruins a smaller pack roams a middle room.
+## Forebear ruins: guardian constructs; Federation ruins: scavengers of the local race. Each pack has a named trait.
+const PACK_TRAITS := {
+	"guardian": [["Shielded", "armour +0.5"], ["Swift", "half again as fast"], ["Hard-hitting", "blows ×1.4"]],
+	"scavenger": [["Sharpshooters", "gun range +2 tiles"], ["Desperate", "never fall back"], ["Well armed", "one tier better guns"]],
+}
+const SCAV_RACES := ["krellid", "vaurak", "sylvari", "oort", "aethel"]
+static func has_foes(seed_text: String) -> bool:
+	var r := RandomNumberGenerator.new()
+	r.seed = hash(seed_text + "|hostile")
+	return r.randf() < 0.34
+
+static func place_foes(L: Dictionary, local_race: String = "") -> void:
+	L["foes"] = []
+	var seed_text := String(L.get("seed", "x"))
+	if not has_foes(seed_text):
+		return
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(seed_text + "|foes")
+	var kind := "guardian" if String(L.get("kind", "forebear")) == "forebear" else "scavenger"
+	var race: String = local_race if local_race != "" else SCAV_RACES[rng.randi() % SCAV_RACES.size()]
+	var traits: Array = PACK_TRAITS[kind]
+	var tr: Array = traits[rng.randi() % traits.size()]
+	var packs: Array = [[String(L["find"]["room"]), rng.randi_range(2, 4)]]
+	var order := _rooms_by_depth(L)
+	if rng.randf() < 0.5 and order.size() > 3:
+		var mid: String = order[order.size() / 2]
+		if mid != "R1" and mid != String(L["find"]["room"]):
+			packs.append([mid, 2])
+	for pk in packs:
+		var rn: String = pk[0]
+		var tl: Array = L["tiles"][rn]
+		for k in int(pk[1]):
+			L["foes"].append({"kind": kind, "race": race, "room": rn, "tile": tl[(k * 3 + 1) % tl.size()],
+				"trait": tr[0], "trait_text": tr[1], "elite": k == 0 and rn == String(L["find"]["room"])})
 
 ## the artefact this ruin holds for a player who has already found `found`: the first of its choices
 ## not yet found, or "" (then the vault holds salvage instead)

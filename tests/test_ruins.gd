@@ -120,6 +120,7 @@ func _ready() -> void:
 	var used: float = a0 - float(p0["m"]["air"])
 	check("in thin air the suits lose about 2 s of air every second", used > 8.0 and used < 12.0, "%.1f s used in 5 s" % used)
 	await _finds()
+	await _exit_and_foes()
 	print("RESULT passes=%d fails=%d" % [passes, fails])
 	get_tree().quit(1 if fails > 0 else 0)
 
@@ -172,3 +173,62 @@ func _finds() -> void:
 	check("…the doors opened stay open and the artefact stays taken", opened2 == opened and bool(rx.L["find"]["taken"]))
 	var d: Dictionary = st.to_dict()
 	check("the ruin's state goes into the save game", d.has("ruins") and (d["ruins"] as Dictionary).has("archive_0") and d.has("archives"))
+
+
+## step 9: the way out (the flight session's contract) and hostiles guarding the find
+func _exit_and_foes() -> void:
+	var st = GameState.story
+	# a world with hostiles
+	var RG = load("res://src/sim/RuinGen.gd")
+	var RR = load("res://src/sim/RuinRules.gd")
+	var w := ""
+	for k in 40:
+		var Lw: Dictionary = RG.generate("w%d" % k, 8, "forebear")
+		RR.dress(Lw)
+		if Lw["foes"].size() >= 2:
+			w = "w%d" % k
+			break
+	check("a seeded world with hostiles exists", w != "")
+	rx.queue_free()
+	await _frames(2)
+	GameState.ctx = {"ruin": {"world": w, "kind": "forebear", "rooms": 8},
+		"ruin_return": {"scene": "RoverSurface", "site": Vector2(12, 34), "world": "old_lantern_0"}}
+	rx = load("res://src/scenes/RuinExplore.tscn").instantiate()
+	add_child(rx)
+	await _frames(3)
+	var L: Dictionary = rx.L
+	check("the rover's hand-off opens that world's ruin", rx.world == w and rx.foes.size() >= 2)
+	# the find is guarded while any of the pack stands
+	var p0: Dictionary = rx.party[0]
+	for lk in L["locks"]:
+		lk["open"] = true
+	for f in rx.foes:
+		(f["m"] as Dictionary)["stun"] = 999.0             # held still for the test
+	p0["path"] = []
+	p0["tile"] = L["find"]["tile"]
+	p0["pos"] = Vector2(L["find"]["tile"])
+	await _frames(3)
+	check("the find cannot be taken while its guardians stand", not bool(L["find"]["taken"]))
+	for f in rx.foes:
+		(f["m"] as Dictionary)["hp"] = 0.0
+	await _frames(3)
+	check("with the guardians down the find is taken", bool(L["find"]["taken"]))
+	rx._save_state()
+	check("fallen hostiles are remembered", (st.ruins[w]["foes_down"] as Array).size() == rx.foes.size())
+	# EXIT away from the entrance: a recall (they walk back), then out by the agreed return
+	var went := []
+	var cb := func(n): went.append(n)
+	GameState.goto_requested.connect(cb)
+	for p in rx.party:
+		(p["m"] as Dictionary)["stun"] = 0.0
+	rx.exit_ruin()
+	check("EXIT away from the entrance walks the party back first", rx.recalling and not rx.leaving)
+	for p in rx.party:
+		p["path"] = []
+		p["tile"] = L["tiles"]["R1"][0]
+		p["pos"] = Vector2(p["tile"])
+	await _frames(3)
+	check("at the entrance they leave for the rover", went.has("RoverSurface"))
+	check("the return carries the site and from_ruin", GameState.ctx.get("from_ruin", false) and GameState.ctx.get("site", Vector2.ZERO) == Vector2(12, 34))
+	check("the ship is put back over the world it came from", String(GameState.ship.location) == "old_lantern_0")
+	GameState.goto_requested.disconnect(cb)

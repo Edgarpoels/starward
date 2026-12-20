@@ -145,6 +145,28 @@ One isometric diorama camera (the current HD-2D one): pitch fixed at about 52°,
 - **Out of boarding:** `Boarding.finish(result)` returns to Encounter, which applies the outcome (prize, dead in space, repelled, or lost), and resumes the space fight if it isn't over.
 - The fight session owns the space side and the BOARD button. This session owns everything between `start` and `finish`.
 
+## Feel (owner's references, 20 Dec): mood and mechanics only
+The owner's references are *Aliens*, *Myth II* and *Diablo 2*. We take the **feel and the mechanics** only: no names,
+characters, art, music or levels. Starward keeps its own look, and the maths stays in the scene by tier.
+
+| Feel | What we build | Maths in the scene | Step |
+|---|---|---|---|
+| Diablo: a way home | EXIT at the ruin entrance, and a recall button that walks the party back to it | — | 9 (now) |
+| Diablo: champion packs | guardian constructs (Forebear) and scavengers of the local race (Federation) in about a third of ruins, guarding the find, with a named trait per pack | clash time = health ÷ damage per second | 9 (now) |
+| Diablo: light radius | the party's sight radius in the fog (6 tiles) | grid distance | done (5) |
+| Diablo: click to move, automap | click to walk; the map (M) fills in as you explore | scale bar | done (5) |
+| Aliens: motion tracker | a radar with pings that speed up as contacts close, plus callouts ("Movement! 12 m and closing") | time to contact = d ÷ v | 10 |
+| Aliens: darkness | dark ruins, torch and helmet-light cones, red emergency lamps on dead ships | — | 10 |
+| Aliens: welding doors | seal (exists) or weld a door; the enemy cuts through | time to cut = door strength ÷ cutting rate | 10 |
+| Myth: briefing | a short screen before boarding or a ruin: the objective and what is known of the map | — | 10 |
+| Aliens: sentry guns | deployable sentries with limited rounds | rounds ÷ fire rate = seconds of cover | 11 |
+| Aliens: vents | swarms that come through vents on some decks | — | 11 |
+| Myth: grenades and charges | arcs that bounce; knock-back and debris; friendly fire | range = v² sin 2θ ÷ g | 11 |
+| Myth: high ground | raised platforms in ruins and catwalks on ships give gun range | range bonus by height | 12 |
+| Myth: veterancy | survivors gain ranks that carry over; linked to the Combat track | XP to the next rank | 12 |
+| Diablo: loot colours | common (white), rare (blue), Forebear (gold), Federation (teal) | value × rarity | 12 |
+| Diablo: deeper levels | lifts or stairs to deeper levels; deeper is harder | danger by depth | 12 |
+
 ## Status (built 20 Dec, branch claude/boarding-hd2d)
 All eight steps are built. Clips: `docs/boarding-step4.mp4`, `docs/ruins-step5.mp4`, `docs/ruins-step6.mp4`,
 `docs/ruins-step7.mp4`, and all of them joined in `docs/boarding-ruins-overview.mp4`.

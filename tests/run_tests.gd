@@ -23,6 +23,7 @@ func _init() -> void:
 	_ruins()
 	_ruin_rules()
 	_ruin_finds()
+	_ruin_foes()
 	print("RESULT passes=%d fails=%d" % [passes, fails])
 	quit(1 if fails > 0 else 0)
 
@@ -733,3 +734,43 @@ func _ruin_finds() -> void:
 	check("a science artefact adds 100 science experience", is_equal_approx(sh.tier_xp("science") - before, 100.0))
 	sh.test_artefacts.append("star_disc")
 	check("two science artefacts earn the science licence", sh.has_licence("science"))
+
+
+## step 9: hostiles in about a third of ruins, never at the entrance, a pack guarding the find
+func _ruin_foes() -> void:
+	var RG = load("res://src/sim/RuinGen.gd")
+	var RR = load("res://src/sim/RuinRules.gd")
+	var with_foes := 0
+	var n := 0
+	var entrance_ok := true
+	var guard_ok := true
+	var kind_ok := true
+	for k in 60:
+		var w := "world_%d" % k
+		var kind := "forebear" if k % 2 == 0 else "federation"
+		var L: Dictionary = RG.generate(w, 10, kind)
+		RR.dress(L)
+		n += 1
+		if L["foes"].is_empty():
+			continue
+		with_foes += 1
+		var guards := 0
+		for f in L["foes"]:
+			if String(f["room"]) == "R1":
+				entrance_ok = false
+			if String(f["room"]) == String(L["find"]["room"]):
+				guards += 1
+			if (kind == "forebear") != (String(f["kind"]) == "guardian"):
+				kind_ok = false
+		if guards < 2:
+			guard_ok = false
+	var share := float(with_foes) / float(n)
+	check("about a third of ruins have hostiles", share > 0.2 and share < 0.47, "%d of %d" % [with_foes, n])
+	check("never in the entrance room", entrance_ok)
+	check("a pack of two or more guards the find", guard_ok)
+	check("Forebear ruins have guardians, Federation ruins scavengers", kind_ok)
+	var a: Dictionary = RG.generate("world_3", 10, "federation")
+	RR.dress(a)
+	var b: Dictionary = RG.generate("world_3", 10, "federation")
+	RR.dress(b)
+	check("the same world has the same hostiles every visit", str(a["foes"]) == str(b["foes"]))

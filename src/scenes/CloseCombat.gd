@@ -12,6 +12,7 @@ const UI = preload("res://src/scenes/ui_kit.gd")
 const RoomProps = preload("res://src/render/RoomProps.gd")
 const CombatView3D = preload("res://src/render/CombatView3D.gd")
 const Gear = preload("res://src/sim/Gear.gd")
+const Tactics = preload("res://src/sim/Tactics.gd")
 const CK = preload("res://src/scenes/crew_kit.gd")
 const STANCES := ["attack", "guard", "grapple"]
 const DEAL := {"attack": 1.3, "guard": 0.6, "grapple": 0.0}
@@ -678,63 +679,18 @@ func _pad_button(b: int) -> void:
 const COVER := 0.5          # gunfire at someone in cover does half damage
 const FLANK := 1.25         # a blow or shot from the side or behind: +25%, and cover does not help
 
-## cover tiles: the room's console (they crouch behind it) and the tiles at its doors (the frame)
+## the rules themselves live in src/sim/Tactics.gd (shared with the ruins)
 func in_cover(side: int, tile: Vector2i) -> bool:
-	var L: Dictionary = lay[side]
-	var rn: String = L["walk"].get(tile, "")
-	if rn == "" or rn == "HALL":
-		return false
-	if L["console"].get(rn, Vector2i(-99, -99)) == tile:
-		return true
-	return door_tile(side, tile)
+	return Tactics.in_cover(lay[side], tile)
 
 func door_tile(side: int, tile: Vector2i) -> bool:
-	for dr in lay[side]["doors"]:
-		if dr[0] == tile or dr[1] == tile:
-			return true
-	return false
+	return Tactics.door_tile(lay[side], tile)
 
-## from the side or behind: the attacker is outside the 110° cone the target faces
 func flanked(m: Dictionary, f: Dictionary) -> bool:
-	var fw: Vector2 = Vector2(f.get("face", Vector2.RIGHT))
-	var d := Vector2(m["pos"]) - Vector2(f["pos"])
-	if fw.length() < 0.01 or d.length() < 0.01:
-		return false
-	return fw.normalized().dot(d.normalized()) < cos(deg_to_rad(55.0))
+	return Tactics.flanked(m, f)
 
-## damage multiplier for one attacker on one target: cover, flanking, the doorway chokepoint and race
 func hit_mods(m: Dictionary, f: Dictionary, use_gun: bool) -> Dictionary:
-	var mult := 1.0
-	var fl := flanked(m, f)
-	var cov := use_gun and in_cover(int(f["ship"]), Vector2i(f["tile"])) and float(f["move"]) <= 0.0
-	if fl:
-		mult *= FLANK
-	elif cov:
-		mult *= COVER
-	# a doorway is a chokepoint: only the nearest attacker can reach a defender standing in it
-	if not use_gun and door_tile(int(f["ship"]), Vector2i(f["tile"])) and (String(f["stance"]) == "guard" or bool(f.get("hold", false))):
-		var fi := crew.find(f)
-		var mi := crew.find(m)
-		var best := mi
-		var bd := Vector2(m["pos"]).distance_to(Vector2(f["pos"]))
-		for j in crew.size():
-			var o: Dictionary = crew[j]
-			if j != mi and int(o["team"]) == int(m["team"]) and float(o["hp"]) > 0.0 and int(o.get("foe_i", -1)) == fi and String(o["act"]) in ["fight", "close_in"]:
-				var dj := Vector2(o["pos"]).distance_to(Vector2(f["pos"]))
-				if dj < bd - 0.01:
-					bd = dj
-					best = j
-		if best != mi:
-			mult = 0.0
-	# race: a Krellid flurry is many light blows (armour stops each one: ÷ (1 + 2 × armour) instead of ÷ (1 + armour));
-	# humans are drilled with guns (+10%)
-	var race := String(m["race"])
-	if race == "krellid" and not use_gun:
-		var arm := float(f["st"]["armour"])
-		mult *= (1.0 + arm) / (1.0 + 2.0 * arm) * 1.15
-	elif race in ["human", "terran", "sol"] and use_gun:
-		mult *= 1.1
-	return {"mult": mult, "flank": fl, "cover": cov and not fl}
+	return Tactics.hit_mods(lay[int(f["ship"])], crew, m, f, use_gun)
 
 ## traits that do more than damage: Vaurak shove a doorway holder out, Aethel stun pulse, Pyre heat lights fires
 func _race_trait(m: Dictionary, f: Dictionary, use_gun: bool, delta: float) -> void:
