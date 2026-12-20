@@ -21,7 +21,7 @@ const SENDER_FACE := {
 	"Spaceport Operations": "human_f_2", "Earth Science Council": "human_m_4", "Earth Agri-Combine": "human_x_1",
 	"Planetary Science Institute": "human_f_4", "Spaceport Fuel Office": "human_m_1", "Weather Office": "human_x_3",
 	"Colony Office": "human_f_0", "Royal Astronomical Society": "human_m_5", "Navigation Board": "human_x_5",
-	"Spaceport Shipyard": "human_m_0", "Interstellar Zoological Society": "sylvari_f_0", "Museum of the Spaceport": "aethel_x_0",
+	"Spaceport Shipyard": "human_m_0", "Union Archive Office": "human_x_4", "Interstellar Zoological Society": "sylvari_f_0", "Museum of the Spaceport": "aethel_x_0",
 }
 const FACES := ["human_f_1", "human_m_2", "human_x_0", "human_f_3", "human_m_3", "human_x_2", "human_f_5", "human_x_4"]
 
@@ -566,6 +566,7 @@ var _demo_step := -1
 func _seed_demo() -> void:
 	_demo_seeded = true
 	var st = GameState.story
+	st.day = maxf(st.day, 3.0)           # the clip shows the Union Archive's history message
 	st.comms_tick(GameState.ship)
 	st.note("mined_sulfur", 3.5)
 	st.note("quake", 2.0)
