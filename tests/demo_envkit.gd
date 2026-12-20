@@ -149,6 +149,8 @@ func _build_kit() -> void:
 		l["mode"] = "strobe" if style == "brig" and spot[0].x == 8 else spot[2]
 		l["base"] = 4.0
 		lamps.append(l)
+	# (a ReflectionProbe per room was tried in round 4: it renders, but a probe of a dark room only
+	# darkened the floor; rejected, EnvKit.room_probe kept for brighter rooms)
 	# pillars in the room, a cable bundle over the gantry
 	for p in [Vector3(2.0, 0, 4.0), Vector3(8.0, 0, 4.0)]:
 		EnvKit.put(kit, style, "pillar", Transform3D(Basis(), p))

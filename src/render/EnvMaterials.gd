@@ -46,6 +46,7 @@ const LOOK := {
 
 static var _mats := {}
 static var _tex := {}
+static var tex_dir := TEX_DIR          # where Gemini textures are looked for (tests point it at a fixture folder)
 
 ## the colour texture a style's surface uses, and where it came from: [path, "gemini"|"ruins"|"placeholder"|""]
 static func albedo_source(style: String, surf: String) -> Array:
@@ -53,10 +54,10 @@ static func albedo_source(style: String, surf: String) -> Array:
 	var F := surf.to_upper()
 	for stem in ["%s-%s" % [S, F], "%s-DECK-%s" % [S, F], "%s_%s" % [S, F], ("%s-%s" % [S, F]).to_lower(), ("%s-deck-%s" % [S, F]).to_lower()]:
 		for ext in EXTS:
-			var tiled: String = TEX_DIR + stem + "_tile." + ext
+			var tiled: String = tex_dir + stem + "_tile." + ext
 			if ResourceLoader.exists(tiled):
 				return [tiled, "gemini"]
-			var p: String = TEX_DIR + stem + "." + ext
+			var p: String = tex_dir + stem + "." + ext
 			if ResourceLoader.exists(p):
 				return [p, "gemini"]
 	if style == "temple" and TEMPLE_SRC.has(surf) and ResourceLoader.exists(TEMPLE_SRC[surf]):
@@ -167,8 +168,8 @@ static func _surface(style: String, surf: String) -> StandardMaterial3D:
 	if surf == "hazard":
 		src = [PH_DIR + "hazard_stripes.jpg", "placeholder"]
 		for ext in EXTS:
-			if ResourceLoader.exists(TEX_DIR + "HAZARD." + ext):
-				src = [TEX_DIR + "HAZARD." + ext, "gemini"]
+			if ResourceLoader.exists(tex_dir + "HAZARD." + ext):
+				src = [tex_dir + "HAZARD." + ext, "gemini"]
 	else:
 		src = albedo_source(style, src_surf)
 	var path: String = src[0]

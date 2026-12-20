@@ -206,6 +206,41 @@ static func build_grid(parent: Node3D, style: String, walk: Dictionary, doors: A
 		info["walls"].append({"mm": mm, "i": k, "tf": w[1], "h": 1.0})
 	return info
 
+## Opt-in (--envkit): swap a built Ship3D deck's floor plates, grates, wall segments and door pieces
+## for this kit. Ship3D.set_door keeps working: it moves our door leaves (same layout of deck.doors).
+## Painted rooms are left alone. The info goes in deck meta "env_info" for cutaway().
+static func dress_deck(deck: Node3D, L: Dictionary, style: String) -> Dictionary:
+	if not available(style):
+		return {}
+	for c in deck.get_children():
+		var sp := String(c.scene_file_path)
+		for nm in ["floor_plate.glb", "floor_grate.glb", "wall_segment.glb", "door_frame.glb", "door_panel.glb"]:
+			if sp.ends_with(nm):
+				c.queue_free()
+	var painted: Dictionary = deck.get("painted") if deck.get("painted") != null else {}
+	var walk := {}
+	for tl in L["walk"]:
+		if not painted.has(L["walk"][tl]):
+			walk[tl] = L["walk"][tl]
+	var info := build_grid(deck, style, walk, L["doors"], {"gantry": L.get("gantry", {}), "drops": L.get("drops", {}),
+		"seed": absi(hash(String(L.get("seed", style))))})
+	var dd: Dictionary = deck.get("doors") if deck.get("doors") != null else {}
+	for k in info["doors"]:
+		if dd.has(k):
+			(dd[k] as Array)[0] = info["doors"][k][0]
+			(dd[k] as Array)[1] = info["doors"][k][1]
+	if not (L.get("drops", {}) as Dictionary).is_empty():
+		pit(deck, style, L["drops"])
+	deck.set_meta("env_info", info)
+	return info
+
+## every wall at one height (1 = full, 0.5 = the old 1.25 m ship walls); for views without a cutaway
+static func set_wall_height(info: Dictionary, h: float) -> void:
+	for w in info.get("walls", []):
+		w["h"] = h
+		var tf: Transform3D = w["tf"]
+		(w["mm"] as MultiMesh).set_instance_transform(int(w["i"]), Transform3D(tf.basis.scaled(Vector3(1, h, 1)), tf.origin))
+
 ## Lower the walls between the camera and the focus into their sills (RuinStone.cutaway's rule),
 ## raise the rest. A wall at h = 0.12 is hidden inside its sill.
 const CUT_H := 0.12
@@ -347,6 +382,20 @@ static func pit(parent: Node3D, style: String, drops: Dictionary, depth := 7.0) 
 	up.omni_attenuation = 1.6
 	root.add_child(up)
 	return root
+
+## a reflection probe over a room (measured: ReflectionProbe renders in compatibility), so wet floors
+## and iron catch the lamps and the lit walls instead of the flat ambient colour. Updated once.
+static func room_probe(parent: Node3D, centre: Vector3, size: Vector3) -> ReflectionProbe:
+	var rp := ReflectionProbe.new()
+	rp.position = centre + Vector3(0, 1.2, 0)
+	rp.size = size
+	rp.box_projection = true
+	rp.interior = true
+	rp.update_mode = ReflectionProbe.UPDATE_ONCE
+	rp.ambient_mode = ReflectionProbe.AMBIENT_DISABLED
+	rp.intensity = 1.0
+	parent.add_child(rp)
+	return rp
 
 static var _soft: Texture2D
 static func _soft_tex() -> Texture2D:
