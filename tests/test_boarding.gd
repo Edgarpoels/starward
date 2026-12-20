@@ -32,6 +32,7 @@ func _ready() -> void:
 	_tactics()
 	await _objectives()
 	await _briefing()
+	await _veterans()
 	print("RESULT passes=%d fails=%d" % [passes, fails])
 	get_tree().quit(1 if fails > 0 else 0)
 
@@ -307,3 +308,26 @@ func _briefing() -> void:
 	check("the briefing pauses the boarding", cc.paused and cc.briefing != null)
 	cc._begin()
 	check("BEGIN starts it", not cc.paused and cc.briefing == null)
+
+
+## step 12: veterancy carries from fight to fight on each crew member's own record
+func _veterans() -> void:
+	var s = GameState.ship
+	if s.crew.is_empty():
+		check("there is crew to test veterancy on", false)
+		return
+	s.crew[0]["missions"] = 4                 # one short of Veteran
+	await _new_boarding("capture")
+	var i0 := -1
+	for i in cc.crew.size():
+		if cc.crew[i].has("src") and cc.crew[i]["src"] == s.crew[0]:
+			i0 = i
+	check("crew in a boarding carry their own record", i0 >= 0)
+	if i0 < 0:
+		return
+	check("a Trained crew member hits 5% harder and has 105 health", is_equal_approx(float(cc.crew[i0]["rank_dmg"]), 1.05) and is_equal_approx(float(cc.crew[i0]["hp"]), 105.0))
+	var res: Dictionary = cc.result_for("captured")
+	var up: Array = cc._veterancy()
+	check("winning adds a mission to each survivor", int(s.crew[0]["missions"]) == 5)
+	check("…and names whoever went up a rank", up.has(String(cc.crew[i0]["name"])))
+	check("a captured ship counts as a win", String(res["outcome"]) == "captured")

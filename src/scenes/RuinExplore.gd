@@ -82,6 +82,9 @@ var sentry := {}                           # {tile, rounds, cd, node}
 var swarm_t := 6.0
 var swarmers := 0
 var g_ms2 := 9.81
+var level := 1                              # 1 = the top level; lifts lead to 2 and 3 (harder)
+var save_key := ""                          # where this level is kept in the save (world, or world|L2…)
+var foes_beaten := 0                        # this visit: for veterancy
 var demo_i := 0
 var demo_t := 0.0
 
@@ -102,8 +105,11 @@ func _ready() -> void:
 			params["rooms"] = int(a.substr(12))
 	kind = String(params.get("kind", "forebear"))
 	world = String(params.get("world", "tau_ceti_2"))
-	L = RuinGen.generate(world, int(params.get("rooms", 12)), kind)
-	L["dist_ly"] = _dist_from_sol()
+	level = int(params.get("level", 1))
+	save_key = world if level <= 1 else "%s|L%d" % [world, level]
+	L = RuinGen.generate(save_key, int(params.get("rooms", 12)) + 2 * (level - 1), kind)
+	L["level"] = level
+	L["dist_ly"] = _dist_from_sol() + 3.0 * (level - 1)       # each level down is as hard as 3 ly further out
 	g_ms2 = _gravity()
 	RuinRules.dress(L)
 	var af := FileAccess.open("res://src/data/federation_archives.json", FileAccess.READ)
@@ -159,6 +165,7 @@ func _build_3d() -> void:
 	_lock_marks()
 	_find_marks()
 	_exit_mark()
+	_extras_marks()
 	_fog_mesh()
 	cam = Camera3D.new()
 	cam.fov = 30.0
@@ -255,7 +262,9 @@ func _paint_fog() -> void:
 func _make_party() -> void:
 	var s = GameState.ship
 	var people: Array = []
+	var srcs: Array = []
 	if not s.cap.is_empty():
+		srcs.append(s.cap)
 		var cp: Dictionary = s.cap.duplicate()
 		cp["role"] = "captain"
 		cp["name"] = String(s.captain).split(" ")[-1]
@@ -264,9 +273,15 @@ func _make_party() -> void:
 		if people.size() >= 4:
 			break
 		people.append(m)
+		srcs.append(m)
 	if people.is_empty():
 		people = [{"name": "Rin", "race": "terran", "sex": "f", "role": "Science"}, {"name": "Tomas", "race": "terran", "sex": "m", "role": "Engineering"}]
 	var start: Array = L["tiles"]["R1"]
+	if String(params.get("arrive", "")) == "lift" and not L["lift"].is_empty():
+		start = [L["lift"]["tile"]]
+		for dv in RuinGen.DIRS:
+			if L["walk"].has(Vector2i(L["lift"]["tile"]) + dv):
+				start.append(Vector2i(L["lift"]["tile"]) + dv)
 	for k in people.size():
 		var p: Dictionary = people[k]
 		var race := String(p.get("race", "terran"))
@@ -284,7 +299,12 @@ func _make_party() -> void:
 			"trim": Color(0.95, 0.8, 0.35), "feature": Color(0.8, 0.8, 0.8)})
 		vp.add_child(spr)
 		var tl: Vector2i = start[k % start.size()]
-		party.append({"m": m, "spr": spr, "tile": tl, "pos": Vector2(tl), "path": [], "repath": 0.0, "aggro": true})
+		var src: Dictionary = srcs[k] if k < srcs.size() else {}
+		var rb: Dictionary = Tactics.rank_bonus(int(src.get("missions", 0)))
+		m["hp"] = 100.0 + float(rb["hp"])
+		m["rank_dmg"] = float(rb["dmg"])
+		m["missions"] = int(src.get("missions", 0))
+		party.append({"m": m, "spr": spr, "tile": tl, "pos": Vector2(tl), "path": [], "repath": 0.0, "aggro": true, "src": src})
 
 func _eyes() -> Array:
 	var out: Array = []
@@ -381,6 +401,7 @@ func _input(event: InputEvent) -> void:
 			KEY_X: exit_ruin()
 			KEY_W: weld_nearest()
 			KEY_S: deploy_sentry()
+			KEY_L: take_lift()
 			KEY_G: throw_at(screen_to_tile(get_viewport().get_mouse_position() - global_position))
 			KEY_Q: yaw_i -= 1
 			KEY_E: yaw_i += 1
@@ -430,7 +451,7 @@ func _process(delta: float) -> void:
 		m["path"] = path
 		var spr: PixelSprite3D = p["spr"]
 		spr.y_stretch = clampf(cos(deg_to_rad(28.0)) / cos(deg_to_rad(90.0 + PITCH)), 1.0, 1.45)
-		spr.step(m, delta, (deck as Node3D).tile3(Vector2(p["pos"])), cam)
+		spr.step(m, delta, (deck as Node3D).tile3(Vector2(p["pos"])) + Vector3(0, _h(p["tile"]), 0), cam)
 	if moved:
 		_look()
 	_hazards(delta)
@@ -442,6 +463,7 @@ func _process(delta: float) -> void:
 	_step_throws(delta)
 	_step_sentry(delta)
 	_vents(delta)
+	_extras()
 	_torches()
 	_tracker(delta)
 	_cutting(delta)
@@ -1096,6 +1118,140 @@ func _vents(delta: float) -> void:
 	if swarmers == 1:
 		_say("Something is coming through the vents!")
 
+# --- step 12: high ground, loot colours, lifts to deeper levels, veterancy --------------------------
+func _h(tl) -> float:
+	return float(L.get("high", {}).get(Vector2i(tl), 0.0))
+
+func party_up() -> int:
+	var n := 0
+	for p in party:
+		if float((p["m"] as Dictionary)["hp"]) > 0.0:
+			n += 1
+	return n
+
+var cache_nodes: Array = []
+var lift_node: Node3D
+func _extras_marks() -> void:
+	for tl in L["high"]:
+		var mi := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = Vector3(Ship3D.TILE, float(L["high"][tl]), Ship3D.TILE)
+		var m := StandardMaterial3D.new()
+		m.albedo_color = Color(0.32, 0.34, 0.4) if kind == "federation" else Color(0.3, 0.42, 0.45)
+		bm.material = m
+		mi.mesh = bm
+		mi.position = (deck as Node3D).tile3(Vector2(tl)) + Vector3(0, float(L["high"][tl]) * 0.5, 0)
+		vp.add_child(mi)
+	var taken: Array = (GameState.story.ruins.get(save_key, {}) as Dictionary).get("caches", []) if GameState.story else []
+	for k in L["caches"].size():
+		var c: Dictionary = L["caches"][k]
+		if taken.has(k):
+			c["taken"] = true
+		var col: Color = RuinRules.RARITY[int(c["rarity"])][2]
+		var mi2 := MeshInstance3D.new()
+		var bm2 := BoxMesh.new()
+		bm2.size = Vector3(0.5, 0.35, 0.4)
+		bm2.material = _glow(col, 1.2)
+		mi2.mesh = bm2
+		mi2.position = (deck as Node3D).tile3(Vector2(c["tile"])) + Vector3(0, 0.2 + _h(c["tile"]), 0)
+		var beam := MeshInstance3D.new()
+		var cm := CylinderMesh.new()
+		cm.top_radius = 0.08
+		cm.bottom_radius = 0.2
+		cm.height = 2.4
+		var bmat := _glow(col, 1.0)
+		bmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		bmat.albedo_color = Color(col, 0.35)
+		cm.material = bmat
+		beam.mesh = cm
+		beam.position = Vector3(0, 1.2, 0)
+		mi2.add_child(beam)
+		mi2.visible = not bool(c["taken"])
+		vp.add_child(mi2)
+		cache_nodes.append(mi2)
+	if not L["lift"].is_empty():
+		var lm := MeshInstance3D.new()
+		var tm := TorusMesh.new()
+		tm.inner_radius = 0.55
+		tm.outer_radius = 0.75
+		tm.material = _glow(Color(0.4, 0.6, 1.0), 2.0)
+		lm.mesh = tm
+		lm.position = (deck as Node3D).tile3(Vector2(L["lift"]["tile"])) + Vector3(0, 0.08, 0)
+		vp.add_child(lm)
+		lift_node = lm
+
+func _caches_taken() -> Array:
+	var out: Array = []
+	for k in L.get("caches", []).size():
+		if bool(L["caches"][k]["taken"]):
+			out.append(k)
+	return out
+
+## loot: walk onto a cache to take it; its colour says how rare (value × rarity)
+func _extras() -> void:
+	for k in L["caches"].size():
+		var c: Dictionary = L["caches"][k]
+		if bool(c["taken"]):
+			continue
+		for p in party:
+			if Vector2i(p["tile"]) == Vector2i(c["tile"]):
+				c["taken"] = true
+				(cache_nodes[k] as Node3D).visible = false
+				var r: int = c["rarity"]
+				var v := RuinRules.cache_value(r)
+				GameState.ship.credits += v
+				_say("%s cache: %s" % [String(RuinRules.RARITY[r][0]).capitalize(), "%d MU." % int(v) if r == 0 else "%d × %d = %d MU." % [int(RuinRules.CACHE_MU), int(RuinRules.RARITY[r][1]), int(v)]])
+				_save_state()
+				break
+	if lift_node:
+		lift_node.rotation.y += 0.02
+		lift_node.visible = not _guarded()
+
+## L (or standing on the lift): down a level, where it is as hard as 3 ly further out from Sol
+func take_lift() -> void:
+	if L["lift"].is_empty():
+		_say("This is the deepest level.")
+		return
+	if _guarded():
+		_say("The guardians stand between you and the lift.")
+		return
+	var on := false
+	for p in party:
+		if RuinGen.manhattan(p["tile"], L["lift"]["tile"]) <= 1:
+			on = true
+	if not on:
+		go_to(L["lift"]["tile"])
+		set_meta("lift_wanted", true)
+		return
+	_say("The lift grinds down to level %d. Deeper is harder." % int(L["lift"]["to"]))
+	_save_state()
+	_veterancy()
+	_go_level(int(L["lift"]["to"]), "")
+
+func _go_level(n: int, arrive: String) -> void:
+	leaving = true
+	var keep: Dictionary = GameState.ctx.get("ruin_return", {})
+	GameState.ctx = {"ruin": {"world": world, "kind": kind, "rooms": int(params.get("rooms", 12)), "level": n, "arrive": arrive,
+		"dist_ly": _dist_from_sol() if not params.has("dist_ly") else float(params["dist_ly"]), "g": g_ms2 / 9.81, "clue": params.get("clue", "")}}
+	if not keep.is_empty():
+		GameState.ctx["ruin_return"] = keep
+	GameState.goto("RuinExplore")
+
+## veterancy (Myth): everyone who walks out of a fight they won gains a mission; ranks carry over
+func _veterancy() -> void:
+	if foes_beaten <= 0:
+		return
+	GameState.ship.gain("combat", 10.0 * foes_beaten)
+	for p in party:
+		var src: Dictionary = p["src"]
+		var m: Dictionary = p["m"]
+		if src.is_empty() or float(m["hp"]) <= 0.0:
+			continue
+		var before := int(src.get("missions", 0))
+		src["missions"] = before + 1
+		if Tactics.rank_of(before + 1) > Tactics.rank_of(before):
+			_say("%s is now %s." % [m["name"], Tactics.rank_name(before + 1)])
+
 # --- step 9: the way out (Diablo-style recall to the entrance) -------------------------------------
 func _exit_mark() -> void:
 	var tl: Array = L["tiles"]["R1"]
@@ -1132,6 +1288,14 @@ func exit_ruin() -> void:
 func _exit_check() -> void:
 	if leaving:
 		return
+	if has_meta("lift_wanted"):
+		var busy := false
+		for p in party:
+			if not (p["path"] as Array).is_empty():
+				busy = true
+		if not busy:
+			remove_meta("lift_wanted")
+			take_lift()
 	if recalling:
 		var all_in := true
 		for p in party:
@@ -1144,6 +1308,11 @@ func _exit_check() -> void:
 func _leave() -> void:
 	leaving = true
 	_save_state()
+	_veterancy()
+	if level > 1 and party_up() > 0:
+		# deeper levels: the way out is the lift back up
+		_go_level(level - 1, "lift")
+		return
 	var rr: Dictionary = GameState.ctx.get("ruin_return", {})
 	if rr.is_empty():
 		_say("Out of the ruins.")
@@ -1160,9 +1329,9 @@ func _leave() -> void:
 ## what this world's ruin remembers (saved with the game): seen tiles, opened locks, spent traps, keys, loot
 func _load_state() -> void:
 	var st = GameState.story
-	if st == null or not st.ruins.has(world):
+	if st == null or not st.ruins.has(save_key):
 		return
-	var d: Dictionary = st.ruins[world]
+	var d: Dictionary = st.ruins[save_key]
 	fog.from_dict(d)
 	for k in L["locks"].size():
 		if (d.get("locks", []) as Array).has(k):
@@ -1207,7 +1376,8 @@ func _save_state() -> void:
 			down.append(int(f["i"]))
 	d["foes_down"] = down
 	d["kind"] = kind
-	st.ruins[world] = d
+	d["caches"] = _caches_taken()
+	st.ruins[save_key] = d
 
 func _find_marks() -> void:
 	if not bool(L["find"]["taken"]):
@@ -1311,7 +1481,7 @@ func _read_terminal(id: String) -> void:
 
 # --- step 9: hostiles (guardian constructs or scavengers), fought with the boarding rules -------------
 func _make_foes() -> void:
-	var dead: Array = (GameState.story.ruins.get(world, {}) as Dictionary).get("foes_down", []) if GameState.story else []
+	var dead: Array = (GameState.story.ruins.get(save_key, {}) as Dictionary).get("foes_down", []) if GameState.story else []
 	for k in L["foes"].size():
 		var fd: Dictionary = L["foes"][k]
 		var guardian := String(fd["kind"]) == "guardian"
@@ -1395,7 +1565,9 @@ func _combat(delta: float) -> void:
 			u["aggro"] = true
 			_say("Movement! %s — %d m and closing." % [m["name"], int(bd * RuinGen.TILE_M)])
 		var st: Dictionary = m["st"]
-		var use_gun: bool = String(st["gun"]) != "" and bd <= float(st["range"]) and bd > 1.2
+		var h_me := _h(u["tile"])
+		var h_them := _h(best["tile"])
+		var use_gun: bool = String(st["gun"]) != "" and bd <= Tactics.high_range(float(st["range"]), h_me, h_them) and bd > 1.2
 		var reach := 1.15 + float(st.get("reach", 0.0))
 		m["face"] = (Vector2(best["pos"]) - Vector2(u["pos"])).normalized()
 		m["foe_i"] = fighters.find(e2)
@@ -1417,6 +1589,7 @@ func _combat(delta: float) -> void:
 			u["path"] = []
 		m["act"] = "fight"
 		var mods: Dictionary = Tactics.hit_mods(L, fighters, m, e2, use_gun)
+		mods["mult"] = float(mods["mult"]) * float(m.get("rank_dmg", 1.0)) * (Tactics.HIGH_DMG if use_gun and h_me > h_them + 0.5 else 1.0)
 		var dmg := Tactics.dps(m, e2, use_gun, false, mods) * delta
 		e2["hp"] = float(e2["hp"]) - dmg
 		var ei: int = fighters.find(e2)
@@ -1425,6 +1598,7 @@ func _combat(delta: float) -> void:
 			e2["hp"] = 0.0
 			_say("%s is down%s." % [e2["name"], "" if int(e2["team"]) == 1 else " (hurt, will recover at the rover)"])
 			if int(e2["team"]) == 1:
+				foes_beaten += 1
 				_save_state()
 	# damage numbers every half second
 	if int(t * 2.0) != int((t - delta) * 2.0):
@@ -1439,7 +1613,7 @@ func _combat(delta: float) -> void:
 		if float(m["hp"]) > 0.0:
 			_walk_unit(f, delta, 2.2)
 		(f["spr"] as PixelSprite3D).y_stretch = clampf(cos(deg_to_rad(28.0)) / cos(deg_to_rad(90.0 + PITCH)), 1.0, 1.45)
-		(f["spr"] as PixelSprite3D).step(m, delta, (deck as Node3D).tile3(Vector2(f["pos"])), cam)
+		(f["spr"] as PixelSprite3D).step(m, delta, (deck as Node3D).tile3(Vector2(f["pos"])) + Vector3(0, _h(f["tile"]), 0), cam)
 		(f["spr"] as Node3D).visible = fog.now.has(Vector2i(f["tile"])) or float(m["hp"]) <= 0.0 and fog.seen.has(Vector2i(f["tile"]))
 	for u in all:
 		var ps: PixelSprite3D = u["spr"]
@@ -1553,9 +1727,12 @@ func _demo(delta: float) -> void:
 		return
 	demo_t = 0.6
 	demo_i += 1
-	# the find is ours: head home (recall to the entrance)
+	# the find is ours: down the lift once (to show it), then home
 	if bool(L["find"]["taken"]) and not recalling:
-		exit_ruin()
+		if level == 1 and not L["lift"].is_empty() and "--ruindeep" in OS.get_cmdline_user_args():
+			take_lift()
+		else:
+			exit_ruin()
 		return
 	# the tracker shows them coming: weld the nearest door once, to show it (they will cut through)
 	if not track.is_empty() and not has_meta("welded_once"):
@@ -1605,7 +1782,7 @@ func _demo(delta: float) -> void:
 func _draw() -> void:
 	var font := get_theme_default_font()
 	draw_rect(Rect2(0, 0, 640, VIEW.position.y), Color(0.02, 0.03, 0.05))
-	var title := "%s RUINS" % ("FOREBEAR" if kind == "forebear" else "FEDERATION")
+	var title := "%s RUINS" % ("FOREBEAR" if kind == "forebear" else "FEDERATION") + ("  L%d" % level if level > 1 else "")
 	draw_string(font, Vector2(6, 13), title, HORIZONTAL_ALIGNMENT_LEFT, -1, 8, UI.GOLD)
 	var share: float = fog.explored_share(L)
 	draw_string(font, Vector2(120, 13), "explored %d%%" % int(share * 100.0), HORIZONTAL_ALIGNMENT_LEFT, -1, 7, UI.CREAM)
@@ -1624,9 +1801,13 @@ func _draw() -> void:
 	var py := VIEW.end.y + 4.0
 	for p in party:
 		var m: Dictionary = p["m"]
-		draw_string(font, Vector2(px, py + 7), String(m["name"]), HORIZONTAL_ALIGNMENT_LEFT, 48, 6, UI.CREAM)
+		var rk := Tactics.rank_of(int(m.get("missions", 0)))
+		draw_string(font, Vector2(px, py + 7), String(m["name"]), HORIZONTAL_ALIGNMENT_LEFT, 36, 6, UI.CREAM)
+		for c in rk:                                # one gold chevron per rank above Recruit
+			draw_colored_polygon(PackedVector2Array([Vector2(px + 38 + c * 4, py + 2), Vector2(px + 40 + c * 4, py + 5), Vector2(px + 42 + c * 4, py + 2)]), UI.GOLD)
+		var hp_max := 100.0 + float(Tactics.rank_bonus(int(m.get("missions", 0)))["hp"])
 		draw_rect(Rect2(px + 50, py + 2, 60, 4), Color(0, 0, 0, 0.7))
-		draw_rect(Rect2(px + 50, py + 2, 60 * float(m["hp"]) / 100.0, 4), UI.LOGO if float(m["hp"]) > 40.0 else UI.DANGER)
+		draw_rect(Rect2(px + 50, py + 2, 60 * clampf(float(m["hp"]) / hp_max, 0.0, 1.0), 4), UI.LOGO if float(m["hp"]) > 40.0 else UI.DANGER)
 		var air_f := float(m["air"]) / RuinRules.SUIT_AIR_S
 		if air_f < 0.999:
 			draw_rect(Rect2(px + 114, py + 2, 40 * air_f, 4), Color(0.45, 0.8, 1.0))

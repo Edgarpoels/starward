@@ -123,3 +123,33 @@ static func blast(dist_tiles: float) -> float:
 	if dist_tiles >= BLAST_R:
 		return 0.0
 	return BLAST_DMG * (1.0 - dist_tiles / BLAST_R)
+
+# --- step 12: high ground and veterancy ---------------------------------------------------------------
+const HIGH_DMG := 1.15          # shooting down from a dais
+const RANKS := [["Recruit", 0], ["Trained", 2], ["Veteran", 5], ["Elite", 9]]   # missions survived
+
+## a shooter higher up reaches further: +1 square per metre of height above the target
+static func high_range(range_tiles: float, h_from: float, h_to: float) -> float:
+	return range_tiles + maxf(0.0, h_from - h_to)
+
+static func rank_of(missions: int) -> int:
+	var r := 0
+	for k in RANKS.size():
+		if missions >= int(RANKS[k][1]):
+			r = k
+	return r
+
+static func rank_name(missions: int) -> String:
+	return String(RANKS[rank_of(missions)][0])
+
+## missions still needed for the next rank (0 at the top)
+static func to_next_rank(missions: int) -> int:
+	var r := rank_of(missions)
+	if r >= RANKS.size() - 1:
+		return 0
+	return int(RANKS[r + 1][1]) - missions
+
+## each rank: +5% damage and +5 health
+static func rank_bonus(missions: int) -> Dictionary:
+	var r := rank_of(missions)
+	return {"dmg": 1.0 + 0.05 * r, "hp": 5.0 * r}

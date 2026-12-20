@@ -184,6 +184,7 @@ func _ready() -> void:
 		_set_gear(crew[crew.size() - 1], (m["gear"] as Dictionary).duplicate())
 		_tint(crew[crew.size() - 1], int(m.get("portrait", 0)), String(m.get("sex", "")))
 		crew[crew.size() - 1]["role"] = String(m.get("role", ""))
+		_rank(crew[crew.size() - 1], m)
 	if not s.cap.is_empty():
 		var cr := String(s.cap.get("race", "terran"))
 		var parts: PackedStringArray = String(s.captain).split(" ")
@@ -192,6 +193,7 @@ func _ready() -> void:
 		_set_gear(crew[crew.size() - 1], (s.cap["gear"] as Dictionary).duplicate())
 		_tint(crew[crew.size() - 1], int(s.cap.get("portrait", 0)), String(s.cap.get("sex", "")))
 		crew[crew.size() - 1]["role"] = "captain"
+		_rank(crew[crew.size() - 1], s.cap)
 	var posts := ["BRIDGE", "WEAPONS", "SHIELDS", "ENGINES", "O2", "REACTOR", "WEAPONS", "SHIELDS"]
 	var race := String(c["race"])
 	for i in mini(int(c["crew"]), 8):
@@ -2201,7 +2203,7 @@ func _crew_step(delta: float) -> void:
 						r["hp"] = int(r["hp"]) + 1
 			elif m["room"] == "MEDBAY" and int(r["hp"]) > 0 and float(m["hp"]) < 100.0:
 				m["act"] = "heal"
-				m["hp"] = minf(100.0, float(m["hp"]) + 6.0 * delta)
+				m["hp"] = minf(float(m.get("hp_max", 100.0)), float(m["hp"]) + 6.0 * delta)
 			elif m["tile"] == lay[m["ship"]]["console"][m["room"]]:
 				m["act"] = "station"
 				m["face"] = Vector2(cd)
@@ -2256,7 +2258,7 @@ func _fight(m: Dictionary, f: Dictionary, foes: Array, r: Dictionary, delta: flo
 	if float(hm["mult"]) <= 0.0:
 		m["act"] = "close_in" if not use_gun else "fight"     # waiting at the doorway behind a comrade
 		return
-	var dmg: float = Gear.dps(st, fst, use_gun, vacuum) * DEAL[m["stance"]] * TAKE[f["stance"]] * float(hm["mult"])
+	var dmg: float = Gear.dps(st, fst, use_gun, vacuum) * DEAL[m["stance"]] * TAKE[f["stance"]] * float(hm["mult"]) * float(m.get("rank_dmg", 1.0))
 	m["flank"] = bool(hm["flank"])
 	f["in_cover"] = bool(hm["cover"])
 	_race_trait(m, f, use_gun, delta)
@@ -2485,10 +2487,34 @@ func _finish(how: String) -> void:
 				_say("%s jumped back across as their ship broke up!" % m["name"])
 	_build_keys()
 	var res := result_for(how)
+	if String(res["outcome"]) in ["captured", "disabled", "repelled"]:
+		res["promoted"] = _veterancy()
 	if enc.has_method("boarding_done"):
 		enc.boarding_done(res)              # the new hand-off (Boarding.finish), once Encounter has it
 	else:
 		enc.close_done(how)
+
+## veterancy (as in the ruins): ranks carry from fight to fight on the crew's own record
+func _rank(f: Dictionary, src: Dictionary) -> void:
+	f["src"] = src
+	var rb: Dictionary = Tactics.rank_bonus(int(src.get("missions", 0)))
+	f["rank_dmg"] = float(rb["dmg"])
+	f["hp"] = float(f["hp"]) + float(rb["hp"])
+	f["hp_max"] = float(f["hp"])
+
+## everyone of ours still standing after a fight we won gains a mission; returns who went up a rank
+func _veterancy() -> Array:
+	var up: Array = []
+	for m in crew:
+		if int(m["team"]) != 0 or float(m["hp"]) <= 0.0 or not m.has("src"):
+			continue
+		var src: Dictionary = m["src"]
+		var before := int(src.get("missions", 0))
+		src["missions"] = before + 1
+		if Tactics.rank_of(before + 1) > Tactics.rank_of(before):
+			up.append(String(m["name"]))
+			_say("%s is now %s." % [m["name"], Tactics.rank_name(before + 1)])
+	return up
 
 ## what the boarding came to, for the space fight and the story (docs/boarding-ruins-plan.md §4)
 func result_for(how: String) -> Dictionary:

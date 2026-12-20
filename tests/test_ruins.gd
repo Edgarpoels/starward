@@ -123,6 +123,7 @@ func _ready() -> void:
 	await _exit_and_foes()
 	await _dark_and_welds()
 	await _kit()
+	await _step12()
 	print("RESULT passes=%d fails=%d" % [passes, fails])
 	get_tree().quit(1 if fails > 0 else 0)
 
@@ -364,3 +365,72 @@ func _kit() -> void:
 		var n0: int = rx.foes.size()
 		await _frames(10)
 		check("a roused pack brings swarmers through the vents", rx.foes.size() > n0)
+
+
+## step 12: caches (value × rarity, kept in the save), high ground, the lift down, veterancy
+func _step12() -> void:
+	var st = GameState.story
+	rx.queue_free()
+	await _frames(2)
+	GameState.ctx = {"ruin": {"world": "w0", "kind": "forebear", "rooms": 8, "dist_ly": 12.0},
+		"ruin_return": {"scene": "RoverSurface", "site": Vector2(5, 6), "world": "old_lantern_0"}}
+	rx = load("res://src/scenes/RuinExplore.tscn").instantiate()
+	add_child(rx)
+	await _frames(3)
+	var L: Dictionary = rx.L
+	var p0: Dictionary = rx.party[0]
+	for f in rx.foes:
+		(f["m"] as Dictionary)["stun"] = 999.0
+	# a cache: walk onto it, the money is CACHE_MU × the rarity multiplier
+	check("caches are placed in the ruin", (L["caches"] as Array).size() > 0)
+	var c: Dictionary = L["caches"][0]
+	var mu0: float = GameState.ship.credits
+	p0["path"] = []
+	p0["tile"] = c["tile"]
+	p0["pos"] = Vector2(c["tile"])
+	await _frames(3)
+	var want: float = rx.RuinRules.cache_value(int(c["rarity"]))
+	check("a cache pays 200 × its rarity", bool(c["taken"]) and is_equal_approx(GameState.ship.credits - mu0, want), "%.0f vs %.0f" % [GameState.ship.credits - mu0, want])
+	check("taken caches are kept in the save", (st.ruins["w0"].get("caches", []) as Array).has(0))
+	# high ground: a dais tile lifts whoever stands on it
+	var hk: Array = (L["high"] as Dictionary).keys()
+	if not hk.is_empty():
+		check("a dais lifts a sprite 1.2 m", is_equal_approx(rx._h(hk[0]), 1.2))
+	check("level 1 is kept under the world's own key", rx.save_key == "w0" and rx.level == 1)
+	# veterancy: a fight won adds a mission to each survivor's record
+	var src: Dictionary = p0["src"]
+	var m0 := int(src.get("missions", 0))
+	rx.foes_beaten = 2
+	# the lift: from beside it, down to level 2, which counts as 3 ly further out
+	check("level 1 has a lift down", not (L["lift"] as Dictionary).is_empty())
+	for f in rx.foes:
+		(f["m"] as Dictionary)["hp"] = 0.0
+	var went := []
+	var cb := func(n): went.append(n)
+	GameState.goto_requested.connect(cb)
+	for p in rx.party:
+		p["path"] = []
+		p["tile"] = L["lift"]["tile"]
+		p["pos"] = Vector2(p["tile"])
+	rx.take_lift()
+	GameState.goto_requested.disconnect(cb)
+	check("survivors of a won fight gain a mission", int(src.get("missions", 0)) == m0 + 1, "%d → %d" % [m0, int(src.get("missions", 0))])
+	var r: Dictionary = GameState.ctx.get("ruin", {})
+	check("the lift reloads the ruin scene at level 2", went.has("RuinExplore") and int(r.get("level", 0)) == 2)
+	check("the way home is kept on the way down", (GameState.ctx.get("ruin_return", {}) as Dictionary).get("world", "") == "old_lantern_0")
+	rx.queue_free()
+	await _frames(2)
+	rx = load("res://src/scenes/RuinExplore.tscn").instantiate()
+	add_child(rx)
+	await _frames(3)
+	check("level 2 has its own save key", rx.save_key == "w0|L2" and rx.level == 2)
+	check("level 2 is as hard as 3 ly further out", is_equal_approx(float(rx.L["dist_ly"]), 15.0), str(rx.L["dist_ly"]))
+	check("level 2 is bigger", (rx.L["rooms"] as Dictionary).size() >= (L["rooms"] as Dictionary).size())
+	check("coming down, the party starts in level 2's entrance (the lift foot)", String(rx.L["walk"].get(rx.party[0]["tile"], "")) == "R1")
+	# EXIT from level 2 takes the lift back up, arriving at level 1's lift
+	went.clear()
+	GameState.goto_requested.connect(cb)
+	rx._leave()
+	GameState.goto_requested.disconnect(cb)
+	var r2: Dictionary = GameState.ctx.get("ruin", {})
+	check("leaving level 2 goes back up to level 1, at its lift", went.has("RuinExplore") and int(r2.get("level", 0)) == 1 and String(r2.get("arrive", "")) == "lift")

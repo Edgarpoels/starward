@@ -171,6 +171,15 @@ characters, art, music or levels. Starward keeps its own look, and the maths sta
 All eight steps are built. Clips: `docs/boarding-step4.mp4`, `docs/ruins-step5.mp4`, `docs/ruins-step6.mp4`,
 `docs/ruins-step7.mp4`, and all of them joined in `docs/boarding-ruins-overview.mp4`.
 
+**Steps 9–12 (Feel):** EXIT and hostiles (`docs/ruins-step9-guardians.mp4`), the briefing, darkness,
+tracker and welds (`docs/ruins-step10.mp4`), the sentry, grenades and vents (`docs/ruins-step11.mp4`), and
+step 12 (`docs/ruins-step12.mp4`):
+- **High ground:** a 1.2 m dais gives guns +1 square of range per metre above the target and ×1.15 damage when firing down.
+- **Veterancy:** crew who win a fight, in a ruin or a boarding, gain a mission. Ranks are Recruit, Trained (2), Veteran (5) and Elite (9); each rank adds +5% damage and +5 health. Ranks show as gold chevrons in the ruin HUD.
+- **Loot colours:** caches pay 200 MU × rarity (common ×1 in a white beam, rare ×3 in a blue one).
+- **Deeper levels:** a lift in the find room goes down to levels 2 and 3. Each level is bigger and as hard as 3 ly further from Sol, and is saved under its own key (`world|L2`). EXIT on a deep level goes up the lift.
+- The demo flag `--ruindeep` takes the lift after the find.
+
 **Tests:**
 - `tests/run_tests.gd`: the ruin generator, fog of war, traps, hazards, puzzles, locks, finds and archives.
 - `tests/test_boarding.tscn`: orders, cover and flanking, objectives. Run it as a scene so the autoloads are present.

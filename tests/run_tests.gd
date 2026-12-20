@@ -27,6 +27,7 @@ func _init() -> void:
 	_ruin_foe_bands()
 	_tracker_weld()
 	_sentry_throw()
+	_step12()
 	print("RESULT passes=%d fails=%d" % [passes, fails])
 	quit(1 if fails > 0 else 0)
 
@@ -828,3 +829,29 @@ func _sentry_throw() -> void:
 	check("too far to reach gives no angle", T.throw_angle(30.0, 12.0, 9.81) < 0.0)
 	check("on the Moon (g = 1.62) the same throw goes 6 times further", absf(T.max_range(12.0, 1.62) / T.max_range(12.0, 9.81) - 6.06) < 0.05)
 	check("the blast is strongest at the centre and nothing beyond its radius", T.blast(0.0) > T.blast(1.0) and T.blast(2.0) == 0.0)
+
+## step 12: high ground, ranks, rarity, deeper levels
+func _step12() -> void:
+	var T = load("res://src/sim/Tactics.gd")
+	var RG = load("res://src/sim/RuinGen.gd")
+	var RR = load("res://src/sim/RuinRules.gd")
+	check("from a 1.2 m dais a 6-square gun reaches 7.2 squares", is_equal_approx(T.high_range(6.0, 1.2, 0.0), 7.2) and is_equal_approx(T.high_range(6.0, 0.0, 1.2), 6.0))
+	check("ranks by missions survived: 0 Recruit, 2 Trained, 5 Veteran, 9 Elite", T.rank_name(0) == "Recruit" and T.rank_name(2) == "Trained" and T.rank_name(5) == "Veteran" and T.rank_name(12) == "Elite")
+	check("missions to the next rank (3 → Veteran at 5: 2 to go)", T.to_next_rank(3) == 2 and T.to_next_rank(9) == 0)
+	check("each rank adds 5% damage and 5 health", is_equal_approx(T.rank_bonus(5)["dmg"], 1.1) and is_equal_approx(T.rank_bonus(5)["hp"], 10.0))
+	check("a rare cache is worth 3 × 200 = 600 MU", is_equal_approx(RR.cache_value(1), 600.0) and is_equal_approx(RR.cache_value(0), 200.0))
+	var L: Dictionary = RG.generate("deep_w", 10, "forebear")
+	RR.dress(L)
+	check("level 1 has a lift down in the find's room", not L["lift"].is_empty() and String(L["walk"][L["lift"]["tile"]]) == String(L["find"]["room"]))
+	var L3: Dictionary = RG.generate("deep_w|L3", 12, "forebear")
+	L3["level"] = 3
+	RR.dress(L3)
+	check("the deepest level has no lift further down", L3["lift"].is_empty())
+	var hi := 0
+	var ca := 0
+	for k in 10:
+		var Lk: Dictionary = RG.generate("h%d" % k, 12, "forebear")
+		RR.dress(Lk)
+		hi += Lk["high"].size()
+		ca += Lk["caches"].size()
+	check("ruins have daises and loot caches", hi > 0 and ca > 0)

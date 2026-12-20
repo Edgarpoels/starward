@@ -88,6 +88,7 @@ static func dress(L: Dictionary) -> void:
 	apply_locks(L)
 	place_finds(L)
 	place_foes(L)
+	place_extras(L)
 
 ## the finds: one artefact in the deepest room (the one you reach last), and in Federation ruins
 ## an archive terminal in each archive, command and relay room
@@ -176,6 +177,49 @@ static func place_foes(L: Dictionary, local_race: String = "") -> void:
 		for k in int(pk[1]):
 			L["foes"].append({"kind": kind, "race": race, "room": rn, "tile": tl[(k * 3 + 1) % tl.size()],
 				"trait": tr[0], "trait_text": tr[1], "elite": band > 0 and k == 0 and rn == String(L["find"]["room"])})
+
+## step 12: daises (high ground), loot caches (rarity colours) and the lift down (deeper levels)
+const RARITY := [["common", 1.0, Color(0.9, 0.9, 0.9)], ["rare", 3.0, Color(0.4, 0.6, 1.0)]]
+const CACHE_MU := 200.0
+const MAX_LEVEL := 3
+static func place_extras(L: Dictionary) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(String(L.get("seed", "x")) + "|extras")
+	L["high"] = {}
+	L["caches"] = []
+	var ids: Array = L["rooms"].keys()
+	for id in ids:
+		if id == "R1":
+			continue
+		var r: Rect2i = L["rooms"][id]
+		# a dais (1.2 m) in a corner of some bigger rooms, two squares wide
+		if r.size.x >= 4 and r.size.y >= 3 and rng.randf() < 0.35:
+			var c := r.position
+			for dy in 2:
+				for dx in 2:
+					var tl := c + Vector2i(dx, dy)
+					if not _is_door_tile(L, tl):
+						L["high"][tl] = 1.2
+		# loot caches: one in about half the rooms; a third of them rare
+		if rng.randf() < 0.5:
+			var tl2: Vector2i = L["tiles"][id][rng.randi() % L["tiles"][id].size()]
+			if tl2 != Vector2i(L["find"]["tile"]):
+				var rar: int = 1 if rng.randf() < 0.33 else 0
+				L["caches"].append({"tile": tl2, "rarity": rar, "taken": false})
+	var lvl := int(L.get("level", 1))
+	L["lift"] = {} if lvl >= MAX_LEVEL else {"tile": _lift_tile(L), "to": lvl + 1}
+
+static func _lift_tile(L: Dictionary) -> Vector2i:
+	var room: String = L["find"]["room"]
+	var tl: Array = L["tiles"][room]
+	for t2 in tl:
+		if t2 != Vector2i(L["find"]["tile"]) and not _is_door_tile(L, t2):
+			return t2
+	return tl[0]
+
+## a cache's worth: value × rarity (200 MU common, 3 × 200 = 600 MU rare)
+static func cache_value(rarity: int) -> float:
+	return CACHE_MU * float(RARITY[rarity][1])
 
 ## the artefact this ruin holds for a player who has already found `found`: the first of its choices
 ## not yet found, or "" (then the vault holds salvage instead)
