@@ -4,12 +4,12 @@ importer="scene"
 importer_version=1
 type="PackedScene"
 uid="uid://cnr866ba27c3r"
-path="res://.godot/imported/mannequin.glb-da41f3224232fb05b07ad19a64e6ebea.scn"
+path="res://.godot/imported/mannequin.glb-69bee3ae75c75c8e740e7e424d62fbc0.scn"
 
 [deps]
 
-source_file="res://assets/models/standin/mannequin.glb"
-dest_files=["res://.godot/imported/mannequin.glb-da41f3224232fb05b07ad19a64e6ebea.scn"]
+source_file="res://assets/models/base/mannequin.glb"
+dest_files=["res://.godot/imported/mannequin.glb-69bee3ae75c75c8e740e7e424d62fbc0.scn"]
 
 [params]
 

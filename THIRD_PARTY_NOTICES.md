@@ -32,12 +32,12 @@ SOFTWARE.
 
 ## Quaternius Universal Animation Library (CC0)
 
-`assets/models/standin/mannequin.glb` is packed by `tools/anim/pack_standin.py` from the
+`assets/models/base/mannequin.glb` is packed by `tools/anim/pack_base.py` from the
 Quaternius **Universal Animation Library** (`UAL1_Standard.gltf` and `UAL2_Standard.glb`, kept on
 the `claude/assets-cc0` branch under `art/ref/anim/quaternius/`): the mannequin mesh and its
-skeleton, and the clips Idle_Loop, Walk_Loop, Jog_Fwd_Loop, Sword_Attack, Punch_Jab, Punch_Enter,
-Hit_Chest, Roll, Sword_Idle, Melee_Hook, Melee_Hook_Rec, Sword_Block, Hit_Knockback and
-LayToIdle. UAL2's bones carry Unreal-style names on the same skeleton; the packer renames them to
+skeleton, and the clips Idle_Loop, Walk_Loop, Jog_Fwd_Loop, Sprint_Loop, Sword_Attack, Punch_Jab,
+Punch_Enter, Hit_Chest, Roll, Sword_Idle, Melee_Hook, Melee_Hook_Rec, Sword_Block, Hit_Knockback,
+LayToIdle, Sword_Heavy_Combo and Sword_Dash. UAL2's bones carry Unreal-style names on the same skeleton; the packer renames them to
 UAL1's `DEF-` names. Our crew models are built in Blender on this skeleton.
 
 By Quaternius (https://quaternius.com), released under CC0 1.0 Universal (public domain

@@ -1,12 +1,12 @@
-"""Pack the CC0 Quaternius stand-in fighter into one small GLB.
+"""Pack the CC0 Quaternius mannequin (our crew base) and its clips into one small GLB.
 
 Takes the mannequin mesh and skeleton from UAL1 and only the clips the 3D fighter needs from
-UAL1 and UAL2 (same skeleton, matched by bone name), and writes assets/models/standin/mannequin.glb.
+UAL1 and UAL2 (same skeleton, matched by bone name), and writes assets/models/base/mannequin.glb.
 Standard library only (json + struct), so it runs anywhere.
 
     git show origin/claude/assets-cc0:art/ref/anim/quaternius/UAL1_Standard.gltf > /tmp/q/UAL1_Standard.gltf
     (and AnimationLibrary_Godot_Standard.bin, UAL2_Standard.glb into the same folder)
-    python3 tools/anim/pack_standin.py /tmp/q assets/models/standin/mannequin.glb
+    python3 tools/anim/pack_base.py /tmp/q assets/models/base/mannequin.glb
 """
 import json
 import os
@@ -30,6 +30,9 @@ CLIPS = [
     ("UAL2", "Sword_Block"),
     ("UAL2", "Hit_Knockback"),
     ("UAL2", "LayToIdle"),
+    ("UAL1", "Sprint_Loop"),
+    ("UAL2", "Sword_Heavy_Combo"),
+    ("UAL2", "Sword_Dash"),
 ]
 
 
@@ -97,7 +100,7 @@ def main(src, dst):
     out = Out()
     doc = {k: base[k] for k in ("asset", "scene", "scenes", "nodes", "materials", "meshes", "skins")}
     doc = json.loads(json.dumps(doc))
-    doc["asset"]["generator"] = "starward tools/anim/pack_standin.py (from Quaternius UAL, CC0)"
+    doc["asset"]["generator"] = "starward tools/anim/pack_base.py (from Quaternius UAL, CC0)"
     for mesh in doc["meshes"]:
         for p in mesh["primitives"]:
             p["attributes"] = {k: out.accessor("UAL1", base, bblob, v) for k, v in p["attributes"].items()
