@@ -87,6 +87,9 @@ const TRICKS := {
 	"blink": "a blink drive. It jumps aside when hit hard. Short, quick shots work best.",
 	"decoy": "decoys. About half your missiles chase a false target. Use the laser.",
 	"flare": "a plasma flare inside 120 m. Stay further out than that.",
+	"pods": "boarding pods. Slow homing pods (90 m/s): burn them with the laser or outrun them.",
+	"embers": "ember drones. Fast homing drones that burn on contact: shoot them as they come.",
+	"cinder": "a suicide ram. It glows, locks its line, then dashes and bursts. Sidestep the dash.",
 }
 const TRICK_CARDS := {
 	"point_defence": ["Small fast guns track anything coming in and shoot it down.", "A missile flies for several seconds, so there is time to hit it. About half get through.", "A laser arrives at the speed of light: nothing can shoot it down. Use the laser."],
@@ -98,6 +101,9 @@ const TRICK_CARDS := {
 	"ram": ["A ram prow and a boarding clamp. It stops, its prow glows for 2.5 s, then it dashes in a straight line and cannot turn.",
 		"Time to impact t = distance ÷ closing speed. To be missed you must be sideways by half the two ships' widths: s = ½ a t², so a = 2s ÷ t².",
 		"Move sideways during the glow, or put 25 MJ into it to knock the charge out. When it misses it overshoots: hit its flank and stern."],
+	"pods": ["Its bay doors open for 2 s (the tell), then two pods leave along the locked line.", "A pod flies at 90 m/s and turns only 40°/s: you are faster (a = F ÷ m), and it can't turn as tightly as you.", "Burn each pod with the laser before it reaches you. A pod that clamps on starts a boarding."],
+	"embers": ["The hatches glow for 1.5 s, then three ember drones fly at 160 m/s and turn 120°/s.", "They arrive in t = distance ÷ speed: at 400 m that is 2.5 s.", "Each burns 6 MJ on contact. Your laser burns any drone within 14 m of the beam."],
+	"cinder": ["It spools for 2.5 s with its core glowing, then dashes in a straight line and cannot turn.", "Time to impact t = d ÷ v. To be missed, move sideways half the two ships' widths: s = ½at², so t = √(2s ÷ a).", "If it misses, it overshoots and is open for 5 s: hit its flank. If it hits, it bursts and is gone."],
 	"flare": ["Inside 120 m it vents a shell of hot plasma in every direction.", "The energy spreads over a sphere, so it weakens quickly with distance (inverse square).", "Fight from beyond 120 m. A focusing mirror lets your laser hit hard from out there."],
 }
 ## How each race fights (owner, 19 Dec: "model the AI on their race and ethos; they fly to their
@@ -213,6 +219,8 @@ func _ready() -> void:
 	c = FoeFit.fit(c, foe_lv)
 	foe_level = foe_lv
 	them_tex = load(StarChartS.contact_sprite(c))
+	spm = SpecialMovesS.new()
+	spm.setup(self)
 	them_h = clampf(8.0 * pow(float(c["mass_t"]), 0.3), 18.0, 70.0)
 	them["hull"] = float(c["hull_mj"])
 	them["shield"] = float(c["shield_mj"])
@@ -615,6 +623,8 @@ func _fire_one_laser(slot: int) -> void:
 	var side := Vector2.from_angle(float(me["head"]) + PI * 0.5) * (6.0 if slot == 1 else 0.0)   # the second mount sits a little aft
 	_fx_muzzle(me["p"] + side, float(me["head"]), Color(0.6, 1.0, 0.7))
 	beams.append({"a": me["p"] + side, "b": me["p"] + rel, "life": PULSE_S, "mine": true})
+	if spm:
+		spm.laser_shot(Vector2(me["p"]), Vector2.from_angle(float(me["head"])), LASER_MAX_M)
 	if mj <= 0.0:
 		_say("Laser: out of range (%d m). Get closer." % int(r))
 		return
@@ -662,6 +672,12 @@ func _first_shot(who: String) -> void:
 		_go_hostile()
 
 func _hit_them(mj: float, text: String) -> void:
+	if spm and spm.take_mult() > 1.0:
+		mj *= spm.take_mult()
+		text += " — they are recovering, ×%.1f" % spm.take_mult()
+	if mj >= 1.0:
+		hitstop_t = Specials.HITSTOP_S
+		shake = maxf(shake, 0.2)
 	if ram_state == "recover":
 		mj *= 1.5
 		text += " — weak flank, ×1.5"
@@ -691,6 +707,8 @@ func _hit_them(mj: float, text: String) -> void:
 func _hit_me(mj: float, text: String) -> void:
 	var s = GameState.ship
 	st_in += mj
+	if mj >= 1.0:
+		hitstop_t = Specials.HITSTOP_S
 	var soak := 0.0
 	if me["up"]:
 		soak = minf(float(me["shield"]), mj)
@@ -752,7 +770,15 @@ var kill_slow_until := 0          # ms (real time) when the slow motion ends
 
 ## What the enemy wants to do now: orbit at its range, a strafing run across your bow, or a flank.
 func _doctrine() -> Dictionary:
-	return DOCTRINE.get(String(c.get("race", "sol")), DOCTRINE["sol"])
+	var d: Dictionary = DOCTRINE.get(String(c.get("race", "sol")), DOCTRINE["sol"])
+	var mv := String(c.get("special_move", ""))
+	if Specials.has(mv):
+		d = d.duplicate()
+		d["style"] = String(Specials.SPEC[mv]["style"])   # a special ship flies the way its move needs
+	elif String(c.get("special", "")) == "cinder":
+		d = d.duplicate()
+		d["style"] = "swarm"
+	return d
 
 ## a point beside the planet to dive past, so its pull flings you out faster (a slingshot)
 func _sling_point(p: Vector2, side: float) -> Vector2:
@@ -1309,6 +1335,10 @@ func _bumps(delta: float) -> void:
 
 ## ships that touch collide (plan §1): a 2-D elastic collision; both take ½ μ v² of damage
 const Collide = preload("res://src/sim/Collide.gd")
+const SpecialMovesS = preload("res://src/scenes/SpecialMoves.gd")
+const Specials = preload("res://src/sim/Specials.gd")
+var spm                          # the race special (tell → lock → active → recover), SpecialMoves.gd
+var hitstop_t := 0.0             # Rain Hollow hit feel: each resolved hit freezes the fight Specials.HITSTOP_S
 const StarChartS = preload("res://src/sim/StarChart.gd")
 var crash_cd := 0.0
 var crash_card_shown := false
@@ -1481,6 +1511,10 @@ func _process(delta: float) -> void:
 	if paused or talk:
 		queue_redraw()
 		return
+	if hitstop_t > 0.0:
+		hitstop_t -= delta                 # the hit lands: a heartbeat of stillness, then on
+		queue_redraw()
+		return
 	delta *= PACE
 	sim_dt = delta
 	if hail_in > 0.0:
@@ -1583,6 +1617,8 @@ func _process(delta: float) -> void:
 	if them["up"]:
 		them["shield"] = minf(float(c["shield_mj"]), float(them["shield"]) + float(c["shield_mw"]) * delta)
 	_their_ai(delta)
+	if spm:
+		spm.step(delta)
 	_missiles_step(delta)
 	_bolts_step(delta)
 	_sys_step(delta)
@@ -1686,6 +1722,7 @@ func _curve_turn(v: Vector2, want: Vector2, top: float, to_other: Vector2 = Vect
 func _still_why(who: String) -> String:
 	if who == "them":
 		if ram_state != "": return "ram " + ram_state
+		if spm and spm.phase() != "": return "%s %s" % [spm.kind, spm.phase()]
 		if their_extend_r > 0.0: return "extend"
 		if grab_t >= 0.0: return "grapple"
 		return "doctrine " + String(_doctrine()["style"]) + "/" + dstate
@@ -2124,7 +2161,7 @@ var ram_dodge := 0.0             # the test pilot's chosen dodge side for this c
 var ram_charges := 0
 
 func _is_ram() -> bool:
-	return String(c.get("special", "")) == "ram"
+	return String(c.get("special", "")) in ["ram", "cinder"]
 
 ## true when the ram state machine moved the ship this frame
 func _ram_ai(delta: float, to: Vector2, r: float) -> bool:
@@ -2138,7 +2175,7 @@ func _ram_ai(delta: float, to: Vector2, r: float) -> bool:
 				ram_t = Ram.SPOOL_S
 				ram_spool_dmg = 0.0
 				Sound.play("alarm", -4.0)
-				_say("RAM CHARGE! The breacher's prow glows: it will dash in a straight line in %.1f s. Move sideways!" % Ram.SPOOL_S)
+				_say("RAM CHARGE! The %s glows: it will dash in a straight line in %.1f s. Move sideways!" % [String(c["name"]), Ram.SPOOL_S])
 			return false
 		"spool":
 			ram_t -= delta
@@ -2190,6 +2227,9 @@ func _ram_ai(delta: float, to: Vector2, r: float) -> bool:
 func _ram_hit(e_mj: float) -> void:
 	if "--ramtrace" in OS.get_cmdline_user_args():
 		print("RAM HIT at t %.0f, %.0f MJ" % [t, e_mj])
+	if String(c.get("special", "")) == "cinder":
+		_cinder_burst(e_mj)
+		return
 	var sp: Dictionary = Ram.split(e_mj, GameState.ship.hull_mj() * GameState.ship.hull / 100.0)
 	me["shield"] = 0.0
 	me["up"] = false
@@ -2207,6 +2247,22 @@ func _ram_hit(e_mj: float) -> void:
 			_lose()
 		return
 	_start_close(false)
+
+## The Pyre cinder bursts on contact: the same capped crash share as a ram, plus its core's
+## stored heat; the cinder itself is gone. No clamp, no boarding: a dodge is the whole answer.
+const CINDER_CORE_MJ := 40.0
+func _cinder_burst(e_mj: float) -> void:
+	var sp: Dictionary = Ram.split(e_mj, GameState.ship.hull_mj() * GameState.ship.hull / 100.0)
+	var dmg: float = float(sp["target_mj"]) * 0.5 + CINDER_CORE_MJ
+	ram_state = ""
+	shake = 1.0
+	booms.append({"p": them["p"], "life": 1.0, "size": 70.0})
+	_hit_me(dmg, "CINDER BURST! Crash ½ μ v² = %.0f MJ, half through the hull, plus its %d MJ core: %.0f MJ" % [e_mj, int(CINDER_CORE_MJ), dmg])
+	them["hull"] = -float(c["hull_mj"])
+	if GameState.ship.hull <= 0.0 and outcome == "":
+		_lose()
+		return
+	_hull_zero()
 
 ## the telegraph and the maths, at the player's tier
 func _ram_hud_line() -> String:
@@ -2383,12 +2439,15 @@ func _bolts_step(delta: float) -> void:
 			if b["mine"]:
 				_hit_them(float(b["mj"]), "Bolt hit: %.1f MJ" % float(b["mj"]))
 			else:
-				_hit_me(float(b["mj"]), "%s hit: %.1f MJ" % [String(c["weapon"]["name"]).capitalize(), float(b["mj"])])
+				_hit_me(float(b["mj"]), "%s hit: %.1f MJ" % [String(b.get("name", c["weapon"].get("name", "bolt"))).capitalize(), float(b["mj"])])
 	bolts = bolts.filter(func(x): return float(x["life"]) > 0.0)
 
 func _missiles_step(delta: float) -> void:
 	for m in missiles:
 		var tgt: Dictionary = them if m["mine"] else me
+		var lantern = spm.decoy_for(m["p"]) if (spm and m["mine"]) else null
+		if lantern != null:
+			tgt = lantern                    # a lit lantern is hotter than their engines: the seeker chases it
 		var rel: Vector2 = _rel(m["p"], tgt["p"])
 		var rv: Vector2 = tgt["v"] - m["v"]
 		# steer to cancel sideways drift and close in (simple pursuit with lead)
@@ -2417,6 +2476,12 @@ func _missiles_step(delta: float) -> void:
 				booms.append({"p": m["p"] + rel.orthogonal().normalized() * 60.0, "life": 0.5, "size": 16.0})
 				_say("Your missile chased a lantern decoy and missed.")
 				continue
+		if rel.length() < 14.0 and lantern != null:
+			m["hit"] = true
+			booms.append({"p": tgt["p"], "life": 0.6, "size": 22.0})
+			spm.kill(lantern)
+			_say("Your missile chased a lantern: the seeker locks on the hottest thing it sees.")
+			continue
 		if rel.length() < 14.0:
 			m["hit"] = true
 			booms.append({"p": tgt["p"], "life": 0.7, "size": 28.0})
@@ -2563,6 +2628,12 @@ func _draw() -> void:
 		_draw_ship(them_tex, tp, float(them["head"]), Color(0.45, 0.42, 0.5) if dead else Color.WHITE, them["up"], their_px)
 		if hostile:
 			_bars(tp + Vector2(0, their_px * 0.62 + 5.0), float(them["hull"]) / maxf(1.0, float(c["hull_mj"])), float(them["shield"]) / maxf(1.0, float(c["shield_mj"])), them["up"])
+		if spm:
+			spm.draw(cam, font)
+			var sl: String = spm.hud_line()
+			if sl != "":
+				draw_string_outline(font, Vector2(VIEW.position.x + 8, VIEW.position.y + 44), sl, HORIZONTAL_ALIGNMENT_LEFT, VIEW.size.x - 16, 9, 3, Color(0, 0, 0, 0.8))
+				draw_string(font, Vector2(VIEW.position.x + 8, VIEW.position.y + 44), sl, HORIZONTAL_ALIGNMENT_LEFT, VIEW.size.x - 16, 9, Color(1.0, 0.75, 0.35) if spm.phase() == "tell" else Color(0.5, 1.0, 0.6))
 		if ram_state in ["spool", "dash"]:
 			# the telegraph: the locked path, the prow glowing as the charge builds, and the maths
 			var k: float = 1.0 if ram_state == "dash" else clampf(1.0 - ram_t / Ram.SPOOL_S, 0.0, 1.0)
@@ -2970,6 +3041,24 @@ func _pilot_dogfight(r: float) -> void:
 		if r < LASER_MAX_M and absf(angle_difference(float(me["head"]), to.angle())) < AIM_CONE:
 			_fire_laser()                              # a last shot as you pass
 		return
+	# a boarding pod or an ember drone homing in: turn and burn it before it reaches you
+	if spm and threat == Vector2.ZERO:
+		var near = null
+		var nd := 320.0
+		for dr in spm.drones:
+			if String(dr["kind"]) in ["pod", "ember"]:
+				var dd: float = _rel(me["p"], dr["p"]).length()
+				if dd < nd:
+					nd = dd
+					near = dr
+		if near != null:
+			var to_d: Vector2 = _rel(me["p"], near["p"])
+			demo_dir = to_d
+			demo_throttle = 0.3
+			pilot_evade_t = t
+			if absf(angle_difference(float(me["head"]), to_d.angle())) < 0.12:
+				_fire_laser()
+			return
 	if threat != Vector2.ZERO:
 		var side := threat.orthogonal().normalized()
 		if side.dot(Vector2.from_angle(float(me["head"]))) < 0.0:
