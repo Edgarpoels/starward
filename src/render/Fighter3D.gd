@@ -4,7 +4,7 @@ extends Node3D
 ## clips drive them as they are. Other skeletons work too once RIGS has a row for them (Mixamo
 ## is there as an optional second entry).
 ##
-##   var f := Fighter3D.new(); f.model_path = "res://assets/models/standin/mannequin.glb"
+##   var f := Fighter3D.new(); f.model_path = "res://assets/models/base/mannequin.glb"
 ##   add_child(f)                       # loads, measures the clips once, builds its AnimationTree
 ##   f.set_ground_speed(1.2)            # idle / walk / run blend, feet locked to the floor
 ##   f.attack(StrikeClock.move("hook")) # retimed so the contact frame lands on the impact tick
@@ -18,6 +18,15 @@ const SC = preload("res://src/sim/StrikeClock.gd")
 
 const WALK_SPEED := 1.4             # m/s, from src/sim/Locomotion.gd (boarding branch)
 const RUN_SPEED := 3.5
+const SPRINT_SPEED := 6.0           # m/s, ours: where the sprint band is fully in
+## Locomotion bands: idle, then walk -> run -> sprint by ground speed. Each band plays the loop
+## whose planted-foot speed is closest to the band's speed (measured at load, see `band`).
+const BANDS := [["walk", WALK_SPEED], ["run", RUN_SPEED], ["sprint", SPRINT_SPEED]]
+## Foot lock: a foot whose ball is this close to the floor (m) is pinned where it touched down;
+## it lets go above UNLOCK_H, or if holding it would pull the leg further than MAX_PULL.
+const LOCK_H := 0.04
+const UNLOCK_H := 0.055
+const MAX_PULL := 0.35
 const CREW_HEIGHT := 1.8            # m, feet to the top of the head
 
 ## Each skeleton we know, the first that fits wins.
@@ -25,13 +34,16 @@ const CREW_HEIGHT := 1.8            # m, feet to the top of the head
 ## "mixamorig_Hips"); both spellings and the bare name after the prefix are tried.
 ## clips: our role -> alternatives, the first one present wins. An alternative is one clip name or
 ## a list of clips played end to end. Names are matched without case, "_Loop" or "Armature|".
+## "Name@a-b" plays only seconds a to b of a clip (the first swing of a combo).
 const RIGS := {
 	"quaternius": {
 		"bones": {"hips": "DEF-hips", "spine": "DEF-spine.002", "head": "DEF-head",
 			"hand_l": "DEF-hand.L", "hand_r": "DEF-hand.R", "foot_l": "DEF-foot.L", "foot_r": "DEF-foot.R",
-			"toe_l": "DEF-toe.L", "toe_r": "DEF-toe.R"},
-		"clips": {"idle": ["Idle"], "walk": ["Walk"], "run": ["Jog_Fwd"],
+			"toe_l": "DEF-toe.L", "toe_r": "DEF-toe.R", "thigh_l": "DEF-thigh.L", "thigh_r": "DEF-thigh.R",
+			"shin_l": "DEF-shin.L", "shin_r": "DEF-shin.R"},
+		"clips": {"idle": ["Idle"], "walk": ["Walk"], "run": ["Jog_Fwd"], "sprint": ["Sprint"],
 			"hook": [["Melee_Hook", "Melee_Hook_Rec"]], "blade": ["Sword_Attack"], "jab": ["Punch_Jab"],
+			"maul": ["Sword_Heavy_Combo@0-0.95"], "lunge": ["Sword_Dash"],
 			"guard": ["Punch_Enter"], "flinch": ["Hit_Chest"], "block": ["Sword_Block"], "dodge": ["Roll"],
 			"knockdown": ["Hit_Knockback"], "get_up": ["LayToIdle"]},
 	},
@@ -39,8 +51,11 @@ const RIGS := {
 		"bones": {"hips": "mixamorig:Hips", "spine": "mixamorig:Spine1", "head": "mixamorig:Head",
 			"hand_l": "mixamorig:LeftHand", "hand_r": "mixamorig:RightHand",
 			"foot_l": "mixamorig:LeftFoot", "foot_r": "mixamorig:RightFoot",
-			"toe_l": "mixamorig:LeftToeBase", "toe_r": "mixamorig:RightToeBase"},
-		"clips": {"idle": ["idle"], "walk": ["walk"], "run": ["run"],
+			"toe_l": "mixamorig:LeftToeBase", "toe_r": "mixamorig:RightToeBase",
+			"thigh_l": "mixamorig:LeftUpLeg", "thigh_r": "mixamorig:RightUpLeg",
+			"shin_l": "mixamorig:LeftLeg", "shin_r": "mixamorig:RightLeg"},
+		"clips": {"idle": ["idle"], "walk": ["walk"], "run": ["run"], "sprint": ["sprint"],
+			"maul": ["maul", "heavy"], "lunge": ["lunge", "thrust"],
 			"hook": ["hook"], "blade": ["blade", "slash"], "jab": ["jab", "punch"], "guard": ["guard"],
 			"flinch": ["hit", "flinch"], "block": ["block"], "dodge": ["dodge", "roll"],
 			"knockdown": ["knockdown"], "get_up": ["get_up", "getup"]},
@@ -48,7 +63,9 @@ const RIGS := {
 }
 
 ## Which clip role a StrikeClock move plays (a missing one falls back to jab, then blade).
-const MOVE_CLIP := {"hook": "hook", "blade": "blade", "maul": "blade", "lunge": "blade", "jab": "jab"}
+## Quaternius: hook = Melee_Hook (the arm reaching furthest of all the UAL swings, 1.4 m),
+## blade = Sword_Attack, maul = the first swing of Sword_Heavy_Combo, lunge = Sword_Dash.
+const MOVE_CLIP := {"hook": "hook", "blade": "blade", "maul": "maul", "lunge": "lunge", "jab": "jab"}
 
 ## Contact time (s into the clip, segments end to end) when "the striking hand furthest ahead" is
 ## not the blow, e.g. a kick or a two-handed swing. rig -> clip role -> seconds.
@@ -57,13 +74,14 @@ const CONTACT_OVERRIDE := {"quaternius": {}, "mixamo": {}}
 ## The hand that lands the blow, per clip role (hand_r unless said here). rig -> role -> bone role.
 const STRIKE_HAND := {"quaternius": {"jab": "hand_l"}, "mixamo": {}}
 
-@export var model_path := "res://assets/models/standin/mannequin.glb"
+@export var model_path := "res://assets/models/base/mannequin.glb"
 ## Where clips the model lacks come from: the UAL pack, on the same skeleton. A crew model built
 ## in Blender can be exported with no animations at all and still play every clip.
-@export var clip_path := "res://assets/models/standin/mannequin.glb"
+@export var clip_path := "res://assets/models/base/mannequin.glb"
 @export var tint := Color(0.25, 0.75, 0.8)
 @export var toon := true
 @export var manual := false
+@export var foot_lock := true
 
 var heading := 0.0                  # radians, StrikeClock convention
 var clock := 0.0                    # this fighter's own time, s
@@ -76,13 +94,16 @@ var player: AnimationPlayer
 var tree: AnimationTree
 var weapon_socket: BoneAttachment3D
 var bone := {}                      # role -> bone index
-var clips := {}                     # role -> Array of animation names (resolved, end to end)
+var clips := {}                     # role -> Array of [animation name, from s, to s], end to end
 var info := {}                      # measured once: stride speeds, lengths, contact times
 
 var speed := 0.0                    # ground speed now, m/s
 var loco_phase := 0.0               # 0..1 through the walk/run cycle (both loops share it)
-var walk_w := 0.0
-var run_w := 0.0
+var band_w := {"walk": 0.0, "run": 0.0, "sprint": 0.0}
+var feet := {"l": {"locked": false, "point": Vector3.ZERO, "off": Vector3.ZERO, "last": Vector3.INF},
+	"r": {"locked": false, "point": Vector3.ZERO, "off": Vector3.ZERO, "last": Vector3.INF}}
+var _dt := 0.0
+var _act_w := 0.0
 var act := {}                       # the action playing now, {} = none
 var _seg_name := ""
 var _nodes := {}
@@ -233,11 +254,19 @@ func _find_rig() -> bool:
 		for alt in RIGS[rig]["clips"][role]:
 			var segs: Array = []
 			for want in (alt if alt is Array else [alt]):
-				var n := _clip_name(names, want)
+				var nm: String = want.get_slice("@", 0)
+				var n := _clip_name(names, nm)
 				if n == "":
 					segs = []
 					break
-				segs.append(n)
+				var L := player.get_animation(n).length
+				var a := 0.0
+				var b := L
+				if want.contains("@"):
+					var r: String = want.get_slice("@", 1)
+					a = clampf(float(r.get_slice("-", 0)), 0.0, L)
+					b = clampf(float(r.get_slice("-", 1)), a, L)
+				segs.append([n, a, b])
 			if not segs.is_empty():
 				clips[role] = segs
 				break
@@ -253,7 +282,7 @@ static func _clip_name(names: PackedStringArray, want: String) -> String:
 
 ## the role actually played for a move or reaction, with fallbacks
 func clip_for(role: String) -> String:
-	for r in ([role, "jab", "blade"] if role in MOVE_CLIP.values() else [role]):
+	for r in ([role, "blade", "jab"] if role in MOVE_CLIP.values() else [role]):
 		if clips.has(r):
 			return r
 	return ""
@@ -318,18 +347,18 @@ func bone_point(anim_name: String, t: float, b: int) -> Vector3:
 
 func seq_length(segs: Array) -> float:
 	var L := 0.0
-	for n in segs:
-		L += player.get_animation(n).length
+	for sg in segs:
+		L += float(sg[2]) - float(sg[1])
 	return L
 
-## [clip name, time in it] for time t along clips played end to end
+## [clip name, time in that clip] for time t along segments played end to end
 func seq_at(segs: Array, t: float) -> Array:
-	for n in segs:
-		var L := player.get_animation(n).length
-		if t <= L or n == segs[-1]:
-			return [n, clampf(t, 0.0, L)]
+	for sg in segs:
+		var L: float = float(sg[2]) - float(sg[1])
+		if t <= L or sg == segs[-1]:
+			return [sg[0], float(sg[1]) + clampf(t, 0.0, L)]
 		t -= L
-	return [segs[-1], 0.0]
+	return [segs[-1][0], float(segs[-1][1])]
 
 func seq_point(segs: Array, t: float, b: int) -> Vector3:
 	var at := seq_at(segs, t)
@@ -414,14 +443,28 @@ func _guard_hold(role: String) -> float:
 	return at
 
 func _measure() -> Dictionary:
-	var m := {"stride": {}, "contact": {}, "length": {}}
+	var m := {"stride": {}, "contact": {}, "length": {}, "band": {}}
 	for role in clips:
 		m["length"][role] = seq_length(clips[role])
-	for role in ["walk", "run"]:
+	# every loop's planted-foot speed, then the closest loop for each band
+	var loops: Array = []
+	for role in ["walk", "run", "sprint"]:
 		if clips.has(role):
-			var s := _stride_speed(clips[role][0])
-			m["stride"][role] = s if s > 0.05 else (WALK_SPEED if role == "walk" else RUN_SPEED)
-	for role in ["hook", "blade", "jab"]:
+			var n: String = clips[role][0][0]
+			var s := _stride_speed(n)
+			m["stride"][n] = s if s > 0.05 else WALK_SPEED
+			loops.append(n)
+	for bd in BANDS:
+		var best := ""
+		for n in loops:
+			if best == "" or absf(m["stride"][n] - bd[1]) < absf(m["stride"][best] - bd[1]):
+				best = n
+		if bd[0] == "walk" and clips.has("walk"):
+			best = clips["walk"][0][0]                    # the walk band always walks
+		if best != "":
+			m["band"][bd[0]] = best
+			m["length"]["band_" + bd[0]] = player.get_animation(best).length
+	for role in ["hook", "blade", "jab", "maul", "lunge"]:
 		if clips.has(role):
 			m["contact"][role] = _contact(role)
 	if clips.has("block"):
@@ -432,23 +475,26 @@ func _measure() -> Dictionary:
 
 func _build_tree() -> void:
 	var bt := AnimationNodeBlendTree.new()
-	var idle: String = clips.get("idle", [player.get_animation_list()[0]])[0]
-	var walk: String = clips.get("walk", [idle])[0]
-	var run: String = clips.get("run", [walk])[0]
-	for k in [["idle", idle], ["walk", walk], ["run", run], ["act", idle]]:
+	var idle: String = clips["idle"][0][0] if clips.has("idle") else player.get_animation_list()[0]
+	var parts := [["idle", idle], ["act", idle]]
+	for bd in BANDS:
+		parts.append([bd[0], info["band"].get(bd[0], idle)])
+	for k in parts:
 		var an := AnimationNodeAnimation.new()
 		an.animation = k[1]
 		_nodes[k[0]] = an
 		bt.add_node(k[0], an)
 		bt.add_node(k[0] + "_t", AnimationNodeTimeSeek.new())
 		bt.connect_node(k[0] + "_t", 0, k[0])
-	for k in ["iw", "wr", "mix"]:
-		bt.add_node(k, AnimationNodeBlend2.new())
-	bt.connect_node("iw", 0, "idle_t")
-	bt.connect_node("iw", 1, "walk_t")
-	bt.connect_node("wr", 0, "iw")
-	bt.connect_node("wr", 1, "run_t")
-	bt.connect_node("mix", 0, "wr")
+	# idle -> walk -> run -> sprint, each a Blend2 over the one before
+	var prev := "idle_t"
+	for bd in BANDS:
+		bt.add_node("to_" + bd[0], AnimationNodeBlend2.new())
+		bt.connect_node("to_" + bd[0], 0, prev)
+		bt.connect_node("to_" + bd[0], 1, bd[0] + "_t")
+		prev = "to_" + bd[0]
+	bt.add_node("mix", AnimationNodeBlend2.new())
+	bt.connect_node("mix", 0, prev)
 	bt.connect_node("mix", 1, "act_t")
 	bt.connect_node("output", 0, "mix")
 	tree = AnimationTree.new()
@@ -469,25 +515,38 @@ func _process(delta: float) -> void:
 func set_ground_speed(v: float) -> void:
 	speed = maxf(0.0, v)
 
-## playback rate of the walk loop now: ground speed / the speed the clip was drawn for
+## the loop a band plays, and its playback rate now: ground speed / the speed it was drawn for
+func band_clip(band: String) -> String:
+	return info["band"].get(band, "")
+
+func band_rate(band: String) -> float:
+	return speed / float(info["stride"].get(band_clip(band), WALK_SPEED))
+
 func walk_playback_rate() -> float:
-	return speed / float(info["stride"].get("walk", WALK_SPEED))
+	return band_rate("walk")
 
 func run_playback_rate() -> float:
-	return speed / float(info["stride"].get("run", RUN_SPEED))
+	return band_rate("run")
+
+func _band_cycle(band: String) -> float:
+	var n := band_clip(band)
+	return float(info["stride"].get(n, WALK_SPEED)) * float(info["length"].get("band_" + band, 1.0))
 
 func step(delta: float) -> void:
 	if tree == null:
 		return
 	clock += delta
-	# idle -> walk over 0..1.4 m/s, walk -> run over 1.4..3.5 m/s
-	walk_w = clampf(speed / WALK_SPEED, 0.0, 1.0)
-	run_w = clampf((speed - WALK_SPEED) / (RUN_SPEED - WALK_SPEED), 0.0, 1.0)
-	# One phase for both loops, moved on by the distance covered over the blended cycle length:
+	_dt = delta
+	# idle -> walk over 0..1.4 m/s, walk -> run over 1.4..3.5, run -> sprint over 3.5..6
+	var lo := 0.0
+	for bd in BANDS:
+		band_w[bd[0]] = clampf((speed - lo) / (float(bd[1]) - lo), 0.0, 1.0)
+		lo = bd[1]
+	# One phase for all loops, moved on by the distance covered over the blended cycle length:
 	# on its own each loop then plays at speed / its stride speed and the planted foot stays put.
-	var dw: float = float(info["stride"].get("walk", WALK_SPEED)) * float(info["length"].get("walk", 1.0))
-	var dr: float = float(info["stride"].get("run", RUN_SPEED)) * float(info["length"].get("run", 1.0))
-	var cycle := lerpf(dw, dr, run_w)
+	var cycle := _band_cycle("walk")
+	cycle = lerpf(cycle, _band_cycle("run"), band_w["run"])
+	cycle = lerpf(cycle, _band_cycle("sprint"), band_w["sprint"])
 	if speed > 0.0:
 		loco_phase = fposmod(loco_phase + speed * delta / maxf(cycle, 0.01), 1.0)
 	_apply()
@@ -495,10 +554,9 @@ func step(delta: float) -> void:
 func _apply() -> void:
 	rotation.y = heading
 	tree.set("parameters/idle_t/seek_request", fposmod(clock, float(info["length"].get("idle", 1.0))))
-	tree.set("parameters/walk_t/seek_request", loco_phase * float(info["length"].get("walk", 1.0)))
-	tree.set("parameters/run_t/seek_request", loco_phase * float(info["length"].get("run", 1.0)))
-	tree.set("parameters/iw/blend_amount", walk_w)
-	tree.set("parameters/wr/blend_amount", run_w)
+	for bd in BANDS:
+		tree.set("parameters/%s_t/seek_request" % bd[0], loco_phase * float(info["length"].get("band_" + bd[0], 1.0)))
+		tree.set("parameters/to_%s/blend_amount" % bd[0], band_w[bd[0]])
 	var w := 0.0
 	if not act.is_empty():
 		var s := clock - float(act["start"])
@@ -511,15 +569,97 @@ func _apply() -> void:
 		var hold: bool = act.get("hold_end", false)
 		w = clampf(s / float(act["fade_in"]), 0.0, 1.0) if act["fade_in"] > 0.0 else 1.0
 		if not hold:
-			w = minf(w, clampf((fin - s) / 0.15, 0.0, 1.0))
+			w = minf(w, clampf((fin - s) / float(act.get("fade_out", 0.15)), 0.0, 1.0))
 			if s >= fin:
 				act = {}
 				_seg_name = ""
 				w = 0.0
+	_act_w = w
 	tree.set("parameters/mix/blend_amount", w)
 	tree.advance(0.0)
+	_lock_feet()
 	if weapon_socket:
 		weapon_socket.on_skeleton_update()           # follow the hand now, not at the end of the frame
+
+# --- foot lock: pin a planted foot and bend the leg to keep it there ------------------------------
+
+## While a foot is down (its ball near the floor and, when it lands, not moving fast) it is held
+## at the point where it touched down: the whole foot is shifted by (touch-down point - where the
+## clip puts it) and the leg is re-solved with two-bone IK. When it lifts, what is left of the
+## shift fades out in the air. Off while an action plays (blows and falls move the feet on purpose).
+func _lock_feet() -> void:
+	var fade := exp(-_dt / 0.06) if _dt > 0.0 else 1.0
+	for side in ["l", "r"]:
+		var st: Dictionary = feet[side]
+		var toe := bone_world_position("toe_" + side)
+		var h := toe.y - global_position.y
+		var moving := 0.0
+		if _dt > 0.0 and st["last"] != Vector3.INF:
+			moving = Vector2(toe.x - st["last"].x, toe.z - st["last"].z).length() / _dt
+		st["last"] = toe
+		var down := foot_lock and _act_w < 0.01 and h < (UNLOCK_H if st["locked"] else LOCK_H)
+		if down and not st["locked"] and moving > maxf(2.0, speed):
+			down = false                                    # skimming the floor mid-swing
+		if down:
+			if not st["locked"]:
+				st["locked"] = true
+				st["point"] = toe + st["off"]                # carry any shift still fading
+			var off: Vector3 = st["point"] - toe
+			off.y = 0.0
+			if off.length() > MAX_PULL:
+				st["locked"] = false
+			else:
+				st["off"] = off
+		else:
+			st["locked"] = false
+		if not st["locked"]:
+			st["off"] = st["off"] * fade
+		if st["off"].length() > 1e-4:
+			var ankle := bone_world_position("foot_" + side)
+			_two_bone(bone["thigh_" + side], bone["shin_" + side], bone["foot_" + side], ankle + st["off"])
+
+## Analytic two-bone IK on the skeleton's pose: thigh a, shin b, foot c; the ankle goes to `target`
+## (world). The knee stays in the plane it bends in now; the foot keeps its world orientation.
+func _two_bone(ia: int, ib: int, ic: int, target: Vector3) -> void:
+	var sk_inv := skeleton.global_transform.affine_inverse()
+	var t := sk_inv * target
+	var ga := skeleton.get_bone_global_pose(ia)
+	var gb := skeleton.get_bone_global_pose(ib)
+	var gc := skeleton.get_bone_global_pose(ic)
+	var a := ga.origin
+	var b := gb.origin
+	var c := gc.origin
+	var foot_rot := gc.basis.get_rotation_quaternion()
+	var lab := (b - a).length()
+	var lcb := (c - b).length()
+	var lat := clampf((t - a).length(), absf(lab - lcb) + 1e-3, lab + lcb - 1e-3)
+	# 1. bend the knee so the hip-to-ankle distance is right
+	var axis0 := (c - a).cross(b - a)
+	if axis0.length() < 1e-6:
+		axis0 = (c - a).cross(sk_inv.basis * global_transform.basis.z)    # straight leg: bend forward
+	axis0 = axis0.normalized()
+	var ac_ab_0 := acos(clampf((c - a).normalized().dot((b - a).normalized()), -1.0, 1.0))
+	var ba_bc_0 := acos(clampf((a - b).normalized().dot((c - b).normalized()), -1.0, 1.0))
+	var ac_ab_1 := acos(clampf((lcb * lcb - lab * lab - lat * lat) / (-2.0 * lab * lat), -1.0, 1.0))
+	var ba_bc_1 := acos(clampf((lat * lat - lab * lab - lcb * lcb) / (-2.0 * lab * lcb), -1.0, 1.0))
+	var qa := ga.basis.get_rotation_quaternion()
+	var qb := gb.basis.get_rotation_quaternion()
+	var r0 := Quaternion((qa.inverse() * axis0).normalized(), ac_ab_1 - ac_ab_0)
+	var r1 := Quaternion((qb.inverse() * axis0).normalized(), ba_bc_1 - ba_bc_0)
+	skeleton.set_bone_pose_rotation(ia, skeleton.get_bone_pose_rotation(ia) * r0)
+	skeleton.set_bone_pose_rotation(ib, skeleton.get_bone_pose_rotation(ib) * r1)
+	# 2. swing the whole leg about the hip so the ankle points at the target
+	ga = skeleton.get_bone_global_pose(ia)
+	c = skeleton.get_bone_global_pose(ic).origin
+	var axis1 := (c - a).cross(t - a)
+	if axis1.length() > 1e-9:
+		var ang := acos(clampf((c - a).normalized().dot((t - a).normalized()), -1.0, 1.0))
+		qa = ga.basis.get_rotation_quaternion()
+		var r2 := Quaternion((qa.inverse() * axis1.normalized()).normalized(), ang)
+		skeleton.set_bone_pose_rotation(ia, skeleton.get_bone_pose_rotation(ia) * r2)
+	# 3. the foot keeps the orientation the clip gave it
+	var nb := skeleton.get_bone_global_pose(ib).basis.get_rotation_quaternion()
+	skeleton.set_bone_pose_rotation(ic, nb.inverse() * foot_rot)
 
 # --- actions ---------------------------------------------------------------------------------------
 
@@ -541,7 +681,8 @@ func attack(m: Dictionary, start_at: float = -1.0) -> void:
 	var swing := minf(contact, imp_s - rel_s)          # clip seconds played at 1x into the contact
 	act = {"kind": "attack", "role": role, "segs": clips[role], "start": clock if start_at < 0.0 else start_at,
 		"map": [[0.0, 0.0], [rel_s, contact - swing], [imp_s, contact], [ready_s, L]],
-		"end": ready_s, "fade_in": 0.12, "contact": contact, "impact_tick": c["impact"]}
+		"end": ready_s, "fade_in": 0.12, "contact": contact, "impact_tick": c["impact"],
+		"fade_out": 0.3 if float(clips[role][-1][2]) < player.get_animation(clips[role][-1][0]).length - 0.01 else 0.15}
 
 ## clip time (s, segments end to end) for s seconds into the current action
 func action_clip_time(s: float) -> float:

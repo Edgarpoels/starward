@@ -6,7 +6,7 @@ extends SceneTree
 
 const F = preload("res://src/render/Fighter3D.gd")
 const SC = preload("res://src/sim/StrikeClock.gd")
-const GLB := "res://assets/models/standin/mannequin.glb"
+const GLB := "res://assets/models/base/mannequin.glb"
 
 var passes := 0
 var fails := 0
@@ -15,6 +15,8 @@ func _init() -> void:
 	_run.call_deferred()
 
 func check(label: String, ok: bool, detail: String = "") -> void:
+	if OS.get_environment("VERBOSE") != "" and detail != "":
+		print("  ", label, ": ", detail)
 	if ok:
 		passes += 1
 	else:
@@ -38,6 +40,14 @@ func _run() -> void:
 		check("bone " + role, f.bone.get(role, -1) >= 0)
 	for role in ["idle", "walk", "run", "hook", "blade", "flinch", "block", "dodge", "knockdown"]:
 		check("clip " + role, f.clips.has(role))
+	# the UAL2 clips came over from Unreal-style bone names: they must really move the bones
+	for role in ["hook", "maul", "lunge", "block", "knockdown", "get_up"]:
+		var segs: Array = f.clips[role]
+		var L: float = f.seq_length(segs)
+		var moved := 0.0
+		for i in 9:
+			moved = maxf(moved, f.seq_point(segs, L * i / 8.0, f.bone["hand_r"]).distance_to(f.seq_point(segs, 0.0, f.bone["hand_r"])))
+		check("clip %s (%s) moves the hand" % [role, segs[0][0]], moved > 0.1, "%.2f m" % moved)
 	# size and facing: about 1.8 m, feet on the floor, toes ahead (+Z)
 	f.step(0.0)
 	var head: Vector3 = f.to_local(f.bone_world_position("head"))
@@ -56,23 +66,44 @@ func _run() -> void:
 	print("RESULT passes=%d fails=%d" % [passes, fails])
 	quit(1 if fails > 0 else 0)
 
-## the walk loop plays at ground speed / stride speed, and the planted foot stays planted
+## the loops play at ground speed / stride speed, and the foot lock keeps planted feet planted
 func _walk(f: Node3D) -> void:
-	var stride: float = f.info["stride"]["walk"]
+	var walk: String = f.band_clip("walk")
+	var stride: float = f.info["stride"][walk]
 	check("walk stride measured", stride > 0.6 and stride < 1.6, "%.3f m/s" % stride)
 	f.set_ground_speed(0.7)
 	var r1: float = f.walk_playback_rate()
 	f.set_ground_speed(1.4)
 	var r2: float = f.walk_playback_rate()
 	check("walk rate scales with speed", absf(r2 - 2.0 * r1) < 1e-6 and absf(r2 - 1.4 / stride) < 1e-6, "%.3f %.3f" % [r1, r2])
-	# walk forward at 1.4 m/s for two cycles; while a foot is down it must not slide on the floor
+	# each band plays the loop whose planted-foot speed is closest to the band's speed
+	for bd in F.BANDS:
+		if bd[0] == "walk":
+			continue
+		var best := ""
+		for n in f.info["stride"]:
+			if best == "" or absf(f.info["stride"][n] - bd[1]) < absf(f.info["stride"][best] - bd[1]):
+				best = n
+		check("%s band plays the closest loop" % bd[0], f.band_clip(bd[0]) == best, "%s, strides %s" % [f.band_clip(bd[0]), f.info["stride"]])
+	for v in [1.4, 3.5]:
+		var free := _slide(f, v, false)
+		var held := _slide(f, v, true)
+		check("foot lock: slide < 1 cm at %.1f m/s" % v, held[0] < 0.01 and held[1] >= 4,
+			"%.4f m over %d contacts (without the lock %.3f m)" % [held[0], held[1], free[0]])
+	f.foot_lock = true
+
+## walk forward at v for 4 s; the most any planted foot moves on the floor, and how many contacts
+func _slide(f: Node3D, v: float, lock: bool) -> Array:
+	f.foot_lock = lock
 	f.position = Vector3.ZERO
 	f.heading = 0.0
+	f.set_ground_speed(v)
 	var dt := 1.0 / 60.0
 	var worst := 0.0
 	var down := {}
+	var contacts := 0
 	for i in 240:
-		f.position.z += 1.4 * dt
+		f.position.z += v * dt
 		f.step(dt)
 		if i < 60:
 			continue                              # past the start
@@ -83,15 +114,14 @@ func _walk(f: Node3D) -> void:
 					worst = maxf(worst, Vector2(p.x - down[side].x, p.z - down[side].z).length())
 				else:
 					down[side] = p
+					contacts += 1
 			else:
 				down.erase(side)
-	# The UAL walk is not quite symmetric (left foot drawn for 0.99 m/s, right for 1.08), so one
-	# rate leaves a few cm on one foot. Without the fix (rate 1) it would be about 20 cm a step.
-	check("planted foot slides < 6 cm per step at 1.4 m/s", worst < 0.06, "%.3f m" % worst)
 	f.set_ground_speed(0.0)
 	f.position = Vector3.ZERO
 	for i in 30:
 		f.step(dt)
+	return [worst, contacts]
 
 ## the blow's contact frame lands on StrikeClock's impact tick
 func _strikes(f: Node3D) -> void:
@@ -100,6 +130,7 @@ func _strikes(f: Node3D) -> void:
 		var c := SC.clock(m)
 		f.attack(m)
 		var contact: float = f.act["contact"]
+		check(id + ": plays its own clip", f.act["role"] == id, f.act["role"])
 		check(id + ": contact at impact (map)", absf(f.action_clip_time(c["impact"] / 60.0) - contact) < 1e-5)
 		# and on the posed skeleton: the striking hand is furthest ahead on the impact tick
 		var hand: String = f.STRIKE_HAND[f.rig].get(f.act["role"], "hand_r")
