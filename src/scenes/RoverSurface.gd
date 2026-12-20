@@ -126,7 +126,7 @@ func _ready() -> void:
 	grid = Terrain.local_grid(b, site)
 	W = float(grid["size"])
 	ground_mod = PlanetArt.ground_tint(b)
-	lander_tex = load("res://assets/surface/lander_side.png")
+	lander_tex = load("res://assets/surface/lander_pod.png")   # tools/surface/render_lander.gd
 	_sky()
 	_build_mesh(PlanetArt.ground(b))
 	_ground_layers()
@@ -347,22 +347,8 @@ func _ov_pt(p: Vector2, z: float, zoom: float) -> Vector2:
 	var cz := Terrain.ground(grid, centre)
 	return SCR_C + Vector2(0, 30) * (1.0 - (zoom - OVERVIEW_Z) / (1.0 - OVERVIEW_Z)) + (_iso_raw(p.x, p.y, z) - _iso_raw(centre.x, centre.y, cz)) * zoom
 
-func _draw_caldera(proj: Callable, zoom: float) -> void:
-	# molten rock glowing in the caldera floor (lava worlds only)
-	if not grid.get("lava_pool", false):
-		return
-	var cp: Vector2 = grid["caldera"]
-	var q: Vector2 = proj.call(cp)
-	var r := 4.0 * float(grid["tile"]) * K * zoom
-	var glow := 0.85 + 0.15 * sin(t * 3.0)
-	draw_set_transform(q, 0.0, Vector2(1.0, 0.5))
-	draw_circle(Vector2.ZERO, r, Color(1.0, 0.45 * glow, 0.1, 0.85))
-	draw_circle(Vector2.ZERO, r * 0.6, Color(1.0, 0.75 * glow, 0.3, 0.9))
-	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-
 func _draw_overview() -> void:
 	var zoom := _ov_zoom()
-	_draw_caldera(func(p): return _ov_pt(p, Terrain.ground(grid, p), zoom), zoom)
 	var font := get_theme_default_font()
 	# trees as dots, so forests and groves show as patches
 	for bo in grid["boulders"]:
@@ -486,6 +472,10 @@ func _ground_layers() -> void:
 		ground_mat.set_shader_parameter("water_on", 1.0)
 	ground_mat.set_shader_parameter("flow", gl["flow"])
 	ground_mat.set_shader_parameter("gmod", ground_mod)
+	ground_mat.set_shader_parameter("site_m", W)
+	if grid.get("lava_pool", false):              # the lava lake in a caldera (lava worlds)
+		ground_mat.set_shader_parameter("cald", Vector2(grid["caldera"]) / W)
+		ground_mat.set_shader_parameter("cald_r", 4.0 * float(grid["tile"]) / W)
 	sky_layer = Layer.new()
 	sky_layer.fn = _draw_sky
 	ground_layer = Layer.new()
@@ -1846,7 +1836,6 @@ func _draw() -> void:
 		_draw_overview()
 		return
 	_draw_tufts()
-	_draw_caldera(PG, 1.0)
 	var font := get_theme_default_font()
 	var liq: Dictionary = grid["liquid"]
 	if not liquid_spots.is_empty():               # liquid shimmer
@@ -2110,19 +2099,25 @@ func lander_r() -> float:
 	# the lander's footprint between its legs (m), drawn at the same exaggerated scale as the TV
 	return Sizes.LANDER_M * model.S * 0.32
 
+# the pod sprite (rendered from HangarModels.build_lander): its width in metres, and the
+# point in it (fractions) where the pod's centre stands on the ground
+const POD_IMG_M := 15.9
+const POD_ANCHOR := Vector2(0.5, 0.738)
+
 func _draw_lander(font: Font) -> void:
 	# the lander and the TV come from the one size table (Sizes.gd): both are drawn model.S
 	# times life size so the TV reads on screen, which keeps the lander 14 m : TV 3.6 m
 	var base := PG(lander_pos)
-	var lw := Sizes.LANDER_M * model.S * K
+	var lw := POD_IMG_M * model.S * K
 	var lh := lw * lander_tex.get_height() / lander_tex.get_width()
+	var top := base - Vector2(lw * POD_ANCHOR.x, lh * POD_ANCHOR.y)
 	draw_set_transform_matrix(plane(lander_pos))
 	draw_circle(Vector2(1.5, 1), lander_r() * 0.9, Color(0, 0, 0, 0.25))
 	draw_set_transform_matrix(Transform2D())
 	var see_through := rp.x + rp.y < lander_pos.x + lander_pos.y and rp.distance_to(lander_pos) < lander_r() + 14.0
-	draw_texture_rect(lander_tex, Rect2(base + Vector2(-lw * 0.5, -lh + 4), Vector2(lw, lh)), false, Color(1, 1, 1, 0.45 if see_through else 1.0))
+	draw_texture_rect(lander_tex, Rect2(top, Vector2(lw, lh)), false, Color(1, 1, 1, 0.45 if see_through else 1.0))
 	if rp.distance_to(lander_pos) < lander_r() + 24.0:
-		var ly := -lh - 10.0 if base.y - lh > 40.0 else 14.0     # under the feet when the top would hide under the HUD
+		var ly := top.y - base.y - 10.0 if top.y > 40.0 else lh * (1.0 - POD_ANCHOR.y) + 10.0     # under the feet when the top would hide under the HUD
 		draw_string(font, base + Vector2(-60, ly), "Lander — E to unload / launch", HORIZONTAL_ALIGNMENT_CENTER, 120, 7, UI.GOLD)
 		draw_string(font, base + Vector2(-60, ly + 9), Sizes.line("lander", "rover"), HORIZONTAL_ALIGNMENT_CENTER, 120, 7, UI.CREAM)
 
