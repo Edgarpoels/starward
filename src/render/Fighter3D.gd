@@ -300,8 +300,13 @@ func _rest_point(b: int) -> Vector3:
 	return _rel(skeleton, pivot) * skeleton.get_bone_global_rest(b).origin
 
 func _fit() -> void:
-	# ahead = from the ankles to the toes in the rest pose
-	var ahead := (_rest_point(bone["toe_l"]) - _rest_point(bone["foot_l"])) + (_rest_point(bone["toe_r"]) - _rest_point(bone["foot_r"]))
+	# ahead = square to the line across the hips (left thigh minus right), on the side the toes point
+	var toes := (_rest_point(bone["toe_l"]) - _rest_point(bone["foot_l"])) + (_rest_point(bone["toe_r"]) - _rest_point(bone["foot_r"]))
+	var across := _rest_point(bone["thigh_l"]) - _rest_point(bone["thigh_r"])
+	across.y = 0.0
+	var ahead := across.cross(Vector3.UP)
+	if ahead.dot(toes) < 0.0:
+		ahead = -ahead
 	ahead.y = 0.0
 	var turn := atan2(ahead.x, ahead.z) if ahead.length() > 1e-4 else 0.0
 	model.rotate_y(-turn)

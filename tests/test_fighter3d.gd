@@ -63,6 +63,7 @@ func _run() -> void:
 	_two(f)
 	_events(f)
 	_bare(f)
+	_captain()
 	print("RESULT passes=%d fails=%d" % [passes, fails])
 	quit(1 if fails > 0 else 0)
 
@@ -245,4 +246,39 @@ func _bare(f: Node3D) -> void:
 	for t in 30:
 		g.step(1.0 / 60.0)
 	check("bare model: swings", g.hand_world_position().distance_to(h0) > 0.2)
+	g.queue_free()
+
+## The captain built in Blender (tools/blender/crew3d) on the same skeleton plays the same way.
+func _captain() -> void:
+	var path := "res://assets/models/crew/captain.glb"
+	if not ResourceLoader.exists(path):
+		check("captain model present", false, path)
+		return
+	var g: Node3D = F.new()
+	g.manual = true
+	g.model_path = path
+	root.add_child(g)
+	check("captain: rig recognised", g.rig == "quaternius", g.rig)
+	g.step(0.0)
+	var toe: Vector3 = g.to_local(g.bone_world_position("toe_l")) + g.to_local(g.bone_world_position("toe_r"))
+	var ankle: Vector3 = g.to_local(g.bone_world_position("foot_l")) + g.to_local(g.bone_world_position("foot_r"))
+	var hl: Vector3 = g.to_local(g.bone_world_position("hand_l"))
+	var hr: Vector3 = g.to_local(g.bone_world_position("hand_r"))
+	check("captain: faces +Z (left hand on +X)", toe.z > ankle.z and hl.x > hr.x, "toes %.2f ankles %.2f" % [toe.z, ankle.z])
+	var head: Vector3 = g.to_local(g.bone_world_position("head"))
+	check("captain: about 1.8 m", head.y > 1.4 and head.y < 1.75, "head bone at %.2f" % head.y)
+	var held := _slide(g, 1.4, true)
+	check("captain: foot lock slide < 1 cm at 1.4 m/s", held[0] < 0.01 and held[1] >= 4, "%.4f m over %d" % [held[0], held[1]])
+	var m := SC.move("hook")
+	var c := SC.clock(m)
+	g.attack(m)
+	var best := -INF
+	var at := -1
+	for t in c["ready"] + 1:
+		g.step(0.0 if t == 0 else 1.0 / 60.0)
+		var z: float = g.to_local(g.hand_world_position()).z
+		if z > best:
+			best = z
+			at = t
+	check("captain: hook lands within 1 tick of impact", absf(at - c["impact"]) <= 1, "tick %d, impact %d" % [at, c["impact"]])
 	g.queue_free()
