@@ -126,9 +126,10 @@ func _ready() -> void:
 	grid = Terrain.local_grid(b, site)
 	W = float(grid["size"])
 	ground_mod = PlanetArt.ground_tint(b)
-	lander_tex = load("res://assets/surface/lander_side.png")
+	lander_tex = load("res://assets/surface/lander_pod.png")   # tools/surface/render_lander.gd
 	_sky()
 	_build_mesh(PlanetArt.ground(b))
+	_ground_layers()
 	lander_pos = Vector2(W, W) * 0.5
 	rp = lander_pos + Vector2(1, 1).normalized() * (lander_r() + 6.0)    # the TV rolls off the lander's ramp
 	rz = Terrain.surface(grid, rp)
@@ -195,7 +196,11 @@ func _ready() -> void:
 		tv = _dry_spot(find_pos + Vector2(10, 10))
 		cam = rp
 		overview_t = 0.0
-		_msg("Back out of the ruins. The TV waits at the entrance.")
+		var got := String(GameState.ctx.get("ruin_artefact", ""))
+		var art := ""
+		if got != "":
+			art = ", artefact recovered: %s" % String(SurfaceLife.artefact_info(got).get("name", got))
+		_msg("Back out of the ruins: %d%% explored%s. The TV waits at the entrance." % [int(round(float(GameState.ctx.get("ruin_explored", 0.0)) * 100.0)), art])
 	else:
 		_msg("Landed on %s. %s" % [String(info["name"]).to_lower(), info["text"]])
 	hud = UI.label("", UI.CREAM, 8)
@@ -342,24 +347,8 @@ func _ov_pt(p: Vector2, z: float, zoom: float) -> Vector2:
 	var cz := Terrain.ground(grid, centre)
 	return SCR_C + Vector2(0, 30) * (1.0 - (zoom - OVERVIEW_Z) / (1.0 - OVERVIEW_Z)) + (_iso_raw(p.x, p.y, z) - _iso_raw(centre.x, centre.y, cz)) * zoom
 
-func _draw_caldera(proj: Callable, zoom: float) -> void:
-	# molten rock glowing in the caldera floor (lava worlds only)
-	if not grid.get("lava_pool", false):
-		return
-	var cp: Vector2 = grid["caldera"]
-	var q: Vector2 = proj.call(cp)
-	var r := 4.0 * float(grid["tile"]) * K * zoom
-	var glow := 0.85 + 0.15 * sin(t * 3.0)
-	draw_set_transform(q, 0.0, Vector2(1.0, 0.5))
-	draw_circle(Vector2.ZERO, r, Color(1.0, 0.45 * glow, 0.1, 0.85))
-	draw_circle(Vector2.ZERO, r * 0.6, Color(1.0, 0.75 * glow, 0.3, 0.9))
-	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-
 func _draw_overview() -> void:
 	var zoom := _ov_zoom()
-	var o0 := _ov_pt(Vector2.ZERO, 0.0, zoom) - _iso_raw(0, 0, 0) * zoom
-	draw_mesh(mesh, atlas, Transform2D(0.0, Vector2(zoom, zoom), 0.0, o0))
-	_draw_caldera(func(p): return _ov_pt(p, Terrain.ground(grid, p), zoom), zoom)
 	var font := get_theme_default_font()
 	# trees as dots, so forests and groves show as patches
 	for bo in grid["boulders"]:
@@ -411,6 +400,94 @@ func plane(p: Vector2, lift := 0.0) -> Transform2D:
 	# maps ground-plane metres at p to the screen (for decals and flat sprites)
 	return Transform2D(Vector2(K, K * 0.5), Vector2(-K, K * 0.5), PG(p, lift))
 
+# --- the ground's layers: sky, then the textured ground mesh, behind everything else --
+
+class Layer extends Node2D:
+	var fn: Callable
+	func _draw() -> void:
+		fn.call(self)
+
+var sky_layer: Layer
+var ground_layer: Layer
+var ground_mat: ShaderMaterial
+
+func _redraw() -> void:
+	queue_redraw()
+	if sky_layer:
+		sky_layer.queue_redraw()
+		ground_layer.queue_redraw()
+
+func _draw_sky(ci: CanvasItem) -> void:
+	ci.draw_rect(Rect2(0, 0, 640, 334), sky)
+	if _rho() < 0.05:
+		for st in stars:
+			ci.draw_circle(st, 0.8, Color(1, 1, 1, 0.5))
+
+func ground_xform() -> Transform2D:
+	# where the ground mesh sits on screen: the close view, or the zoomed-out overview
+	if overview_t > 0.0 or overview_on:
+		var zoom := _ov_zoom()
+		return Transform2D(0.0, Vector2(zoom, zoom), 0.0, _ov_pt(Vector2.ZERO, 0.0, zoom) - _iso_raw(0, 0, 0) * zoom)
+	return Transform2D(0.0, SCR_C - _iso_raw(cam.x, cam.y, cam_z))
+
+func _draw_ground(ci: CanvasItem) -> void:
+	ci.draw_mesh(mesh, atlas, ground_xform())
+
+func _ground_layers() -> void:
+	# real ground textures (beach, scree, lava rock, salt, marsh, forest floor, seabed and
+	# water) blended over the world's painting by the weights Terrain.ground_layers gives
+	var gl := Terrain.ground_layers(grid, Terrain.evaporite_here(b, site))
+	var n := int(grid["n"])
+	var L: Dictionary = gl["layers"]
+	var maps := []
+	for ids in [["beach", "scree", "volcanic", "salt_flat"], ["wetland", "rainforest", "seabed", ""], ["shallow_water", "river", "", ""]]:
+		var im := Image.create(n + 1, n + 1, false, Image.FORMAT_RGBA8)
+		for j in n + 1:
+			for i in n + 1:
+				var v := [0.0, 0.0, 0.0, 0.0]
+				for c in 4:
+					if ids[c] != "":
+						v[c] = clampf(float(L[ids[c]][j * (n + 1) + i]), 0.0, 1.0)
+				im.set_pixel(i, j, Color(v[0], v[1], v[2], v[3]))
+		maps.append(ImageTexture.create_from_image(im))
+	ground_mat = ShaderMaterial.new()
+	ground_mat.shader = load("res://src/render/ground.gdshader")
+	ground_mat.set_shader_parameter("w_land", maps[0])
+	ground_mat.set_shader_parameter("w_life", maps[1])
+	ground_mat.set_shader_parameter("w_water", maps[2])
+	for pair in [["t_beach", "beach"], ["t_scree", "scree"], ["t_volcanic", "volcanic"], ["t_salt", "salt_flat"], ["t_wetland", "wetland"],
+			["t_rainforest", "rainforest"], ["t_seabed", "seabed"], ["t_deep", "deep_water"], ["t_shallow", "shallow_water"], ["t_river", "river"]]:
+		ground_mat.set_shader_parameter(pair[0], load(Terrain.texture_path(pair[1])))
+	ground_mat.set_shader_parameter("wn", float(n))
+	ground_mat.set_shader_parameter("reps", W / Terrain.TEX_M)
+	var bio: Dictionary = grid.get("biome", {})
+	if not bio.is_empty():
+		var wc := Color(String(bio["wash"]))
+		ground_mat.set_shader_parameter("wash", Color(wc.r, wc.g, wc.b, float(bio["wa"])))
+	var liq: Dictionary = grid["liquid"]
+	if bool(gl["water"]):
+		var lc := Color(liq["col"])
+		# water keeps its own look; other liquids (methane, ammonia) are tinted strongly
+		ground_mat.set_shader_parameter("liq", Color(lc.r, lc.g, lc.b, 0.15 if String(liq["kind"]) == "water" else 0.55))
+		ground_mat.set_shader_parameter("water_on", 1.0)
+	ground_mat.set_shader_parameter("flow", gl["flow"])
+	ground_mat.set_shader_parameter("gmod", ground_mod)
+	ground_mat.set_shader_parameter("site_m", W)
+	if grid.get("lava_pool", false):              # the lava lake in a caldera (lava worlds)
+		ground_mat.set_shader_parameter("cald", Vector2(grid["caldera"]) / W)
+		ground_mat.set_shader_parameter("cald_r", 4.0 * float(grid["tile"]) / W)
+	sky_layer = Layer.new()
+	sky_layer.fn = _draw_sky
+	ground_layer = Layer.new()
+	ground_layer.fn = _draw_ground
+	ground_layer.material = ground_mat
+	for k in 2:
+		var ly: Layer = [sky_layer, ground_layer][k]
+		ly.show_behind_parent = true          # drawn before this node's own _draw, sky first
+		ly.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+		add_child(ly)
+		move_child(ly, k)
+
 func _build_mesh(gtex: Texture2D) -> void:
 	var n := int(grid["n"])
 	var tile := float(grid["tile"])
@@ -450,6 +527,7 @@ func _build_mesh(gtex: Texture2D) -> void:
 		img.blit_rect(li, Rect2i(0, 0, 1024, 1024), Vector2i(1024, 0))
 	img.generate_mipmaps()
 	atlas = ImageTexture.create_from_image(img)
+	var water_tex := not liq.is_empty() and String(liq["kind"]) != "lava"
 	var verts := PackedVector2Array()
 	var uvs := PackedVector2Array()
 	var cols := PackedColorArray()
@@ -507,13 +585,15 @@ func _build_mesh(gtex: Texture2D) -> void:
 					if ha < sea:
 						wp.append(_iso_raw(ga.x * tile, ga.y * tile, sea))
 						wuv.append(Vector2(0.5 + ga.x / n * 0.5, ga.y / n))
-						wc.append(Color(1, 1, 1).darkened(clampf((sea - ha) / 6.0, 0.0, 1.0) * 0.25))
+						var dk := clampf((sea - ha) / 6.0, 0.0, 1.0)
+						# textured water is clear enough near the shore to show the seabed
+						wc.append(Color(Color(1, 1, 1).darkened(dk * 0.25), lerpf(0.68, 1.0, dk) if water_tex else 1.0))
 					if (ha < sea) != (hb < sea):
 						var f := (sea - ha) / (hb - ha)
 						var gm := ga.lerp(gb, f)
 						wp.append(_iso_raw(gm.x * tile, gm.y * tile, sea))
 						wuv.append(Vector2(0.5 + gm.x / n * 0.5, gm.y / n))
-						wc.append(Color(1.0, 1.0, 1.0).lerp(Color(0.92, 0.96, 1.0), 0.5))   # pale edge: foam or crust
+						wc.append(Color(Color(1.0, 1.0, 1.0).lerp(Color(0.92, 0.96, 1.0), 0.5), 0.5 if water_tex else 1.0))   # pale edge: foam or crust
 				for k in range(1, wp.size() - 1):
 					for kk in [0, k, k + 1]:
 						verts.append(wp[kk]); uvs.append(wuv[kk]); cols.append(wc[kk])
@@ -1120,7 +1200,7 @@ func _process(delta: float) -> void:
 			_launch()
 			return
 	elif "--enterruins" in OS.get_cmdline_user_args():   # demo: survey the ruin and go in
-		if t > 1.5 and find_kind == "ruin" and not said.has("ruin_in"):
+		if t > 1.5 and find_kind == "ruin" and not said.has("ruin_in") and not GameState.ctx.get("from_ruin", false):
 			said["ruin_in"] = true
 			tv = find_pos + Vector2(6, 6)
 			_find()
@@ -1247,8 +1327,21 @@ func _process(delta: float) -> void:
 	nearest_r = 999.0
 	for d in deposits:
 		nearest_r = minf(nearest_r, rp.distance_to(d["pos"]))
+	if "--texpan" in OS.get_cmdline_user_args():   # demo: the camera sweeps a slow arc over the site
+		# glide from the lander to the nearest liquid (or the caldera), then circle it
+		var goal := lander_pos + Vector2(W * 0.2, 0.0)
+		var best := 1e9
+		for q in liquid_spots:
+			if Vector2(q).distance_to(lander_pos) < best:
+				best = Vector2(q).distance_to(lander_pos)
+				goal = q
+		if Vector2(grid["caldera"]).x >= 0.0:
+			goal = grid["caldera"]
+		var a := t * 0.3
+		cam = lander_pos.lerp(goal, clampf(t / 4.0, 0.0, 1.0)) + Vector2(cos(a), sin(a)) * minf(t * 6.0, 45.0)
+		cam_z = Terrain.ground(grid, cam)
 	_hud()
-	queue_redraw()
+	_redraw()
 
 func biome_text() -> String:
 	# the Whittaker chart worked out for this spot: warmth and wetness pick the plants
@@ -1378,7 +1471,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event.pressed and not event.echo and event.keycode == KEY_Z:
 		overview_on = not overview_on
 		overview_t = 0.0
-		queue_redraw()
+		_redraw()
 		return
 	if event.pressed and not event.echo and event.keycode == KEY_G and launching == null:
 		open_field_guide()
@@ -1738,17 +1831,11 @@ func _card_shot() -> void:
 # --- drawing ---------------------------------------------------------------------------------
 
 func _draw() -> void:
-	draw_rect(Rect2(0, 0, 640, 334), sky)
-	if _rho() < 0.05:
-		for st in stars:
-			draw_circle(st, 0.8, Color(1, 1, 1, 0.5))
+	# the sky and the ground mesh are drawn by the two layers behind this node
 	if overview_t > 0.0 or overview_on:
 		_draw_overview()
 		return
-	var off := SCR_C - _iso_raw(cam.x, cam.y, cam_z)
-	draw_mesh(mesh, atlas, Transform2D(0.0, off))
 	_draw_tufts()
-	_draw_caldera(PG, 1.0)
 	var font := get_theme_default_font()
 	var liq: Dictionary = grid["liquid"]
 	if not liquid_spots.is_empty():               # liquid shimmer
@@ -2012,19 +2099,25 @@ func lander_r() -> float:
 	# the lander's footprint between its legs (m), drawn at the same exaggerated scale as the TV
 	return Sizes.LANDER_M * model.S * 0.32
 
+# the pod sprite (rendered from HangarModels.build_lander): its width in metres, and the
+# point in it (fractions) where the pod's centre stands on the ground
+const POD_IMG_M := 15.9
+const POD_ANCHOR := Vector2(0.5, 0.738)
+
 func _draw_lander(font: Font) -> void:
 	# the lander and the TV come from the one size table (Sizes.gd): both are drawn model.S
 	# times life size so the TV reads on screen, which keeps the lander 14 m : TV 3.6 m
 	var base := PG(lander_pos)
-	var lw := Sizes.LANDER_M * model.S * K
+	var lw := POD_IMG_M * model.S * K
 	var lh := lw * lander_tex.get_height() / lander_tex.get_width()
+	var top := base - Vector2(lw * POD_ANCHOR.x, lh * POD_ANCHOR.y)
 	draw_set_transform_matrix(plane(lander_pos))
 	draw_circle(Vector2(1.5, 1), lander_r() * 0.9, Color(0, 0, 0, 0.25))
 	draw_set_transform_matrix(Transform2D())
 	var see_through := rp.x + rp.y < lander_pos.x + lander_pos.y and rp.distance_to(lander_pos) < lander_r() + 14.0
-	draw_texture_rect(lander_tex, Rect2(base + Vector2(-lw * 0.5, -lh + 4), Vector2(lw, lh)), false, Color(1, 1, 1, 0.45 if see_through else 1.0))
+	draw_texture_rect(lander_tex, Rect2(top, Vector2(lw, lh)), false, Color(1, 1, 1, 0.45 if see_through else 1.0))
 	if rp.distance_to(lander_pos) < lander_r() + 24.0:
-		var ly := -lh - 10.0 if base.y - lh > 40.0 else 14.0     # under the feet when the top would hide under the HUD
+		var ly := top.y - base.y - 10.0 if top.y > 40.0 else lh * (1.0 - POD_ANCHOR.y) + 10.0     # under the feet when the top would hide under the HUD
 		draw_string(font, base + Vector2(-60, ly), "Lander — E to unload / launch", HORIZONTAL_ALIGNMENT_CENTER, 120, 7, UI.GOLD)
 		draw_string(font, base + Vector2(-60, ly + 9), Sizes.line("lander", "rover"), HORIZONTAL_ALIGNMENT_CENTER, 120, 7, UI.CREAM)
 

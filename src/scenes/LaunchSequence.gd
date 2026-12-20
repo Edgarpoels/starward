@@ -109,7 +109,7 @@ func _ready() -> void:
 	size = Vector2(640, 334)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-	lander = load("res://assets/surface/lander_side.png")
+	lander = load("res://assets/surface/lander_pod_side.png")   # tools/surface/render_lander.gd --side
 	ship_tex = load(GameState.ship.sprite_path())
 	ground_tex = PlanetArt.ground(b)
 	horizon = PlanetArt.horizon(b)
