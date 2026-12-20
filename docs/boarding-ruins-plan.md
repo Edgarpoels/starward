@@ -201,6 +201,17 @@ their crew and the names of unseen rooms (their crew count shows as "?"). The ol
 Encounter's current BOARD button until the fight session switches to `Boarding.start` (`--diorama` forces it).
 Demo: `godot --path . res://tests/demo_boarding.tscn -- --boardone [--defend]`; clips `docs/boarding-attack.mp4` and `docs/boarding-defend.mp4`.
 
+**X-COM squad (owner, 20 Dec):** up to 8 deployed: officers and fighters, fit crew only (ShipState.deployable()
+when the roster has it). The ruin briefing lets you leave names behind. A boarding takes up to 8 (params
+`squad: [names]` to pick). On defence, whoever is aboard and fit fights.
+- At 0 health one of ours is downed (`src/sim/Downed.gd`). The bleed-out clock is ShipState.BLEED_OUT_S for the
+  tier (fallback: core 20 s, stretch 12 s, Support never). A squadmate beside them for 3 s stabilises them, and
+  they come home wounded. If the clock runs out, they are killed.
+- The bar over the downed shows the time left and the reach sum: distance ÷ speed against the time left.
+- After the fight there is a squad report (fit / wounded with medbay days / killed), written to the roster through
+  ShipState.downed / wound / kill. The captain is always got out.
+- Clip: `docs/boarding-casualty.mp4` (`tests/demo_boarding.tscn -- --boardone --casualty`).
+
 **Tests:**
 - `tests/run_tests.gd`: the ruin generator, fog of war, traps, hazards, puzzles, locks, finds and archives.
 - `tests/test_boarding.tscn`: orders, cover and flanking, objectives. Run it as a scene so the autoloads are present.

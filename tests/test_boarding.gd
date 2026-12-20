@@ -49,6 +49,7 @@ func _ready() -> void:
 	await _veterans()
 	await _figures()
 	await _one_ship()
+	await _casualties()
 	print("RESULT passes=%d fails=%d" % [passes, fails])
 	get_tree().quit(1 if fails > 0 else 0)
 
@@ -334,6 +335,7 @@ func _veterans() -> void:
 		check("there is crew to test veterancy on", false)
 		return
 	s.crew[0]["missions"] = 4                 # one short of Veteran
+	s.crew[0]["state"] = "ok"                 # fit (earlier fights in this suite can leave people wounded)
 	await _new_boarding("capture")
 	var i0 := -1
 	for i in cc.crew.size():
@@ -435,3 +437,68 @@ func _new_boarding_defend() -> void:
 	cc.offered = true
 	cc.ai_t = 1e9
 	await _frames(2)
+
+
+## X-COM casualties in a boarding: up to 8 board, the wounded stay home, downed / stabilised / killed, the report
+func _casualties() -> void:
+	var s = GameState.ship
+	var st = GameState.story
+	var tier0 := String(st.difficulty)
+	st.difficulty = "core"
+	var crew0: Array = s.crew.duplicate()
+	while s.crew.size() < 9:
+		var extra: Dictionary = (s.crew[0] as Dictionary).duplicate(true)
+		extra["name"] = "Marine %d" % s.crew.size()
+		extra["role"] = "Fighter"
+		s.crew.append(extra)
+	for m in s.crew:
+		(m as Dictionary)["state"] = "ok"
+	(s.crew[2] as Dictionary)["state"] = "wounded"
+	var hurt_name: String = String(s.crew[2]["name"]).split(" ")[0]
+	await _new_boarding("capture")
+	var aboard: Array = _mine_on(1)
+	check("up to 8 of ours board", aboard.size() == 8, str(aboard.size()))
+	var hurt_in := false
+	for i in cc._my_crew():
+		if String(cc.crew[i]["name"]) == hurt_name:
+			hurt_in = true
+	check("the wounded stay home", not hurt_in)
+	for i in _foes():
+		cc.crew[i]["stun"] = 999.0
+	var a: int = aboard[0]
+	var b: int = aboard[1]
+	var c: int = aboard[2]
+	# everyone else far away from a; c next to b
+	var tiles: Array = cc.lay[1]["walk"].keys()
+	var far_t: Vector2i = tiles[0]
+	var bt: Vector2i = tiles[tiles.size() - 1]
+	for i in aboard:
+		_place(i, 1, cc._room_near(1, bt))
+		cc.crew[i]["tile"] = bt
+		cc.crew[i]["pos"] = Vector2(bt)
+		cc.crew[i]["stun"] = 999.0
+	cc.crew[a]["tile"] = far_t
+	cc.crew[a]["pos"] = Vector2(far_t)
+	cc.crew[a]["hp"] = 0.0
+	cc.crew[b]["hp"] = 0.0
+	await _frames(2)
+	check("at 0 health ours are downed, not dead", bool(cc.crew[a]["downed"]) and not bool(cc.crew[a]["dead"]))
+	cc._move(a, 1, "BRIDGE")
+	check("the downed can't be ordered to walk", (cc.crew[a]["path"] as Array).is_empty())
+	cc.crew[a]["bleed"] = 1.0
+	await _frames(int(30 * (cc.Downed.STAB_S + 0.4)))
+	check("alone, they bleed out", bool(cc.crew[a]["dead"]))
+	check("with a squadmate beside them for 3 s they are stabilised", bool(cc.crew[b]["stable"]) and not bool(cc.crew[b]["dead"]))
+	var a_src: Dictionary = cc.crew[a]["src"]
+	var b_src: Dictionary = cc.crew[b]["src"]
+	var rows: Array = cc.squad_report()
+	var res := {}
+	for r in rows:
+		res[String(r["name"])] = String(r["result"])
+	check("the report: killed, wounded and fit", res.get(String(cc.crew[a]["name"]), "") == "killed" and res.get(String(cc.crew[b]["name"]), "") == "wounded" and res.values().has("ok"), str(res))
+	check("the killed leave the roster", not s.crew.has(a_src))
+	check("the stabilised come home wounded", String(b_src.get("state", "")) == "wounded")
+	s.crew = crew0
+	for m in s.crew:
+		(m as Dictionary)["state"] = "ok"
+	st.difficulty = tier0
