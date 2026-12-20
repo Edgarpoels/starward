@@ -15,9 +15,21 @@ func check(label: String, ok: bool, detail: String = "") -> void:
 		fails += 1
 		print("FAIL ", label, "  ", detail)
 
+const DT := 1.0 / 30.0
+var rng_seed := 7
+
+## a fixed 1/30 s step, whatever the machine's speed: the tests drive the scene's _process
+## themselves (its own processing is switched off), so every run sees the same deltas
+func _step() -> void:
+	for nd in [cc]:
+		if is_instance_valid(nd) and nd.is_inside_tree():
+			nd.set_process(false)
+			nd._process(DT)
+	await get_tree().process_frame
+
 func _frames(n: int) -> void:
 	for k in n:
-		await get_tree().process_frame
+		await _step()
 
 func _ready() -> void:
 	GameState.ctx = {"contact": "vaurak_early"}
@@ -27,6 +39,7 @@ func _ready() -> void:
 	enc._go_hostile()
 	enc._start_close(true)
 	cc = enc.cc
+	cc.rng.seed = rng_seed                     # the same rolls every run
 	await _frames(2)
 	await _orders()
 	_tactics()
@@ -197,6 +210,7 @@ func _new_boarding(obj: String) -> void:
 	var B = load("res://src/scenes/Boarding.gd")
 	cc = B.start(enc, {"side": "attack", "objective": obj})
 	enc.cc = cc
+	cc.rng.seed = rng_seed
 	cc.offered = true                          # no surrender offer: it would pause the clock we are testing
 	cc.ai_t = 1e9                              # and no enemy orders: each test places everyone itself
 	await _frames(2)
@@ -240,7 +254,7 @@ func _objectives() -> void:
 			cc.crew[fo[k]]["hp"] = 0.0
 	var mid_ok := false
 	for k in 360:
-		await get_tree().process_frame
+		await _step()
 		if k == 150 and is_instance_valid(cc) and cc.done == "":
 			mid_ok = cc.obj_t > 3.0 and cc.obj_t < 9.0
 	check("holding their bridge counts up the 10 s", mid_ok)
@@ -266,7 +280,7 @@ func _objectives() -> void:
 		cc.crew[i]["stun"] = 999.0
 	var lost := false
 	for k in 480:
-		await get_tree().process_frame
+		await _step()
 		if is_instance_valid(cc) and cc.done == "lost":
 			lost = true
 	check("defend: a boarder holding our bridge 10 s wins it for them", lost)

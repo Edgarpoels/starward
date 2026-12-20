@@ -13,9 +13,21 @@ func check(label: String, ok: bool, detail: String = "") -> void:
 		fails += 1
 		print("FAIL ", label, "  ", detail)
 
+const DT := 1.0 / 30.0
+var rng_seed := 7
+
+## a fixed 1/30 s step, whatever the machine's speed: the tests drive the scene's _process
+## themselves (its own processing is switched off), so every run sees the same deltas
+func _step() -> void:
+	for nd in [rx]:
+		if is_instance_valid(nd) and nd.is_inside_tree():
+			nd.set_process(false)
+			nd._process(DT)
+	await get_tree().process_frame
+
 func _frames(n: int) -> void:
 	for k in n:
-		await get_tree().process_frame
+		await _step()
 
 func _ready() -> void:
 	# pick a world whose ruin has both a puzzle lock and a key lock
@@ -291,7 +303,7 @@ func _dark_and_welds() -> void:
 		var t0: float = rx.t
 		var through := -1.0
 		for k in 30 * 22:
-			await get_tree().process_frame
+			await _step()
 			if not rx.welds.has(key):
 				through = rx.t - t0
 				break
