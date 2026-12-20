@@ -46,6 +46,7 @@ func _ready() -> void:
 	await _objectives()
 	await _briefing()
 	await _veterans()
+	await _figures()
 	print("RESULT passes=%d fails=%d" % [passes, fails])
 	get_tree().quit(1 if fails > 0 else 0)
 
@@ -345,3 +346,36 @@ func _veterans() -> void:
 	check("winning adds a mission to each survivor", int(s.crew[0]["missions"]) == 5)
 	check("…and names whoever went up a rank", up.has(String(cc.crew[i0]["name"])))
 	check("a captured ship counts as a win", String(res["outcome"]) == "captured")
+
+
+## the painted rigs in the boarding view: every body with a rig uses it, same height as the ruins, on the deck
+func _figures() -> void:
+	await _new_boarding("capture")
+	if cc.v3 == null:
+		check("the 3D view is up", false)
+		return
+	var FS = load("res://src/render/FighterSprites.gd")
+	var RS = load("res://src/render/RigSprite3D.gd")
+	var RF = load("res://src/render/RigFighter3D.gd")
+	await _frames(4)
+	var ok := true
+	for i in cc.crew.size():
+		var want_rig: bool = RS.key_for(cc.crew[i]) != ""
+		if FS.is_rig(cc.v3.crew_spr[i]) != want_rig:
+			ok = false
+	check("every fighter with a painted rig is drawn with it", ok)
+	var rig_i := -1
+	for i in cc.crew.size():
+		if FS.is_rig(cc.v3.crew_spr[i]):
+			rig_i = i
+	if rig_i >= 0:
+		check("boarding figures are the same height as in the ruins", is_equal_approx(float(cc.v3.crew_spr[rig_i].body_m), RF.FIG_M))
+	# a figure whose spot is off the deck is drawn on the nearest floor tile
+	var L: Dictionary = cc.lay[0]
+	var off := Vector2(-2, -2)
+	var p: Vector3 = cc.v3._on_floor(0, off, cc.v3.w3(0, off))
+	var on_deck := false
+	for tl in L["walk"]:
+		if cc.v3.w3(0, Vector2(tl)).distance_to(p) < 0.01:
+			on_deck = true
+	check("a figure off the deck is drawn on the floor", on_deck)

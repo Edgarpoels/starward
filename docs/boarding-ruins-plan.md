@@ -180,6 +180,19 @@ step 12 (`docs/ruins-step12.mp4`):
 - **Deeper levels:** a lift in the find room goes down to levels 2 and 3. Each level is bigger and as hard as 3 ly further from Sol, and is saved under its own key (`world|L2`). EXIT on a deep level goes up the lift.
 - The demo flag `--ruindeep` takes the lift after the find.
 
+**Figures (owner's decision, 20 Dec):** boarding and ruins draw every fighter with the first painted, rigged
+figures (`assets/deckcrew` via `RigSprite3D`, `CutoutRig`, `FightAnim`), through `RigFighter3D` and
+`FighterSprites.make()`. The art in `assets/deckcrew` is only read. Crystal guardians and swarmers keep their
+pixel sprites (they have no painted rig). `PixelCrew`, `PixelSprite3D` and `art/crew_px` / `art/crew_sheets`
+stay in the repo for other games; `--pixelcrew` shows them again for comparison.
+- One height in both modes: 1.9 m, just under the 2 m tile.
+- The walk cycle is driven by distance, so feet don't slide; easing into and out of moving comes from FightAnim.
+- Turning round narrows the figure to its edge and opens it the other way (0.14 s), with no 180° snap.
+- Hits flash, flinch and push the figure back; the fallen fall and stay down.
+- Figures are eased apart (0.8 m) but stay within 0.45 m of their spot. A figure whose spot is off the deck is drawn on the nearest floor tile.
+- The camera eases its aim and distance in both modes.
+- Before/after clip: `docs/figures-before-after.mp4`.
+
 **Tests:**
 - `tests/run_tests.gd`: the ruin generator, fog of war, traps, hazards, puzzles, locks, finds and archives.
 - `tests/test_boarding.tscn`: orders, cover and flanking, objectives. Run it as a scene so the autoloads are present.

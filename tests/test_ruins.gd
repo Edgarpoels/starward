@@ -136,6 +136,7 @@ func _ready() -> void:
 	await _dark_and_welds()
 	await _kit()
 	await _step12()
+	await _figures()
 	print("RESULT passes=%d fails=%d" % [passes, fails])
 	get_tree().quit(1 if fails > 0 else 0)
 
@@ -446,3 +447,32 @@ func _step12() -> void:
 	GameState.goto_requested.disconnect(cb)
 	var r2: Dictionary = GameState.ctx.get("ruin", {})
 	check("leaving level 2 goes back up to level 1, at its lift", went.has("RuinExplore") and int(r2.get("level", 0)) == 1 and String(r2.get("arrive", "")) == "lift")
+
+
+## the painted rigs: one height in both modes, kept apart, the fallen stay down
+func _figures() -> void:
+	var FS = load("res://src/render/FighterSprites.gd")
+	var RF = load("res://src/render/RigFighter3D.gd")
+	var rigs := 0
+	for p in rx.party:
+		if FS.is_rig(p["spr"]):
+			rigs += 1
+	check("the party are painted rigs", rigs == rx.party.size(), "%d of %d" % [rigs, rx.party.size()])
+	if rigs == 0:
+		return
+	var a: Dictionary = rx.party[0]
+	var b: Dictionary = rx.party[1]
+	check("a figure stands %.1f m tall (just under the 2 m tile)" % RF.FIG_M, is_equal_approx(float(a["spr"].body_m), RF.FIG_M))
+	for u in [a, b]:
+		u["path"] = []
+		u["tile"] = rx.L["tiles"]["R1"][0]
+		u["pos"] = Vector2(u["tile"])
+		(u["m"] as Dictionary)["stun"] = 999.0
+	await _frames(30)
+	var gap: float = Vector2(a["spr"].position.x, a["spr"].position.z).distance_to(Vector2(b["spr"].position.x, b["spr"].position.z))
+	check("two figures on one tile are eased apart", gap > 0.5, "%.2f m" % gap)
+	var spot: Vector3 = a["spot"]
+	check("…but never off their tile", Vector2(a["spr"].position.x - spot.x, a["spr"].position.z - spot.z).length() <= FS.MAX_OFF + 0.35)
+	(b["m"] as Dictionary)["hp"] = 0.0
+	await _frames(60)
+	check("a fallen figure falls and stays down", String(b["spr"].anim.clip) == "out" and b["spr"].visible)

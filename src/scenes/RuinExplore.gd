@@ -15,6 +15,7 @@ const Tactics = preload("res://src/sim/Tactics.gd")
 const Fog = preload("res://src/sim/Fog.gd")
 const Ship3D = preload("res://src/render/Ship3D.gd")
 const PixelSprite3D = preload("res://src/render/PixelSprite3D.gd")
+const FighterSprites = preload("res://src/render/FighterSprites.gd")
 const UI = preload("res://src/scenes/ui_kit.gd")
 const TILT := preload("res://src/render/tiltshift.gdshader")
 const VIEW := Rect2(0, 18, 640, 268)
@@ -41,7 +42,7 @@ var show: TextureRect
 var yaw_i := 0
 var yaw := 0.0
 var zoom := 1.6
-var zoom_to := 1.6
+var zoom_to := 2.9 if "--closeup" in OS.get_cmdline_user_args() else 1.6     # --closeup: recordings of the figures
 var focus := Vector3.ZERO
 var map_open := false
 var overlay: Control                       # drawn over the 3D picture: the map
@@ -294,8 +295,7 @@ func _make_party() -> void:
 		m["stance"] = "attack"
 		m["ship"] = 0
 		m["move"] = 0.0
-		var spr := PixelSprite3D.new()
-		spr.setup(m, {"skin": RACE_SKIN.get(m["race"], Color(0.8, 0.6, 0.45)), "hair": Color(0.2, 0.14, 0.1), "uniform": m["col"],
+		var spr := FighterSprites.make(m, {"skin": RACE_SKIN.get(m["race"], Color(0.8, 0.6, 0.45)), "hair": Color(0.2, 0.14, 0.1), "uniform": m["col"],
 			"trim": Color(0.95, 0.8, 0.35), "feature": Color(0.8, 0.8, 0.8)})
 		vp.add_child(spr)
 		var tl: Vector2i = start[k % start.size()]
@@ -356,7 +356,7 @@ func _place_cam(delta: float) -> void:
 	for p in party:
 		c += (p["spr"] as Node3D).position
 	c /= maxf(1.0, float(party.size()))
-	focus = focus.lerp(c, k) if focus != Vector3.ZERO else c
+	focus = focus.lerp(c, 1.0 - exp(-delta * 3.0)) if focus != Vector3.ZERO else c    # a soft follow, no jumps
 	var yr := deg_to_rad(yaw)
 	var pr := deg_to_rad(PITCH)
 	var dist := 34.0 / zoom
@@ -449,9 +449,9 @@ func _process(delta: float) -> void:
 				m["face"] = d.normalized()
 				step = 0.0
 		m["path"] = path
-		var spr: PixelSprite3D = p["spr"]
+		var spr = p["spr"]
 		spr.y_stretch = clampf(cos(deg_to_rad(28.0)) / cos(deg_to_rad(90.0 + PITCH)), 1.0, 1.45)
-		spr.step(m, delta, (deck as Node3D).tile3(Vector2(p["pos"])) + Vector3(0, _h(p["tile"]), 0), cam)
+		spr.step(m, delta, _spread_pos(p, delta), cam)
 	if moved:
 		_look()
 	_hazards(delta)
@@ -485,7 +485,7 @@ func _hurt(p: Dictionary, dmg: float, why: String) -> void:
 	var m: Dictionary = p["m"]
 	m["hp"] = maxf(0.0, float(m["hp"]) - dmg)
 	pops.append({"at": (p["spr"] as Node3D).position + Vector3(0, 2.4, 0), "text": "-%d" % int(dmg), "col": Color(1, 0.6, 0.4), "life": 1.0})
-	(p["spr"] as PixelSprite3D).react(-Vector3(Vector2(m["face"]).x, 0, Vector2(m["face"]).y), 0.3)
+	p["spr"].react(-Vector3(Vector2(m["face"]).x, 0, Vector2(m["face"]).y), 0.3)
 	if why != "":
 		_say(why)
 
@@ -1020,7 +1020,7 @@ func _blast(tile: Vector2i) -> void:
 		m["hp"] = maxf(0.0, float(m["hp"]) - dmg)
 		m["stun"] = maxf(float(m.get("stun", 0.0)), 0.6)
 		var away: Vector3 = (u["spr"] as Node3D).position - c
-		(u["spr"] as PixelSprite3D).react(away if away.length() > 0.05 else Vector3(1, 0, 0), 0.6)
+		u["spr"].react(away if away.length() > 0.05 else Vector3(1, 0, 0), 0.6)
 		pops.append({"at": (u["spr"] as Node3D).position + Vector3(0, 2.4, 0), "text": "-%d" % int(dmg), "col": Color(1, 0.7, 0.3), "life": 1.2})
 		if int(m["team"]) == 0:
 			friends += 1
@@ -1083,7 +1083,7 @@ func _step_sentry(delta: float) -> void:
 	var fm: Dictionary = foes[best]["m"]
 	fm["hp"] = maxf(0.0, float(fm["hp"]) - Tactics.SENTRY_DMG)
 	foes[best]["aggro"] = true
-	_bolt((sentry["node"] as Node3D).position + Vector3(0, 0.3, 0), (foes[best]["spr"] as PixelSprite3D).chest(), Color(1.0, 0.95, 0.6))
+	_bolt((sentry["node"] as Node3D).position + Vector3(0, 0.3, 0), foes[best]["spr"].chest(), Color(1.0, 0.95, 0.6))
 	if float(fm["hp"]) <= 0.0:
 		_say("The sentry drops %s." % fm["name"])
 	if float(sentry["rounds"]) <= 0.0:
@@ -1500,11 +1500,17 @@ func _make_foes() -> void:
 			m["hp"] = float(m["hp"]) * 1.5
 		if dead.has(k):
 			m["hp"] = 0.0
-		var spr := PixelSprite3D.new()
 		var look := m.duplicate()
 		look["race"] = "aethel" if guardian else race          # constructs wear the crystal body
-		spr.setup(look, {"skin": Color(0.5, 0.95, 1.0) if guardian else RACE_SKIN.get(race, Color(0.7, 0.6, 0.5)), "hair": Color(0.2, 0.2, 0.25),
-			"uniform": m["col"], "trim": Color(0.2, 0.1, 0.12), "feature": Color(0.6, 1.0, 1.0) if guardian else Color(0.8, 0.8, 0.8)})
+		var colours := {"skin": Color(0.5, 0.95, 1.0) if guardian else RACE_SKIN.get(race, Color(0.7, 0.6, 0.5)), "hair": Color(0.2, 0.2, 0.25),
+			"uniform": m["col"], "trim": Color(0.2, 0.1, 0.12), "feature": Color(0.6, 1.0, 1.0) if guardian else Color(0.8, 0.8, 0.8)}
+		var spr: Node3D
+		if guardian:                                           # crystal guardians have no painted rig: they keep the crystal sprite
+			var crystal := PixelSprite3D.new()
+			crystal.setup(look, colours)
+			spr = crystal
+		else:
+			spr = FighterSprites.make(look, colours)
 		vp.add_child(spr)
 		foes.append({"m": m, "spr": spr, "tile": fd["tile"], "pos": Vector2(fd["tile"]), "path": [], "aggro": false, "repath": 0.0, "i": k})
 	fighters = []
@@ -1612,11 +1618,11 @@ func _combat(delta: float) -> void:
 		var m: Dictionary = f["m"]
 		if float(m["hp"]) > 0.0:
 			_walk_unit(f, delta, 2.2)
-		(f["spr"] as PixelSprite3D).y_stretch = clampf(cos(deg_to_rad(28.0)) / cos(deg_to_rad(90.0 + PITCH)), 1.0, 1.45)
-		(f["spr"] as PixelSprite3D).step(m, delta, (deck as Node3D).tile3(Vector2(f["pos"])) + Vector3(0, _h(f["tile"]), 0), cam)
+		f["spr"].y_stretch = clampf(cos(deg_to_rad(28.0)) / cos(deg_to_rad(90.0 + PITCH)), 1.0, 1.45)
+		f["spr"].step(m, delta, _spread_pos(f, delta), cam)
 		(f["spr"] as Node3D).visible = fog.now.has(Vector2i(f["tile"])) or float(m["hp"]) <= 0.0 and fog.seen.has(Vector2i(f["tile"]))
 	for u in all:
-		var ps: PixelSprite3D = u["spr"]
+		var ps = u["spr"]
 		var m: Dictionary = u["m"]
 		var fi: int = int(m.get("foe_i", -1))
 		if ps.shots > 0:
@@ -1625,7 +1631,7 @@ func _combat(delta: float) -> void:
 				_bolt(ps.muzzle(), _spr_of(fighters[fi]).chest(), Color(1.0, 0.85, 0.4) if int(m["team"]) == 0 else Color(0.5, 0.9, 1.0))
 		for stk in ps.strikes:
 			if fi >= 0:
-				var vs := _spr_of(fighters[fi])
+				var vs = _spr_of(fighters[fi])
 				vs.hit_later(0.05, vs.global_position - ps.global_position, float(stk["power"]))
 		ps.strikes.clear()
 		ps.struck = false
@@ -1639,7 +1645,18 @@ func _combat(delta: float) -> void:
 		_say("The whole party is down. The rover crew drag them out.")
 		_leave()
 
-func _spr_of(m: Dictionary) -> PixelSprite3D:
+## where a figure is drawn: its spot on the floor, eased apart from anyone standing too close
+func _spread_pos(u: Dictionary, delta: float) -> Vector3:
+	var p: Vector3 = (deck as Node3D).tile3(Vector2(u["pos"])) + Vector3(0, _h(u["tile"]), 0)
+	var others: Array = []
+	for q in party + foes:
+		if not is_same(q, u) and q.has("spot"):
+			others.append(Vector3(q["spot"]) + Vector3(q.get("off", Vector3.ZERO)))
+	u["spot"] = p
+	u["off"] = FighterSprites.spread(p + Vector3(u.get("off", Vector3.ZERO)), u.get("off", Vector3.ZERO), others, int(String((u["m"] as Dictionary)["name"]).hash() % 97), delta)
+	return p + Vector3(u["off"])
+
+func _spr_of(m: Dictionary) -> Node3D:
 	for p in party:
 		if p["m"] == m:
 			return p["spr"]
