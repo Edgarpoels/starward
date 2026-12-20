@@ -51,7 +51,8 @@ const PILOT_CRUISE_K := 0.18     # the test pilot jinks sideways if it drops bel
 const ENEMY_K := 2.2            # enemy push and top speed scaled to the same feel
 const AIM_CONE := 0.32          # radians either side of the nose the laser can reach
 const WARP_S := 3.0             # hold G this long to warp out
-const VIEW := Rect2(0, 0, 452, 282)
+const VIEW := Rect2(0, 0, 640, 282)     # the battle has the whole width (owner, 20 Dec); a slim overlay on top
+const HUD_H := 25.0                     # the overlay band along the top edge
 const CloseCombat = preload("res://src/scenes/CloseCombat.gd")
 const FoeFit = preload("res://src/sim/FoeFit.gd")
 const Gear = preload("res://src/sim/Gear.gd")
@@ -237,8 +238,22 @@ func _ready() -> void:
 	var s = GameState.ship
 	me["shield"] = s.shield_mj()
 	info = UI.label("", UI.CREAM, 7)
-	info.position = Vector2(470, 14)
+	info.position = SHEET.position + Vector2(10, 16)
+	info.visible = false                  # the full sheet is a pop-over: Tab or [i]
+	info.add_theme_constant_override("line_spacing", -3)
 	add_child(info)
+	sheet_btn = Button.new()
+	sheet_btn.text = "i"
+	sheet_btn.tooltip_text = "Contact and weapons sheet (Tab)"
+	sheet_btn.add_theme_font_size_override("font_size", 8)
+	sheet_btn.custom_minimum_size = Vector2(14, 12)
+	sheet_btn.size = Vector2(14, 12)
+	sheet_btn.position = Vector2(VIEW.end.x - 17, 13)
+	sheet_btn.focus_mode = Control.FOCUS_NONE
+	sheet_btn.pressed.connect(_toggle_sheet)
+	add_child(sheet_btn)
+	if "--sheet" in OS.get_cmdline_user_args():
+		_toggle_sheet.call_deferred()             # (screenshots: open the sheet at the start)
 	_say("Sensors: contact at %d m, closing at %d m/s." % [int(_rel(me["p"], them["p"]).length()), int((them["v"] - me["v"]).length())])
 	if silent:
 		_say("No transponder. It does not answer our hail.")
@@ -396,7 +411,8 @@ func _keys() -> void:
 		hi += 1
 	helps.queue_free()
 	grid.scale = Vector2(0.66, 0.66)
-	grid.position = Vector2(459, 260)
+	var gw: float = grid.get_combined_minimum_size().x * grid.scale.x
+	grid.position = Vector2(VIEW.end.x - 4.0 - gw, 253)      # bottom right, over the battle
 	add_child(grid)
 	helps_box = grid
 
@@ -1402,6 +1418,13 @@ func _input(event: InputEvent) -> void:
 	if cc != null or talk != null or not (event is InputEventKey and event.pressed and not event.echo):
 		return
 	match event.keycode:
+		KEY_TAB, KEY_I:
+			_toggle_sheet()
+			get_viewport().set_input_as_handled()
+		KEY_ESCAPE:
+			if sheet_open:
+				_toggle_sheet()
+				get_viewport().set_input_as_handled()
 		KEY_P:
 			if outcome == "":
 				paused = not paused
@@ -1566,7 +1589,7 @@ func _process(delta: float) -> void:
 	_coach_step(delta)
 	_ally_step(delta)
 	if helps_box and is_instance_valid(helps_box):
-		helps_box.visible = talk == null      # the cards hide while the comms panel is open
+		helps_box.visible = talk == null and not sheet_open     # the cards hide while comms or the sheet is open
 	for bm in beams:
 		bm["life"] = float(bm["life"]) - delta
 	beams = beams.filter(func(x): return float(x["life"]) > 0.0)
@@ -2627,27 +2650,105 @@ func _draw() -> void:
 		draw_string(font, wr.position + Vector2(0, 15), txt, HORIZONTAL_ALIGNMENT_CENTER, 220, 9, UI.GOLD)
 		draw_rect(Rect2(wr.position + Vector2(20, 22), Vector2(180.0 * (1.0 - wait_t / WAIT_S), 4)), UI.LOGO)
 		draw_string(font, wr.position + Vector2(0, 34), "(the game waits)", HORIZONTAL_ALIGNMENT_CENTER, 220, 6, UI.PALE)
-	draw_string(font, Vector2(6, 12), "← → turn   ↑ thrust   ↓ reverse   X brake   Space fire 1   E fire 2   Q missile   F shields   R power   G warp   P pause", HORIZONTAL_ALIGNMENT_LEFT, 446, 7, Color(UI.PALE, 0.85))
+	_hud(font)
 	if outcome != "" and GameState.ctx.get("practice", false) and cc == null:
-		var sr := Rect2(66, 60, 320, 62)
+		var sr := Rect2(VIEW.get_center().x - 160, 60, 320, 62)
 		draw_rect(sr, Color(UI.INK, 0.9))
 		draw_rect(sr, UI.GOLD, false, 1.0)
 		var sl := _score_lines()
 		for i in sl.size():
 			draw_string(font, sr.position + Vector2(0, 14 + i * 13), String(sl[i]), HORIZONTAL_ALIGNMENT_CENTER, 320, 9 if i == 0 else 7, UI.GOLD if i == 0 else (UI.PALE if i == 3 else UI.CREAM))
 	if coach >= 0 and coach < COACH.size():
-		var cr := Rect2(30, 18, 392, 18)
+		var cr := Rect2(VIEW.get_center().x - 196, HUD_H + 4, 392, 18)
 		draw_rect(cr, Color(UI.INK, 0.88))
 		draw_rect(cr, UI.GOLD, false, 1.0)
 		draw_string(font, cr.position + Vector2(0, 12), COACH[coach], HORIZONTAL_ALIGNMENT_CENTER, 392, 8, UI.GOLD)
-	# readout screen and message log
-	UI.screen().draw(ci, Rect2(456, 2, 180, 278))
-	draw_rect(Rect2(4, 236, 446, 44), Color(UI.INK, 0.6))
+	# message log, bottom left (the [?] cards sit to its right)
+	draw_rect(Rect2(4, 236, LOG_W, 44), Color(UI.INK, 0.55))
 	var y := 247.0
 	for l in log_lines:
-		draw_string(font, Vector2(12, y), l, HORIZONTAL_ALIGNMENT_LEFT, 434, 8, UI.CREAM)
+		draw_string(font, Vector2(12, y), l, HORIZONTAL_ALIGNMENT_LEFT, LOG_W - 12, 8, UI.CREAM)
 		y += 10.0
+	if sheet_open:
+		draw_rect(SHEET, Color(UI.INK, 0.92))
+		draw_rect(SHEET, UI.GOLD, false, 1.0)
+		draw_string(font, SHEET.position + Vector2(8, 10), "CONTACT AND WEAPONS  (Tab / i / Esc to close)", HORIZONTAL_ALIGNMENT_LEFT, SHEET.size.x - 16, 7, UI.GOLD)
+		for i in CONTROLS.size():
+			draw_string(font, Vector2(SHEET.position.x + 8, SHEET.end.y - 14 + i * 8), CONTROLS[i], HORIZONTAL_ALIGNMENT_LEFT, SHEET.size.x - 16, 6, Color(UI.PALE, 0.9))
 	UI.strip().draw(ci, Rect2(0, 284, 640, 50))
+
+## --- the overlay (owner, 20 Dec: the right-hand panel goes; the battle gets the whole width) ---
+const LOG_W := 510.0
+const SHEET := Rect2(372, 28, 262, 252)
+const CONTROLS := ["← → turn   ↑ thrust   ↓ reverse   X brake   Space / E fire   Q missile", "F shields   R power   G warp (hold)   B board   P pause   Tab this sheet"]
+var sheet_open := false
+var sheet_btn: Button
+
+func _toggle_sheet() -> void:
+	sheet_open = not sheet_open
+	info.visible = sheet_open
+	if sheet_open:
+		move_child(info, -1)
+	queue_redraw()
+
+## a small hull bar with the shield bar over it, for the overlay
+func _hud_bar(p: Vector2, w: float, hull_k: float, shield_k: float, shield_up: bool) -> void:
+	draw_rect(Rect2(p, Vector2(w, 3)).grow(1.0), Color(0, 0, 0, 0.6))
+	var hk := clampf(hull_k, 0.0, 1.0)
+	draw_rect(Rect2(p, Vector2(w * hk, 3)), UI.LOGO if hk > 0.5 else (UI.GOLD if hk > 0.25 else UI.DANGER))
+	if shield_up:
+		draw_rect(Rect2(p + Vector2(0, 4), Vector2(w * clampf(shield_k, 0.0, 1.0), 2)), Color(0.45, 0.75, 1.0))
+
+## the vital numbers in a slim band along the top: them (left), us (right), weapons below
+func _hud(font: Font) -> void:
+	var s = GameState.ship
+	draw_rect(Rect2(0, 0, VIEW.size.x, HUD_H), Color(UI.INK, 0.55))
+	var to := _rel(me["p"], them["p"])
+	var r := to.length()
+	var closing := -(Vector2(them["v"]) - Vector2(me["v"])).dot(to.normalized())
+	var nm: String = c["name"] if (scanned or not bool(c["talks"]) or hails > 0) else "unknown ship"
+	var col := UI.DANGER if hostile else UI.CREAM
+	# them
+	draw_string(font, Vector2(6, 9), nm, HORIZONTAL_ALIGNMENT_LEFT, 120, 7, col)
+	_hud_bar(Vector2(128, 4), 50, float(them["hull"]) / maxf(1.0, float(c["hull_mj"])), float(them["shield"]) / maxf(1.0, float(c["shield_mj"])), bool(them["up"]))
+	var their_txt := "%d m  %s%d m/s" % [int(r), "closing " if closing >= 0.0 else "opening ", int(absf(closing))]
+	if scanned:
+		their_txt += "   hull %d  sh %d MJ" % [int(maxf(0.0, float(them["hull"]))), int(them["shield"]) if them["up"] else 0]
+	if dead:
+		their_txt += "   DEAD IN SPACE %d s" % int(maxf(0.0, stun_t))
+	elif board_ready():
+		their_txt += "   BOARD: B"
+	draw_string(font, Vector2(184, 9), their_txt, HORIZONTAL_ALIGNMENT_LEFT, 250, 7, UI.CREAM)
+	# us
+	var us_x := VIEW.end.x - 196.0
+	draw_string(font, Vector2(us_x, 9), "US", HORIZONTAL_ALIGNMENT_LEFT, 20, 7, UI.LOGO)
+	_hud_bar(Vector2(us_x + 16, 4), 50, float(s.hull) / 100.0, float(me["shield"]) / maxf(1.0, s.shield_mj()), bool(me["up"]))
+	var us_txt := "%d m/s  hull %d%%" % [int(Vector2(me["v"]).length()), int(s.hull)]
+	if my_dead_t > 0.0:
+		us_txt = "REACTOR DOWN %d s" % int(my_dead_t)
+	draw_string(font, Vector2(us_x + 70, 9), us_txt, HORIZONTAL_ALIGNMENT_LEFT, 108, 7, UI.CREAM)
+	# weapons: readiness and reach
+	var wx := 6.0
+	for k in s.HARDPOINTS:
+		var key: String = ["Space", "E"][k]
+		var cdv: float = float(me.get(SLOT_CD[k], 0.0))
+		var txt := ""
+		var ready := false
+		match s.slot_group(k):
+			"laser":
+				ready = cdv <= 0.0 and my_dead_t <= 0.0
+				var mj: float = PE.laser_hit_mj(s.slot_laser_mw(k), r, PULSE_S, _my_full_m()) * Collide.point_blank_k(r)
+				txt = "%d LASER (%s) %s  %.1f MJ here, reach %d m" % [k + 1, key, "READY" if ready else "charging", mj, int(LASER_MAX_M)]
+			"missile":
+				ready = float(me.get(["mcd", "mcd2"][k], 0.0)) <= 0.0 and s.missiles > 0
+				txt = "%d MISSILE (%s) ×%d %s" % [k + 1, key, s.missiles, "READY" if ready else ("none left" if s.missiles <= 0 else "loading")]
+			_:
+				continue
+		draw_circle(Vector2(wx + 2, 18), 2.0, UI.LOGO if ready else Color(UI.PALE, 0.5))
+		draw_string(font, Vector2(wx + 7, 21), txt, HORIZONTAL_ALIGNMENT_LEFT, 250, 6, UI.CREAM if ready else UI.PALE)
+		wx += 250.0
+	var pw := "power: " + String(POWER[power]["name"]).to_lower() + ("   shields DOWN" if not me["up"] else "")
+	draw_string(font, Vector2(VIEW.end.x - 140, 21), pw, HORIZONTAL_ALIGNMENT_LEFT, 112, 6, UI.PALE)
 
 ## a hull bar (and a shield bar over it) under a ship, so every hit shows where it landed
 func _bars(p: Vector2, hull_k: float, shield_k: float, shield_up: bool) -> void:
