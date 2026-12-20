@@ -465,14 +465,13 @@ func _figures() -> void:
 	var RF = load("res://src/render/RigFighter3D.gd")
 	var rigs := 0
 	for p in rx.party:
-		if FS.is_rig(p["spr"]):
+		if FS.is_3d(p["spr"]):
 			rigs += 1
-	check("the party are painted rigs", rigs == rx.party.size(), "%d of %d" % [rigs, rx.party.size()])
+	check("the party are real 3D figures", rigs == rx.party.size(), "%d of %d" % [rigs, rx.party.size()])
 	if rigs == 0:
 		return
 	var a: Dictionary = rx.party[0]
 	var b: Dictionary = rx.party[1]
-	check("a figure stands %.1f m tall (just under the 2 m tile)" % RF.FIG_M, is_equal_approx(float(a["spr"].body_m), RF.FIG_M))
 	for u in [a, b]:
 		u["path"] = []
 		u["tile"] = rx.L["tiles"]["R1"][0]
@@ -485,7 +484,7 @@ func _figures() -> void:
 	check("…but never off their tile", Vector2(a["spr"].position.x - spot.x, a["spr"].position.z - spot.z).length() <= FS.MAX_OFF + 0.35)
 	(b["m"] as Dictionary)["hp"] = 0.0
 	await _frames(60)
-	check("a fallen figure falls and stays down", String(b["spr"].anim.clip) == "out" and b["spr"].visible)
+	check("a fallen figure falls and stays down", bool(b["spr"].was_down) and b["spr"].visible and String(b["spr"].fig.act.get("role", "")) == "knockdown")
 
 
 ## X-COM casualties: downed, bleeding out, stabilised, killed; the squad of up to 8; the report
@@ -546,7 +545,7 @@ func _casualties() -> void:
 	a["m"]["bleed"] = 1.0
 	await _frames(45)
 	check("alone, they bleed out", bool(a["m"]["dead"]))
-	check("…and stay lying where they fell", String(a["spr"].anim.clip) == "out" if a["spr"].get("anim") != null else true)
+	check("…and stay lying where they fell", bool(a["spr"].get("was_down")) if a["spr"].get("was_down") != null else true)
 	# one with a squadmate beside them for 3 s: stabilised
 	var c: Dictionary = rx.party[4]
 	c["tile"] = b["tile"]

@@ -171,6 +171,8 @@ func _build_3d() -> void:
 	sun.rotation_degrees = Vector3(-58, -35, 0)
 	sun.light_energy = 0.08
 	sun.shadow_enabled = true
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL     # one shadow pass, not four (3D crew: 4× fewer shadow triangles)
+	sun.directional_shadow_max_distance = 60.0
 	vp.add_child(sun)
 	deck = Ship3D.new()
 	vp.add_child(deck)

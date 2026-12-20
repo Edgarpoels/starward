@@ -8,8 +8,17 @@ const RigFighter3D = preload("res://src/render/RigFighter3D.gd")
 const PixelSprite3D = preload("res://src/render/PixelSprite3D.gd")
 const RigSprite3D = preload("res://src/render/RigSprite3D.gd")
 
+const Fig3D = preload("res://src/render/Fig3D.gd")
+
+## every humanoid is a real 3D figure now (Fig3D: their own Blender model, else the tinted mannequin);
+## --painted brings back the painted rig, --pixelcrew the pixel sheets
 static func make(m: Dictionary, colours: Dictionary) -> Node3D:
-	var key := "" if "--pixelcrew" in OS.get_cmdline_user_args() else RigSprite3D.key_for(m)
+	var args := OS.get_cmdline_user_args()
+	if not "--painted" in args and not "--pixelcrew" in args and Fig3D.available():
+		var f3 = Fig3D.new()
+		f3.setup(m, colours)
+		return f3
+	var key := "" if "--pixelcrew" in args else RigSprite3D.key_for(m)
 	if key != "":
 		var rf = RigFighter3D.new()
 		rf.setup_fighter(m, key)
@@ -20,6 +29,10 @@ static func make(m: Dictionary, colours: Dictionary) -> Node3D:
 
 static func is_rig(n: Node) -> bool:
 	return n != null and n.get_script() == RigFighter3D
+
+## a real 3D figure?
+static func is_3d(n: Node) -> bool:
+	return n != null and n.get_script() == Fig3D
 
 ## Keep figures from standing inside one another: each one is eased away from any other figure
 ## closer than GAP (m), never more than MAX_OFF from its own spot, so it stays on its floor tile.

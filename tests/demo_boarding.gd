@@ -30,6 +30,9 @@ func _ready() -> void:
 	if "--siege" in OS.get_cmdline_user_args():
 		_siege_setup()
 		return
+	if "--perf" in OS.get_cmdline_user_args():
+		_perf_setup()
+		return
 	# their rooms by walking distance from the airlock, then the bridge last
 	var side: int = cc.one_ship
 	var al: Vector2i = cc._airlock(side)
@@ -63,6 +66,9 @@ func _process(delta: float) -> void:
 		cc._say("Squad: on to their %s." % route[leg])
 	if "--siege" in OS.get_cmdline_user_args():
 		_siege(delta)
+		return
+	if "--perf" in OS.get_cmdline_user_args():
+		_perf(delta)
 		return
 	# --casualty: in the first real fight one of ours goes down, and the nearest squadmate runs to them
 	if "--casualty" in OS.get_cmdline_user_args() and cc.one_ship == 1:
@@ -297,3 +303,34 @@ func _siege(_delta: float) -> void:
 		o["run"] = true
 		o["hold"] = true
 		cc._say("%s moves to cut him off." % o["name"])
+
+
+## --perf: the worst case on screen: all 8 of ours and all of theirs in one room and the next,
+## fighting; prints triangles drawn, draw calls and frame time once things are moving
+var perf_n := 0
+var perf_tris := 0.0
+var perf_calls := 0.0
+var perf_ms := 0.0
+func _perf_setup() -> void:
+	var side := 1
+	var al: Vector2i = cc._airlock(side)
+	var rn: String = cc._room_near(side, al)
+	var tl: Array = cc.lay[side]["tiles"][rn]
+	var k := 0
+	for i in cc.crew.size():
+		_put(i, side, rn, tl[k % tl.size()])
+		k += 1
+	cc.ai_t = 1e9
+func _perf(delta: float) -> void:
+	if t < 4.0:
+		return
+	perf_n += 1
+	perf_tris += Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME)
+	perf_calls += Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)
+	perf_ms += delta * 1000.0 if false else Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0
+	if perf_n == 60:
+		var figs := 0
+		for i in cc.crew.size():
+			if cc.v3.crew_spr.has(i) and (cc.v3.crew_spr[i] as Node3D).visible:
+				figs += 1
+		print("PERF figures %d · triangles/frame %d · draw calls %d · process %.1f ms/frame · fps %d" % [figs, int(perf_tris / perf_n), int(perf_calls / perf_n), perf_ms / perf_n, int(Performance.get_monitor(Performance.TIME_FPS))])

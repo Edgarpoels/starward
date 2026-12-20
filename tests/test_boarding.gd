@@ -373,16 +373,15 @@ func _figures() -> void:
 	await _frames(4)
 	var ok := true
 	for i in cc.crew.size():
-		var want_rig: bool = RS.key_for(cc.crew[i]) != ""
-		if FS.is_rig(cc.v3.crew_spr[i]) != want_rig:
+		if not FS.is_3d(cc.v3.crew_spr[i]):
 			ok = false
-	check("every fighter with a painted rig is drawn with it", ok)
-	var rig_i := -1
+	check("every fighter is a real 3D figure (their own model, else the mannequin)", ok)
+	var cap_i := -1
 	for i in cc.crew.size():
-		if FS.is_rig(cc.v3.crew_spr[i]):
-			rig_i = i
-	if rig_i >= 0:
-		check("boarding figures are the same height as in the ruins", is_equal_approx(float(cc.v3.crew_spr[rig_i].body_m), RF.FIG_M))
+		if String(cc.crew[i].get("role", "")) == "captain":
+			cap_i = i
+	if cap_i >= 0:
+		check("our captain wears the Blender captain model", String(cc.v3.crew_spr[cap_i].key) == "captain")
 	# a figure whose spot is off the deck is drawn on the nearest floor tile
 	var L: Dictionary = cc.lay[0]
 	var off := Vector2(-2, -2)

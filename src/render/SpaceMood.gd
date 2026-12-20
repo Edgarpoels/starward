@@ -31,7 +31,8 @@ func setup(deck: Node3D, L: Dictionary, theme: String, on_phone: bool) -> void:
 		var col: Color = pal[k % pal.size()]
 		lt.light_color = col
 		lt.light_energy = 1.8
-		lt.omni_attenuation = 2.2                 # a pool of light, falling away into the dark
+		lt.omni_attenuation = 2.2
+		lt.shadow_enabled = not phone             # the 3D crew cast real shadows from the lamps (not on phones)                 # a pool of light, falling away into the dark
 		var mode := "steady"
 		if theme == "brig" and k % 2 == 0:
 			mode = "strobe"

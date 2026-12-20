@@ -107,6 +107,8 @@ func setup(combat, view_rect: Rect2, _unused: Rect2 = Rect2()) -> void:
 	sun.light_energy = 0.55
 	sun.light_color = Color(0.85, 0.9, 1.0)
 	sun.shadow_enabled = true
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL     # one shadow pass, not four (3D crew: 4× fewer shadow triangles)
+	sun.directional_shadow_max_distance = 60.0
 	sun.shadow_blur = 2.0
 	vp.add_child(sun)
 	only = int(cc.one_ship)
