@@ -274,6 +274,10 @@ func _ready() -> void:
 	if "--starmapdemo" in OS.get_cmdline_user_args():
 		GameState.story.day = 120.0
 		_goto("StarMap")
+		if "--races" in OS.get_cmdline_user_args():      # the diplomacy card (plan §5)
+			GameState.story.stand("oort", 50.0)
+			GameState.story.stand("vaurak", -15.0)
+			current._races.call_deferred()
 	if "--kindlingdemo" in OS.get_cmdline_user_args():   # the last screen, with every clue found
 		GameState.ship.star = "kindling"
 		for cl in GameState.story.data.get("clues", []):

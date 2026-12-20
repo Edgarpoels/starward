@@ -139,6 +139,13 @@ func _build() -> void:
 		for b in tones.get_children():
 			b.add_theme_font_size_override("font_size", 8)
 		buttons.add_child(tones)
+	# plan §5: give a race its own relic back
+	var gift_a: String = preload("res://src/sim/Diplomacy.gd").giftable(GameState.story, String(enc.c.get("race", "")))
+	if gift_a != "" and not enc.hostile:
+		buttons.add_child(UI.button("Return their %s (standing +30)" % gift_a.replace("_", " "), func():
+			enc.gift_relic()
+			_me(enc.log_lines.back())
+			_build(), 210))
 	var bye := UI.button("End transmission", _bye, 210)
 	bye.add_theme_font_size_override("font_size", 8)
 	buttons.add_child(bye)

@@ -121,6 +121,7 @@ func _build() -> void:
 		side.add_child(UI.row([UI.help(func(): TelemetryExplain.show_card("ftl", {"ly": c["ly"], "fuel": c["fuel"], "days": c["days"], "range": rng_ly}))]))
 	keys = UI.row([
 		UI.button("Captain's Log", _log, 110),
+		UI.button("Races", _races, 60),
 		UI.help(func(): TelemetryExplain.show_card("wave", {"ly": maxf(0.0, 26000.0 - chart.wave_radius(st.day)), "speed": float(chart.wave["speed_ly_day"]), "days_left": st.days_left()})),
 	])
 	keys.position = Vector2(232, 306)
@@ -337,6 +338,13 @@ func _arrive(to: String, days: float, msg: String) -> void:
 	sel = to
 	region = chart.star(to).get("region", "sol")
 	GameState.say(msg + " Arrived at %s." % chart.star(to)["name"])
+	# plan §5: charting a race's frontier (its wormhole mouths) is a goal of its own
+	if chart.is_frontier(to) and not st.flag("charted_" + to):
+		st.set_flag("charted_" + to)
+		s.credits += 600.0
+		var owner := String(chart.star(to).get("owner", ""))
+		var ch: Array = Diplomacy.charted(st, chart, owner)
+		GameState.say("Frontier charted: %s, on the %s border (%d of %d). The Union's cartographers pay 600 MU." % [chart.star(to)["name"], owner.capitalize(), int(ch[0]), int(ch[1])])
 	if not st.flag("first_jump"):
 		st.set_flag("first_jump")
 	GameState.save_game(1)
@@ -474,6 +482,23 @@ func _orbit(id: String) -> void:
 func _end(kind: String) -> void:
 	GameState.ctx = {"ending": kind}
 	GameState.goto("Ending")
+
+## plan §5: each race's stance, history, aims and charted frontier, with the working by tier
+const Diplomacy = preload("res://src/sim/Diplomacy.gd")
+func _races() -> void:
+	var st = GameState.story
+	var tier := String(st.difficulty)
+	var lines: Array = ["Sol's influence %.1f (10 = Sol alone; colonies add 1 per 1,000 settlers). Allies: standing 60+." % Diplomacy.influence(st)]
+	for r in Diplomacy.RACES:
+		var h: Dictionary = Diplomacy.HISTORY[r]
+		var ch: Array = Diplomacy.charted(st, chart, r)
+		lines.append("%s — %s.  %s" % [r.capitalize(), Diplomacy.stance(st, r).to_upper(), ("Frontier charted %d of %d wormhole mouths." % [int(ch[0]), int(ch[1])]) if int(ch[1]) > 0 else "No frontier wormholes of their own."])
+		lines.append("  " + Diplomacy.explain(st, r, tier))
+		lines.append("  Past: " + String(h["past"]))
+		lines.append("  Aim: " + String(h["agenda"]))
+		if Diplomacy.stance(st, r) == "allied":
+			lines.append("  As allies: " + String(h["ally"]))
+	TelemetryExplain.show_custom("The races — old Federation, new frontiers", "stances towards Sol", lines)
 
 func _log() -> void:
 	var st = GameState.story

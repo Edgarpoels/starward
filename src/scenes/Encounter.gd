@@ -216,6 +216,14 @@ func _ready() -> void:
 		c = c.duplicate(true)
 		c["name"] = "Pyre-Swarm flagship"
 	trust = float(c["trust"])
+	# stances (plan §5): history, your deeds and Sol's colonies decide how they greet you
+	var race_s := String(c.get("race", ""))
+	if race_s in Diplomacy.RACES and not GameState.ctx.get("practice", false):
+		var stn: String = Diplomacy.stance(GameState.story, race_s)
+		trust = clampf(trust + Diplomacy.trust_shift(stn), 0.0, 100.0)
+		if stn != "neutral":
+			_say.call_deferred("Comms: the %s are %s towards Sol. %s" % [race_s.capitalize(), stn,
+				"They greet an ally." if stn == "allied" else ("Expect a cold welcome." if stn == "defensive" else "Expect trouble.")])
 	hostile = false
 	silent = not bool(c["talks"])
 	_ally_setup(id)
@@ -270,6 +278,23 @@ func _open_talk() -> void:
 func _parted() -> void:
 	outcome = "parted"
 	_say("They go on their way.")
+	_peace_standing()
+
+## a meeting that ends in peace builds a little trust with their race (plan §5)
+func _peace_standing() -> void:
+	var race := String(c.get("race", ""))
+	if race in Diplomacy.RACES and race != "pyre" and not GameState.ctx.get("practice", false) and not get_meta("peace_given", false):
+		set_meta("peace_given", true)
+		GameState.story.stand(race, 3.0)
+
+## give a race its own relic back (plan §5): +30 standing, once per artefact
+func gift_relic() -> String:
+	var race := String(c.get("race", ""))
+	var a: String = Diplomacy.give_gift(GameState.story, race)
+	if a != "":
+		trust = minf(100.0, trust + 40.0)
+		_say("You return the %s to the %s. Standing +30: old Federation manners remembered." % [a.replace("_", " "), race.capitalize()])
+	return a
 	_keys()
 
 func pyre_stunned() -> void:
@@ -599,7 +624,14 @@ func _fire_missile(slot: int = -1) -> void:
 	_keys()
 
 var first_shot_t := -1.0
+const Diplomacy = preload("res://src/sim/Diplomacy.gd")
 func _first_shot(who: String) -> void:
+	if who == "me" and not hostile and not GameState.ctx.get("practice", false):
+		var race := String(c.get("race", ""))
+		if race in Diplomacy.RACES:
+			var hit := 30.0 if bool(c.get("civilian", false)) else 20.0
+			GameState.story.stand(race, -hit)
+			_say("You fired first on a %s ship that had not attacked. Standing with the %s −%d." % [race.capitalize(), race.capitalize(), int(hit)])
 	if first_shot_t < 0.0:
 		first_shot_t = t
 	if fired_first == "":
