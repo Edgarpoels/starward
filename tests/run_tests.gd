@@ -25,6 +25,7 @@ func _init() -> void:
 	_fauna_art()
 	_colonies()
 	_station_prices()
+	_lock_instruments()
 	_squad()
 	_ruins()
 	_ruin_rules()
@@ -283,6 +284,7 @@ func _story() -> void:
 		for k in 5:
 			var c := StoryScript.cipher(kind, rng)
 			check("cipher %s has answer" % kind, int(c["a"]) in c["opts"], str(c))
+			check("cipher %s is an instrument to tune, not a choice (audit P3)" % kind, c.has("data") and c.has("kind") and not String(c["q"]).ends_with("?"), String(c["q"]))
 	# the chart: Pythagoras, the wave reaches Sol on day 900, Core flared before day 0
 	var ch := ChartScript.new()
 	var d := ch.dist_ly("sol", "alpha_cen")
@@ -1082,6 +1084,36 @@ func _ruin_rules() -> void:
 	check("suit air: 60 s − 2 × 10 s = 40 s", is_equal_approx(RR.air_left(60.0, 10.0), 40.0) and RR.air_left(60.0, 40.0) == 0.0)
 	check("radiation dose = 4 mSv/s × 25 s = 100 mSv", is_equal_approx(RR.dose(25.0), 100.0))
 
+## (audit P3) every lock is an instrument: it starts wrong, and reads right at exactly its setting
+func _lock_instruments() -> void:
+	var RR2 = load("res://src/sim/RuinRules.gd")
+	var LP = load("res://src/scenes/LockPanel.gd")
+	var seen := {}
+	for k in 120:
+		var rg := RandomNumberGenerator.new()
+		rg.seed = k
+		var pz: Dictionary = RR2.make_puzzle("forebear" if k % 2 == 0 else "federation", rg)
+		var kd := String(pz["kind"])
+		seen[kd] = true
+		var lp = LP.new()
+		lp.setup(pz, "core")
+		var start_ok: bool = not lp.is_right()
+		var d: Dictionary = pz["data"]
+		match kd:
+			"binary":
+				var v := int(d["target"])
+				for i in 5:
+					lp.bits[i] = (v >> (4 - i)) & 1 == 1
+			"power":
+				for i in int(d["target"]) / int(d["per"]):
+					lp.bits[i] = true
+			_:
+				lp.value = float(d["target"])
+		if not (start_ok and lp.is_right() and not String(pz["q"]).ends_with("?")):
+			check("lock instrument %s (seed %d)" % [kd, k], false, str(d))
+		lp.free()
+	check("locks: beam, number, balance, power and binary are all instruments that start wrong and open at their setting", seen.size() == 5, str(seen.keys()))
+
 func _station_prices() -> void:
 	# alien stations: base price × Diplomacy.price_factor (allied 0.85 … aggressive 1.2); selling ÷ the factor
 	var P = load("res://src/sim/StationPrices.gd")
@@ -1270,6 +1302,41 @@ func _squad() -> void:
 	check("squad: a new crew is 5 officers and 3 fighters", s.crew.size() == 8 and s.officer("Medicine") >= 0 and String(s.crew[7]["role"]) == "Fighter")
 	check("squad: the scout has 8 bunks, the Vanguard 14", s.bunks() == 8 and int(s.BUNKS["vanguard"]) == 14 and int(s.BUNKS["skiff"]) == 10)
 	check("squad: everyone starts fit to deploy", s.deployable().size() == 8)
+	# making room (audit P6): with the bunks full on day 0, a recruit can still be hired by letting a fighter go
+	var sw = ShipScript.new()
+	sw.credits = 5000.0
+	sw.refresh_pool(0.0, {}, [])
+	check("recruits: on day 0 the bunks are full (no plain hire)", sw.hire_block(0) != "" and sw.crew.size() >= sw.bunks())
+	var wf0: int = sw.weakest_fighter()
+	var leaving: String = String(sw.crew[wf0]["name"]) if wf0 >= 0 else ""
+	var mu0: float = sw.credits
+	var fee0: float = float(sw.pool[0]["fee"]) if sw.pool.size() > 0 else 0.0
+	var pay0: float = sw.payoff(wf0) if wf0 >= 0 else 0.0
+	var got: Dictionary = sw.hire_swap(0, 0.0)
+	check("recruits: a swap lets the weakest fighter go (a week's pay) and hires into the bunk", not got.is_empty() and sw.crew.size() == sw.bunks() and is_equal_approx(mu0 - sw.credits, fee0 + pay0) and sw.crew.filter(func(c): return c["name"] == leaving).is_empty(), "%s %f" % [leaving, mu0 - sw.credits])
+	check("recruits: officers are never let go in a swap", sw.officer("Medicine") >= 0 and sw.officer("Science") >= 0)
+	# faces agree with the sex on the card (audit P4): default crew, recruits, and old saves repaired
+	var faces_ok := true
+	for cm in s.crew:
+		var fp := int(cm.get("portrait", 0))
+		if not cm.has("sex") or fp < 100 or ShipScript.SEXES[(fp / 10) % 10 % 3] != String(cm["sex"]):
+			faces_ok = false
+			print("  face/sex mismatch: ", cm["name"], " ", cm.get("sex", "?"), " ", fp)
+	check("faces: every starting crew member's face matches their sex", faces_ok)
+	check("faces: Juno is shown female and Ezra male, with faces to match", String(s.crew[3]["sex"]) == "f" and ShipScript.face_for("terran", "f", 0) == int(s.crew[3]["portrait"]) and String(s.crew[4]["sex"]) == "m")
+	s.refresh_pool(0.0, {}, [])
+	var pool_ok := true
+	for pm in s.pool:
+		var pp := int(pm.get("portrait", 0))
+		if pp < 100 or ShipScript.SEXES[(pp / 10) % 10 % 3] != String(pm.get("sex", "")):
+			pool_ok = false
+	check("faces: recruits' faces match their sex", pool_ok, str(s.pool.size()))
+	var old_save := {"name": "Old Juno", "race": "terran", "portrait": 3}
+	ShipScript.fix_face(old_save)
+	check("faces: an old save's portrait 3 (a man's face) becomes a male card with a male face", String(old_save["sex"]) == "m" and int(old_save["portrait"]) >= 100 and ShipScript.SEXES[(int(old_save["portrait"]) / 10) % 10 % 3] == "m")
+	var old2 := {"name": "Old Ezra", "race": "terran", "portrait": 0, "sex": "m"}
+	ShipScript.fix_face(old2)
+	check("faces: a male card on an old female portrait gets a male face", ShipScript.SEXES[(int(old2["portrait"]) / 10) % 10 % 3] == "m")
 	var old := {"name": "Old Hand", "race": "terran", "role": "Science", "level": 2, "xp": 0.0}
 	s._ensure_skills(old)
 	check("squad: old saves get the new fields", old["state"] == "ok" and float(old["hp"]) == 100.0 and old["skills"].has("Combat"))

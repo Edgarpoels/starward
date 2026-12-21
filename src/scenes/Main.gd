@@ -101,6 +101,9 @@ func _ready() -> void:
 			GameState.story.flags["tut"] = n
 			var sc: String = Guide.steps[n]["scene"]
 			_goto("StarportDeck" if sc == "any" else sc)
+	for a4 in args:                                  # --lockdemo=beam|sequence|lever|power|binary|resonance
+		if a4.begins_with("--lockdemo="):
+			_lock_demo.call_deferred(a4.substr(11))
 	if "--createdemo" in args:
 		_goto("CrewCreate")
 	if "--introdemo" in args:
@@ -273,7 +276,14 @@ func _ready() -> void:
 		_goto("Encounter")
 	if "--starmapdemo" in OS.get_cmdline_user_args():
 		GameState.story.day = 120.0
+		for a3 in OS.get_cmdline_user_args():        # --mapat=<star id>: start the map at that star
+			if a3.begins_with("--mapat="):
+				GameState.ship.star = a3.substr(8)
 		_goto("StarMap")
+		for a2 in OS.get_cmdline_user_args():        # --mapsel=<star id>: open with that star selected
+			if a2.begins_with("--mapsel="):
+				current.sel = a2.substr(9)
+				current._build.call_deferred()
 		if "--races" in OS.get_cmdline_user_args():      # the diplomacy card (plan §5)
 			GameState.story.stand("oort", 50.0)
 			GameState.story.stand("vaurak", -15.0)
@@ -453,3 +463,24 @@ func _smoke() -> void:
 	await get_tree().process_frame
 	print("SMOKE_DONE")
 	get_tree().quit(0)
+
+## a lock instrument on its own, for screenshots (audit P3)
+func _lock_demo(kind: String) -> void:
+	var pz: Dictionary = {}
+	if kind == "resonance":
+		var rg := RandomNumberGenerator.new()
+		rg.seed = 3
+		pz = load("res://src/sim/StoryState.gd").cipher("resonance", rg)
+	else:
+		for k in 200:
+			var rg := RandomNumberGenerator.new()
+			rg.seed = k
+			var p2: Dictionary = load("res://src/sim/RuinRules.gd").make_puzzle("forebear" if kind in ["beam", "sequence", "lever"] else "federation", rg)
+			if String(p2["kind"]) == kind:
+				pz = p2
+				break
+	pz["title"] = "LOCKED DOOR"
+	var lp = load("res://src/scenes/LockPanel.gd").new()
+	lp.setup(pz, "core")
+	lp.position = Vector2(110, 30)
+	add_child(lp)

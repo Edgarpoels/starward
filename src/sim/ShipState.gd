@@ -60,11 +60,11 @@ func _init() -> void:
 	for r in Data.load_json("res://src/data/races.json"):
 		race_table[r["id"]] = r
 	crew = [
-		make_officer("Rin Calder", "terran", 0, "Science"),
-		make_officer("Tomas Vey", "terran", 1, "Navigation"),
-		make_officer("Priya Holm", "terran", 2, "Engineering"),
-		make_officer("Juno Adeyemi", "terran", 3, "Communications"),
-		make_officer("Ezra Lind", "terran", 0, "Medicine"),
+		make_officer("Rin Calder", "terran", 3, "Science", "f"),
+		make_officer("Tomas Vey", "terran", 4, "Navigation", "m"),
+		make_officer("Priya Holm", "terran", 2, "Engineering", "f"),
+		make_officer("Juno Adeyemi", "terran", 0, "Communications", "f"),
+		make_officer("Ezra Lind", "terran", 5, "Medicine", "m"),
 	]
 	add_starting_fighters()
 
@@ -73,12 +73,41 @@ func _init() -> void:
 # post (role) matters on duty. Each race has a ceiling per skill (cap ÷ 25) and
 # learns some skills faster than others.
 
-func make_officer(nm: String, race: String, portrait: int, role: String) -> Dictionary:
+## Faces carry the sex shown on the card (audit P4): humans 100 + sex×10 + skin tone (6 tones),
+## other races 200 + sex×10 + k (2 faces per sex). `k` picks within the set.
+const SEXES := ["f", "m", "x"]
+static func face_for(race: String, sex: String, k: int) -> int:
+	var si := maxi(0, SEXES.find(sex))
+	if race == "terran":
+		return 100 + si * 10 + posmod(k, 6)
+	return 200 + si * 10 + posmod(k, 2)
+
+## the sex the four old shared Terran portraits show (female, male, female, male)
+const OLD_TERRAN_SEX := ["f", "m", "f", "m"]
+
+## a face and a sex that agree: old saves and old portraits are moved onto the per-sex sets
+static func fix_face(c: Dictionary) -> void:
+	var race := String(c.get("race", "terran"))
+	var p := int(c.get("portrait", 0))
+	if p >= 100:
+		if not c.has("sex"):
+			c["sex"] = SEXES[(p / 10) % 10 % 3]
+		elif SEXES[(p / 10) % 10 % 3] != String(c["sex"]):
+			c["portrait"] = face_for(race, String(c["sex"]), p % 10)
+		return
+	if not c.has("sex"):
+		c["sex"] = OLD_TERRAN_SEX[posmod(p, 4)] if race == "terran" else "x"
+	c["portrait"] = face_for(race, String(c["sex"]), p)
+
+func make_officer(nm: String, race: String, portrait: int, role: String, sex: String = "") -> Dictionary:
 	var sk := {}
 	for r in SKILLS:
 		sk[r] = {"level": 1, "xp": 0.0}
 	var o := {"name": nm, "race": race, "portrait": portrait, "role": role, "skills": sk, "level": 1, "xp": 0.0,
 		"state": "ok", "hp_max": HP_BASE, "hp": HP_BASE, "recover_days": 0.0, "wage": WAGE_OFFICER, "hired_day": 0.0, "missions": 0}
+	if sex != "":
+		o["sex"] = sex
+		o["portrait"] = face_for(race, sex, portrait)
 	return o
 
 func max_level(race: String, skill_name: String) -> int:
@@ -117,6 +146,7 @@ func _ensure_skills(c: Dictionary) -> void:
 		c["race"] = "terran"
 	if not c.has("portrait"):
 		c["portrait"] = 0
+	fix_face(c)
 	# the squad fields (20 Dec): older saves get them here
 	if not (c["skills"] as Dictionary).has("Combat"):
 		c["skills"]["Combat"] = {"level": 1, "xp": 0.0}
@@ -1013,11 +1043,11 @@ func bunks() -> int:
 
 ## a new career: three marines join the five officers
 func add_starting_fighters() -> void:
-	for f in [["Sam Okafor", "terran", 2, 3], ["Lena Brandt", "terran", 1, 2], ["Kofi Mensah", "terran", 3, 2]]:
-		crew.append(make_fighter(f[0], f[1], f[2], f[3]))
+	for f in [["Sam Okafor", "terran", 1, 3, "m"], ["Lena Brandt", "terran", 4, 2, "f"], ["Kofi Mensah", "terran", 0, 2, "m"]]:
+		crew.append(make_fighter(f[0], f[1], f[2], f[3], f[4]))
 
-func make_fighter(nm: String, race: String, portrait: int, combat_lv: int) -> Dictionary:
-	var o := make_officer(nm, race, portrait, "Fighter")
+func make_fighter(nm: String, race: String, portrait: int, combat_lv: int, sex: String = "") -> Dictionary:
+	var o := make_officer(nm, race, portrait, "Fighter", sex)
 	o["skills"]["Combat"]["level"] = combat_lv
 	o["level"] = combat_lv
 	o["wage"] = WAGE_FIGHTER
@@ -1163,16 +1193,16 @@ func refresh_pool(day: float, standing: Dictionary, allied: Array, seed_k: int =
 		var race: String = races[rng.randi() % races.size()]
 		var nm: String = "%s %s" % [FIRST[rng.randi() % FIRST.size()], LAST[rng.randi() % LAST.size()]]
 		var officer_kind := k == 0 or rng.randf() < 0.3
+		var sx: String = SEXES[rng.randi() % 3]
 		var m: Dictionary
 		if officer_kind:
 			var post: String = ROLES[rng.randi() % ROLES.size()]
-			m = make_officer(nm, race, rng.randi() % 4, "Fighter")
+			m = make_officer(nm, race, rng.randi() % 6, "Fighter", sx)
 			m["skills"][post]["level"] = 1
 			m["offer"] = post            # an officer recruit: can fill an empty post
 			m["wage"] = WAGE_OFFICER
 		else:
-			m = make_fighter(nm, race, rng.randi() % 4, 1)
-		m["sex"] = ["f", "m", "x"][rng.randi() % 3]
+			m = make_fighter(nm, race, rng.randi() % 6, 1, sx)
 		m["fee"] = 400.0 if officer_kind else 250.0
 		pool.append(m)
 	pool_day = day
@@ -1187,6 +1217,48 @@ func hire_block(k: int) -> String:
 	if float(pool[k]["fee"]) > credits:
 		return "The hire fee is %d MU; you have %d MU." % [int(pool[k]["fee"]), int(credits)]
 	return ""
+
+## Making room (audit P6: on day 0 all 8 bunks are full): your weakest fit fighter can be let go,
+## paid off with a week's wages, so a recruit can take their bunk. Officers are never let go this way.
+const PAYOFF_DAYS := 7.0
+func weakest_fighter() -> int:
+	var best := -1
+	for i in crew.size():
+		var c: Dictionary = crew[i]
+		if String(c.get("role", "")) != "Fighter" or String(c.get("state", "ok")) != "ok":
+			continue
+		if best < 0 or int(c.get("level", 1)) < int(crew[best].get("level", 1)):
+			best = i
+	return best
+
+func payoff(i: int) -> float:
+	return PAYOFF_DAYS * float(crew[i].get("wage", WAGE_FIGHTER))
+
+## why a swap (let the weakest fighter go, hire recruit k) cannot happen now ("" if it can)
+func swap_block(k: int) -> String:
+	if k < 0 or k >= pool.size():
+		return "Nobody there."
+	if crew.size() < bunks():
+		return "There is a free bunk: just hire."
+	var w := weakest_fighter()
+	if w < 0:
+		return "Every bunk holds an officer or someone in the medbay: no fighter to let go."
+	var cost: float = float(pool[k]["fee"]) + payoff(w)
+	if cost > credits:
+		return "Hire fee %d + pay-off %d = %d MU; you have %d MU." % [int(pool[k]["fee"]), int(payoff(w)), int(cost), int(credits)]
+	return ""
+
+## let the weakest fighter go (a week's pay) and hire recruit k into their bunk
+func hire_swap(k: int, day: float) -> Dictionary:
+	if swap_block(k) != "":
+		return {}
+	var w := weakest_fighter()
+	var gone: Dictionary = crew[w]
+	credits -= payoff(w)
+	crew.remove_at(w)
+	var m := hire(k, day)
+	m["replaced"] = String(gone["name"])
+	return m
 
 ## hire from the pool: pays the fee; an officer recruit takes their post if it is empty
 func hire(k: int, day: float) -> Dictionary:

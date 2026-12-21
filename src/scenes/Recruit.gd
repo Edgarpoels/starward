@@ -77,11 +77,14 @@ func _build() -> void:
 				_build())
 		ui.add_child(card)
 		var why: String = s.hire_block(k)
-		var hb := UI.button("Hire" if why == "" else "Can't hire", func(): _hire(k), CARD_W - 8)
+		var swap: bool = why != "" and s.crew.size() >= s.bunks() and s.swap_block(k) == ""
+		var w: int = s.weakest_fighter()
+		var label: String = "Hire" if why == "" else ("Swap for %s" % String(s.crew[w]["name"]).get_slice(" ", 0) if swap else "Can't hire")
+		var hb := UI.button(label, func(): _swap(k) if swap else _hire(k), CARD_W - 8)
 		hb.add_theme_font_size_override("font_size", 8)
 		hb.position = Vector2(x + 4, 229)
-		hb.disabled = why != ""
-		hb.tooltip_text = why
+		hb.disabled = why != "" and not swap
+		hb.tooltip_text = ("Bunks full: %s (your weakest fighter) leaves with a week's pay, %d MU, and the recruit takes the bunk." % [s.crew[w]["name"], int(s.payoff(w))]) if swap else why
 		ui.add_child(hb)
 
 func _hire(k: int) -> void:
@@ -93,6 +96,18 @@ func _hire(k: int) -> void:
 		return
 	var post := String(m["role"])
 	GameState.say("%s joins the crew as %s." % [m["name"], "a fighter" if post == "Fighter" else "the new " + String(CK.POST.get(post, post))])
+	GameState.notify()
+	sel = 0
+	_build()
+
+## the bunks are full: the weakest fighter leaves with a week's pay and the recruit takes the bunk
+func _swap(k: int) -> void:
+	var s = GameState.ship
+	var m: Dictionary = s.hire_swap(k, float(GameState.story.day))
+	if m.is_empty():
+		GameState.say(s.swap_block(k))
+		return
+	GameState.say("%s leaves with a week's pay; %s takes the bunk." % [m.get("replaced", "A fighter"), m["name"]])
 	GameState.notify()
 	sel = 0
 	_build()
@@ -202,7 +217,11 @@ func _draw_sums(font: Font) -> void:
 			lines.append("Bunks: %d taken, %d free." % [s.crew.size(), s.bunks() - s.crew.size()])
 		else:
 			if s.crew.size() >= s.bunks():
-				lines.append("Bunks full: %d of %d. Lose a crew member or buy a bigger ship before hiring." % [s.crew.size(), s.bunks()])
+				var wf: int = s.weakest_fighter()
+				if wf >= 0:
+					lines.append("Bunks full: %d of %d. Swap: %s leaves with a week's pay (7 × %d = %d MU) to make room." % [s.crew.size(), s.bunks(), String(s.crew[wf]["name"]), int(s.crew[wf].get("wage", 0)), int(s.payoff(wf))])
+				else:
+					lines.append("Bunks full: %d of %d. Buy a bigger ship before hiring." % [s.crew.size(), s.bunks()])
 			else:
 				lines.append("Bigger crew: %d + %d = %d MU a day   ·   bunks %d + 1 = %d of %d" % [int(now), int(w), int(after), s.crew.size(), s.crew.size() + 1, s.bunks()])
 			lines.append("wage × days ≤ money:  %d × d ≤ %d − %d (fee)  →  d ≤ %.1f days" % [int(after), int(money), int(fee), maxf(left, 0.0) / after])

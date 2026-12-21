@@ -3053,8 +3053,17 @@ func _demo() -> void:
 			if not busy and not want_board and not board and GameState.ship.missiles > 0 and r > 150.0 and r < 420.0 and t - float(get_meta("mt", 0.0)) > 2.5:
 				set_meta("mt", t)
 				_fire_missile()
-			if not busy and (board or want_board or dead):
-				var want_v: Vector2 = them["v"] + _rel(me["p"], them["p"]).normalized() * clampf((r - (45.0 if board else 80.0)) * 0.3, -10.0, 35.0)
+			if not busy and dead and not want_board and r > 260.0:
+				# (audit P12) a dead ship we will not board: close fast, nose on, and fire from laser reach,
+				# not a minute of creeping in at 35 m/s with nothing to shoot
+				var to_d: Vector2 = _rel(me["p"], them["p"])
+				demo_dir = to_d                       # nose on her the whole way: a strafing pass, then round again
+				demo_throttle = 1.0 if r > LASER_MAX_M else 0.0
+				if r < LASER_MAX_M and absf(angle_difference(float(me["head"]), to_d.angle())) < AIM_CONE:
+					_fire_laser()
+			elif not busy and (board or want_board or dead):
+				# (a long way off, close at speed; slow to a crawl only for the last few hundred metres)
+				var want_v: Vector2 = them["v"] + _rel(me["p"], them["p"]).normalized() * clampf((r - (45.0 if board else 80.0)) * 0.3, -10.0, 35.0 if r < 400.0 else 140.0)
 				var dvv: Vector2 = want_v - me["v"]
 				demo_dir = dvv if dvv.length() > 1.5 else Vector2.ZERO
 				if r < 300.0 and not board and not want_board: _fire_laser()      # a dead ship we will not board: scuttle her

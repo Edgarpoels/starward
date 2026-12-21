@@ -3843,7 +3843,8 @@ func _draw_hud3d(font: Font) -> void:
 	var strip := Rect2(0, 20, 640, 14)
 	cv.draw_rect(strip, Color(0.02, 0.03, 0.05, 0.92))
 	cv.draw_line(Vector2(0, 33.5), Vector2(640, 33.5), Color(UI.GOLD, 0.35), 1.0)
-	cv.draw_string(font, Vector2(6, 30), "DEFEND THE SHIP" if enc.last_stand else "BOARDING ACTION", HORIZONTAL_ALIGNMENT_LEFT, 100, 8, UI.GOLD)
+	# (audit P9) the header says which fight this is: they boarded us, or we boarded them
+	cv.draw_string(font, Vector2(6, 30), "DEFEND THE SHIP" if enc.last_stand else ("REPEL BOARDERS" if objective == "defend" else "BOARDING ACTION"), HORIZONTAL_ALIGNMENT_LEFT, 100, 8, UI.GOLD)
 	# ours: who is standing, who is over there
 	var teal := Color(0.35, 0.95, 0.85)
 	var up := 0
