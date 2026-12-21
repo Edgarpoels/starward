@@ -115,6 +115,7 @@ Verdict: web and video tools, not for the Godot game. Manim or Motion Canvas cou
 | Tool | Link | Verdict |
 |---|---|---|
 | glsl-studies | https://github.com/gokayfem/glsl-studies | Shader examples; ideas can be rewritten as Godot shaders (check licence before copying code). |
+| OpenFX | https://github.com/selimagirel/OpenFX | **Maybe, needs a style test** (checked 21 Dec 2026). A browser tool with 108 pixel-art effect and interface presets: attacks, Astral portals and pulses, UI (coin collect, cooldown wipe), HUD (radar, health bar), panels and screens. Exports PNG sprite sheets with JSON, which Godot can play. MIT, and the effects are drawn by code, so exports are ours to use. The preview character art (Onyx) is excluded, and exports leave the actor out anyway. Runs offline with no install (python http.server). Risk: chunky pixel art may clash with Starward's painted ships and 3D boarding. Best candidates are Astral effects for jump gates and Aethel blink, and the cooldown and radar HUD pieces. |
 | Pixel lake water shader + Cozywater (Civax) | github.com/dominonotesexp… (MIT), lab at dominonotesexpert.github.io/pixel-summer-h… | MIT pixel water with wake and buoyancy; useful for 2.5D water. |
 | Prisma Engine (Mdx2025/prisma-render) | https://github.com/Mdx2025/prisma-render | **No.** Experimental offline C++ renderer, not a game engine, can't run in Godot; Blender covers stills. No licence shown, so nothing from it can ship. |
 
