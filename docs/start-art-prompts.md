@@ -20,7 +20,7 @@ File: `start/title-station-night.jpg`. Replaces `art/gemini/ship/ship-hero.jpg` 
 
 ## S2. Intro slide 2: the Vaurak war, repainted (1920 × 1080, wide)
 
-> A battle in space between human ships and the Vaurak Clans. The Vaurak are armoured reptile people with long scaled lizard faces, slit amber eyes and short back-swept horns. They wear dark red and bronze plate armour, and their ships are heavy red-bronze hulls shaped like spearheads. In the foreground, two Vaurak warriors stand on the bridge of their flagship looking out at the fight. Beyond the window, olive-green human ships hold a line while red-bronze Vaurak ships charge through. Explosions and beam fire, but the mood is grim and serious, not gory. Leave the bottom fifth of the picture calm and dark (captions go there).
+> A battle in space between human ships and the Vaurak Clans. The Vaurak are armoured reptile people with long scaled lizard faces, slit amber eyes and short back-swept horns. They have brown-bronze scaled hides, a long tail, and wear bronze-brown plate armour with rivets and spikes; their ships are heavy dark-bronze hulls shaped like spearheads. In the foreground, two Vaurak warriors stand on the bridge of their flagship looking out at the fight. Beyond the window, olive-green human ships hold a line while dark-bronze Vaurak ships charge through. Explosions and beam fire, but the mood is grim and serious, not gory. Leave the bottom fifth of the picture calm and dark (captions go there).
 
 File: `start/intro-vaurak-war.jpg`. Replaces intro slide 2 so the Vaurak match the 3D models.
 Tip: attach a still of the 3D Vaurak (`docs/enemies3d-round8.png`) to the prompt as a reference.
