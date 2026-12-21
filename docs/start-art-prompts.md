@@ -4,7 +4,7 @@ These go with the new style for the start of the game: the round station, the ne
 Put the results on the Drive art folder under `start/`. Claude cuts the sheets and wires them in, using the file names below.
 
 **Shared style line (add to every prompt):**
-> Painted game art in the style of a modern HD-2D space game, like a SNES-era sci-fi game repainted in high resolution. Soft painterly shading, crisp silhouettes, gentle rim light. Dark, calm and spacious, mostly deep blue-black with pools of warm lamp light. Olive-green painted metal, brass trim and blue-lit screens for anything made by humans. No text, no labels, no logos, no insignia from real films or shows, no watermark.
+> Original painted concept art for a family-friendly science-fiction game: a richly detailed, hand-painted digital illustration with a slightly retro, storybook feel. Soft painterly shading, crisp silhouettes, gentle rim light. Dark, calm and spacious, mostly deep blue-black with pools of warm lamp light. Olive-green painted metal, brass trim and blue-lit screens for anything made by humans. No text, no labels, no logos, no insignia from real films or shows, no watermark.
 
 **The station** (keep it the same in every picture): Earth Orbital Spaceport is one round drum-shaped station. It is a wide, flat cylinder that turns slowly, with a ring of six bays round the outside. On top sits a glass dome over a central atrium, with Earth visible through a glass floor below. Olive-green hull plates with brass trim, warm amber windows and a few blue docking lights. It is our own design, not based on any film or game.
 
