@@ -27,6 +27,7 @@ var room_fx := {}          # room -> {fire: CPUParticles3D, smoke, vent, hole}
 var crew_nodes := {}       # crew index -> {spr, ring, tex}
 var roof: Node3D
 var painted := {}           # rooms drawn from a painted model: their light is already in the paint
+var shell := true           # floor plates and wall segments (off when the env kit builds them instead)
 var t := 0.0
 
 static func scene(path: String) -> PackedScene:
@@ -101,7 +102,7 @@ func build(layout: Dictionary, deck_key: String, side: int) -> void:
 				painted[rn] = true
 	# floors: plates in rooms, grating in corridors
 	for tl in L["walk"]:
-		if painted.has(L["walk"][tl]):
+		if painted.has(L["walk"][tl]) or not shell:
 			continue
 		_put("floor_grate" if L["walk"][tl] == "HALL" else "floor_plate", tile3(Vector2(tl)), 0.0)
 	# walls and doors on every edge between two different spaces
@@ -119,7 +120,7 @@ func build(layout: Dictionary, deck_key: String, side: int) -> void:
 				var pa := _put("door_panel", pos, rot)
 				var pb := _put("door_panel", pos, rot)
 				doors[_dk(tl, nb)] = [pa, pb, Vector3(0, 0, 1) if dv.x != 0 else Vector3(1, 0, 0), pos, 0.0]
-			elif not painted.has(L["walk"][tl]) and not painted.has(other):
+			elif not painted.has(L["walk"][tl]) and not painted.has(other) and shell:
 				_put("wall_segment", pos, rot)
 	# furniture, room by room
 	var fit := fittings()

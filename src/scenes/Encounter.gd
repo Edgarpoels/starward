@@ -46,10 +46,13 @@ const PLANET_R := 120.0         # metres
 const PLANET_G := 42.0          # m/s² at the planet's surface; falls off as 1/r²
 const TOP_SPEED := 190.0        # m/s; only a slingshot round the planet beats it
 const ENEMY_TURN_K := 2.4      # enemy turn rate scaled so they feel as nimble as the player
+const CRUISE_K := 0.3            # a fighting enemy never drops below this share of its top speed
+const PILOT_CRUISE_K := 0.18     # the test pilot jinks sideways if it drops below this share
 const ENEMY_K := 2.2            # enemy push and top speed scaled to the same feel
 const AIM_CONE := 0.32          # radians either side of the nose the laser can reach
 const WARP_S := 3.0             # hold G this long to warp out
-const VIEW := Rect2(0, 0, 452, 282)
+const VIEW := Rect2(0, 0, 640, 282)     # the battle has the whole width (owner, 20 Dec); a slim overlay on top
+const HUD_H := 25.0                     # the overlay band along the top edge
 const CloseCombat = preload("res://src/scenes/CloseCombat.gd")
 const FoeFit = preload("res://src/sim/FoeFit.gd")
 const Gear = preload("res://src/sim/Gear.gd")
@@ -84,6 +87,9 @@ const TRICKS := {
 	"blink": "a blink drive. It jumps aside when hit hard. Short, quick shots work best.",
 	"decoy": "decoys. About half your missiles chase a false target. Use the laser.",
 	"flare": "a plasma flare inside 120 m. Stay further out than that.",
+	"pods": "boarding pods. Slow homing pods (90 m/s): burn them with the laser or outrun them.",
+	"embers": "ember drones. Fast homing drones that burn on contact: shoot them as they come.",
+	"cinder": "a suicide ram. It glows, locks its line, then dashes and bursts. Sidestep the dash.",
 }
 const TRICK_CARDS := {
 	"point_defence": ["Small fast guns track anything coming in and shoot it down.", "A missile flies for several seconds, so there is time to hit it. About half get through.", "A laser arrives at the speed of light: nothing can shoot it down. Use the laser."],
@@ -92,6 +98,12 @@ const TRICK_CARDS := {
 	"afterburner": ["Extra fuel is thrown into the exhaust: three times the force for 2 seconds.", "a = F ÷ m, so three times the force is three times the acceleration.", "The engine then needs 10 seconds to cool. That is your moment."],
 	"blink": ["When hit hard it jumps about 120 m sideways, without crossing the space between.", "It can only do this every 8 seconds.", "Hit, wait for the jump, turn, and hit again before it can jump twice."],
 	"decoy": ["A decoy is a small heater and mirror that looks like a ship to a missile's sensor.", "About half your missiles will chase the decoy.", "Your own eyes are not fooled: aim the laser yourself."],
+	"ram": ["A ram prow and a boarding clamp. It stops, its prow glows for 2.5 s, then it dashes in a straight line and cannot turn.",
+		"Time to impact t = distance ÷ closing speed. To be missed you must be sideways by half the two ships' widths: s = ½ a t², so a = 2s ÷ t².",
+		"Move sideways during the glow, or put 25 MJ into it to knock the charge out. When it misses it overshoots: hit its flank and stern."],
+	"pods": ["Its bay doors open for 2 s (the tell), then two pods leave along the locked line.", "A pod flies at 90 m/s and turns only 40°/s: you are faster (a = F ÷ m), and it can't turn as tightly as you.", "Burn each pod with the laser before it reaches you. A pod that clamps on starts a boarding."],
+	"embers": ["The hatches glow for 1.5 s, then three ember drones fly at 160 m/s and turn 120°/s.", "They arrive in t = distance ÷ speed: at 400 m that is 2.5 s.", "Each burns 6 MJ on contact. Your laser burns any drone within 14 m of the beam."],
+	"cinder": ["It spools for 2.5 s with its core glowing, then dashes in a straight line and cannot turn.", "Time to impact t = d ÷ v. To be missed, move sideways half the two ships' widths: s = ½at², so t = √(2s ÷ a).", "If it misses, it overshoots and is open for 5 s: hit its flank. If it hits, it bursts and is gone."],
 	"flare": ["Inside 120 m it vents a shell of hot plasma in every direction.", "The energy spreads over a sphere, so it weakens quickly with distance (inverse square).", "Fight from beyond 120 m. A focusing mirror lets your laser hit hard from out there."],
 }
 ## How each race fights (owner, 19 Dec: "model the AI on their race and ethos; they fly to their
@@ -206,7 +218,10 @@ func _ready() -> void:
 			foe_lv = int(a.substr(11))
 	c = FoeFit.fit(c, foe_lv)
 	foe_level = foe_lv
-	them_tex = load(c.get("sprite", "res://assets/map/ship.png"))
+	them_tex = load(StarChartS.contact_sprite(c))
+	spm = SpecialMovesS.new()
+	spm.setup(self)
+	_openfx_setup()
 	them_h = clampf(8.0 * pow(float(c["mass_t"]), 0.3), 18.0, 70.0)
 	them["hull"] = float(c["hull_mj"])
 	them["shield"] = float(c["shield_mj"])
@@ -232,8 +247,22 @@ func _ready() -> void:
 	var s = GameState.ship
 	me["shield"] = s.shield_mj()
 	info = UI.label("", UI.CREAM, 7)
-	info.position = Vector2(470, 14)
+	info.position = SHEET.position + Vector2(10, 16)
+	info.visible = false                  # the full sheet is a pop-over: Tab or [i]
+	info.add_theme_constant_override("line_spacing", -3)
 	add_child(info)
+	sheet_btn = Button.new()
+	sheet_btn.text = "i"
+	sheet_btn.tooltip_text = "Contact and weapons sheet (Tab)"
+	sheet_btn.add_theme_font_size_override("font_size", 8)
+	sheet_btn.custom_minimum_size = Vector2(14, 12)
+	sheet_btn.size = Vector2(14, 12)
+	sheet_btn.position = Vector2(VIEW.end.x - 17, 13)
+	sheet_btn.focus_mode = Control.FOCUS_NONE
+	sheet_btn.pressed.connect(_toggle_sheet)
+	add_child(sheet_btn)
+	if "--sheet" in OS.get_cmdline_user_args():
+		_toggle_sheet.call_deferred()             # (screenshots: open the sheet at the start)
 	_say("Sensors: contact at %d m, closing at %d m/s." % [int(_rel(me["p"], them["p"]).length()), int((them["v"] - me["v"]).length())])
 	if silent:
 		_say("No transponder. It does not answer our hail.")
@@ -391,7 +420,8 @@ func _keys() -> void:
 		hi += 1
 	helps.queue_free()
 	grid.scale = Vector2(0.66, 0.66)
-	grid.position = Vector2(459, 260)
+	var gw: float = grid.get_combined_minimum_size().x * grid.scale.x
+	grid.position = Vector2(VIEW.end.x - 4.0 - gw, 253)      # bottom right, over the battle
 	add_child(grid)
 	helps_box = grid
 
@@ -594,6 +624,8 @@ func _fire_one_laser(slot: int) -> void:
 	var side := Vector2.from_angle(float(me["head"]) + PI * 0.5) * (6.0 if slot == 1 else 0.0)   # the second mount sits a little aft
 	_fx_muzzle(me["p"] + side, float(me["head"]), Color(0.6, 1.0, 0.7))
 	beams.append({"a": me["p"] + side, "b": me["p"] + rel, "life": PULSE_S, "mine": true})
+	if spm:
+		spm.laser_shot(Vector2(me["p"]), Vector2.from_angle(float(me["head"])), LASER_MAX_M)
 	if mj <= 0.0:
 		_say("Laser: out of range (%d m). Get closer." % int(r))
 		return
@@ -641,6 +673,21 @@ func _first_shot(who: String) -> void:
 		_go_hostile()
 
 func _hit_them(mj: float, text: String) -> void:
+	if spm and spm.take_mult() > 1.0:
+		mj *= spm.take_mult()
+		text += " — they are recovering, ×%.1f" % spm.take_mult()
+	if mj >= 1.0:
+		hitstop_t = Specials.HITSTOP_S
+		shake = maxf(shake, 0.2)
+	if ram_state == "recover":
+		mj *= 1.5
+		text += " — weak flank, ×1.5"
+	elif ram_state == "spool":
+		ram_spool_dmg += mj
+		if ram_spool_dmg >= Ram.CANCEL_MJ:
+			ram_state = "recover"
+			ram_t = Ram.RECOVER_S * 0.6
+			_say("Your fire knocks out the ram charge (%.0f MJ during the spool)!" % ram_spool_dmg)
 	var soak := 0.0
 	if them["up"]:
 		soak = minf(float(them["shield"]), mj)
@@ -654,13 +701,18 @@ func _hit_them(mj: float, text: String) -> void:
 	elif c["special"] == "blink" and spec_cd <= 0.0:
 		spec_cd = 8.0
 		var side: Vector2 = _rel(them["p"], me["p"]).normalized().orthogonal() * (1.0 if rng.randf() < 0.5 else -1.0)
+		rune_gate(them["p"])
 		them["p"] += side * 120.0
+		rune_gate(them["p"])
+		Sound.play("zz_blink")
 		booms.append({"p": them["p"], "life": 0.5, "size": 30.0})
 		_say("It flickers and jumps 120 m sideways!")
 
 func _hit_me(mj: float, text: String) -> void:
 	var s = GameState.ship
 	st_in += mj
+	if mj >= 1.0:
+		hitstop_t = Specials.HITSTOP_S
 	var soak := 0.0
 	if me["up"]:
 		soak = minf(float(me["shield"]), mj)
@@ -691,6 +743,10 @@ var their_sling := false
 var tactics_said := false
 var dodge_said_t := -10.0
 var demo_throttle := 1.0         # the test pilot can aim without full thrust
+var pilot_evade_t := -9.0         # when the test pilot last dodged or sidestepped a crash
+var sim_dt := 1.0 / 60.0          # this frame's fight time step (after PACE)
+var jink_t := 0.0                 # the test pilot slides sideways this long when it gets too slow
+var jink_side := 1.0
 var pilot_extend := false        # the test pilot is extending after a pass
 var pilot_extend_r := 0.0
 # passes, not hugging (owner, 20 Dec): after a clash both ships break off, extend and come round again
@@ -700,6 +756,15 @@ var their_extend_r := 0.0        # the enemy extends past this range before turn
 var near_t := 0.0                # how long the two ships have stayed within 1.5 hull lengths
 var max_close_s := 0.0
 var passes := 0
+# standstill watch: either ship below STILL_K of its top speed, in range, for over STILL_S seconds
+const STILL_K := 0.15
+const STILL_S := 1.0
+const STILL_RANGE_M := 600.0
+var still_t := {"me": 0.0, "them": 0.0}      # length of the current slow spell
+var still_total := 0.0                        # seconds of standstill beyond the first STILL_S of each spell
+var still_spells: Array = []                  # {who, at, len, why} for --stilltrace
+var still_i := {"me": -1, "them": -1}         # index of each ship's open spell in still_spells
+var my_top_now := TOP_SPEED
 var tactic := "orbit"
 var tactic_t := 0.0
 var tactic_side := 1.0
@@ -709,7 +774,15 @@ var kill_slow_until := 0          # ms (real time) when the slow motion ends
 
 ## What the enemy wants to do now: orbit at its range, a strafing run across your bow, or a flank.
 func _doctrine() -> Dictionary:
-	return DOCTRINE.get(String(c.get("race", "sol")), DOCTRINE["sol"])
+	var d: Dictionary = DOCTRINE.get(String(c.get("race", "sol")), DOCTRINE["sol"])
+	var mv := String(c.get("special_move", ""))
+	if Specials.has(mv):
+		d = d.duplicate()
+		d["style"] = String(Specials.SPEC[mv]["style"])   # a special ship flies the way its move needs
+	elif String(c.get("special", "")) == "cinder":
+		d = d.duplicate()
+		d["style"] = "swarm"
+	return d
 
 ## a point beside the planet to dive past, so its pull flings you out faster (a slingshot)
 func _sling_point(p: Vector2, side: float) -> Vector2:
@@ -738,7 +811,7 @@ func _doctrine_want(to: Vector2, r: float, top: float, far: float, delta: float)
 					_say("They turn for another charge!")
 			# extending: dive past the planet if one is near, for the speed
 			var tp: Vector2 = them["p"]
-			if has_planet and tp.length() < PLANET_R * 9.0:
+			if has_planet and tp.length() < PLANET_R * 9.0 and (_sling_point(tp, tactic_side) - tp).length() > 150.0:
 				if not their_sling:
 					their_sling = true
 					_say("They dive past the planet to pick up speed: a slingshot!")
@@ -749,8 +822,9 @@ func _doctrine_want(to: Vector2, r: float, top: float, far: float, delta: float)
 			return to.normalized() * clampf((r - rng_m * 0.9) * 0.3, -15.0, 25.0) + mv * 0.3
 		"kite":
 			# hold off at their laser reach and slide sideways; back away if you close
-			var side := to.normalized().orthogonal() * 25.0 * tactic_side
-			return to.normalized() * clampf((r - rng_m * 0.85) * 0.5, -top, top) + side
+			# (mostly sideways: a kiting ship circles at its range rather than backing off and stalling)
+			var side := to.normalized().orthogonal() * top * 0.6 * tactic_side
+			return to.normalized() * clampf((r - rng_m * 0.85) * 0.5, -top * 0.6, top * 0.6) + side
 		"fade":
 			var hull_k := float(them["hull"]) / maxf(1.0, float(c["hull_mj"]))
 			if dstate != "heal" and hull_k < 0.55:
@@ -916,7 +990,7 @@ func _ally_setup(contact_id: String) -> void:
 		return
 	for d in Data.load_json("res://src/data/contacts.json"):
 		if d["id"] == race + "_early":
-			ally_tex = load(d.get("sprite", "res://assets/map/ship.png"))
+			ally_tex = load(StarChartS.contact_sprite(d))
 			ally = {"p": Vector2(me["p"]) + Vector2(-70, 60), "v": Vector2(me["v"]), "head": 0.0, "cd": 1.5, "name": String(d["name"]), "race": race}
 
 func _ally_step(delta: float) -> void:
@@ -1248,7 +1322,12 @@ func _bumps(delta: float) -> void:
 			continue
 		var v: Vector2 = who["v"]
 		if v.dot(n) < 0.0:
-			who["v"] = (v - 1.6 * v.dot(n) * n) * 0.7
+			# the bounce takes the speed into the surface; the sideways part mostly survives, so a ship
+			# pressed on the planet can still slide round it and build up orbit speed (v² / r ≥ g)
+			var vn: Vector2 = v.dot(n) * n
+			# (resting on the surface is not an impact: only a real knock, over 15 m/s, scrubs speed)
+			who["v"] = (v - vn) * (0.9 if vn.length() > 15.0 else 1.0) + n * maxf(vn.length() * 0.6, 25.0 if hit == "the planet" else 0.0)
+			# (off the planet you always bounce clear at 25 m/s or more: nobody rests on the surface)
 		if outcome != "" or bump_cd > 0.0:
 			continue
 		bump_cd = 0.6
@@ -1260,6 +1339,10 @@ func _bumps(delta: float) -> void:
 
 ## ships that touch collide (plan §1): a 2-D elastic collision; both take ½ μ v² of damage
 const Collide = preload("res://src/sim/Collide.gd")
+const SpecialMovesS = preload("res://src/scenes/SpecialMoves.gd")
+const Specials = preload("res://src/sim/Specials.gd")
+var spm                          # the race special (tell → lock → active → recover), SpecialMoves.gd
+var hitstop_t := 0.0             # Rain Hollow hit feel: each resolved hit freezes the fight Specials.HITSTOP_S
 const StarChartS = preload("res://src/sim/StarChart.gd")
 var crash_cd := 0.0
 var crash_card_shown := false
@@ -1310,8 +1393,13 @@ func _ship_collide(delta: float) -> void:
 	var gap := touch - rel.length()
 	me["p"] = _wrap(Vector2(me["p"]) - n * gap * m2 / (m1 + m2))
 	them["p"] = _wrap(Vector2(them["p"]) + n * gap * m1 / (m1 + m2))
+	if ram_state == "dash" and float(res["vn"]) > 0.0:
+		_ram_hit(float(res["e_mj"]))
+		return
 	if float(res["vn"]) <= 0.0 or crash_cd > 0.0 or disengage_t > 0.0:
 		return
+	if "--crashlog" in OS.get_cmdline_user_args():
+		print("CRASH t %.1f vn %.0f my_v %s their_v %s pd %.0f/%.0f evade %.1f jink %.1f ext %s dstate %s ex_r %.0f slow? %s" % [t, float(res["vn"]), str(Vector2(me["v"]).round()), str(Vector2(them["v"]).round()), Vector2(me["p"]).length(), Vector2(them["p"]).length(), t - pilot_evade_t, jink_t, pilot_extend, dstate, their_extend_r, Vector2(them["v"]).length() < 50.0])
 	res = Collide.elastic(m1, me["v"], m2, them["v"], n, RESTITUTION)
 	crash_cd = 0.5
 	_break_off("clash")
@@ -1364,6 +1452,13 @@ func _input(event: InputEvent) -> void:
 	if cc != null or talk != null or not (event is InputEventKey and event.pressed and not event.echo):
 		return
 	match event.keycode:
+		KEY_TAB, KEY_I:
+			_toggle_sheet()
+			get_viewport().set_input_as_handled()
+		KEY_ESCAPE:
+			if sheet_open:
+				_toggle_sheet()
+				get_viewport().set_input_as_handled()
 		KEY_P:
 			if outcome == "":
 				paused = not paused
@@ -1420,7 +1515,12 @@ func _process(delta: float) -> void:
 	if paused or talk:
 		queue_redraw()
 		return
+	if hitstop_t > 0.0:
+		hitstop_t -= delta                 # the hit lands: a heartbeat of stillness, then on
+		queue_redraw()
+		return
 	delta *= PACE
+	sim_dt = delta
 	if hail_in > 0.0:
 		hail_in -= delta
 		if hail_in <= 0.0 and outcome == "" and not hostile:
@@ -1451,6 +1551,9 @@ func _process(delta: float) -> void:
 	elif outcome == "" and demo_dir != Vector2.ZERO:
 		# the test pilots steer by a wanted direction: turn to it, push along the nose
 		var dir := demo_dir.normalized()
+		# (a dodge, a crash sidestep or a close fight wins over the planet: up close it is the other ship that matters)
+		if autopilot and has_planet and t - pilot_evade_t > 0.2 and _rel(me["p"], them["p"]).length() > 400.0:
+			dir = _round_planet(Vector2(me["p"]), dir, _rel(me["p"], them["p"]))
 		me["head"] = _turn_to(float(me["head"]), dir.angle(), deg_to_rad(_my_turn()) * delta)
 		fwd = Vector2.from_angle(float(me["head"]))
 		thrust_k = maxf(0.0, fwd.dot(dir)) * demo_throttle
@@ -1470,6 +1573,7 @@ func _process(delta: float) -> void:
 			me["v"] -= fwd * _my_acc() * 0.4 * delta
 		if Input.is_key_pressed(KEY_X) and me["v"].length() > 1.0:
 			me["v"] -= me["v"].normalized() * minf(me["v"].length(), _my_acc() * 0.6 * delta)
+		_player_drift(delta)
 		if Input.is_key_pressed(KEY_SPACE) and s.slot_group(0) == "laser":
 			_fire_laser(0)                                   # hold Space: hardpoint 1
 		if Input.is_key_pressed(KEY_E) and s.slot_group(1) == "laser":
@@ -1509,6 +1613,7 @@ func _process(delta: float) -> void:
 	me["p"] = _wrap(me["p"] + me["v"] * delta)
 	_bumps(delta)
 	_ship_collide(delta)
+	my_top_now = top
 	for ck in ["cd", "cd2", "mcd", "mcd2"]:
 		me[ck] = maxf(0.0, float(me.get(ck, 0.0)) - delta)
 	if me["up"]:
@@ -1516,13 +1621,15 @@ func _process(delta: float) -> void:
 	if them["up"]:
 		them["shield"] = minf(float(c["shield_mj"]), float(them["shield"]) + float(c["shield_mw"]) * delta)
 	_their_ai(delta)
+	if spm:
+		spm.step(delta)
 	_missiles_step(delta)
 	_bolts_step(delta)
 	_sys_step(delta)
 	_coach_step(delta)
 	_ally_step(delta)
 	if helps_box and is_instance_valid(helps_box):
-		helps_box.visible = talk == null      # the cards hide while the comms panel is open
+		helps_box.visible = talk == null and not sheet_open     # the cards hide while comms or the sheet is open
 	for bm in beams:
 		bm["life"] = float(bm["life"]) - delta
 	beams = beams.filter(func(x): return float(x["life"]) > 0.0)
@@ -1530,14 +1637,127 @@ func _process(delta: float) -> void:
 		bo["life"] = float(bo["life"]) - delta
 	booms = booms.filter(func(x): return float(x["life"]) > 0.0)
 	_fx_step(delta)
+	_runes_step(delta)
 	var r: float = _rel(me["p"], them["p"]).length()
 	if outcome == "" and not hostile and r > FLEE_M:
 		outcome = "parted"
 		_say("Contact broken at %d m. %s" % [int(r), "You got away." if hostile else "You go your separate ways."])
 		_keys()
 	_boarding_step(delta, r)
+	_still_step(delta, r)
 	info.text = _readout(r)
 	queue_redraw()
+
+## Will the two hulls touch soon enough that this ship must sidestep now? `to` points at the
+## other ship, `rv` is its velocity relative to us. The closest approach of a straight-line pass
+## (t = −to·rv ÷ |rv|², miss = |to + rv t|) must clear the hulls; the warning is the time this ship
+## needs to swing its nose 90° and push sideways by one hull width (s = ½at², so t = √(2s ÷ a)).
+func _crash_coming(to: Vector2, rv: Vector2, touch: float, turn_dps: float, acc: float) -> bool:
+	var rv2 := rv.length_squared()
+	if rv2 < 25.0:
+		return false
+	var tca := -to.dot(rv) / rv2
+	if tca <= 0.0:
+		return false                                   # already opening
+	var miss := (to + rv * tca).length()
+	if miss > touch * 1.6:
+		return false                                   # a clear pass: no swerve needed
+	var need := 90.0 / maxf(30.0, turn_dps) + sqrt(2.0 * touch / maxf(1.0, acc)) + 0.3
+	return tca < clampf(need, 1.0, 3.0)
+
+## A still ship is an easy target (owner, 20 Dec). If you sit nearly still within their reach,
+## a hint comes after DRIFT_HINT_S; after DRIFT_S the station-keeping thrusters ease you sideways,
+## across their line of fire, until you are moving again. Holding X (brake) keeps you still on purpose.
+const DRIFT_HINT_S := 1.5
+const DRIFT_S := 2.5
+const DRIFT_ACC := 15.0           # m/s²: a gentle nudge, about a quarter of your main push
+var player_still_t := 0.0
+var drift_hint_t := -99.0
+var drifting := false
+func _player_drift(delta: float) -> void:
+	var to: Vector2 = _rel(me["p"], them["p"])
+	var v: Vector2 = me["v"]
+	var slow_v := STILL_K * my_top_now
+	if not hostile or outcome != "" or to.length() > STILL_RANGE_M or my_dead_t > 0.0 or v.length() > slow_v * (1.6 if drifting else 1.0):
+		player_still_t = 0.0
+		drifting = false
+		return
+	player_still_t += delta
+	if player_still_t > DRIFT_HINT_S and t - drift_hint_t > 20.0:
+		drift_hint_t = t
+		_say("A still ship is an easy target: keep moving (W), or slide across their line of fire.")
+	if player_still_t > DRIFT_S and not Input.is_key_pressed(KEY_X):
+		if not drifting:
+			drifting = true
+			_say("Station-keeping thrusters ease you sideways (%d m/s²): a moving ship is harder to hit." % int(DRIFT_ACC))
+		var side := to.normalized().orthogonal()
+		if v.dot(side) < 0.0:
+			side = -side                               # carry on the way you already drift
+		me["v"] = v + side * DRIFT_ACC * delta
+
+## Near the world, drop the part of a course that points into it and go round instead
+## (the side that heads towards `to`).
+func _round_planet(p: Vector2, dir: Vector2, to: Vector2) -> Vector2:
+	if p.length() > PLANET_R * 3.0:
+		return dir
+	var inward := -p.normalized()
+	var k := dir.dot(inward)
+	if k <= 0.0:
+		return dir
+	var tang := inward.orthogonal() * (1.0 if inward.orthogonal().dot(to) >= 0.0 else -1.0)
+	return (dir - inward * k + tang * k).normalized()
+
+## Turning back the way you came: swing round on an arc (the wanted course bent towards
+## the side it lies on) instead of braking to a stop and reversing. Speed is kept through the turn.
+## `to_other` points at the other ship: close in, the arc always bends away from it, never across its bow.
+func _curve_turn(v: Vector2, want: Vector2, top: float, to_other: Vector2 = Vector2.ZERO) -> Vector2:
+	if v.length() < top * 0.2 or want.length() < 1.0:
+		return want
+	if want.normalized().dot(v.normalized()) > -0.2:
+		return want
+	var perp := v.normalized().orthogonal()
+	if to_other != Vector2.ZERO and to_other.length() < 600.0:
+		if perp.dot(to_other) > 0.0:
+			perp = -perp
+	elif perp.dot(want) < 0.0:
+		perp = -perp
+	return (perp + want.normalized() * 0.5).normalized() * maxf(want.length(), top * CRUISE_K)
+
+## What a ship was doing, for the standstill log.
+func _still_why(who: String) -> String:
+	if who == "them":
+		if ram_state != "": return "ram " + ram_state
+		if spm and spm.phase() != "": return "%s %s" % [spm.kind, spm.phase()]
+		if their_extend_r > 0.0: return "extend"
+		if grab_t >= 0.0: return "grapple"
+		return "doctrine " + String(_doctrine()["style"]) + "/" + dstate
+	if pilot_extend: return "extend"
+	if disengage_t > 0.0: return "after bounce"
+	return "pilot" if autopilot else "player"
+
+## Counts the time either ship sits nearly still within reach of the other (the owner's
+## "standstill"). A spell under STILL_S is a turn-round, not parking, so it is free.
+func _still_step(delta: float, r: float) -> void:
+	if not hostile or outcome != "" or cc != null or dead or my_dead_t > 0.0 or stun_t > 0.0:
+		for k in still_t:
+			still_t[k] = 0.0
+			still_i[k] = -1
+		return
+	var their_top := float(c["top_speed"]) * ENEMY_K
+	var tops := {"me": my_top_now, "them": their_top}
+	for who in ["me", "them"]:
+		var v: Vector2 = (me if who == "me" else them)["v"]
+		if r < STILL_RANGE_M and v.length() < STILL_K * float(tops[who]):
+			still_t[who] = float(still_t[who]) + delta
+			if float(still_t[who]) > STILL_S:
+				still_total += delta
+				if int(still_i[who]) < 0:
+					still_i[who] = still_spells.size()
+					still_spells.append({"who": who, "at": t, "len": 0.0, "why": _still_why(who)})
+				still_spells[int(still_i[who])]["len"] = float(still_t[who])
+		else:
+			still_t[who] = 0.0
+			still_i[who] = -1
 
 # --- boarding, the Black Flag / X4 way -------------------------------------------------
 
@@ -1592,7 +1812,7 @@ func board_odds() -> Dictionary:
 		mine.append(Gear.power(Gear.stats(m["gear"], rc)))
 	mine.sort()
 	mine.reverse()
-	var party := mini(4, mine.size())
+	var party := mini(8, mine.size())                  # squads of up to 8 (boarding chat, 20 Dec)
 	var strength := 0.0
 	for i in party:
 		strength += float(mine[i])
@@ -1777,7 +1997,7 @@ func _my_hull_zero() -> bool:
 	booms.append({"p": me["p"], "life": 0.9, "size": 40.0})
 	# they want the ship, not a wreck: their guns go quiet and shots in flight are wasted
 	bolts = bolts.filter(func(b): return bool(b["mine"]))
-	missiles = missiles.filter(func(m): return bool(m["from_me"]))
+	missiles = missiles.filter(func(m): return bool(m.get("mine", false)))
 	_say("Our reactor scrams: we are DEAD IN SPACE! They are coming alongside to board. Make a last stand inside!")
 	grab_t = 3.0
 	grab_cd = 0.0
@@ -1935,9 +2155,142 @@ func close_done(how: String) -> void:
 		keys_box.visible = true
 		move_child(keys_box, -1)
 
+# --- the Vaurak breacher's ram charge (owner, 20 Dec; src/sim/Ram.gd has the rules) --------------
+const Ram = preload("res://src/sim/Ram.gd")
+var ram_state := ""              # "" (manoeuvring) / spool / dash / recover
+var ram_t := 0.0
+var ram_dir := Vector2.RIGHT
+var ram_spool_dmg := 0.0
+var ram_cd := 4.0                # first charge after the opening run-in
+var ram_dodge := 0.0             # the test pilot's chosen dodge side for this charge
+var ram_charges := 0
+
+func _is_ram() -> bool:
+	return String(c.get("special", "")) in ["ram", "cinder"]
+
+## true when the ram state machine moved the ship this frame
+func _ram_ai(delta: float, to: Vector2, r: float) -> bool:
+	ram_cd -= delta
+	match ram_state:
+		"":
+			if ram_cd <= 0.0 and first_shot_t >= 0.0 and t - first_shot_t > 4.0 and r > 300.0 and r < 850.0 and my_dead_t <= 0.0:
+				ram_state = "spool"
+				ram_dodge = 0.0
+				ram_charges += 1
+				ram_t = Ram.SPOOL_S
+				ram_spool_dmg = 0.0
+				Sound.play("alarm", -4.0)
+				_say("RAM CHARGE! The %s glows: it will dash in a straight line in %.1f s. Move sideways!" % [String(c["name"]), Ram.SPOOL_S])
+			return false
+		"spool":
+			ram_t -= delta
+			# aim where you will be when the dash arrives; the line locks for the last second
+			var eta: float = r / Ram.DASH_SPEED
+			var aimp: Vector2 = to + Vector2(me["v"]) * eta
+			if ram_t > 1.0:
+				ram_dir = aimp.normalized()
+			them["head"] = _turn_to(float(them["head"]), ram_dir.angle(), deg_to_rad(float(c["turn_dps"]) * ENEMY_TURN_K * 1.5) * delta)
+			# it creeps forward down its own charge line while the prow charges (no dead stop, and the line stays true)
+			var creep: float = float(c["top_speed"]) * ENEMY_K * CRUISE_K * 0.6
+			them["v"] = Vector2(them["v"]).lerp(ram_dir * creep, minf(1.0, 1.5 * delta))
+			them["p"] = _wrap(Vector2(them["p"]) + Vector2(them["v"]) * delta)
+			if "--ramtrace" in OS.get_cmdline_user_args() and fmod(ram_t, 0.5) < delta:
+				print("RAM spool t %.1f r %.0f off-path %.0f clear %.0f my_v %.0f" % [ram_t, r, Ram.miss_distance(Vector2(them["p"]), ram_dir, Vector2(them["p"]) + to), Ram.clear_distance(2.0 * _my_radius_m(), 2.0 * _their_radius_m()), Vector2(me["v"]).length()])
+			if ram_t <= 0.0:
+				ram_state = "dash"
+				ram_t = Ram.DASH_MAX_S
+				them["head"] = ram_dir.angle()
+			return true
+		"dash":
+			ram_t -= delta
+			them["v"] = ram_dir * Ram.DASH_SPEED          # committed: no turning now
+			them["p"] = _wrap(Vector2(them["p"]) + Vector2(them["v"]) * delta)
+			if ram_t <= 0.0 or (to.dot(ram_dir) < -60.0):
+				ram_state = "recover"
+				ram_t = Ram.RECOVER_S
+				_say("The %s overshoots! %d s while it turns and cools: hit its flank and stern." % [String(c["name"]), int(Ram.RECOVER_S)])
+				if "--ramtrace" in OS.get_cmdline_user_args():
+					print("RAM MISS at t %.0f" % t)
+			return true
+		"recover":
+			ram_t -= delta
+			# the overshoot bleeds off into a slow drift (still a fat target, but moving)
+			var drift_min: float = float(c["top_speed"]) * ENEMY_K * CRUISE_K * 0.6
+			var rv: Vector2 = Vector2(them["v"]) * maxf(0.0, 1.0 - 0.8 * delta)
+			if rv.length() < drift_min:
+				rv = (rv if rv.length() > 1.0 else ram_dir) .normalized() * drift_min
+			them["v"] = rv
+			them["head"] = _turn_to(float(them["head"]), to.angle(), deg_to_rad(float(c["turn_dps"]) * ENEMY_TURN_K * 0.5) * delta)
+			them["p"] = _wrap(Vector2(them["p"]) + Vector2(them["v"]) * delta)
+			if ram_t <= 0.0:
+				ram_state = ""
+				ram_cd = 3.0
+			return true
+	return false
+
+## a dash that connects: the prow drives in, shields fail, the clamp bites and they board
+func _ram_hit(e_mj: float) -> void:
+	if "--ramtrace" in OS.get_cmdline_user_args():
+		print("RAM HIT at t %.0f, %.0f MJ" % [t, e_mj])
+	if String(c.get("special", "")) == "cinder":
+		_cinder_burst(e_mj)
+		return
+	var sp: Dictionary = Ram.split(e_mj, GameState.ship.hull_mj() * GameState.ship.hull / 100.0)
+	me["shield"] = 0.0
+	me["up"] = false
+	GameState.ship.damage_mj(float(sp["target_mj"]))
+	sp["ram_mj"] = minf(float(sp["ram_mj"]), 0.3 * float(c["hull_mj"]))   # the armoured prow is built for this
+	them["hull"] = float(them["hull"]) - float(sp["ram_mj"])
+	ram_state = ""
+	ram_cd = 6.0
+	shake = 1.0
+	_fx_number(me, float(sp["target_mj"]), 0.0)
+	_say("RAMMED! E = ½ μ v² = %.0f MJ, ×1.5 through the prow = %.0f MJ; the clamp's shock absorbers stop it at %.0f MJ (they want the ship, not a wreck). Shields down. The prow takes only %.0f MJ. They are boarding!" % [e_mj, float(sp["raw_mj"]), float(sp["target_mj"]), float(sp["ram_mj"])])
+	GameState.notify()
+	if GameState.ship.hull <= 0.0 and outcome == "":
+		if not _my_hull_zero():
+			_lose()
+		return
+	_start_close(false)
+
+## The Pyre cinder bursts on contact: the same capped crash share as a ram, plus its core's
+## stored heat; the cinder itself is gone. No clamp, no boarding: a dodge is the whole answer.
+const CINDER_CORE_MJ := 40.0
+func _cinder_burst(e_mj: float) -> void:
+	var sp: Dictionary = Ram.split(e_mj, GameState.ship.hull_mj() * GameState.ship.hull / 100.0)
+	var dmg: float = float(sp["target_mj"]) * 0.5 + CINDER_CORE_MJ
+	ram_state = ""
+	shake = 1.0
+	booms.append({"p": them["p"], "life": 1.0, "size": 70.0})
+	Sound.play("zz_ram_burst")
+	_hit_me(dmg, "CINDER BURST! Crash ½ μ v² = %.0f MJ, half through the hull, plus its %d MJ core: %.0f MJ" % [e_mj, int(CINDER_CORE_MJ), dmg])
+	them["hull"] = -float(c["hull_mj"])
+	if GameState.ship.hull <= 0.0 and outcome == "":
+		_lose()
+		return
+	_hull_zero()
+
+## the telegraph and the maths, at the player's tier
+func _ram_hud_line() -> String:
+	var to: Vector2 = _rel(them["p"], me["p"])
+	var closing: float = Ram.DASH_SPEED if ram_state == "dash" else Ram.DASH_SPEED * 0.9
+	var tti: float = (ram_t if ram_state == "spool" else 0.0) + Ram.time_to_impact(to.length(), closing)
+	var clear: float = Ram.clear_distance(2.0 * _my_radius_m(), 2.0 * _their_radius_m())
+	var off: float = Ram.miss_distance(Vector2(them["p"]), ram_dir, Vector2(them["p"]) + to)
+	var need: float = maxf(0.0, clear - off)
+	match String(GameState.story.difficulty):
+		"support":
+			return "RAM! Impact in %.1f s. Move sideways now!" % tti if need > 0.0 else "RAM! You are out of its path: hold your course."
+		"stretch":
+			return "RAM! t = d ÷ v = %.1f s. Clear %.0f m sideways: a = 2s ÷ t² = %.0f m/s². Your push: %.0f m/s²." % [tti, need, Ram.accel_needed(need, tti), _my_acc()]
+	return "RAM! t = %.0f m ÷ %.0f m/s = %.1f s. Move %.0f m sideways (half the two widths = %.0f m)." % [to.length(), closing, tti, need, clear]
+
 func _their_ai(delta: float) -> void:
 	if outcome in ["won"]:
 		return
+	if _is_ram() and hostile and outcome == "" and not dead and stun_t <= 0.0 and cc == null:
+		if _ram_ai(delta, _rel(them["p"], me["p"]), _rel(them["p"], me["p"]).length()):
+			return
 	if chase_mode != "":                     # the chase test: the raider cruises on a fixed line
 		them["p"] = _wrap(them["p"] + them["v"] * delta)
 		them["head"] = (them["v"] as Vector2).angle()
@@ -1952,9 +2305,12 @@ func _their_ai(delta: float) -> void:
 	var far := clampf((r - 700.0) / 600.0, 0.0, 1.0)
 	top += 170.0 * far
 	acc += 40.0 * far
-	if has_planet and (them["p"] as Vector2).length() < PLANET_R * 2.2:     # keep clear of the world
+	# keep clear of the world: inside R·√(g ÷ a) its pull beats their engines (a = GM/r², whatever their mass)
+	var trap_r: float = PLANET_R * sqrt(PLANET_G / maxf(0.1, acc))
+	if has_planet and (them["p"] as Vector2).length() < maxf(PLANET_R * 2.2, trap_r * 1.3):
 		them["v"] += (them["p"] as Vector2).normalized() * acc * 0.8 * delta
 	var want: Vector2
+	var grappling := false
 	stun_t -= delta
 	if stun_t > 0.0:
 		want = Vector2.ZERO              # drifting, dead in space
@@ -1962,6 +2318,7 @@ func _their_ai(delta: float) -> void:
 		want = -to.normalized() * 60.0
 	elif hostile and bool(c["boarders"]) and (not me["up"] or float(me["shield"]) < 2.0):
 		# boarders fight first; once your shields are down or your hull hurt, they come alongside to grapple, jinking
+		grappling = true
 		want = to.normalized() * clampf((r - 40.0) * 0.5, -15.0, top) + me["v"] * (1.0 - far)
 		want += to.normalized().orthogonal() * sin(t * 1.3) * 28.0 * (1.0 - far)
 	elif hostile and their_extend_r > 0.0:
@@ -1974,9 +2331,29 @@ func _their_ai(delta: float) -> void:
 		want = _doctrine_want(to, r, top, far, delta)
 	else:
 		want = to.normalized() * clampf((r - 300.0) * 0.2, -20.0, 20.0 + 150.0 * far) + me["v"]
+	# never park: a still ship is an easy target, so a fighting ship keeps at least CRUISE_K of its
+	# top speed. Holding range becomes circling at that range (the radial part is kept, the rest goes sideways).
+	var slow := false
+	if hostile and outcome == "" and stun_t <= 0.0 and not grappling and want.length() < top * CRUISE_K:
+		var cruise := top * CRUISE_K
+		var radial: float = clampf(want.dot(to.normalized()), -cruise, cruise)
+		want = to.normalized() * radial + to.normalized().orthogonal() * tactic_side * sqrt(cruise * cruise - radial * radial)
+		if acc < 15.0:
+			# a heavy, sluggish ship can't chase a course that swings round as you circle it: it
+			# carries on along its own line at cruise and lets its guns turn instead
+			var vv: Vector2 = them["v"]
+			want = (vv.normalized() if vv.length() > 3.0 else Vector2.from_angle(float(them["head"]))) * cruise
+	slow = hostile and not grappling and stun_t <= 0.0 and Vector2(them["v"]).length() < top * CRUISE_K
+	if slow and acc < 15.0 and outcome == "":
+		# sluggish and slow: build speed along her own line first, whatever the wanted course says
+		var vv2: Vector2 = them["v"]
+		var own: Vector2 = vv2.normalized() if vv2.length() > 3.0 else Vector2.from_angle(float(them["head"]))
+		want = own * top * CRUISE_K * 1.2          # straight on until she is back up to cruise
+	if not grappling and stun_t <= 0.0:
+		want = _curve_turn(Vector2(them["v"]), want, top, to)
 	# on the run-in, go round the world, not through it: drop the inward part of the course near the planet
 	var tp: Vector2 = them["p"]
-	if has_planet and tp.length() < PLANET_R * 4.0:
+	if has_planet and tp.length() < maxf(PLANET_R * 4.0, trap_r * 1.6):
 		var inward := -tp.normalized()
 		var k := want.dot(inward)
 		if k > 0.0:
@@ -1986,7 +2363,7 @@ func _their_ai(delta: float) -> void:
 	var touch_m := _my_radius_m() + _their_radius_m()
 	var closing_v: float = Vector2(them["v"] - me["v"]).dot(to.normalized())
 	var tc: float = (r - touch_m) / maxf(1.0, closing_v)            # seconds to contact
-	if closing_v > 5.0 and grab_t < 0.0 and (tc < 1.5 or r < touch_m * 2.0):
+	if grab_t < 0.0 and (_crash_coming(to, Vector2(me["v"]) - Vector2(them["v"]), touch_m, float(c["turn_dps"]) * ENEMY_TURN_K, acc) or (closing_v > 5.0 and r < touch_m * 1.3)):
 		# rule of the road: each ship turns to its own right, so a head-on pair passes side by side
 		want = to.normalized().orthogonal() * top - to.normalized() * closing_v
 	want = want.limit_length(top)
@@ -1997,10 +2374,13 @@ func _their_ai(delta: float) -> void:
 	var aims_always: bool = String(_doctrine()["style"]) in ["turret", "kite", "duel", "fade", "shy"] and dstate != "heal"
 	if hostile and outcome == "" and r < float(w.get("range_m", 0.0)) * 1.1 and (dv.length() < 25.0 or aims_always):
 		face = aim                       # point the guns
+	if slow and dv.length() > 4.0:
+		face = dv.angle()                # too slow: get moving first; the guns fire as the nose crosses
 	them["head"] = _turn_to(float(them["head"]), face, deg_to_rad(float(c["turn_dps"]) * ENEMY_TURN_K) * delta)
 	var fwd := Vector2.from_angle(float(them["head"]))
 	var main := maxf(0.0, fwd.dot(dv.normalized())) if dv.length() > 0.5 else 0.0
-	them["v"] += fwd * minf(acc * main * delta, dv.length()) + dv.limit_length(acc * 0.25 * delta)
+	# side thrusters: stronger while they are below cruise, so a ship that keeps its guns on you still slides
+	them["v"] += fwd * minf(acc * main * delta, dv.length()) + dv.limit_length(acc * (0.6 if slow else 0.25) * delta)
 	var tsp: float = (them["v"] as Vector2).length()
 	if has_planet and (them["p"] as Vector2).length() < PLANET_R * 4.0:
 		pass                             # near the planet its pull may take them past top speed (a slingshot)
@@ -2065,12 +2445,15 @@ func _bolts_step(delta: float) -> void:
 			if b["mine"]:
 				_hit_them(float(b["mj"]), "Bolt hit: %.1f MJ" % float(b["mj"]))
 			else:
-				_hit_me(float(b["mj"]), "%s hit: %.1f MJ" % [String(c["weapon"]["name"]).capitalize(), float(b["mj"])])
+				_hit_me(float(b["mj"]), "%s hit: %.1f MJ" % [String(b.get("name", c["weapon"].get("name", "bolt"))).capitalize(), float(b["mj"])])
 	bolts = bolts.filter(func(x): return float(x["life"]) > 0.0)
 
 func _missiles_step(delta: float) -> void:
 	for m in missiles:
 		var tgt: Dictionary = them if m["mine"] else me
+		var lantern = spm.decoy_for(m["p"]) if (spm and m["mine"]) else null
+		if lantern != null:
+			tgt = lantern                    # a lit lantern is hotter than their engines: the seeker chases it
 		var rel: Vector2 = _rel(m["p"], tgt["p"])
 		var rv: Vector2 = tgt["v"] - m["v"]
 		# steer to cancel sideways drift and close in (simple pursuit with lead)
@@ -2099,6 +2482,12 @@ func _missiles_step(delta: float) -> void:
 				booms.append({"p": m["p"] + rel.orthogonal().normalized() * 60.0, "life": 0.5, "size": 16.0})
 				_say("Your missile chased a lantern decoy and missed.")
 				continue
+		if rel.length() < 14.0 and lantern != null:
+			m["hit"] = true
+			booms.append({"p": tgt["p"], "life": 0.6, "size": 22.0})
+			spm.kill(lantern)
+			_say("Your missile chased a lantern: the seeker locks on the hottest thing it sees.")
+			continue
 		if rel.length() < 14.0:
 			m["hit"] = true
 			booms.append({"p": tgt["p"], "life": 0.7, "size": 28.0})
@@ -2245,6 +2634,25 @@ func _draw() -> void:
 		_draw_ship(them_tex, tp, float(them["head"]), Color(0.45, 0.42, 0.5) if dead else Color.WHITE, them["up"], their_px)
 		if hostile:
 			_bars(tp + Vector2(0, their_px * 0.62 + 5.0), float(them["hull"]) / maxf(1.0, float(c["hull_mj"])), float(them["shield"]) / maxf(1.0, float(c["shield_mj"])), them["up"])
+		if spm:
+			spm.draw(cam, font)
+			var sl: String = spm.hud_line()
+			if sl != "":
+				draw_string_outline(font, Vector2(VIEW.position.x + 8, VIEW.position.y + 44), sl, HORIZONTAL_ALIGNMENT_LEFT, VIEW.size.x - 16, 9, 3, Color(0, 0, 0, 0.8))
+				draw_string(font, Vector2(VIEW.position.x + 8, VIEW.position.y + 44), sl, HORIZONTAL_ALIGNMENT_LEFT, VIEW.size.x - 16, 9, Color(1.0, 0.75, 0.35) if spm.phase() == "tell" else Color(0.5, 1.0, 0.6))
+		if ram_state in ["spool", "dash"]:
+			# the telegraph: the locked path, the prow glowing as the charge builds, and the maths
+			var k: float = 1.0 if ram_state == "dash" else clampf(1.0 - ram_t / Ram.SPOOL_S, 0.0, 1.0)
+			var path_end: Vector2 = tp + ram_dir * 900.0 * zoom
+			draw_dashed_line(tp, path_end, Color(1.0, 0.3, 0.2, 0.4 + 0.5 * k), 2.0, 8.0)
+			var halfw: float = Ram.clear_distance(2.0 * _my_radius_m(), 2.0 * _their_radius_m()) * zoom
+			draw_line(tp + ram_dir.orthogonal() * halfw, path_end + ram_dir.orthogonal() * halfw, Color(1.0, 0.3, 0.2, 0.2), 1.0)
+			draw_line(tp - ram_dir.orthogonal() * halfw, path_end - ram_dir.orthogonal() * halfw, Color(1.0, 0.3, 0.2, 0.2), 1.0)
+			var gl: float = their_px * (0.5 + 0.8 * k)
+			draw_texture_rect(glow_tex, Rect2(tp + ram_dir * their_px * 0.5 - Vector2(gl, gl) * 0.5, Vector2(gl, gl)), false, Color(1.0, 0.45, 0.2, 0.6 + 0.4 * k))
+			var line := _ram_hud_line()
+			draw_string_outline(font, Vector2(VIEW.position.x + 8, VIEW.position.y + 44), line, HORIZONTAL_ALIGNMENT_LEFT, VIEW.size.x - 16, 9, 3, Color(0, 0, 0, 0.8))
+			draw_string(font, Vector2(VIEW.position.x + 8, VIEW.position.y + 44), line, HORIZONTAL_ALIGNMENT_LEFT, VIEW.size.x - 16, 9, Color(1.0, 0.45, 0.3))
 		if dead:
 			# dead in space: dark, a few sparks, a ring that shows the reactor restart
 			var k := clampf(stun_t / DEAD_S, 0.0, 1.0)
@@ -2303,6 +2711,9 @@ func _draw() -> void:
 		var sz := float(bo["size"]) * zoom * 2.0 * (1.2 - float(bo["life"]) * 0.3)
 		draw_texture_rect(glow_tex, Rect2(_w2s(bo["p"], cam) - Vector2(sz, sz) * 0.5, Vector2(sz, sz)), false, Color(1, 1, 1, clampf(float(bo["life"]), 0.0, 1.0)))
 	_fx_draw(cam, font)
+	last_cam = cam
+	if fx_add:
+		fx_add.queue_redraw()
 	_chase_draw(cam, font)
 	_banner(font)
 	# an arrow at the edge if they are off screen
@@ -2319,27 +2730,181 @@ func _draw() -> void:
 		draw_string(font, wr.position + Vector2(0, 15), txt, HORIZONTAL_ALIGNMENT_CENTER, 220, 9, UI.GOLD)
 		draw_rect(Rect2(wr.position + Vector2(20, 22), Vector2(180.0 * (1.0 - wait_t / WAIT_S), 4)), UI.LOGO)
 		draw_string(font, wr.position + Vector2(0, 34), "(the game waits)", HORIZONTAL_ALIGNMENT_CENTER, 220, 6, UI.PALE)
-	draw_string(font, Vector2(6, 12), "← → turn   ↑ thrust   ↓ reverse   X brake   Space fire 1   E fire 2   Q missile   F shields   R power   G warp   P pause", HORIZONTAL_ALIGNMENT_LEFT, 446, 7, Color(UI.PALE, 0.85))
+	_hud(font)
 	if outcome != "" and GameState.ctx.get("practice", false) and cc == null:
-		var sr := Rect2(66, 60, 320, 62)
+		var sr := Rect2(VIEW.get_center().x - 160, 60, 320, 62)
 		draw_rect(sr, Color(UI.INK, 0.9))
 		draw_rect(sr, UI.GOLD, false, 1.0)
 		var sl := _score_lines()
 		for i in sl.size():
 			draw_string(font, sr.position + Vector2(0, 14 + i * 13), String(sl[i]), HORIZONTAL_ALIGNMENT_CENTER, 320, 9 if i == 0 else 7, UI.GOLD if i == 0 else (UI.PALE if i == 3 else UI.CREAM))
 	if coach >= 0 and coach < COACH.size():
-		var cr := Rect2(30, 18, 392, 18)
+		var cr := Rect2(VIEW.get_center().x - 196, HUD_H + 4, 392, 18)
 		draw_rect(cr, Color(UI.INK, 0.88))
 		draw_rect(cr, UI.GOLD, false, 1.0)
 		draw_string(font, cr.position + Vector2(0, 12), COACH[coach], HORIZONTAL_ALIGNMENT_CENTER, 392, 8, UI.GOLD)
-	# readout screen and message log
-	UI.screen().draw(ci, Rect2(456, 2, 180, 278))
-	draw_rect(Rect2(4, 236, 446, 44), Color(UI.INK, 0.6))
+	# message log, bottom left (the [?] cards sit to its right)
+	draw_rect(Rect2(4, 236, LOG_W, 44), Color(UI.INK, 0.55))
 	var y := 247.0
 	for l in log_lines:
-		draw_string(font, Vector2(12, y), l, HORIZONTAL_ALIGNMENT_LEFT, 434, 8, UI.CREAM)
+		draw_string(font, Vector2(12, y), l, HORIZONTAL_ALIGNMENT_LEFT, LOG_W - 12, 8, UI.CREAM)
 		y += 10.0
+	if sheet_open:
+		draw_rect(SHEET, Color(UI.INK, 0.92))
+		draw_rect(SHEET, UI.GOLD, false, 1.0)
+		draw_string(font, SHEET.position + Vector2(8, 10), "CONTACT AND WEAPONS  (Tab / i / Esc to close)", HORIZONTAL_ALIGNMENT_LEFT, SHEET.size.x - 16, 7, UI.GOLD)
+		for i in CONTROLS.size():
+			draw_string(font, Vector2(SHEET.position.x + 8, SHEET.end.y - 14 + i * 8), CONTROLS[i], HORIZONTAL_ALIGNMENT_LEFT, SHEET.size.x - 16, 6, Color(UI.PALE, 0.9))
 	UI.strip().draw(ci, Rect2(0, 284, 640, 50))
+
+## --- OpenFX effects (selimagirel/OpenFX, MIT; owner, 21 Dec) ---------------------------------------
+## Rune Gate marks the Aethel blink: drawn additively (its dark centre adds nothing, so the ship
+## shows through and only the runes glow), tinted Aethel lavender, played in 0.5 s at both ends of
+## the jump. Radar is a small looping scope in the top right, tinted HUD green, with the real
+## contacts plotted on it.
+const RUNE_S := 0.5
+const RUNE_TINT := Color("#aaa5ff")
+const RADAR_PX := 53.0                       # about 160 px at 1080p (the view is 640 wide, ×3)
+const RADAR_RANGE_M := 1200.0
+const RADAR_TINT := Color("#5dcc6d")
+var rune_frames: Array = []
+var radar_frames: Array = []
+var runes: Array = []                        # {p, t}
+var fx_add: Node2D                           # additive layer for the glow effects
+var last_cam := Vector2.ZERO
+
+func _openfx_setup() -> void:
+	for i in 28:
+		var pth := "res://assets/fx/openfx/rune_gate/%03d.png" % i
+		if ResourceLoader.exists(pth):
+			rune_frames.append(load(pth))
+	for i in 36:
+		var pth2 := "res://assets/fx/openfx/radar/%03d.png" % i
+		if ResourceLoader.exists(pth2):
+			radar_frames.append(load(pth2))
+	fx_add = Node2D.new()
+	var mat := CanvasItemMaterial.new()
+	mat.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
+	fx_add.material = mat
+	fx_add.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	fx_add.draw.connect(_draw_add)
+	add_child(fx_add)
+
+## a Rune Gate at this world point (the Aethel blink calls it at both ends of the jump)
+func rune_gate(p: Vector2) -> void:
+	runes.append({"p": p, "t": 0.0})
+
+func _runes_step(delta: float) -> void:
+	for r in runes:
+		r["t"] = float(r["t"]) + delta
+	runes = runes.filter(func(x): return float(x["t"]) < RUNE_S)
+
+func _draw_add() -> void:
+	if rune_frames.is_empty():
+		return
+	for r in runes:
+		var k := clampf(float(r["t"]) / RUNE_S, 0.0, 0.999)
+		var tex: Texture2D = rune_frames[int(k * rune_frames.size())]
+		var q := _w2s(r["p"], last_cam)
+		var sz := maxf(40.0, them_h / PX_PER_M * zoom * 2.2)
+		fx_add.draw_texture_rect(tex, Rect2(q - Vector2(sz, sz) * 0.5, Vector2(sz, sz)), false, RUNE_TINT)
+
+## the scope: the looping sweep, then the real contacts (them, drones, missiles) at true bearing and range
+func _radar(at: Vector2) -> void:
+	if radar_frames.is_empty():
+		return
+	var tex: Texture2D = radar_frames[int(fmod(t * 24.0, float(radar_frames.size())))]
+	var rect := Rect2(at, Vector2(RADAR_PX, RADAR_PX))
+	draw_texture_rect(tex, rect, false, Color(RADAR_TINT, 0.9))
+	var c0 := rect.get_center()
+	var rad := RADAR_PX * 0.42
+	var plot := func(p: Vector2, col: Color, size: float):
+		var rel: Vector2 = _rel(me["p"], p)
+		var d := minf(rel.length() / RADAR_RANGE_M, 1.0)
+		draw_circle(c0 + rel.normalized() * d * rad, size, col)
+	if outcome != "won":
+		plot.call(them["p"], UI.DANGER if hostile else UI.GOLD, 1.6)
+	if spm:
+		for dr in spm.drones:
+			plot.call(dr["p"], Color(1.0, 0.7, 0.3), 0.8)
+	for m in missiles:
+		plot.call(m["p"], Color(0.9, 0.95, 1.0) if m["mine"] else Color(1.0, 0.5, 0.4), 0.7)
+	draw_circle(c0, 1.2, Color.WHITE)
+	draw_string(get_theme_default_font(), rect.position + Vector2(2, RADAR_PX - 2), "%d m" % int(RADAR_RANGE_M), HORIZONTAL_ALIGNMENT_LEFT, -1, 5, Color(RADAR_TINT, 0.9))
+
+## --- the overlay (owner, 20 Dec: the right-hand panel goes; the battle gets the whole width) ---
+const LOG_W := 510.0
+const SHEET := Rect2(372, 28, 262, 252)
+const CONTROLS := ["← → turn   ↑ thrust   ↓ reverse   X brake   Space / E fire   Q missile", "F shields   R power   G warp (hold)   B board   P pause   Tab this sheet"]
+var sheet_open := false
+var sheet_btn: Button
+
+func _toggle_sheet() -> void:
+	sheet_open = not sheet_open
+	info.visible = sheet_open
+	if sheet_open:
+		move_child(info, -1)
+	queue_redraw()
+
+## a small hull bar with the shield bar over it, for the overlay
+func _hud_bar(p: Vector2, w: float, hull_k: float, shield_k: float, shield_up: bool) -> void:
+	draw_rect(Rect2(p, Vector2(w, 3)).grow(1.0), Color(0, 0, 0, 0.6))
+	var hk := clampf(hull_k, 0.0, 1.0)
+	draw_rect(Rect2(p, Vector2(w * hk, 3)), UI.LOGO if hk > 0.5 else (UI.GOLD if hk > 0.25 else UI.DANGER))
+	if shield_up:
+		draw_rect(Rect2(p + Vector2(0, 4), Vector2(w * clampf(shield_k, 0.0, 1.0), 2)), Color(0.45, 0.75, 1.0))
+
+## the vital numbers in a slim band along the top: them (left), us (right), weapons below
+func _hud(font: Font) -> void:
+	var s = GameState.ship
+	draw_rect(Rect2(0, 0, VIEW.size.x, HUD_H), Color(UI.INK, 0.55))
+	var to := _rel(me["p"], them["p"])
+	var r := to.length()
+	var closing := -(Vector2(them["v"]) - Vector2(me["v"])).dot(to.normalized())
+	var nm: String = c["name"] if (scanned or not bool(c["talks"]) or hails > 0) else "unknown ship"
+	var col := UI.DANGER if hostile else UI.CREAM
+	# them
+	draw_string(font, Vector2(6, 9), nm, HORIZONTAL_ALIGNMENT_LEFT, 120, 7, col)
+	_hud_bar(Vector2(128, 4), 50, float(them["hull"]) / maxf(1.0, float(c["hull_mj"])), float(them["shield"]) / maxf(1.0, float(c["shield_mj"])), bool(them["up"]))
+	var their_txt := "%d m  %s%d m/s" % [int(r), "closing " if closing >= 0.0 else "opening ", int(absf(closing))]
+	if scanned:
+		their_txt += "   hull %d  sh %d MJ" % [int(maxf(0.0, float(them["hull"]))), int(them["shield"]) if them["up"] else 0]
+	if dead:
+		their_txt += "   DEAD IN SPACE %d s" % int(maxf(0.0, stun_t))
+	elif board_ready():
+		their_txt += "   BOARD: B"
+	draw_string(font, Vector2(184, 9), their_txt, HORIZONTAL_ALIGNMENT_LEFT, 250, 7, UI.CREAM)
+	# us
+	var us_x := VIEW.end.x - 196.0
+	draw_string(font, Vector2(us_x, 9), "US", HORIZONTAL_ALIGNMENT_LEFT, 20, 7, UI.LOGO)
+	_hud_bar(Vector2(us_x + 16, 4), 50, float(s.hull) / 100.0, float(me["shield"]) / maxf(1.0, s.shield_mj()), bool(me["up"]))
+	var us_txt := "%d m/s  hull %d%%" % [int(Vector2(me["v"]).length()), int(s.hull)]
+	if my_dead_t > 0.0:
+		us_txt = "REACTOR DOWN %d s" % int(my_dead_t)
+	draw_string(font, Vector2(us_x + 70, 9), us_txt, HORIZONTAL_ALIGNMENT_LEFT, 108, 7, UI.CREAM)
+	# weapons: readiness and reach
+	var wx := 6.0
+	for k in s.HARDPOINTS:
+		var key: String = ["Space", "E"][k]
+		var cdv: float = float(me.get(SLOT_CD[k], 0.0))
+		var txt := ""
+		var ready := false
+		match s.slot_group(k):
+			"laser":
+				ready = cdv <= 0.0 and my_dead_t <= 0.0
+				var mj: float = PE.laser_hit_mj(s.slot_laser_mw(k), r, PULSE_S, _my_full_m()) * Collide.point_blank_k(r)
+				txt = "%d LASER (%s) %s  %.1f MJ here, reach %d m" % [k + 1, key, "READY" if ready else "charging", mj, int(LASER_MAX_M)]
+			"missile":
+				ready = float(me.get(["mcd", "mcd2"][k], 0.0)) <= 0.0 and s.missiles > 0
+				txt = "%d MISSILE (%s) ×%d %s" % [k + 1, key, s.missiles, "READY" if ready else ("none left" if s.missiles <= 0 else "loading")]
+			_:
+				continue
+		draw_circle(Vector2(wx + 2, 18), 2.0, UI.LOGO if ready else Color(UI.PALE, 0.5))
+		draw_string(font, Vector2(wx + 7, 21), txt, HORIZONTAL_ALIGNMENT_LEFT, 250, 6, UI.CREAM if ready else UI.PALE)
+		wx += 250.0
+	_radar(Vector2(VIEW.end.x - RADAR_PX - 4.0, HUD_H + 4.0))
+	var pw := "power: " + String(POWER[power]["name"]).to_lower() + ("   shields DOWN" if not me["up"] else "")
+	draw_string(font, Vector2(VIEW.end.x - 140, 21), pw, HORIZONTAL_ALIGNMENT_LEFT, 112, 6, UI.PALE)
 
 ## a hull bar (and a shield bar over it) under a ship, so every hit shows where it landed
 func _bars(p: Vector2, hull_k: float, shield_k: float, shield_up: bool) -> void:
@@ -2488,8 +3053,17 @@ func _demo() -> void:
 			if not busy and not want_board and not board and GameState.ship.missiles > 0 and r > 150.0 and r < 420.0 and t - float(get_meta("mt", 0.0)) > 2.5:
 				set_meta("mt", t)
 				_fire_missile()
-			if not busy and (board or want_board or dead):
-				var want_v: Vector2 = them["v"] + _rel(me["p"], them["p"]).normalized() * clampf((r - (45.0 if board else 80.0)) * 0.3, -10.0, 35.0)
+			if not busy and dead and not want_board and r > 260.0:
+				# (audit P12) a dead ship we will not board: close fast, nose on, and fire from laser reach,
+				# not a minute of creeping in at 35 m/s with nothing to shoot
+				var to_d: Vector2 = _rel(me["p"], them["p"])
+				demo_dir = to_d                       # nose on her the whole way: a strafing pass, then round again
+				demo_throttle = 1.0 if r > LASER_MAX_M else 0.0
+				if r < LASER_MAX_M and absf(angle_difference(float(me["head"]), to_d.angle())) < AIM_CONE:
+					_fire_laser()
+			elif not busy and (board or want_board or dead):
+				# (a long way off, close at speed; slow to a crawl only for the last few hundred metres)
+				var want_v: Vector2 = them["v"] + _rel(me["p"], them["p"]).normalized() * clampf((r - (45.0 if board else 80.0)) * 0.3, -10.0, 35.0 if r < 400.0 else 140.0)
 				var dvv: Vector2 = want_v - me["v"]
 				demo_dir = dvv if dvv.length() > 1.5 else Vector2.ZERO
 				if r < 300.0 and not board and not want_board: _fire_laser()      # a dead ship we will not board: scuttle her
@@ -2512,10 +3086,30 @@ func _demo() -> void:
 ## The test pilot dogfights (owner, 19 Dec: "think WWII dogfight"): each race's weakness decides
 ## where it wants to be (on their tail, inside their turn, or outside their gun range); it dodges
 ## shots by pushing sideways (a = F ÷ m), aims its nose with a lead, and fires when the nose is on.
-const PILOT_RANGE := {"sol": 120.0, "terran": 200.0, "krellid": 260.0, "sylvari": 200.0, "vaurak": 240.0, "aethel": 220.0, "oort": 200.0, "pyre": 270.0}
+const PILOT_RANGE := {"sol": 120.0, "terran": 200.0, "krellid": 260.0, "sylvari": 200.0, "vaurak": 240.0, "aethel": 220.0, "oort": 200.0, "pyre": 180.0}
 
 func _pilot_dogfight(r: float) -> void:
 	var s = GameState.ship
+	if ram_state in ["spool", "dash"] and "--ramdemo" in OS.get_cmdline_user_args() and ram_charges >= 2:
+		demo_dir = _rel(me["p"], them["p"])               # the recorded clip: take the second charge to show a hit and boarding
+		demo_throttle = 0.0
+		var dl := get_process_delta_time()
+		if Vector2(me["v"]).length() > 1.0:              # brake (as X does), so the dash connects
+			me["v"] = Vector2(me["v"]) - Vector2(me["v"]).normalized() * minf(Vector2(me["v"]).length(), _my_acc() * 0.6 * dl)
+		return
+	if ram_state in ["spool", "dash"]:
+		# get out of the locked path: push sideways, away from the line (and shoot the prow while it spools)
+		var rel_me: Vector2 = _rel(them["p"], me["p"])
+		if ram_dodge == 0.0:
+			# choose a side once per charge (the side you already lean towards) and stick to it
+			var lean: float = rel_me.dot(ram_dir.orthogonal()) + 0.3 * Vector2(me["v"]).dot(ram_dir.orthogonal())
+			ram_dodge = 1.0 if lean >= 0.0 else -1.0
+		demo_dir = ram_dir.orthogonal() * ram_dodge
+		pilot_evade_t = t
+		demo_throttle = 1.0
+		if ram_state == "spool" and absf(angle_difference(float(me["head"]), (-rel_me).angle())) < AIM_CONE:
+			_fire_laser()
+		return
 	var race := String(c.get("race", "sol"))
 	var to: Vector2 = _rel(me["p"], them["p"])
 	var want_r: float = PILOT_RANGE.get(race, 260.0)
@@ -2534,17 +3128,37 @@ func _pilot_dogfight(r: float) -> void:
 	# a crash hurts us as much as them (½ μ v²): if contact is under 3 s away, sheer off to pass beside them
 	var touch_p := _my_radius_m() + _their_radius_m()
 	var closing_p: float = Vector2(Vector2(me["v"]) - Vector2(them["v"])).dot(to.normalized())
-	if threat == Vector2.ZERO and closing_p > 25.0 and (r - touch_p) / closing_p < 1.3 and grab_t < 0.0:
+	if threat == Vector2.ZERO and grab_t < 0.0 and _crash_coming(to, Vector2(them["v"]) - Vector2(me["v"]), touch_p, _my_turn(), _my_acc()):
 		demo_dir = to.normalized().orthogonal()        # rule of the road: turn to your own right and pass side by side
+		pilot_evade_t = t
 		demo_throttle = 1.0
 		if r < LASER_MAX_M and absf(angle_difference(float(me["head"]), to.angle())) < AIM_CONE:
 			_fire_laser()                              # a last shot as you pass
 		return
+	# a boarding pod or an ember drone homing in: turn and burn it before it reaches you
+	if spm and threat == Vector2.ZERO:
+		var near = null
+		var nd := 320.0
+		for dr in spm.drones:
+			if String(dr["kind"]) in ["pod", "ember"]:
+				var dd: float = _rel(me["p"], dr["p"]).length()
+				if dd < nd:
+					nd = dd
+					near = dr
+		if near != null:
+			var to_d: Vector2 = _rel(me["p"], near["p"])
+			demo_dir = to_d
+			demo_throttle = 0.3
+			pilot_evade_t = t
+			if absf(angle_difference(float(me["head"]), to_d.angle())) < 0.12:
+				_fire_laser()
+			return
 	if threat != Vector2.ZERO:
 		var side := threat.orthogonal().normalized()
 		if side.dot(Vector2.from_angle(float(me["head"]))) < 0.0:
 			side = -side
 		demo_dir = side
+		pilot_evade_t = t
 		if t - dodge_said_t > 6.0:
 			dodge_said_t = t
 			var a: float = _my_acc()
@@ -2567,20 +3181,35 @@ func _pilot_dogfight(r: float) -> void:
 		power = "weapons" if r < LASER_MAX_M else "balanced"
 	elif race in ["sylvari", "aethel"]:
 		power = "weapons" if r < LASER_MAX_M else "balanced"
-	if pilot_extend:
+	var my_sp: float = Vector2(me["v"]).length()
+	if jink_t > 0.0:
+		jink_t -= sim_dt
+	elif not pilot_extend and r < 650.0 and my_sp < my_top_now * PILOT_CRUISE_K:
+		jink_t = 0.8                                    # a still ship is an easy target: slide out sideways
+		var drift_side: float = Vector2(me["v"]).dot(to.normalized().orthogonal())
+		if absf(drift_side) > 3.0:
+			jink_side = signf(drift_side)               # keep the slide you already have; don't undo it
+	if jink_t > 0.0:
+		demo_dir = to.normalized().orthogonal() * jink_side + to.normalized() * 0.3
+		demo_throttle = 1.0
+	elif pilot_extend:
 		# extend away on a curve, then come round for the next pass
-		demo_dir = -to.normalized() + to.normalized().orthogonal() * 0.35 * tactic_side
+		demo_dir = _curve_turn(Vector2(me["v"]), -to.normalized() + to.normalized().orthogonal() * 0.35 * tactic_side, my_top_now, to)
+		demo_throttle = 1.0
 		if r > maxf(pilot_extend_r, want_r * 1.35):
 			pilot_extend = false
+			pilot_extend_r = 0.0
 	elif r > 700.0:
 		# run in on a lane beside them, never straight down their throat (cross the T, no head-on crash)
 		demo_dir = aim + aim.normalized().orthogonal() * 250.0 * tactic_side
+		demo_throttle = 1.0
 	elif race in ["krellid", "terran"] and in_their_arc and r < 650.0:
 		var side: Vector2 = their_fwd.orthogonal() * (1.0 if their_fwd.orthogonal().dot(from_them) >= 0.0 else -1.0)
 		var spot: Vector2 = Vector2(them["p"]) + (side - their_fwd * 0.6).normalized() * want_r
 		to_spot = _rel(me["p"], spot)
 		var want_v: Vector2 = Vector2(them["v"]) + to_spot.normalized() * clampf(to_spot.length() * 0.9, 0.0, 170.0)
 		demo_dir = want_v - Vector2(me["v"])            # swing out of the fan, onto the beam
+		demo_throttle = 1.0
 		if off < AIM_CONE * 1.5 and r < LASER_MAX_M:
 			demo_dir = aim                              # a snap shot as the nose crosses
 	else:
@@ -2595,7 +3224,7 @@ func _pilot_dogfight(r: float) -> void:
 		else:
 			demo_throttle = 0.35 if closing < 0.0 else 0.0
 	if "--pilottrace" in OS.get_cmdline_user_args() and fmod(t, 2.0) < 0.017:
-		print("TRACE t %.0f r %.0f off %.2f ext %s spot %.0f my_v %.0f their_v %.0f throttle %.1f dir %s hull %d/%d sh %d" % [t, r, off, pilot_extend, to_spot.length(), Vector2(me["v"]).length(), Vector2(them["v"]).length(), demo_throttle, str(demo_dir.round()), int(GameState.ship.hull), int(them["hull"]), int(them["shield"])])
+		print("TRACE pd %.0f/%.0f t %.0f r %.0f off %.2f ext %s spot %.0f my_v %.0f their_v %.0f throttle %.1f dir %s hull %d/%d sh %d" % [Vector2(me["p"]).length(), Vector2(them["p"]).length(), t, r, off, pilot_extend, to_spot.length(), Vector2(me["v"]).length(), Vector2(them["v"]).length(), demo_throttle, str(demo_dir.round()), int(GameState.ship.hull), int(them["hull"]), int(them["shield"])])
 	# 3. fire when the nose is on and they are in reach
 	if r < LASER_MAX_M and off < AIM_CONE:
 		_fire_laser()
@@ -2610,6 +3239,10 @@ func _auto(delta: float) -> void:
 		if auto_t > 2.0 and not has_meta("left"):
 			set_meta("left", true)
 			print("AUTO encounter %s %s after %d s (first shot at %.1f s, their hull %d%%, passes %d, longest close %.1f s): %s  hull %d" % [c["id"], outcome, int(t), first_shot_t, int(100.0 * float(them["hull"]) / maxf(1.0, float(c["hull_mj"]))), passes, max_close_s, log_lines.back() if log_lines.size() else "", int(GameState.ship.hull)])
+			print("AUTO still %.1f s of %.1f s fighting (%.1f%%), spells %d" % [still_total, hostile_t, 100.0 * still_total / maxf(1.0, hostile_t), still_spells.size()])
+			if "--stilltrace" in OS.get_cmdline_user_args():
+				for sp in still_spells:
+					print("  STILL %s at %.1f s for %.1f s: %s" % [sp["who"], float(sp["at"]), float(sp["len"]), sp["why"]])
 			if "--fightlog" in OS.get_cmdline_user_args():
 				for ln in log_lines:
 					print("  log: ", ln)

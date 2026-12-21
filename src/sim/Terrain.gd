@@ -244,6 +244,8 @@ static func local_grid(b: Dictionary, site: Vector2, n: int = 64, tile: float = 
 				hh += (Vector2(i, j) - c).dot(dir) / n * 40.0
 			hgt[j * (n + 1) + i] = hh
 	var perp0 := dir.orthogonal()
+	var chan := PackedFloat32Array()       # 1 along a delta's river channels (they run towards the sea, -dir)
+	chan.resize((n + 1) * (n + 1))
 	var feature := c + dir * 15.0          # where a cone or lake sits, off the landing pad
 	for j in n + 1:
 		for i in n + 1:
@@ -291,6 +293,8 @@ static func local_grid(b: Dictionary, site: Vector2, n: int = 64, tile: float = 
 						var x2 := absf(p.dot(fd.orthogonal()) - sin(a2 * 0.25) * 2.0)
 						if a2 > 4.0 and x2 < 1.6:
 							hgt[k0] -= (1.0 - x2 / 1.6) * 3.0
+						if a2 > 3.0:
+							chan[k0] = maxf(chan[k0], 1.0 - smoothstep(1.2, 2.8, x2))
 	# river or lava channel through valleys (kept off the landing pad)
 	var river := cls == "valley"
 	if river:
@@ -353,6 +357,7 @@ static func local_grid(b: Dictionary, site: Vector2, n: int = 64, tile: float = 
 	var tufts: Array = []
 	if not bio.is_empty() and String(bio["plant"]) != "":
 		var kind := String(bio["plant"])
+		var alien := bool(b.get("life", false)) or not w in ["garden", "super_earth"]     # alien life: alien plants
 		var solid := kind in ["conifer", "broadleaf", "jungle", "acacia", "cactus"]
 		# trees grow in groves with clearings between: a noise mask says where
 		var grove := FastNoiseLite.new()
@@ -365,17 +370,41 @@ static func local_grid(b: Dictionary, site: Vector2, n: int = 64, tile: float = 
 				continue
 			if p.distance_to(c) < 7.5 or _h(hgt, n, p.x, p.y) < sea + 0.3:
 				continue
+			var pk := plant_kind(kind, alien, rng)
 			if solid:
-				boulders.append({"p": p * tile, "r": rng.randf_range(2.0, 3.2) * (1.3 if kind == "jungle" else (0.7 if kind == "cactus" else 1.0)), "hp": 4.0, "seed": rng.randi(), "plant": kind})
+				boulders.append({"p": p * tile, "r": rng.randf_range(2.0, 3.2) * (1.3 if kind == "jungle" else (0.7 if kind == "cactus" else 1.0)), "hp": 4.0, "seed": rng.randi(),
+					"plant": pk, "d": plant_size(pk, rng), "v": rng.randi_range(0, 7), "rot": rng.randf() * TAU})
 			else:
-				tufts.append({"p": p * tile, "kind": kind, "s": rng.randf_range(0.7, 1.3)})
+				tufts.append({"p": p * tile, "kind": pk, "s": rng.randf_range(0.7, 1.3), "d": plant_size(pk, rng), "v": rng.randi_range(0, 7), "rot": rng.randf() * TAU})
+		if kind == "acacia":
+			# savanna: grass between the scattered trees
+			for k in int(bio["n"]) * 4:
+				var p := Vector2(rng.randf_range(1, n - 1), rng.randf_range(1, n - 1))
+				if p.distance_to(c) < 7.5 or _h(hgt, n, p.x, p.y) < sea + 0.3:
+					continue
+				var gk := "alien" if alien else "grass"
+				tufts.append({"p": p * tile, "kind": gk, "s": 1.0, "d": plant_size(gk, rng) * (0.5 if alien else 1.0), "v": rng.randi_range(0, 7), "rot": rng.randf() * TAU})
+	if not bio.is_empty() and String(bio["plant"]) in ["grass", "acacia"]:
+		# grassland and savanna: a denser sward, 1.5 more grass tufts for every one so far
+		var ng := 0
+		for tu in tufts:
+			if tu["kind"] in ["grass", "alien"]:
+				ng += 1
+		var gk := "alien" if (bool(b.get("life", false)) or not w in ["garden", "super_earth"]) else "grass"
+		for k in int(ng * 1.5):
+			var p := Vector2(rng.randf_range(1, n - 1), rng.randf_range(1, n - 1))
+			if p.distance_to(c) < 7.5 or _h(hgt, n, p.x, p.y) < sea + 0.3:
+				continue
+			tufts.append({"p": p * tile, "kind": gk, "s": 1.0, "d": plant_size(gk, rng) * (0.5 if gk == "alien" else 1.0), "v": rng.randi_range(0, 7), "rot": rng.randf() * TAU})
+	for tu in tufts:                        # ground height, so drawing needs no lookups
+		tu["z"] = _h(hgt, n, Vector2(tu["p"]).x / tile, Vector2(tu["p"]).y / tile)
 	if cls in ["dunes", "glacier"]:
 		for k in 260:
 			var p := Vector2(rng.randf_range(1, n - 1), rng.randf_range(1, n - 1))
 			if p.distance_to(c) > 6.5:
 				tufts.append({"p": p * tile, "kind": "ripple" if cls == "dunes" else "sastrugi", "s": rng.randf_range(0.7, 1.4)})
 	return {"n": n, "tile": tile, "h": hgt, "sea": sea, "liquid": l, "info": info, "boulders": boulders,
-		"size": n * tile, "pad": pad, "dir": dir, "biome": bio, "tufts": tufts,
+		"size": n * tile, "pad": pad, "dir": dir, "biome": bio, "tufts": tufts, "world": w, "chan": chan,
 		"caldera": feature * tile if cls == "volcano" else Vector2(-1, -1), "lava_pool": cls == "volcano" and not l.is_empty()}
 
 # --- colour and science of the ground --------------------------------------------
@@ -585,3 +614,112 @@ static func evaporite_here(b: Dictionary, site: Vector2) -> String:
 		return "hydrocarbons" if w == "hazy" else "sulfate_salts"
 	return ""
 
+
+# --- plants: which sprite, and how big ----------------------------------------------
+# Sizes are the width of the plant seen from above, in metres.
+
+const PLANT_M := {"conifer": [6.0, 10.0], "broadleaf": [8.0, 14.0], "acacia": [10.0, 16.0], "shrub": [1.5, 3.0],
+	"grass": [0.5, 1.0], "cactus": [0.5, 2.0], "moss": [0.3, 1.0], "reed": [0.5, 1.5], "jungle": [12.0, 20.0], "alien": [3.0, 8.0]}
+
+static func plant_kind(biome_plant: String, alien: bool, rng: RandomNumberGenerator) -> String:
+	# the sprite for a plant of this biome: temperate forests mix in some conifers
+	if alien:
+		return "alien"
+	if biome_plant == "broadleaf" and rng.randf() < 0.25:
+		return "conifer"
+	return biome_plant
+
+static func plant_size(kind: String, rng: RandomNumberGenerator) -> float:
+	var r: Array = PLANT_M.get(kind, [2.0, 4.0])
+	return rng.randf_range(float(r[0]), float(r[1]))
+
+# --- painted ground textures ------------------------------------------------------
+# Real ground textures laid over the world's own painting where the terrain calls for
+# them. Each layer has a weight (0..1) at every grid point; the ground shader blends them.
+
+const TEX_DIR := "res://assets/surface/biome/"
+const GROUND_TEX := ["beach", "scree", "volcanic", "salt_flat", "biome", "seabed"]   # "biome": the site's biome texture
+const WATER_TEX := ["deep_water", "shallow_water", "river"]
+const BIOME_TEX := {"ice": "ice", "tundra": "tundra", "taiga": "taiga", "cold_desert": "cold_desert", "grassland": "grassland",
+	"shrubland": "shrubland", "forest": "forest", "temperate_rain": "temperate_rain", "hot_desert": "hot_desert",
+	"savanna": "savanna", "rainforest": "rainforest", "wetland": "wetland"}
+const TEX_M := 32.0            # metres of ground one texture tile covers
+const SCREE_TAN := 0.7         # loose rock piles up on slopes near tan 35°, the angle of repose
+const SHALLOW_M := 8.0         # water deeper than this shows the deep-water texture
+
+static func texture_path(id: String) -> String:
+	return TEX_DIR + id + ".jpg"
+
+static func biome_texture(biome_id: String) -> String:
+	# the ground texture for a biome, or "" if it keeps the world's own painting
+	return String(BIOME_TEX.get(biome_id, ""))
+
+static func ground_layers(g: Dictionary, evaporite := "") -> Dictionary:
+	# {layers: {layer id: PackedFloat32Array of (n+1)^2 weights}, flow: Vector2, water: bool,
+	#  biome_tex: the texture id the "biome" layer shows, or ""}
+	# water layers: shallow_water is 1 at the shore and 0 once it is deep; river marks
+	# flowing water, whose texture runs along flow (grid directions)
+	var n := int(g["n"])
+	var tile := float(g["tile"])
+	var hg: PackedFloat32Array = g["h"]
+	var sea := float(g["sea"])
+	var cls := String(g["info"]["cls"])
+	var l: Dictionary = g["liquid"]
+	var lava := not l.is_empty() and String(l["kind"]) == "lava"
+	var has_sea := sea > -1.0e8 and not l.is_empty()
+	var bio: Dictionary = g.get("biome", {})
+	var btex := biome_texture(String(bio.get("id", "")))
+	var w := String(g.get("world", ""))
+	var cald: Vector2 = g.get("caldera", Vector2(-1, -1))
+	var nz := FastNoiseLite.new()
+	nz.seed = 11
+	nz.frequency = 0.09
+	var out := {}
+	for id in GROUND_TEX + WATER_TEX:
+		var a := PackedFloat32Array()
+		a.resize((n + 1) * (n + 1))
+		out[id] = a
+	for j in n + 1:
+		for i in n + 1:
+			var k := j * (n + 1) + i
+			var h := hg[k]
+			var sx := (hg[j * (n + 1) + mini(i + 1, n)] - hg[j * (n + 1) + maxi(i - 1, 0)]) / (2.0 * tile)
+			var sy := (hg[mini(j + 1, n) * (n + 1) + i] - hg[maxi(j - 1, 0) * (n + 1) + i]) / (2.0 * tile)
+			var slope := Vector2(sx, sy).length()
+			var patch := 0.75 + 0.25 * nz.get_noise_2d(i, j)
+			var scree := smoothstep(SCREE_TAN * 0.65, SCREE_TAN * 1.05, slope)
+			if cls == "mountains":
+				scree = maxf(scree, 0.6 * patch)
+			out["scree"][k] = scree
+			var volc := 0.0
+			if cls == "volcano" and cald.x >= 0.0:
+				volc = 1.0 - smoothstep(14.0, 24.0, (Vector2(i, j) * tile).distance_to(cald) / tile)
+			if w in VOLCANIC:
+				volc = maxf(volc, 0.8)
+			out["volcanic"][k] = volc
+			if btex != "":
+				out["biome"][k] = 0.85 * patch * (1.0 - scree)
+			if has_sea and not lava:
+				var above := h - sea
+				if above < 0.0:
+					out["seabed"][k] = 1.0
+				# the band just above the water: sand on coasts and river banks,
+				# a crust of salt round a lake with no way out
+				var band := 1.0 - smoothstep(0.8, 2.4 if cls != "lake" else 4.0, above)
+				if above >= -1.0:
+					if cls == "lake" and evaporite != "":
+						out["salt_flat"][k] = band
+					else:
+						# deltas are mostly mud: only a little sand on their flats
+						out["beach"][k] = band * {"valley": 0.7, "delta": 0.35}.get(cls, 1.0)
+				out["shallow_water"][k] = 1.0 - smoothstep(0.5, SHALLOW_M, -above)
+				if cls == "valley":
+					out["river"][k] = 1.0
+				elif cls == "delta":
+					out["river"][k] = float(g["chan"][k]) if g.has("chan") else 0.0
+			if evaporite != "" and cls != "lake":
+				out["salt_flat"][k] = maxf(out["salt_flat"][k], 0.9 * (1.0 - smoothstep(0.08, 0.25, slope)) * patch)
+	var flow: Vector2 = g.get("dir", Vector2.RIGHT)
+	if cls == "delta":
+		flow = -flow                       # delta channels run down to the sea
+	return {"layers": out, "flow": flow.normalized(), "water": has_sea and not lava, "biome_tex": btex}

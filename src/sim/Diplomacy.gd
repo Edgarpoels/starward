@@ -117,3 +117,17 @@ static func charted(st, chart, race: String) -> Array:
 		if st.flag("charted_" + String(id)):
 			n += 1
 	return [n, fs.size()]
+
+## Allies share their charts (plan §5): every one of their frontier stars is marked charted
+## (no MU: the cartographers' bounty is for your own flying). Returns the stars newly marked;
+## shares once per race (flag charts_<race>).
+static func share_charts(st, chart, race: String) -> Array:
+	if race == "pyre" or stance(st, race) != "allied" or st.flag("charts_" + race):
+		return []
+	st.set_flag("charts_" + race)
+	var out := []
+	for id in frontier_stars(chart, race):
+		if not st.flag("charted_" + String(id)):
+			st.set_flag("charted_" + String(id))
+			out.append(id)
+	return out

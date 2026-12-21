@@ -77,7 +77,10 @@ static func faces(race_id: String, sex: String) -> Array:
 
 static func portrait(race_id: String, idx: int) -> Texture2D:
 	var key := "%s_%d" % [race_id, idx % 4]
-	if idx >= 200:
+	if idx >= 300:
+		# the security crew (ShipState.face_for): fighter_human_0..5 in sheet order f, m, x, f, m, x
+		key = "fighter_human_%d" % ((idx / 10) % 10 % 3 + 3 * (idx % 10 % 2))
+	elif idx >= 200:
 		key = "%s_%s_%d" % [race_id, face_sex(idx), idx % 10]
 	elif idx >= 100:
 		key = "human_%s_%d" % [face_sex(idx), face_skin(idx)]
@@ -86,27 +89,9 @@ static func portrait(race_id: String, idx: int) -> Texture2D:
 		_tex[key] = load(path) if ResourceLoader.exists(path) else null
 	return _tex[key]
 
-## a painted face by name (assets/portraits/<face>.png), e.g. "fighter_human_3" for the security crew
-static func face_tex(face: String) -> Texture2D:
-	if face == "":
-		return null
-	if not _tex.has(face):
-		var path := "res://assets/portraits/%s.png" % face
-		_tex[face] = load(path) if ResourceLoader.exists(path) else null
-	return _tex[face]
-
-## a crew member's portrait: their own face if they have one (fighters), else the race portrait
+## a crew member's portrait (the face ShipState.face_for chose for their race, sex and role)
 static func draw_member(ci: CanvasItem, rect: Rect2, m: Dictionary, lit: bool = false) -> void:
-	var race_id := String(m.get("race", "terran"))
-	var tx := face_tex(String(m.get("face", "")))
-	if tx == null:
-		draw_portrait(ci, rect, race_id, int(m.get("portrait", 0)), lit)
-		return
-	var col := colour(race_id)
-	ci.draw_rect(rect.grow(2.0), Color(col, 0.9 if lit else 0.55))
-	ci.draw_texture_rect(tx, rect, false)
-	if lit:
-		ci.draw_rect(rect.grow(3.0), UI.GOLD, false, 1.5)
+	draw_portrait(ci, rect, String(m.get("race", "terran")), int(m.get("portrait", 0)), lit)
 
 static func max_level(race_id: String, skill: String) -> int:
 	return maxi(1, int(float(race(race_id).get("caps", {}).get(skill, 180)) / 25.0))

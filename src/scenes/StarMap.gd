@@ -102,7 +102,15 @@ func _build() -> void:
 	var reg: Dictionary = chart.region_of(sel)
 	_line("%s star, about %s K.  %s" % [target.get("type", "?"), _temp(String(target.get("type", "G"))), "Owners: " + CK.race(target.get("owner", "terran")).get("name", "?")], UI.PALE, 7)
 	if target.has("real"):
-		_line(target["real"], UI.CREAM, 7)
+		# (audit P8) two distances for one star: say which is which. The real one is in 3D space; the
+		# chart is a flat picture spread out so the stars don't overlap, and jumps follow the chart.
+		var real: String = String(target["real"])
+		var m := RegEx.create_from_string("^([0-9.]+) ly[ .:]*").search(real)
+		if m and chart.star("sol").size() > 0:
+			_line("From the Sun: %s ly (real, in 3D space). %s" % [m.get_string(1), real.substr(m.get_end()).strip_edges()], UI.CREAM, 7)
+			_line("The chart is flat, so it shows %.1f ly from Sol (a flat map can't keep every 3D distance). Jumps go from where you are now, by chart distance." % chart.dist_ly("sol", sel), UI.PALE, 7)
+		else:
+			_line(real, UI.CREAM, 7)
 	if target.get("type", "") != "BH":
 		var fd: float = chart.flare_day(sel)
 		if chart.flaring(sel, st.day):
@@ -116,7 +124,7 @@ func _build() -> void:
 		var rng_ly: float = chart.jump_range(s.skill("Navigation"))
 		var dx: float = chart.pos(sel).x - chart.pos(here).x
 		var dy: float = chart.pos(sel).y - chart.pos(here).y
-		_line("Distance √(%.1f² + %.1f²) = %.1f ly" % [absf(dx), absf(dy), c["ly"]], UI.CREAM, 8)
+		_line("From %s: √(%.1f² + %.1f²) = %.1f ly" % [String(chart.star(here).get("name", here)), absf(dx), absf(dy), c["ly"]], UI.CREAM, 8)
 		_line("Jump: %.1f t fuel, %.1f days.  Your range: %.1f ly." % [c["fuel"], c["days"], rng_ly], UI.CREAM, 8)
 		var ok: bool = c["ly"] <= rng_ly and c["fuel"] <= s.fuel_t
 		var b := UI.button("JUMP" if ok else ("Out of range" if c["ly"] > rng_ly else "Not enough fuel"), func(): _jump(sel), 160)
@@ -339,6 +347,28 @@ func _wormhole(w: Dictionary) -> void:
 	var other: String = chart.wormhole_other(w, _here())
 	_arrive(other, float(w["days"]), "Through the %s." % w["name"])
 
+## allies ask for their lost relics, and pay when you bring one home (src/sim/AllyQuests.gd)
+const AllyQuests = preload("res://src/sim/AllyQuests.gd")
+func _ally_quests() -> void:
+	var st = GameState.story
+	for race in AllyQuests.complete(st, GameState.ship):
+		Sound.play("zz_reward")
+		GameState.say("The %s thank you for bringing their relic home: %d MU, and their standing rises (+%d)." % [race.capitalize(), int(AllyQuests.REWARD_MU), int(AllyQuests.REWARD_STANDING)])
+	for race in Diplomacy.RACES:
+		var q: Dictionary = AllyQuests.offer(st, GameState.galaxy, race)
+		if not q.is_empty():
+			GameState.say(AllyQuests.text(GameState.galaxy, race, q))
+
+## an ally's cartographers send their charts the first time you travel as their ally
+func _share_ally_charts() -> void:
+	for race in Diplomacy.RACES:
+		var got: Array = Diplomacy.share_charts(GameState.story, chart, race)
+		if not got.is_empty():
+			var names := []
+			for id in got:
+				names.append(String(chart.star(id)["name"]))
+			GameState.say("The %s send their charts as allies: %d frontier gate%s marked (%s)." % [race.capitalize(), got.size(), "" if got.size() == 1 else "s", ", ".join(names)])
+
 func _arrive(to: String, days: float, msg: String) -> void:
 	var s = GameState.ship
 	var st = GameState.story
@@ -354,6 +384,8 @@ func _arrive(to: String, days: float, msg: String) -> void:
 		var owner := String(chart.star(to).get("owner", ""))
 		var ch: Array = Diplomacy.charted(st, chart, owner)
 		GameState.say("Frontier charted: %s, on the %s border (%d of %d). The Union's cartographers pay 600 MU." % [chart.star(to)["name"], owner.capitalize(), int(ch[0]), int(ch[1])])
+	_share_ally_charts()
+	_ally_quests()
 	if not st.flag("first_jump"):
 		st.set_flag("first_jump")
 	GameState.save_game(1)

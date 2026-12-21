@@ -50,6 +50,7 @@ var trail: Array = []           # swing smear: [root, tip] of the striking point
 var pts: Dictionary = {}        # where the hand, muzzle and feet were last drawn
 var turn: Array = []            # painted turnaround stills (dir0 front .. dir4 back), if any
 var view := ""                  # "" side view (the rig), "front" or "back" while walking up or down the screen
+var body_m := BODY_M             # how tall this figure stands (m); set before setup() to change it
 
 ## the painted rig for a crew member, or "" when that body has none yet
 static func key_for(m: Dictionary) -> String:
@@ -105,7 +106,7 @@ func setup(m: Dictionary, key: String) -> void:
 	spr = Sprite3D.new()
 	spr.texture = vp.get_texture()
 	spr.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
-	spr.pixel_size = BODY_M / (FIG_H * k)
+	spr.pixel_size = body_m / (FIG_H * k)
 	spr.offset = Vector2(0, (VP_H * 0.5 - FEET_Y) * k)
 	spr.shaded = false
 	spr.alpha_cut = SpriteBase3D.ALPHA_CUT_DISABLED
@@ -176,6 +177,9 @@ func step(m: Dictionary, delta: float, pos: Vector3, cam: Camera3D) -> void:
 		anim.play("getup", "guard")
 	elif walking:
 		anim.move_to = 1.0 if String(m.get("act", "")) == "close_in" else 2.0    # crew cross rooms at a run; close in at a walk
+		if m.has("spd"):
+			# scenes with ramped movement (Locomotion): the cycle follows the real speed, walk below 2 m/s
+			anim.move_to = 2.0 if float(m["spd"]) > 2.0 else (1.0 if float(m["spd"]) > 0.05 else 0.0)
 		if String(m.get("act", "")) != "close_in":
 			weapon = ""
 		if anim.busy():
@@ -206,7 +210,7 @@ func step(m: Dictionary, delta: float, pos: Vector3, cam: Camera3D) -> void:
 				re = "stagger"                       # they only fall when the fight rules put them down
 			anim.play(re, "guard")
 	last_hp = hp
-	var px_per_m := FIG_H / BODY_M
+	var px_per_m := FIG_H / body_m
 	# a move that shifted the body (stagger, lunge) ends: keep it there and ease back, no snap
 	if anim.clip != last_clip:
 		slide += last_x * rig.stand * rig.scale * face

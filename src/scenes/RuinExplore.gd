@@ -7,6 +7,7 @@ extends Control
 ## or -- --ruindemo [--ruinkind=federation] [--ruinworld=<id>].
 ## Steps 6–7 add traps, hazards, puzzles, artefacts and archives on top of this.
 
+const LockPanelS = preload("res://src/scenes/LockPanel.gd")
 const RuinGen = preload("res://src/sim/RuinGen.gd")
 const RuinRules = preload("res://src/sim/RuinRules.gd")
 const SurfaceLifeData = preload("res://src/scenes/SurfaceLife.gd")
@@ -15,6 +16,16 @@ const Tactics = preload("res://src/sim/Tactics.gd")
 const Fog = preload("res://src/sim/Fog.gd")
 const Ship3D = preload("res://src/render/Ship3D.gd")
 const PixelSprite3D = preload("res://src/render/PixelSprite3D.gd")
+const FighterSprites = preload("res://src/render/FighterSprites.gd")
+const Downed = preload("res://src/sim/Downed.gd")
+const Locomotion = preload("res://src/sim/Locomotion.gd")
+const RuinStone = preload("res://src/render/RuinStone.gd")
+const ShipLayout = preload("res://src/sim/ShipLayout.gd")
+const Strikes = preload("res://src/sim/Strikes.gd")
+const SpaceMood = preload("res://src/render/SpaceMood.gd")
+const EnvKit = preload("res://src/render/EnvKit.gd")
+const StrikeClock = preload("res://src/sim/StrikeClock.gd")
+const MAX_SQUAD := 8                         # X-COM: officers and fighters, picked in the briefing
 const UI = preload("res://src/scenes/ui_kit.gd")
 const TILT := preload("res://src/render/tiltshift.gdshader")
 const VIEW := Rect2(0, 18, 640, 268)
@@ -41,7 +52,7 @@ var show: TextureRect
 var yaw_i := 0
 var yaw := 0.0
 var zoom := 1.6
-var zoom_to := 1.6
+var zoom_to := 2.9 if "--closeup" in OS.get_cmdline_user_args() else 1.6     # --closeup: recordings of the figures
 var focus := Vector3.ZERO
 var map_open := false
 var overlay: Control                       # drawn over the 3D picture: the map
@@ -64,6 +75,10 @@ var recalling := false                      # EXIT pressed away from the entranc
 var leaving := false
 var exit_btn: Button
 var foes: Array = []                       # hostiles: {m, spr, tile, pos, path, aggro, repath}
+var kit_info := {}                         # the env kit's walls (cutaway), when the kit is in use
+var fill: DirectionalLight3D
+var stone := false                         # Forebear stone art (assets/ruins) in use
+var stone_props: Array = []                # [{tile, prop, node}] corner props (the big ones block their tile)
 var fighters: Array = []                   # every fighter's dict (party first, then foes), for the shared rules
 var bolts: Array = []
 var dmg_acc := {}
@@ -103,15 +118,32 @@ func _ready() -> void:
 			params["world"] = a.substr(12)
 		elif a.begins_with("--ruinrooms="):
 			params["rooms"] = int(a.substr(12))
+		elif a.begins_with("--ruintheme="):
+			params["theme"] = a.substr(12)
+		elif a.begins_with("--shipinterior="):
+			params["gen"] = "ship"                        # preview a ship interior: --shipinterior=<race>
+			params["race"] = a.substr(15)
+			params["kind"] = "federation"
 	kind = String(params.get("kind", "forebear"))
 	world = String(params.get("world", "tau_ceti_2"))
 	level = int(params.get("level", 1))
 	save_key = world if level <= 1 else "%s|L%d" % [world, level]
-	L = RuinGen.generate(save_key, int(params.get("rooms", 12)) + 2 * (level - 1), kind)
+	# SpaceDungeon floors (the Rain Hollow port): temple for Forebear sites, derelict for Federation wrecks,
+	# or the site's own theme (mine, brig, station); gen "bsp" keeps the old generator
+	L = {}
+	if String(params.get("gen", "")) == "ship":
+		L = ShipLayout.generate(save_key, String(params.get("race", "terran")))   # a ship's interior (boarding preview)
+	elif String(params.get("gen", "")) != "bsp" and not "--oldruins" in OS.get_cmdline_user_args():
+		L = RuinGen.from_space(save_key, int(params.get("rooms", 12)) + 2 * (level - 1), kind, String(params.get("theme", "")), level)
+	if L.is_empty():
+		L = RuinGen.generate(save_key, int(params.get("rooms", 12)) + 2 * (level - 1), kind)
 	L["level"] = level
 	L["dist_ly"] = _dist_from_sol() + 3.0 * (level - 1)       # each level down is as hard as 3 ly further out
 	g_ms2 = _gravity()
 	RuinRules.dress(L)
+	stone = kind == "forebear" and RuinStone.available() and not "--nostone" in OS.get_cmdline_user_args()
+	if stone:
+		stone_props = RuinStone.place_corner_props(L)    # before anyone paths: blocking props leave the grid
 	var af := FileAccess.open("res://src/data/federation_archives.json", FileAccess.READ)
 	archive_entries = JSON.parse_string(af.get_as_text())["entries"]
 	_load_state()
@@ -136,8 +168,11 @@ func _build_3d() -> void:
 	e.background_mode = Environment.BG_COLOR
 	e.background_color = Color(0.01, 0.012, 0.02)
 	e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	e.ambient_light_color = Color(0.45, 0.5, 0.65) if kind == "federation" else Color(0.4, 0.45, 0.6)
-	e.ambient_light_energy = 0.16                 # dark: the party's torches do the work
+	e.ambient_light_color = Color8(72, 80, 108)    # dark and cold (Rain Hollow, in space): the lamps make the pools
+	e.ambient_light_energy = 0.22
+	e.fog_enabled = true                          # haze gathering in the distance
+	e.fog_light_color = Color(0.05, 0.06, 0.1)
+	e.fog_density = 0.012
 	e.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	e.glow_enabled = true
 	e.glow_intensity = 0.8
@@ -147,10 +182,33 @@ func _build_3d() -> void:
 	sun.rotation_degrees = Vector3(-58, -35, 0)
 	sun.light_energy = 0.08
 	sun.shadow_enabled = true
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL     # one shadow pass, not four (3D crew: 4× fewer shadow triangles)
+	sun.directional_shadow_max_distance = 60.0
 	vp.add_child(sun)
 	deck = Ship3D.new()
 	vp.add_child(deck)
 	deck.build(L, "R", 0)
+	var envkit := _envkit_style()                     # the env kit (assets/env) in place of the ship kit / stone (--oldkit: before)
+	if envkit != "":
+		RuinStone.calm_kit(envkit)
+		kit_info = EnvKit.dress_deck(deck, L, envkit)
+		RuinStone.grime(deck, L)
+		RuinStone.chunk_kit(kit_info)                  # lights redraw only the blocks they reach
+		if not (L.get("drops", {}) as Dictionary).is_empty():
+			EnvKit.pit(deck, envkit, L["drops"])
+	elif stone:
+		RuinStone.dress(deck, L)                       # stone floors and walls in place of the ship kit
+	if envkit == "":
+		RuinStone.pits(deck, L)                        # breaches, shafts and channels under the gantries
+	if not "--nomood" in OS.get_cmdline_user_args():
+		var mood = SpaceMood.new()                     # lamp pools, flicker and strobes, the glow layer, rain in space
+		vp.add_child(mood)
+		if String(L.get("theme", "")) == "ship":
+			mood.pool_att = 1.1
+			mood.halls_lit = true
+			if kit_info.is_empty():
+				SpaceMood.darken(deck, SpaceMood.DECK_TINT.get(String(L["race"]), SpaceMood.DECK_TINT["terran"]))
+		mood.setup(deck, L, String(L.get("race", "")) if String(L.get("theme", "")) == "ship" else String(L.get("theme", "temple" if kind == "forebear" else "derelict")), OS.has_feature("mobile") or OS.has_feature("web"))
 	# Forebear halls glow teal and violet like their crystals; Federation decks are cold light with amber emergency lamps
 	var k := 0
 	for rn in deck.room_lights:
@@ -166,6 +224,7 @@ func _build_3d() -> void:
 	_find_marks()
 	_exit_mark()
 	_extras_marks()
+	fill = RuinStone.fill_light(vp)
 	_fog_mesh()
 	cam = Camera3D.new()
 	cam.fov = 30.0
@@ -191,6 +250,22 @@ func _build_3d() -> void:
 	overlay.draw.connect(_on_overlay_draw)
 	add_child(overlay)
 
+## "--envkit" (the floor's own theme) or "--envkit=<style>": try the env kit here; "" = off
+func _envkit_style() -> String:
+	var args := OS.get_cmdline_user_args()
+	if "--oldkit" in args:
+		return ""                                     # the ship kit / stone, for comparison
+	for a in args:
+		if a.begins_with("--envkit="):
+			return a.substr(9)
+	# the default: the floor's own style (a ship interior: its race's deck)
+	var th := String(L.get("theme", "temple" if kind == "forebear" else "derelict"))
+	if th == "ship":
+		th = String(L.get("race", "terran"))
+	elif th == "derelict" and kind == "federation":
+		th = "fed"                                    # the derelict kit in the Federation ruins' own textures
+	return th if EnvKit.available(th) else ""
+
 func _glow(col: Color, e: float) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
 	m.albedo_color = col
@@ -201,6 +276,14 @@ func _glow(col: Color, e: float) -> StandardMaterial3D:
 
 ## room dressing from simple shapes: crystal pillars (Forebear) or crates and terminals (Federation)
 func _props() -> void:
+	if stone:
+		var blob: Texture2D = PixelSprite3D._blob()
+		for sp in stone_props:
+			sp["node"] = RuinStone.prop(vp, sp["prop"], (deck as Node3D).tile3(Vector2(sp["tile"])), blob)
+		# the heart of the ruin: a crystal shrine where the find lies
+		var ft := Vector2(L["find"]["tile"])
+		stone_props.append({"tile": Vector2i(ft), "node": RuinStone.prop(vp, RuinStone.SHRINE, (deck as Node3D).tile3(ft) + Vector3(0, 0, -0.55), blob)})
+		return
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash(world + "props")
 	for rn in L["rooms"]:
@@ -243,10 +326,10 @@ func _fog_mesh() -> void:
 	m.cull_mode = BaseMaterial3D.CULL_DISABLED
 	qm.material = m
 	fog_mm.mesh = qm
-	fog_tiles = L["walk"].keys()
+	fog_tiles = L["walk"].keys() + (L.get("drops", {}) as Dictionary).keys()     # drops too: no peeking at the layout
 	fog_mm.instance_count = fog_tiles.size()
 	for k in fog_tiles.size():
-		fog_mm.set_instance_transform(k, Transform3D(Basis(), (deck as Node3D).tile3(Vector2(fog_tiles[k])) + Vector3(0, Ship3D.WALL_H + 0.05, 0)))
+		fog_mm.set_instance_transform(k, Transform3D(Basis(), (deck as Node3D).tile3(Vector2(fog_tiles[k])) + Vector3(0, (2.6 if not kit_info.is_empty() else Ship3D.WALL_H + 0.05), 0)))
 		fog_mm.set_instance_color(k, Color(0, 0, 0, 1))
 	var mi := MultiMeshInstance3D.new()
 	mi.multimesh = fog_mm
@@ -256,7 +339,18 @@ func _fog_mesh() -> void:
 func _paint_fog() -> void:
 	for k in fog_tiles.size():
 		var st: int = fog.state(fog_tiles[k])
+		if not L["walk"].has(fog_tiles[k]):               # a drop: as clear as the clearest floor beside it
+			st = 0
+			for dv in RuinGen.DIRS:
+				st = maxi(st, fog.state(Vector2i(fog_tiles[k]) + dv))
 		fog_mm.set_instance_color(k, Color(0, 0, 0, [1.0, 0.55, 0.0][st]))
+	# props stand on tiles off the grid: they show once a tile next to them has been seen
+	for sp in stone_props:
+		if sp.has("node") and is_instance_valid(sp["node"]):
+			var seen: bool = fog.seen.has(Vector2i(sp["tile"]))
+			for dv in RuinGen.DIRS:
+				seen = seen or fog.seen.has(Vector2i(sp["tile"]) + dv)
+			(sp["node"] as Node3D).visible = seen
 
 # --- the party -------------------------------------------------------------------------------
 func _make_party() -> void:
@@ -269,11 +363,11 @@ func _make_party() -> void:
 		cp["role"] = "captain"
 		cp["name"] = String(s.captain).split(" ")[-1]
 		people.append(cp)
-	for m in s.crew:
-		if people.size() >= 4:
+	for i in Downed.deployable():                # the wounded stay in the medbay
+		if people.size() >= MAX_SQUAD:
 			break
-		people.append(m)
-		srcs.append(m)
+		people.append(s.crew[i])
+		srcs.append(s.crew[i])
 	if people.is_empty():
 		people = [{"name": "Rin", "race": "terran", "sex": "f", "role": "Science"}, {"name": "Tomas", "race": "terran", "sex": "m", "role": "Engineering"}]
 	var start: Array = L["tiles"]["R1"]
@@ -294,8 +388,7 @@ func _make_party() -> void:
 		m["stance"] = "attack"
 		m["ship"] = 0
 		m["move"] = 0.0
-		var spr := PixelSprite3D.new()
-		spr.setup(m, {"skin": RACE_SKIN.get(m["race"], Color(0.8, 0.6, 0.45)), "hair": Color(0.2, 0.14, 0.1), "uniform": m["col"],
+		var spr := FighterSprites.make(m, {"skin": RACE_SKIN.get(m["race"], Color(0.8, 0.6, 0.45)), "hair": Color(0.2, 0.14, 0.1), "uniform": m["col"],
 			"trim": Color(0.95, 0.8, 0.35), "feature": Color(0.8, 0.8, 0.8)})
 		vp.add_child(spr)
 		var tl: Vector2i = start[k % start.size()]
@@ -304,6 +397,15 @@ func _make_party() -> void:
 		m["hp"] = 100.0 + float(rb["hp"])
 		m["rank_dmg"] = float(rb["dmg"])
 		m["missions"] = int(src.get("missions", 0))
+		m["hp_max"] = float(m["hp"])
+		var carry: Dictionary = (params.get("carry", {}) as Dictionary).get(String(m["name"]), {})
+		if bool(carry.get("dead", false)):
+			spr.queue_free()
+			continue                                   # fell on the level above
+		if not carry.is_empty():
+			for key in ["hp", "downed", "bleed", "bleed0", "stab_t", "stable"]:
+				if carry.has(key):
+					m[key] = carry[key]
 		party.append({"m": m, "spr": spr, "tile": tl, "pos": Vector2(tl), "path": [], "repath": 0.0, "aggro": true, "src": src})
 
 func _eyes() -> Array:
@@ -329,10 +431,15 @@ func go_to(tile: Vector2i) -> void:
 	if not L["walk"].has(tile):
 		return
 	var taken := {}
-	for k in party.size():
+	var order: Array = range(party.size())
+	if sel >= 0 and sel < party.size():
+		order.erase(sel)
+		order.push_front(sel)                     # the one you drive goes to the spot, the others round it
+	for n in order.size():
+		var k: int = order[n]
 		var p: Dictionary = party[k]
 		var goal := tile
-		if k > 0:
+		if n > 0:
 			var best := tile
 			var bd := INF
 			for dy in range(-2, 3):
@@ -345,6 +452,8 @@ func go_to(tile: Vector2i) -> void:
 							best = c
 			goal = best
 		taken[goal] = true
+		if bool((p["m"] as Dictionary).get("downed", false)):
+			continue                                   # the downed can't walk
 		p["path"] = RuinGen.path(L, p["tile"], goal)
 
 # --- camera and input ------------------------------------------------------------------------
@@ -356,12 +465,24 @@ func _place_cam(delta: float) -> void:
 	for p in party:
 		c += (p["spr"] as Node3D).position
 	c /= maxf(1.0, float(party.size()))
-	focus = focus.lerp(c, k) if focus != Vector3.ZERO else c
+	focus = focus.lerp(c, 1.0 - exp(-delta * 3.0)) if focus != Vector3.ZERO else c    # a soft follow, no jumps
 	var yr := deg_to_rad(yaw)
 	var pr := deg_to_rad(PITCH)
 	var dist := 34.0 / zoom
 	cam.position = focus + Vector3(cos(pr) * sin(yr), -sin(pr), cos(pr) * cos(yr)) * dist
 	cam.look_at(focus, Vector3.UP)
+	if fill:
+		fill.global_transform.basis = cam.global_transform.basis      # the fill shines from where we look
+	if not "--nocut" in OS.get_cmdline_user_args():
+		if deck.has_meta("env_info"):
+			EnvKit.cutaway(deck.get_meta("env_info"), focus, cam.global_position, delta)
+		elif not kit_info.is_empty():
+			EnvKit.cutaway(kit_info, focus, cam.global_position, delta)   # the kit's walls sink into their sills
+		else:
+			RuinStone.cutaway(deck, focus, cam.global_position, delta)   # walls in front of the squad lower
+	if shake > 0.0:                                # hit feel: a short shake on a heavy blow
+		cam.position += Vector3(randf_range(-1, 1), randf_range(-0.5, 0.5), randf_range(-1, 1)) * shake * 0.3
+		shake = maxf(0.0, shake - delta * 1.5)
 
 func screen_to_tile(p: Vector2) -> Vector2i:
 	var lp: Vector2 = (p - VIEW.position) * float(SS)
@@ -378,8 +499,17 @@ func _gui_input(event: InputEvent) -> void:
 			zoom_to = clampf(zoom_to * 1.15, 0.6, 3.0)
 		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
 			zoom_to = clampf(zoom_to / 1.15, 0.6, 3.0)
+		elif event.button_index == MOUSE_BUTTON_LEFT and event.position.x >= 418.0 and event.position.y >= VIEW.end.y and not party.is_empty():
+			# tap a name in the party strip: drive that one (tap again for the whole squad)
+			var k := int((event.position.y - VIEW.end.y - 4.0) / minf(10.0, 72.0 / maxf(1.0, float(party.size()))))
+			if k >= 0 and k < party.size():
+				sel = -1 if sel == k else k
 		elif event.button_index in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT] and VIEW.has_point(event.position) and not map_open:
 			var tl := screen_to_tile(event.position)
+			if aiming_grenade:
+				aiming_grenade = false
+				throw_at(tl)
+				return
 			for k in foes.size():
 				if float((foes[k]["m"] as Dictionary)["hp"]) > 0.0 and fog.now.has(Vector2i(foes[k]["tile"])) and Vector2i(foes[k]["tile"]) == tl:
 					attack(k)
@@ -405,6 +535,37 @@ func _input(event: InputEvent) -> void:
 			KEY_G: throw_at(screen_to_tile(get_viewport().get_mouse_position() - global_position))
 			KEY_Q: yaw_i -= 1
 			KEY_E: yaw_i += 1
+			KEY_N: dodge()
+			KEY_0, KEY_QUOTELEFT: sel = -1
+			KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_7, KEY_8:
+				var k: int = event.keycode - KEY_1
+				sel = k if k < party.size() else sel      # Diablo-style: drive this one; the rest follow
+
+var sel := -1                                  # the crew member driven directly (1–8), -1: the whole squad
+var shake := 0.0
+
+## N: roll out of the line of whoever is winding up (the selected one, or everyone being aimed at)
+func dodge() -> void:
+	for k in party.size():
+		if sel >= 0 and k != sel:
+			continue
+		var p: Dictionary = party[k]
+		var m: Dictionary = p["m"]
+		if float(m["hp"]) <= 0.0 or float(m.get("dodge_t", 0.0)) > 0.0:
+			continue
+		var aimed := false
+		var away := Vector2(0, 1)
+		for o in fighters:
+			if is_same(o.get("strike_on", null), m) and o.get("strike") != null and String(o["strike"]["state"]) in ["windup", "swing"]:
+				var d: Vector2 = Vector2(p["pos"]) - Vector2(o["pos"])
+				away = Vector2(-d.y, d.x).normalized() if d.length() > 0.01 else away
+				aimed = true
+		if not aimed and sel < 0:
+			continue
+		m["dodge_t"] = Strikes.DODGE_S
+		var off: Vector2 = Vector2(p["pos"]) + away * Strikes.DODGE_M / Ship3D.TILE - Vector2(p["tile"])
+		p["pos"] = Vector2(p["tile"]) + off.limit_length(0.45)       # a roll stays on their tile
+		Tactics.push_ev(m, {"ev": "roll"})
 
 var said_t := {}
 func _say(text: String) -> void:
@@ -427,33 +588,28 @@ func _process(delta: float) -> void:
 		return
 	t += delta
 	var moved := false
+	var threat := _threat_seen()
+	_slots()
 	for p in party:
-		var path: Array = p["path"]
 		var m: Dictionary = p["m"]
 		m["stun"] = maxf(0.0, float(m["stun"]) - delta)
+		_under_fire(m, delta)
+		m["run"] = threat or recalling                 # walk while it is quiet; run when something is coming
 		var here_rn: String = L["walk"].get(p["tile"], "")
-		var step := WALK * delta * (RuinRules.FLOOD_SLOW if L["hazards"].get(here_rn, "") == "flood" else 1.0) * (0.5 if float(m["hp"]) <= 0.0 else 1.0)
-		if float(m["stun"]) > 0.0:
-			step = 0.0
-		while step > 0.0 and not path.is_empty():
-			var nx := Vector2(path[0])
-			var d: Vector2 = nx - Vector2(p["pos"])
-			if d.length() <= step:
-				p["pos"] = nx
-				p["tile"] = path[0]
-				path.pop_front()
-				step -= d.length()
-				moved = true
-			else:
-				p["pos"] = Vector2(p["pos"]) + d.normalized() * step
-				m["face"] = d.normalized()
-				step = 0.0
-		m["path"] = path
-		var spr: PixelSprite3D = p["spr"]
+		var top := Locomotion.top_ms(m) * (RuinRules.FLOOD_SLOW if L["hazards"].get(here_rn, "") == "flood" else 1.0)
+		if float(m["stun"]) > 0.0 or float(m["hp"]) <= 0.0:
+			top = 0.0
+			Locomotion.stop(m)
+		if _move_unit(p, delta, top):
+			moved = true
+		var spr = p["spr"]
 		spr.y_stretch = clampf(cos(deg_to_rad(28.0)) / cos(deg_to_rad(90.0 + PITCH)), 1.0, 1.45)
-		spr.step(m, delta, (deck as Node3D).tile3(Vector2(p["pos"])) + Vector3(0, _h(p["tile"]), 0), cam)
+		spr.step(m, delta, _spread_pos(p, delta), cam)
 	if moved:
 		_look()
+	_casualties(delta)
+	for fm in fighters:
+		Strikes.tick_timers(fm, delta)
 	_hazards(delta)
 	_traps(delta)
 	_locks_near()
@@ -485,7 +641,7 @@ func _hurt(p: Dictionary, dmg: float, why: String) -> void:
 	var m: Dictionary = p["m"]
 	m["hp"] = maxf(0.0, float(m["hp"]) - dmg)
 	pops.append({"at": (p["spr"] as Node3D).position + Vector3(0, 2.4, 0), "text": "-%d" % int(dmg), "col": Color(1, 0.6, 0.4), "life": 1.0})
-	(p["spr"] as PixelSprite3D).react(-Vector3(Vector2(m["face"]).x, 0, Vector2(m["face"]).y), 0.3)
+	p["spr"].react(-Vector3(Vector2(m["face"]).x, 0, Vector2(m["face"]).y), 0.3)
 	if why != "":
 		_say(why)
 
@@ -667,28 +823,26 @@ func _open_puzzle(lk: Dictionary) -> void:
 	if puzzle_box:
 		puzzle_box.queue_free()
 	var pz: Dictionary = lk["puzzle"]
-	var tier := _tier()
-	var v := VBoxContainer.new()
-	v.add_child(UI.label("LOCKED DOOR — %s" % {"beam": "the light lock", "sequence": "the number lock", "lever": "the balance beam", "power": "the power lock", "binary": "the binary lock"}.get(pz["kind"], "puzzle"), UI.GOLD, 10))
-	var q := UI.label(String(pz["q"]), UI.CREAM, 9)
-	q.autowrap_mode = TextServer.AUTOWRAP_WORD
-	q.custom_minimum_size = Vector2(380, 0)
-	v.add_child(q)
-	if tier != "stretch":
-		var h := UI.label("Hint: " + String(pz["hint"]), UI.PALE, 8)
-		h.autowrap_mode = TextServer.AUTOWRAP_WORD
-		h.custom_minimum_size = Vector2(380, 0)
-		v.add_child(h)
-	var row := HBoxContainer.new()
-	for i in RuinRules.options_for(pz, tier):
-		var idx: int = i
-		row.add_child(UI.button(String(pz["options"][idx]), func(): answer(idx), 80))
-	v.add_child(row)
-	var pc := PanelContainer.new()
-	pc.add_child(v)
-	pc.position = Vector2(110, 80)
-	add_child(pc)
-	puzzle_box = pc
+	if not pz.has("data"):
+		pz = RuinRules.make_puzzle(kind, RandomNumberGenerator.new())     # an old save's lock: make it an instrument
+		lk["puzzle"] = pz
+	# (audit P3) the lock is an instrument: turn, slide or switch it until it works; no answer buttons
+	var lp = LockPanelS.new()
+	var shown := pz.duplicate()
+	shown["title"] = "LOCKED DOOR — %s" % {"beam": "the light lock", "sequence": "the number lock", "lever": "the balance beam", "power": "the power lock", "binary": "the binary lock"}.get(pz["kind"], "puzzle")
+	lp.setup(shown, _tier())
+	lp.solved.connect(func():
+		await get_tree().create_timer(0.8).timeout
+		answer(int(pz["answer"])))
+	lp.closed.connect(func():
+		puzzle_lock = {}
+		puzzle_wait = 3.0                     # step away; it comes up again when you return
+		if puzzle_box:
+			puzzle_box.queue_free()
+			puzzle_box = null)
+	lp.position = Vector2(110, 40)
+	add_child(lp)
+	puzzle_box = lp
 
 ## an answer: right opens the door (and shows the working), wrong resets the lock for a moment
 func answer(choice: int) -> void:
@@ -720,7 +874,7 @@ func _dist_from_sol() -> float:
 # --- step 10: briefing, darkness, the motion tracker, welded doors ----------------------------------
 ## the short briefing before going in (Myth): what we are here for and what is known
 func _brief() -> void:
-	if "--ruintest" in OS.get_cmdline_user_args():
+	if GameState.test_mode("--ruintest"):
 		briefed = true
 		return
 	var v := VBoxContainer.new()
@@ -737,6 +891,16 @@ func _brief() -> void:
 		lb.autowrap_mode = TextServer.AUTOWRAP_WORD
 		lb.custom_minimum_size = Vector2(440, 0)
 		v.add_child(lb)
+	# the squad (X-COM): everyone fit is picked; click a name to leave them on the rover
+	v.add_child(UI.label("Squad (%d fit, up to %d) — click a name to leave them behind:" % [party.size(), MAX_SQUAD], UI.GOLD, 9))
+	var row := HFlowContainer.new()
+	row.custom_minimum_size = Vector2(440, 0)
+	for k in party.size():
+		var b: Button = UI.button("", func(): pass, 100)
+		b.pressed.connect(_toggle_pick.bind(k, b))
+		_pick_label(k, b)
+		row.add_child(b)
+	v.add_child(row)
 	v.add_child(UI.button("BEGIN", begin, 90))
 	var pc := PanelContainer.new()
 	pc.add_child(v)
@@ -744,11 +908,40 @@ func _brief() -> void:
 	add_child(pc)
 	briefing = pc
 
+var left_behind := {}                         # party index -> true: not picked in the briefing
+
+func _pick_label(k: int, b: Button) -> void:
+	var m: Dictionary = party[k]["m"]
+	var role := String(m.get("role", ""))
+	b.text = ("✗ " if left_behind.has(k) else "✓ ") + String(m["name"]) + (" (fighter)" if role == "Fighter" else "")
+
+func _toggle_pick(k: int, b: Button) -> void:
+	if left_behind.has(k):
+		left_behind.erase(k)
+	elif party.size() - left_behind.size() > 1:
+		left_behind[k] = true
+	_pick_label(k, b)
+
 func begin() -> void:
 	briefed = true
 	if briefing:
 		briefing.queue_free()
 		briefing = null
+	# those left behind wait on the rover
+	var keys: Array = left_behind.keys()
+	keys.sort()
+	keys.reverse()
+	for k in keys:
+		var gone: Dictionary = party[k]["m"]
+		fighters = fighters.filter(func(x): return not is_same(x, gone))
+		(party[k]["spr"] as Node3D).queue_free()
+		for lt in torches[k]:
+			(lt as Node3D).queue_free()
+		party.remove_at(k)
+		torches.remove_at(k)
+	left_behind.clear()
+	if not keys.is_empty():
+		_look()
 
 ## each of the party carries a torch (a cone where they face) and a small helmet light
 func _make_torches() -> void:
@@ -765,6 +958,7 @@ func _make_torches() -> void:
 		om.light_energy = 0.7
 		om.light_color = Color(0.85, 0.9, 1.0)
 		vp.add_child(om)
+		om.visible = not (OS.has_feature("mobile") or OS.has_feature("web"))    # phones: the torch cones only (fewer real lights)
 		torches.append([sp, om])
 
 func _torches() -> void:
@@ -1020,7 +1214,7 @@ func _blast(tile: Vector2i) -> void:
 		m["hp"] = maxf(0.0, float(m["hp"]) - dmg)
 		m["stun"] = maxf(float(m.get("stun", 0.0)), 0.6)
 		var away: Vector3 = (u["spr"] as Node3D).position - c
-		(u["spr"] as PixelSprite3D).react(away if away.length() > 0.05 else Vector3(1, 0, 0), 0.6)
+		u["spr"].react(away if away.length() > 0.05 else Vector3(1, 0, 0), 0.6)
 		pops.append({"at": (u["spr"] as Node3D).position + Vector3(0, 2.4, 0), "text": "-%d" % int(dmg), "col": Color(1, 0.7, 0.3), "life": 1.2})
 		if int(m["team"]) == 0:
 			friends += 1
@@ -1083,7 +1277,7 @@ func _step_sentry(delta: float) -> void:
 	var fm: Dictionary = foes[best]["m"]
 	fm["hp"] = maxf(0.0, float(fm["hp"]) - Tactics.SENTRY_DMG)
 	foes[best]["aggro"] = true
-	_bolt((sentry["node"] as Node3D).position + Vector3(0, 0.3, 0), (foes[best]["spr"] as PixelSprite3D).chest(), Color(1.0, 0.95, 0.6))
+	_bolt((sentry["node"] as Node3D).position + Vector3(0, 0.3, 0), foes[best]["spr"].chest(), Color(1.0, 0.95, 0.6))
 	if float(fm["hp"]) <= 0.0:
 		_say("The sentry drops %s." % fm["name"])
 	if float(sentry["rounds"]) <= 0.0:
@@ -1169,6 +1363,9 @@ func _extras_marks() -> void:
 		mi2.visible = not bool(c["taken"])
 		vp.add_child(mi2)
 		cache_nodes.append(mi2)
+		if stone:
+			bm2.size = Vector3(0.01, 0.01, 0.01)              # the chest (or, rare, a sarcophagus) stands in for the box
+			RuinStone.prop(mi2, RuinStone.SARCO if int(c["rarity"]) > 0 else RuinStone.CHEST, Vector3(0, -0.2, 0), PixelSprite3D._blob())
 	if not L["lift"].is_empty():
 		var lm := MeshInstance3D.new()
 		var tm := TorusMesh.new()
@@ -1232,10 +1429,85 @@ func _go_level(n: int, arrive: String) -> void:
 	leaving = true
 	var keep: Dictionary = GameState.ctx.get("ruin_return", {})
 	GameState.ctx = {"ruin": {"world": world, "kind": kind, "rooms": int(params.get("rooms", 12)), "level": n, "arrive": arrive,
-		"dist_ly": _dist_from_sol() if not params.has("dist_ly") else float(params["dist_ly"]), "g": g_ms2 / 9.81, "clue": params.get("clue", "")}}
+		"dist_ly": _dist_from_sol() if not params.has("dist_ly") else float(params["dist_ly"]), "g": g_ms2 / 9.81, "clue": params.get("clue", ""),
+		"gen": params.get("gen", ""), "theme": params.get("theme", "")}}
 	if not keep.is_empty():
 		GameState.ctx["ruin_return"] = keep
+	var carry := {}                                   # health and the downed go down (or up) the lift with them
+	for p in party:
+		var m: Dictionary = p["m"]
+		carry[String(m["name"])] = {"hp": m["hp"], "downed": m.get("downed", false), "bleed": m.get("bleed", 0.0), "bleed0": m.get("bleed0", 0.0),
+			"stab_t": m.get("stab_t", 0.0), "stable": m.get("stable", false), "dead": m.get("dead", false)}
+	(GameState.ctx["ruin"] as Dictionary)["carry"] = carry
 	GameState.goto("RuinExplore")
+
+# --- X-COM casualties: downed, bleeding out, stabilised, killed ------------------------------------
+## at 0 health one of ours falls and the bleed-out clock starts; a squadmate beside them for 3 s saves them
+func _casualties(delta: float) -> void:
+	var tr := Downed.tier()
+	for p in party:
+		var m: Dictionary = p["m"]
+		if float(m["hp"]) <= 0.0 and not bool(m.get("downed", false)):
+			Downed.fall(m, tr)
+			p["path"] = []
+			m["path"] = []
+			_say("%s is down! %s" % [m["name"], "Get someone beside them for %d s." % int(Downed.STAB_S) if not is_inf(float(m["bleed"])) else "They will be carried out."])
+		if not bool(m.get("downed", false)):
+			continue
+		match Downed.step(m, delta, _nearest_up(p) if not is_inf(float(m["bleed"])) else INF):
+			"stable":
+				_say("%s is stable: down, but they will live." % m["name"])
+			"dead":
+				_say("%s has bled out." % m["name"])
+
+## how far (tiles) the nearest squadmate still standing is from this one
+func _nearest_up(p: Dictionary) -> float:
+	var best := INF
+	for q in party:
+		if is_same(q, p) or float((q["m"] as Dictionary)["hp"]) <= 0.0:
+			continue
+		best = minf(best, Vector2(q["pos"]).distance_to(Vector2(p["pos"])))
+	return best
+
+## leaving: the squad report (who is fine, wounded and for how long, or killed), written to the roster.
+## Returns true when there is nothing to show (everyone fine) or the report has been read.
+var report_rows: Array = []
+var report_box: Control
+func _squad_report() -> bool:
+	if not report_rows.is_empty():
+		return true
+	var entries: Array = []
+	var all_down := party_up() == 0
+	for p in party:
+		var m: Dictionary = p["m"]
+		if all_down and bool(m.get("downed", false)) and not bool(m.get("dead", false)):
+			m["stable"] = true                         # carried out by the rover crew
+		entries.append({"m": m, "src": p.get("src", {}), "hp_max": float(m.get("hp_max", 100.0)), "role": String(m.get("role", ""))})
+	report_rows = Downed.write_back(entries, Downed.tier())
+	GameState.ctx["squad_report"] = report_rows
+	var hurt := false
+	for r in report_rows:
+		if String(r["result"]) != "ok":
+			hurt = true
+	if not hurt or GameState.test_mode("--ruintest"):
+		return true
+	var v := VBoxContainer.new()
+	v.add_child(UI.label("SQUAD REPORT", UI.GOLD, 11))
+	for r in report_rows:
+		var res := String(r["result"])
+		var txt := "%s — %s" % [r["name"], {"ok": "fit", "wounded": "wounded", "killed": "killed in action"}.get(res, res)]
+		if res == "wounded" and float(r["days"]) > 0.0:
+			txt += " (medbay %.0f days)" % float(r["days"])
+		v.add_child(UI.label(txt, UI.DANGER if res == "killed" else (UI.GOLD if res == "wounded" else UI.CREAM), 9))
+	v.add_child(UI.button("CONTINUE", _leave_now, 100))
+	var pc := PanelContainer.new()
+	pc.add_child(v)
+	pc.position = Vector2(200, 80)
+	add_child(pc)
+	report_box = pc
+	if "--ruindemo" in OS.get_cmdline_user_args():
+		get_tree().create_timer(4.0).timeout.connect(_leave_now)
+	return false
 
 ## veterancy (Myth): everyone who walks out of a fight they won gains a mission; ranks carry over
 func _veterancy() -> void:
@@ -1269,6 +1541,25 @@ func _exit_mark() -> void:
 	exit_btn.position = Vector2(566, VIEW.position.y + 4)
 	exit_btn.add_theme_font_size_override("font_size", 8)
 	add_child(exit_btn)
+	_touch_bar()
+
+## touch (the APK has no keys): the same commands as buttons along the top bar
+var aiming_grenade := false
+func _touch_bar() -> void:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 2)
+	var cmds := [["MAP", func(): map_open = not map_open], ["DISARM", disarm_nearest], ["WELD", weld_nearest],
+		["SENTRY", deploy_sentry], ["GRENADE", func(): aiming_grenade = true; _say("Tap where the grenade should land.")],
+		["DODGE", dodge], ["LIFT", take_lift], ["SQUAD", func(): sel = -1], ["EXIT ⇧", exit_ruin]]
+	for c in cmds:
+		var b: Button = UI.button(String(c[0]), c[1], 36)
+		b.add_theme_font_size_override("font_size", 6)
+		b.custom_minimum_size = Vector2(36, 13)
+		b.focus_mode = Control.FOCUS_NONE
+		row.add_child(b)
+	row.position = Vector2(232, 2)
+	add_child(row)
+	exit_btn.visible = false                     # EXIT is the last button of the bar now
 
 ## EXIT: at the entrance the party leaves now; anywhere else they walk back to it first
 func exit_ruin() -> void:
@@ -1313,10 +1604,15 @@ func _leave() -> void:
 		# deeper levels: the way out is the lift back up
 		_go_level(level - 1, "lift")
 		return
+	if not _squad_report():
+		return                                        # the report is up: CONTINUE finishes leaving
+	_leave_now()
+
+func _leave_now() -> void:
 	var rr: Dictionary = GameState.ctx.get("ruin_return", {})
 	if rr.is_empty():
 		_say("Out of the ruins.")
-		if not "--ruindemo" in OS.get_cmdline_user_args() and not "--ruintest" in OS.get_cmdline_user_args():
+		if not "--ruindemo" in OS.get_cmdline_user_args() and not GameState.test_mode("--ruintest"):
 			GameState.goto("Title")
 		return
 	if rr.has("world"):
@@ -1487,7 +1783,7 @@ func _make_foes() -> void:
 		var guardian := String(fd["kind"]) == "guardian"
 		var race := String(fd["race"])
 		var g: Dictionary = Gear.foe_gear("pyre" if guardian else race, bool(fd["elite"]))
-		var m := {"name": ("Warden" if guardian else race.capitalize()) + " %d" % (k + 1), "team": 1, "race": "construct" if guardian else race,
+		var m := {"name": ("Warden" if guardian else race.capitalize()) + " %d" % (k + 1), "team": 1, "race": "construct" if guardian else race, "kind": String(fd["kind"]), "kit_role": ["", "heavy", "", "scout"][k % 4],
 			"sex": "x", "role": "boarder", "hp": 120.0 if guardian else 100.0, "col": Color(0.4, 0.9, 1.0) if guardian else Color(0.85, 0.4, 0.3),
 			"face": Vector2(-1, 0), "path": [], "act": "", "stun": 0.0, "stance": "attack", "ship": 0, "move": 0.0, "gear": g}
 		m["st"] = Gear.stats(g, "terran" if guardian else race)
@@ -1498,13 +1794,22 @@ func _make_foes() -> void:
 		if bool(fd["elite"]):
 			m["name"] = "%s, the %s" % [m["name"], String(fd["trait"])]
 			m["hp"] = float(m["hp"]) * 1.5
+			m["hp_max"] = float(m["hp"])
+			if not guardian:
+				m["captain"] = true                       # the band's leader: he can choose to run
 		if dead.has(k):
 			m["hp"] = 0.0
-		var spr := PixelSprite3D.new()
 		var look := m.duplicate()
 		look["race"] = "aethel" if guardian else race          # constructs wear the crystal body
-		spr.setup(look, {"skin": Color(0.5, 0.95, 1.0) if guardian else RACE_SKIN.get(race, Color(0.7, 0.6, 0.5)), "hair": Color(0.2, 0.2, 0.25),
-			"uniform": m["col"], "trim": Color(0.2, 0.1, 0.12), "feature": Color(0.6, 1.0, 1.0) if guardian else Color(0.8, 0.8, 0.8)})
+		var colours := {"skin": Color(0.5, 0.95, 1.0) if guardian else RACE_SKIN.get(race, Color(0.7, 0.6, 0.5)), "hair": Color(0.2, 0.2, 0.25),
+			"uniform": m["col"], "trim": Color(0.2, 0.1, 0.12), "feature": Color(0.6, 1.0, 1.0) if guardian else Color(0.8, 0.8, 0.8)}
+		var spr: Node3D
+		if guardian:                                           # crystal guardians have no painted rig: they keep the crystal sprite
+			var crystal := PixelSprite3D.new()
+			crystal.setup(look, colours)
+			spr = crystal
+		else:
+			spr = FighterSprites.make(look, colours)
 		vp.add_child(spr)
 		foes.append({"m": m, "spr": spr, "tile": fd["tile"], "pos": Vector2(fd["tile"]), "path": [], "aggro": false, "repath": 0.0, "i": k})
 	fighters = []
@@ -1518,7 +1823,7 @@ func _make_foes() -> void:
 
 func _guarded() -> bool:
 	for f in foes:
-		if float((f["m"] as Dictionary)["hp"]) > 0.0 and String(L["walk"].get(f["tile"], "")) == String(L["find"]["room"]):
+		if float((f["m"] as Dictionary)["hp"]) > 0.0 and not bool((f["m"] as Dictionary).get("yield", false)) and String(L["walk"].get(f["tile"], "")) == String(L["find"]["room"]):
 			return true
 	return false
 
@@ -1530,6 +1835,7 @@ func _sees(a: Vector2i, b: Vector2i, rng_tiles: float) -> bool:
 func _combat(delta: float) -> void:
 	if foes.is_empty() or leaving:
 		return
+	_leader_step()
 	var all: Array = []
 	for p in party:
 		all.append(p)
@@ -1543,7 +1849,7 @@ func _combat(delta: float) -> void:
 		m["move"] = 0.0 if (u["path"] as Array).is_empty() else 1.0
 	for u in all:
 		var m: Dictionary = u["m"]
-		if float(m["hp"]) <= 0.0 or float(m["stun"]) > 0.0:
+		if float(m["hp"]) <= 0.0 or float(m["stun"]) > 0.0 or bool(m.get("fleeing", false)) or bool(m.get("yield", false)):
 			continue
 		if m["act"] in ["fight", "close_in"]:
 			m["act"] = ""
@@ -1552,7 +1858,7 @@ func _combat(delta: float) -> void:
 		var bd := INF
 		for v in all:
 			var e: Dictionary = v["m"]
-			if int(e["team"]) == int(m["team"]) or float(e["hp"]) <= 0.0:
+			if int(e["team"]) == int(m["team"]) or float(e["hp"]) <= 0.0 or bool(e.get("yield", false)) or bool(e.get("fleeing", false)):
 				continue
 			var d := Vector2(u["pos"]).distance_to(Vector2(v["pos"]))
 			if d < bd and _sees(u["tile"], v["tile"], 7.0):
@@ -1569,7 +1875,8 @@ func _combat(delta: float) -> void:
 		var h_them := _h(best["tile"])
 		var use_gun: bool = String(st["gun"]) != "" and bd <= Tactics.high_range(float(st["range"]), h_me, h_them) and bd > 1.2
 		var reach := 1.15 + float(st.get("reach", 0.0))
-		m["face"] = (Vector2(best["pos"]) - Vector2(u["pos"])).normalized()
+		if (u["path"] as Array).is_empty():
+			Locomotion.turn_to(m, Vector2(best["pos"]) - Vector2(u["pos"]), delta)    # square up, no snap
 		m["foe_i"] = fighters.find(e2)
 		m["foe_at"] = best["pos"]
 		m["gun_on"] = use_gun
@@ -1590,13 +1897,43 @@ func _combat(delta: float) -> void:
 		m["act"] = "fight"
 		var mods: Dictionary = Tactics.hit_mods(L, fighters, m, e2, use_gun)
 		mods["mult"] = float(mods["mult"]) * float(m.get("rank_dmg", 1.0)) * (Tactics.HIGH_DMG if use_gun and h_me > h_them + 0.5 else 1.0)
-		var dmg := Tactics.dps(m, e2, use_gun, false, mods) * delta
-		e2["hp"] = float(e2["hp"]) - dmg
 		var ei: int = fighters.find(e2)
-		dmg_acc[ei] = float(dmg_acc.get(ei, 0.0)) + dmg
-		if float(e2["hp"]) <= 0.0:
+		var hp_before := float(e2["hp"])
+		if use_gun:
+			var dmg := Tactics.dps(m, e2, use_gun, false, mods) * delta
+			e2["hp"] = float(e2["hp"]) - dmg
+			dmg_acc[ei] = float(dmg_acc.get(ei, 0.0)) + dmg
+			Tactics.melee_reset(m)
+			m["strike"] = null
+		else:
+			# hand to hand through StrikeClock: wind-up with a glint, aim lock, one strike, recovery (punish window)
+			for ev in Strikes.engage(m, e2, Tactics.dps(m, e2, false, false, mods), delta, Downed.tier(), fighters, randf()):
+				match String(ev["ev"]):
+					"windup":
+						Tactics.push_ev(m, {"ev": "windup", "foe": ei, "impact_s": ev["impact_s"], "glint_s": ev["glint_s"], "move": ev["move"]})
+					"lock":
+						Tactics.push_ev(m, {"ev": "lock", "foe": ei})
+					"hit":
+						var hit := float(ev["dmg"])
+						e2["hp"] = float(e2["hp"]) - hit
+						Tactics.push_ev(e2, {"ev": "hurt", "dmg": hit, "from": fighters.find(m), "mult": ev["mult"], "stagger": ev["stagger"]})
+						var note := "" if float(ev["mult"]) <= 1.0 else (" ×2" if bool(ev["behind"]) else " ×1.6")
+						pops.append({"at": best["spr"].position + Vector3(0, 2.4, 0), "text": "-%d%s" % [roundi(hit), note], "col": Color(1, 0.6, 0.4) if int(e2["team"]) == 0 else Color(1, 0.95, 0.75), "life": 1.0})
+						_say("%s hits %s (−%d%s)%s" % [m["name"], e2["name"], roundi(hit), " from behind" if bool(ev["behind"]) else (" staggered" if note != "" else ""), " — staggered!" if bool(ev["stagger"]) else ""])
+						shake = maxf(shake, 0.1 if note == "" else 0.2)
+					"block":
+						Tactics.push_ev(e2, {"ev": "block", "from": fighters.find(m)})
+					"dodge":
+						Tactics.push_ev(e2, {"ev": "dodge", "from": fighters.find(m)})
+						_say("%s dodges %s's blow." % [e2["name"], m["name"]])
+					"miss", "cover":
+						Tactics.push_ev(m, {"ev": "miss"})
+					"recover":
+						Tactics.push_ev(m, {"ev": "open"})
+		if float(e2["hp"]) <= 0.0 and hp_before > 0.0:
 			e2["hp"] = 0.0
-			_say("%s is down%s." % [e2["name"], "" if int(e2["team"]) == 1 else " (hurt, will recover at the rover)"])
+			if int(e2["team"]) == 1:
+				_say("%s is down." % e2["name"])
 			if int(e2["team"]) == 1:
 				foes_beaten += 1
 				_save_state()
@@ -1612,11 +1949,11 @@ func _combat(delta: float) -> void:
 		var m: Dictionary = f["m"]
 		if float(m["hp"]) > 0.0:
 			_walk_unit(f, delta, 2.2)
-		(f["spr"] as PixelSprite3D).y_stretch = clampf(cos(deg_to_rad(28.0)) / cos(deg_to_rad(90.0 + PITCH)), 1.0, 1.45)
-		(f["spr"] as PixelSprite3D).step(m, delta, (deck as Node3D).tile3(Vector2(f["pos"])) + Vector3(0, _h(f["tile"]), 0), cam)
-		(f["spr"] as Node3D).visible = fog.now.has(Vector2i(f["tile"])) or float(m["hp"]) <= 0.0 and fog.seen.has(Vector2i(f["tile"]))
+		f["spr"].y_stretch = clampf(cos(deg_to_rad(28.0)) / cos(deg_to_rad(90.0 + PITCH)), 1.0, 1.45)
+		f["spr"].step(m, delta, _spread_pos(f, delta), cam)
+		(f["spr"] as Node3D).visible = not bool(f.get("fled", false)) and (fog.now.has(Vector2i(f["tile"])) or float(m["hp"]) <= 0.0 and fog.seen.has(Vector2i(f["tile"])))
 	for u in all:
-		var ps: PixelSprite3D = u["spr"]
+		var ps = u["spr"]
 		var m: Dictionary = u["m"]
 		var fi: int = int(m.get("foe_i", -1))
 		if ps.shots > 0:
@@ -1625,7 +1962,7 @@ func _combat(delta: float) -> void:
 				_bolt(ps.muzzle(), _spr_of(fighters[fi]).chest(), Color(1.0, 0.85, 0.4) if int(m["team"]) == 0 else Color(0.5, 0.9, 1.0))
 		for stk in ps.strikes:
 			if fi >= 0:
-				var vs := _spr_of(fighters[fi])
+				var vs = _spr_of(fighters[fi])
 				vs.hit_later(0.05, vs.global_position - ps.global_position, float(stk["power"]))
 		ps.strikes.clear()
 		ps.struck = false
@@ -1639,7 +1976,47 @@ func _combat(delta: float) -> void:
 		_say("The whole party is down. The rover crew drag them out.")
 		_leave()
 
-func _spr_of(m: Dictionary) -> PixelSprite3D:
+var door_busy := {}
+
+## everyone's place on their tile this frame (FighterSprites.slots): nobody stands inside anyone, the downed included
+func _slots() -> void:
+	var units: Array = party + foes
+	door_busy = Locomotion.doors_busy(L, units)
+	var spots := {}
+	for k in units.size():
+		var u: Dictionary = units[k]
+		if (u["spr"] as Node3D).visible or float((u["m"] as Dictionary)["hp"]) > 0.0:
+			spots[k] = Vector2(u["pos"])
+	var off: Dictionary = Locomotion.slot_offsets(spots)
+	for k in units.size():
+		units[k]["slot_want"] = off.get(k, Vector3.ZERO)
+	# hand-to-hand pairs square up at arm's length, face to face
+	for u in units:
+		var um: Dictionary = u["m"]
+		var fi := int(um.get("foe_i", -1))
+		if fi < 0 or fi >= fighters.size() or bool(um.get("gun_on", false)) or not String(um.get("act", "")) in ["fight", "close_in"] or float(um["hp"]) <= 0.0:
+			continue
+		for v in units:
+			if is_same(v["m"], fighters[fi]) and float((v["m"] as Dictionary)["hp"]) > 0.0:
+				var sq = Locomotion.square_up(Vector2(u["pos"]), Vector2(v["pos"]), units.find(u))
+				if sq != null:
+					u["slot_want"] = sq
+				break
+
+## where a figure is drawn: its spot on the floor plus its place on the tile, eased apart from anyone too close
+func _spread_pos(u: Dictionary, delta: float) -> Vector3:
+	var want: Vector3 = u.get("slot_want", Vector3.ZERO)
+	u["slot"] = Vector3(u.get("slot", want)).lerp(want, 1.0 - exp(-delta * 6.0))
+	var p: Vector3 = (deck as Node3D).tile3(Vector2(u["pos"])) + Vector3(0, _h(u["tile"]), 0) + Vector3(u["slot"])
+	var others: Array = []
+	for q in party + foes:
+		if not is_same(q, u) and q.has("spot"):
+			others.append(Vector3(q["spot"]) + Vector3(q.get("off", Vector3.ZERO)))
+	u["spot"] = p
+	u["off"] = FighterSprites.spread(p + Vector3(u.get("off", Vector3.ZERO)), u.get("off", Vector3.ZERO), others, int(String((u["m"] as Dictionary)["name"]).hash() % 97), delta)
+	return p + Vector3(u["off"])
+
+func _spr_of(m: Dictionary) -> Node3D:
 	for p in party:
 		if p["m"] == m:
 			return p["spr"]
@@ -1648,9 +2025,27 @@ func _spr_of(m: Dictionary) -> PixelSprite3D:
 			return f["spr"]
 	return null
 
-func _walk_unit(u: Dictionary, delta: float, speed: float) -> void:
+## hostiles: they walk while they wander and run once roused
+func _walk_unit(u: Dictionary, delta: float, _speed: float) -> void:
+	var m: Dictionary = u["m"]
+	_under_fire(m, delta)
+	m["run"] = bool(u.get("aggro", false))
+	_move_unit(u, delta, Locomotion.top_ms(m) * (1.2 if bool(u.get("swarm", false)) else 1.0))      # swarmers scuttle a little faster
+
+## one figure along its path: ramped speed, turning before going (Locomotion). Returns true if a tile was reached.
+func _move_unit(u: Dictionary, delta: float, top_ms: float) -> bool:
+	var m: Dictionary = u["m"]
 	var path: Array = u["path"]
-	var step := speed * delta
+	var reached := false
+	while not path.is_empty() and Vector2(path[0]).distance_to(Vector2(u["pos"])) < 0.001:
+		u["tile"] = path[0]                         # already standing on the next waypoint
+		path.pop_front()
+		reached = true
+	if path.is_empty() or top_ms <= 0.0 or Locomotion.wait_at_door(L, u, m, door_busy, delta):
+		Locomotion.stop(m)                          # (or someone else is in the doorway: wait a moment)
+		m["path"] = path
+		return reached
+	var step := Locomotion.advance(m, delta, top_ms, Vector2(path[0]) - Vector2(u["pos"]), Locomotion.path_left_m(u["pos"], path)) / Locomotion.TILE_M
 	while step > 0.0 and not path.is_empty():
 		var nx := Vector2(path[0])
 		var d: Vector2 = nx - Vector2(u["pos"])
@@ -1659,11 +2054,105 @@ func _walk_unit(u: Dictionary, delta: float, speed: float) -> void:
 			u["tile"] = path[0]
 			path.pop_front()
 			step -= d.length()
+			reached = true
 		else:
 			u["pos"] = Vector2(u["pos"]) + d.normalized() * step
-			(u["m"] as Dictionary)["face"] = d.normalized()
 			step = 0.0
-	(u["m"] as Dictionary)["path"] = path
+	m["path"] = path
+	return reached
+
+## hit in the last 3 s: they run
+func _under_fire(m: Dictionary, delta: float) -> void:
+	if float(m["hp"]) < float(m.get("hp_seen", m["hp"])) - 0.5:
+		m["under_fire"] = 3.0
+	m["hp_seen"] = float(m["hp"])
+	m["under_fire"] = maxf(0.0, float(m.get("under_fire", 0.0)) - delta)
+
+# --- the band's leader (owner: no bosses, just the captain, who can choose to flee) -------------------
+var leader_state := ""             # "", "fleeing", "caught", "fled"
+var leader_goal := Vector2i(-1, -1)
+
+func _leader() -> Dictionary:
+	for f in foes:
+		if bool((f["m"] as Dictionary).get("captain", false)):
+			return f
+	return {}
+
+## he runs when it goes badly (StrikeClock.captain_flees): for the room farthest from the squad
+func _leader_step() -> void:
+	var f := _leader()
+	if f.is_empty() or leader_state in ["caught", "fled"]:
+		return
+	var m: Dictionary = f["m"]
+	if float(m["hp"]) <= 0.0:
+		return
+	if leader_state == "":
+		if not bool(f.get("aggro", false)) or float(m["stun"]) > 0.0:
+			return
+		var total := 0
+		var left := 0
+		for o in foes:
+			if not is_same(o, f) and not bool(o.get("swarm", false)):
+				total += 1
+				if float((o["m"] as Dictionary)["hp"]) > 0.0:
+					left += 1
+		if not StrikeClock.captain_flees(float(m["hp"]) / float(m.get("hp_max", 150.0)), float(left) / maxf(1.0, float(total)), false):
+			return
+		var far := -1
+		for rn in L["rooms"]:
+			var c: Vector2i = L["console"][rn]
+			if not L["walk"].has(c):
+				continue
+			var dmin := INF
+			for p in party:
+				dmin = minf(dmin, float(RuinGen.path(L, p["tile"], c).size()))
+			if dmin > far and RuinGen.path(L, f["tile"], c).size() > 0:
+				far = int(dmin)
+				leader_goal = c
+		if leader_goal.x < 0:
+			return
+		leader_state = "fleeing"
+		m["fleeing"] = true
+		m["strike"] = null
+		f["path"] = RuinGen.path(L, f["tile"], leader_goal)
+		_say("Their leader runs for it! Cut him off, or let him go.")
+		return
+	for p in party:
+		if float((p["m"] as Dictionary)["hp"]) > 0.0 and Vector2(p["pos"]).distance_to(Vector2(f["pos"])) <= 1.1:
+			leader_state = "caught"
+			m["fleeing"] = false
+			m["yield"] = true
+			m["stun"] = 9999.0
+			f["path"] = []
+			GameState.ship.credits += 250.0
+			_say("%s cuts him off: their leader is caught (a ransom of 250 MU, and what he knows)." % (p["m"] as Dictionary)["name"])
+			return
+	if Vector2i(f["tile"]) == leader_goal and (f["path"] as Array).is_empty():
+		leader_state = "fled"
+		m["fleeing"] = false
+		m["hp"] = 0.0
+		(f["spr"] as Node3D).visible = false
+		f["fled"] = true
+		_say("Their leader got away. The rest lose heart.")
+
+## the chase sum: his time to where he is running against the nearest of ours
+func chase_text() -> String:
+	var f := _leader()
+	if leader_state != "fleeing" or f.is_empty():
+		return ""
+	var his := Locomotion.path_left_m(f["pos"], f["path"])
+	var best := INF
+	for p in party:
+		if float((p["m"] as Dictionary)["hp"]) > 0.0:
+			best = minf(best, float(RuinGen.path(L, p["tile"], leader_goal).size()) * Ship3D.TILE)
+	return "" if is_inf(best) else String(StrikeClock.catch_check(his, Locomotion.RUN_MS, best, Locomotion.RUN_MS)["text"])
+
+## a live hostile in sight of the party
+func _threat_seen() -> bool:
+	for f in foes:
+		if float((f["m"] as Dictionary)["hp"]) > 0.0 and fog.now.has(Vector2i(f["tile"])):
+			return true
+	return false
 
 ## a tracer from shooter to target, chest high
 func _bolt(a: Vector3, b: Vector3, col: Color) -> void:
@@ -1789,8 +2278,8 @@ func _draw() -> void:
 	draw_rect(Rect2(186, 7, 80, 5), Color(0, 0, 0, 0.7))
 	draw_rect(Rect2(186, 7, 80 * share, 5), UI.LOGO)
 	var kit := "grenades %d" % grenades_left + ("  ·  sentry %d rounds" % int(sentry["rounds"]) if not sentry.is_empty() else "")
-	draw_string(font, Vector2(470, 13), kit, HORIZONTAL_ALIGNMENT_LEFT, -1, 6, UI.CREAM)
-	draw_string(font, Vector2(272, 13), "M map · D disarm · W weld · S sentry · G grenade · X exit", HORIZONTAL_ALIGNMENT_LEFT, -1, 6, Color(UI.PALE, 0.8))
+	draw_string(font, Vector2(300, VIEW.end.y + 10), kit, HORIZONTAL_ALIGNMENT_LEFT, -1, 6, UI.CREAM)
+	# (the commands are buttons along this bar now: M D W S G N L, 0 for the squad, 1–8 to drive one)
 	var ly := VIEW.end.y + 10.0
 	draw_rect(Rect2(0, VIEW.end.y, 640, 360 - VIEW.end.y), Color(UI.INK, 0.95))
 	for l in log_lines:
@@ -1802,19 +2291,22 @@ func _draw() -> void:
 	for p in party:
 		var m: Dictionary = p["m"]
 		var rk := Tactics.rank_of(int(m.get("missions", 0)))
-		draw_string(font, Vector2(px, py + 7), String(m["name"]), HORIZONTAL_ALIGNMENT_LEFT, 36, 6, UI.CREAM)
+		draw_string(font, Vector2(px, py + 7), ("▶ " if party.find(p) == sel else "") + String(m["name"]), HORIZONTAL_ALIGNMENT_LEFT, 36, 6, UI.GOLD if party.find(p) == sel else UI.CREAM)
 		for c in rk:                                # one gold chevron per rank above Recruit
 			draw_colored_polygon(PackedVector2Array([Vector2(px + 38 + c * 4, py + 2), Vector2(px + 40 + c * 4, py + 5), Vector2(px + 42 + c * 4, py + 2)]), UI.GOLD)
 		var hp_max := 100.0 + float(Tactics.rank_bonus(int(m.get("missions", 0)))["hp"])
 		draw_rect(Rect2(px + 50, py + 2, 60, 4), Color(0, 0, 0, 0.7))
 		draw_rect(Rect2(px + 50, py + 2, 60 * clampf(float(m["hp"]) / hp_max, 0.0, 1.0), 4), UI.LOGO if float(m["hp"]) > 40.0 else UI.DANGER)
 		var air_f := float(m["air"]) / RuinRules.SUIT_AIR_S
-		if air_f < 0.999:
+		if bool(m.get("downed", false)):
+			var st := "KILLED" if bool(m.get("dead", false)) else ("STABLE" if bool(m.get("stable", false)) else ("DOWN" if is_inf(float(m["bleed"])) else "DOWN %d s" % ceili(float(m["bleed"]))))
+			draw_string(font, Vector2(px + 114, py + 7), st, HORIZONTAL_ALIGNMENT_LEFT, -1, 6, UI.DANGER if st != "STABLE" else UI.GOLD)
+		elif air_f < 0.999:
 			draw_rect(Rect2(px + 114, py + 2, 40 * air_f, 4), Color(0.45, 0.8, 1.0))
 			draw_string(font, Vector2(px + 156, py + 7), "air %d s" % int(m["air"]), HORIZONTAL_ALIGNMENT_LEFT, -1, 6, UI.PALE)
 		elif float(m["dose"]) > 0.0:
 			draw_string(font, Vector2(px + 114, py + 7), "dose %d mSv" % int(m["dose"]), HORIZONTAL_ALIGNMENT_LEFT, -1, 6, UI.DANGER if float(m["dose"]) > RuinRules.DOSE_LIMIT else UI.PALE)
-		py += 10.0
+		py += minf(10.0, 72.0 / maxf(1.0, float(party.size())))      # up to 8 rows in the strip
 
 func _on_overlay_draw() -> void:
 	var font := get_theme_default_font()
@@ -1837,11 +2329,80 @@ func _on_overlay_draw() -> void:
 			var mx := 150.0 if int(m["team"]) == 1 and float(m["hp"]) > 100.0 else 100.0
 			overlay.draw_rect(Rect2(sp + Vector2(-9, 0), Vector2(18, 3)), Color(0, 0, 0, 0.75))
 			overlay.draw_rect(Rect2(sp + Vector2(-9, 0), Vector2(18 * clampf(float(m["hp"]) / maxf(mx, float(m["hp"])), 0.0, 1.0), 3)), UI.LOGO if int(m["team"]) == 0 else UI.DANGER)
+		# who is fighting whom, hand to hand: a thin line between each pair's feet
+		for u in party + foes:
+			var um: Dictionary = u["m"]
+			var fi := int(um.get("foe_i", -1))
+			if fi < 0 or fi >= fighters.size() or bool(um.get("gun_on", false)) or String(um.get("act", "")) != "fight" or float(um["hp"]) <= 0.0:
+				continue
+			var vs = _spr_of(fighters[fi])
+			if vs == null or not (vs as Node3D).visible:
+				continue
+			var a3: Vector3 = (u["spr"] as Node3D).position
+			var b3: Vector3 = (vs as Node3D).position
+			if cam.is_position_behind(a3) or cam.is_position_behind(b3):
+				continue
+			var fa: Vector2 = cam.unproject_position(a3) / float(SS) + VIEW.position
+			var fb: Vector2 = cam.unproject_position(b3) / float(SS) + VIEW.position
+			var pc := Color(1, 1, 1, 0.45) if int(um["team"]) == 0 else Color(1.0, 0.45, 0.4, 0.45)
+			overlay.draw_line(fa, fb, pc, 1.0, true)
+			overlay.draw_arc(fa, 4.0, 0, TAU, 12, pc, 1.0, true)
+		# strikes being read: the dodge sum over ours who are aimed at (not on Stretch), OPEN over a foe recovering
+		var font3 := get_theme_default_font()
+		for u in party + foes:
+			var am: Dictionary = u["m"]
+			var sf = am.get("strike", null)
+			if sf == null or float(am["hp"]) <= 0.0 or not (u["spr"] as Node3D).visible:
+				continue
+			var tgt = am.get("strike_on", null)
+			if String(sf["state"]) == "windup" and tgt != null and int(tgt["team"]) == 0 and int(sf["tick"]) >= int(sf["clock"]["lock"]):
+				var txt := Strikes.dodge_text(am, Downed.tier())
+				var ts = _spr_of(tgt)
+				if txt != "" and ts != null and not cam.is_position_behind((ts as Node3D).position):
+					var hp3: Vector2 = cam.unproject_position((ts as Node3D).position + Vector3(0, 2.3, 0)) / float(SS) + VIEW.position + Vector2(0, -8)
+					var tw := font3.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 6).x
+					overlay.draw_rect(Rect2(hp3 + Vector2(-tw * 0.5 - 3, -9), Vector2(tw + 6, 9)), Color(0.25, 0.02, 0.02, 0.85))
+					overlay.draw_string(font3, hp3 + Vector2(-tw * 0.5, -2), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 6, UI.CREAM)
+			elif String(sf["state"]) == "recovery" and int(am["team"]) == 1 and not cam.is_position_behind((u["spr"] as Node3D).position):
+				var op: Vector2 = cam.unproject_position((u["spr"] as Node3D).position + Vector3(0, 2.7, 0)) / float(SS) + VIEW.position
+				overlay.draw_string(font3, op + Vector2(-10, 0), "OPEN", HORIZONTAL_ALIGNMENT_LEFT, -1, 7, UI.GOLD)
+		# their leader running: a marker on him and the chase sum
+		var lf := _leader()
+		if leader_state == "fleeing" and not lf.is_empty() and (lf["spr"] as Node3D).visible and not cam.is_position_behind((lf["spr"] as Node3D).position):
+			var ch: Vector2 = cam.unproject_position((lf["spr"] as Node3D).position + Vector3(0, 3.0, 0)) / float(SS) + VIEW.position
+			overlay.draw_colored_polygon(PackedVector2Array([ch + Vector2(-5, -8), ch + Vector2(5, -8), ch]), UI.GOLD)
+			var ctx := chase_text()
+			if ctx != "":
+				var f4 := get_theme_default_font()
+				var tw := f4.get_string_size(ctx, HORIZONTAL_ALIGNMENT_LEFT, -1, 6).x
+				overlay.draw_rect(Rect2(ch + Vector2(-tw * 0.5 - 3, -20), Vector2(tw + 6, 9)), Color(0.02, 0.03, 0.05, 0.85))
+				overlay.draw_string(f4, ch + Vector2(-tw * 0.5, -13), ctx, HORIZONTAL_ALIGNMENT_LEFT, -1, 6, UI.GOLD)
+		# the downed: a bleed-out bar with the time left, and the sum for the nearest squadmate to reach them
+		for p in party:
+			var dm: Dictionary = p["m"]
+			if not bool(dm.get("downed", false)) or bool(dm.get("dead", false)) or bool(dm.get("stable", false)):
+				continue
+			var wd: Vector3 = (p["spr"] as Node3D).position + Vector3(0, 1.2, 0)
+			if cam.is_position_behind(wd):
+				continue
+			var sd: Vector2 = cam.unproject_position(wd) / float(SS) + VIEW.position
+			var left := float(dm["bleed"])
+			var share := 1.0 if is_inf(left) else clampf(left / maxf(1.0, float(dm["bleed0"])), 0.0, 1.0)
+			overlay.draw_rect(Rect2(sd + Vector2(-22, -4), Vector2(44, 5)), Color(0, 0, 0, 0.8))
+			overlay.draw_rect(Rect2(sd + Vector2(-21, -3), Vector2(42 * share, 3)), UI.DANGER.lerp(UI.GOLD, share))
+			if float(dm["stab_t"]) > 0.0:
+				overlay.draw_rect(Rect2(sd + Vector2(-21, 2), Vector2(42 * clampf(float(dm["stab_t"]) / Downed.STAB_S, 0.0, 1.0), 2)), UI.LOGO)
+			var near := _nearest_up(p)
+			var txt: String = Downed.reach_text(near * Ship3D.TILE, Locomotion.RUN_MS, left) if not is_inf(near) else "nobody standing"
+			var font2 := get_theme_default_font()
+			var tw := font2.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 6).x
+			overlay.draw_rect(Rect2(sd + Vector2(-tw * 0.5 - 3, 5), Vector2(tw + 6, 9)), Color(0, 0, 0, 0.75))
+			overlay.draw_string(font2, sd + Vector2(-tw * 0.5, 12), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 6, UI.CREAM)
 		for pp in pops:
 			var w2: Vector3 = pp["at"]
 			if cam.is_position_behind(w2):
 				continue
-			var sp2: Vector2 = cam.unproject_position(w2) / float(SS) + VIEW.position + Vector2(4, -6 - (1.0 - float(pp["life"])) * 14.0)
+			var sp2: Vector2 = cam.unproject_position(w2) / float(SS) + VIEW.position + Vector2(14, 4 - (1.0 - float(pp["life"])) * 14.0)    # damage numbers: a lane right of the bar
 			overlay.draw_string_outline(font, sp2, String(pp["text"]), HORIZONTAL_ALIGNMENT_LEFT, -1, 9, 3, Color(0, 0, 0, minf(1.0, float(pp["life"]) * 2.0)))
 			overlay.draw_string(font, sp2, String(pp["text"]), HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color(pp["col"], minf(1.0, float(pp["life"]) * 2.0)))
 	if briefed:
