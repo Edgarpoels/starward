@@ -172,6 +172,7 @@ func setup(combat, view_rect: Rect2, _unused: Rect2 = Rect2()) -> void:
 		if not "--brightdeck" in OS.get_cmdline_user_args():
 			_mood()
 	_door_marks()
+	_hatch_marks()
 	fill = RuinStone.fill_light(vp)
 	cam = Camera3D.new()
 	cam.fov = 30.0
@@ -484,7 +485,42 @@ func _door_signs(side: int, a: Vector2i, b: Vector2i, mid: Vector3) -> Array:
 		out.append({"label": lb, "at": outside})
 	return out
 
+## the spine's bulkheads (full-size decks): a strip across the corridor at each hatch, amber open,
+## red sealed, with the frame number over it
+var hatch_marks: Array = []
+func _hatch_marks() -> void:
+	for side in 2:
+		var L: Dictionary = cc.lay[side]
+		var hs: Array = L.get("hatches", [])
+		for k in hs.size():
+			var x := float(hs[k]["x"]) * Ship3D.TILE
+			var mid := float(L.get("mid", int(L["H"]) / 2))
+			var off: Vector3 = (ships[side] as Node3D).position
+			var mat := _glow_mat(Color(1.0, 0.72, 0.22), 1.2)
+			_bar(vp, off + Vector3(x, 0.08, (mid - 1.0) * Ship3D.TILE + 0.1), off + Vector3(x, 0.08, (mid + 2.0) * Ship3D.TILE - 0.1), 0.22, mat)
+			var lb := Label3D.new()
+			lb.text = "BULKHEAD %d" % int(hs[k]["frame"])
+			lb.font_size = 40
+			lb.pixel_size = 0.0085
+			lb.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+			lb.modulate = Color(1.0, 0.82, 0.4)
+			lb.outline_size = 12
+			lb.outline_modulate = Color(0.02, 0.02, 0.03, 0.95)
+			lb.position = off + Vector3(x, 2.1, (mid + 0.5) * Ship3D.TILE)
+			lb.visible = false
+			vp.add_child(lb)
+			hatch_marks.append({"side": side, "k": k, "mat": mat, "label": lb, "at": Vector2i(int(hs[k]["x"]), int(mid))})
+
 func _step_doors() -> void:
+	for h in hatch_marks:
+		var hs: int = h["side"]
+		var sealed_h: bool = float(cc.sides[hs]["hatch"][int(h["k"])]) > 0.0
+		var hc := Color(1.0, 0.2, 0.15) if sealed_h else Color(1.0, 0.72, 0.22)
+		(h["mat"] as StandardMaterial3D).albedo_color = hc
+		(h["mat"] as StandardMaterial3D).emission = hc
+		(h["label"] as Label3D).visible = only == hs and fog != null and fog.seen.has(h["at"])
+		(h["label"] as Label3D).modulate = Color(1.0, 0.45, 0.35) if sealed_h else Color(1.0, 0.82, 0.4)
+		(h["label"] as Label3D).text = ("SEALED · %d" if sealed_h else "BULKHEAD %d") % int(cc.lay[hs]["hatches"][int(h["k"])]["frame"])
 	for d in door_marks:
 		var side: int = d["side"]
 		for sg in d.get("signs", []):

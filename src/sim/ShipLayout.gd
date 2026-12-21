@@ -126,6 +126,7 @@ static func generate(seed_text: String, race: String = "terran") -> Dictionary:
 	L["breach_core"] = Vector2i(rr.position.x + rr.size.x / 2, rr.end.y - 1)
 	_finish(L)
 	codes(L)
+	hatches(L)
 	return L
 
 static func dkey(a: Vector2i, b: Vector2i) -> String:
@@ -199,6 +200,7 @@ static func mirrored(L: Dictionary) -> Dictionary:
 	M["mirrored"] = not bool(L.get("mirrored", false))
 	_finish(M)
 	codes(M)
+	hatches(M)
 	return M
 
 # --- compartment codes ------------------------------------------------------------------------------
@@ -246,3 +248,33 @@ static func clue(L: Dictionary, rn: String, tier: String) -> String:
 			var way := "level with" if d == 0 else ("%d frames %s of" % [absi(d), "aft" if d > 0 else "forward"])
 			return "the room %s the %s (%s), %s" % [way, name, code(L, ref), SIDE_WORD[side_of(L, rn)]]
 	return c
+
+# --- bulkheads ---------------------------------------------------------------------------------------
+## Watertight-style bulkheads cut the spine into sections: one at each end of the armoured core, so the
+## bow, the core and the stern are each a section. Each hatch is the three spine edges at one frame;
+## its crew can seal it (Close combat). Listed bow to stern; hatch_of maps a door key to its hatch.
+static func hatches(L: Dictionary) -> void:
+	L["hatches"] = []
+	L["hatch_of"] = {}
+	if not L.has("core") or (L["core"] as Array).is_empty():
+		return
+	var x0 := 1 << 20
+	var x1 := -1
+	for rn in L["core"]:
+		var r: Rect2i = L["rooms"][rn]
+		x0 = mini(x0, r.position.x)
+		x1 = maxi(x1, r.end.x)
+	var mid: int = int(L.get("mid", int(L["H"]) / 2))
+	var xs := [x0, x1]
+	if bool(L.get("mirrored", false)):
+		xs = [x1, x0]                                # bow first
+	for x in xs:
+		var edges: Array = []
+		for y in range(mid - 1, mid + 2):
+			var a := Vector2i(x - 1, y)
+			var b := Vector2i(x, y)
+			if L["walk"].get(a, "") == "HALL" and L["walk"].get(b, "") == "HALL":
+				edges.append([a, b])
+				L["hatch_of"][dkey(a, b)] = (L["hatches"] as Array).size()
+		if not edges.is_empty():
+			L["hatches"].append({"x": x, "frame": mini(frame_at(L, x - 1), frame_at(L, x)) + 1, "edges": edges})

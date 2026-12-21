@@ -121,6 +121,20 @@ func _ship_decks() -> void:
 		if int(o["team"]) == 1 and String(o.get("to_room", "")) == "REACTOR":
 			came += 1
 	check("noise in the core brings defenders running", came >= 1, "%d" % came)
+	# bulkheads: the spine cut into bow, core and stern sections; their crew seal the hatches between us and the bridge
+	var hs: Array = L1.get("hatches", [])
+	check("two bulkheads across the spine, bow one first", hs.size() == 2 and int(hs[0]["frame"]) < int(hs[1]["frame"]) and (hs[0]["edges"] as Array).size() == 3)
+	check("our deck has its bulkheads too", (cc.lay[0].get("hatches", []) as Array).size() == 2 and int(cc.lay[0]["hatches"][0]["frame"]) < int(cc.lay[0]["hatches"][1]["frame"]))
+	var me_i: int = cc._my_crew()[0]
+	var keep: Dictionary = cc.crew[me_i].duplicate()
+	cc.crew[me_i]["ship"] = 1
+	cc.crew[me_i]["tile"] = cc._airlock(1)
+	var sealed_n: int = cc.seal_hatches(1)
+	check("with a boarder at the stern they seal both bulkheads to the bridge", sealed_n == 2 and float(cc.sides[1]["hatch"][0]) == cc.HATCH, "%d" % sealed_n)
+	for k in keep:
+		cc.crew[me_i][k] = keep[k]
+	for k in hs.size():
+		cc.sides[1]["hatch"][k] = 0.0
 	check("their captain's pod is in the POD room", String(cc.lay[1]["walk"].get(cc._pod(), "")) == "POD")
 	var again: Dictionary = cc._ship_deck(1)
 	check("the same ship gives the same deck", again["rooms"] == cc.lay[1]["rooms"] and again["doors"] == cc.lay[1]["doors"])

@@ -20,6 +20,7 @@ const Tactics = preload("res://src/sim/Tactics.gd")
 const ShipLayout = preload("res://src/sim/ShipLayout.gd")
 const HEAVY_DOOR := 16.0      # a core door's strength: cut at 1 a second (2 with a cutter)
 const CORE_CUT_S := 12.0      # cutting in through the hull at the core
+const HATCH := 10.0           # a sealed bulkhead hatch: boarders cut it at 1 a second (2 with a cutter); its own crew pass and it reseals
 const CK = preload("res://src/scenes/crew_kit.gd")
 const STANCES := ["attack", "guard", "grapple"]
 const DEAL := {"attack": 1.3, "guard": 0.6, "grapple": 0.0}
@@ -183,7 +184,10 @@ func _ready() -> void:
 				"rect": _room_px(i, rn), "hole": Vector2i.ZERO}
 		for rn in lay[i].get("core", []):
 			rooms[rn]["heavy"] = HEAVY_DOOR                # the armoured core: boarders cut its doors (slow, loud)
-		sides.append({"rooms": rooms, "power": {}, "bars": 0, "shield": 0.0, "charge": 0.0, "target": ""})
+		var hz: Array = []
+		for k in (lay[i].get("hatches", []) as Array).size():
+			hz.append(0.0)
+		sides.append({"rooms": rooms, "power": {}, "bars": 0, "shield": 0.0, "charge": 0.0, "target": "", "hatch": hz, "hatch_heard": {}})
 	if s.outfit.has("armoury"):                    # the armoury re-arms the crew between fights
 		for k in ["medkit", "patch_kit"]:
 			if int(s.kit.get(k, 0)) < 1:
@@ -553,6 +557,34 @@ func _frame_arrow(font: Font) -> void:
 	cv.draw_colored_polygon(PackedVector2Array([at + d * 16.0, at + d * 8.0 + n * 5.0, at + d * 8.0 - n * 5.0]), UI.GOLD)
 	cv.draw_string(font, at + Vector2(-22, 29), "frames rise", HORIZONTAL_ALIGNMENT_LEFT, -1, 7, UI.GOLD)
 	cv.draw_string(font, at - d * 17.0 + Vector2(-6, 3), "BOW", HORIZONTAL_ALIGNMENT_LEFT, -1, 5, UI.CREAM)
+
+## Seal the spine's bulkheads between the boarders on this ship and its bridge (frames count from the
+## bow, where the bridge is): the hatches whose frame lies between the nearest boarder and the bridge.
+## Returns how many were sealed.
+func seal_hatches(side: int) -> int:
+	var L: Dictionary = lay[side]
+	var hs: Array = L.get("hatches", [])
+	if hs.is_empty():
+		return 0
+	var near := 1 << 20
+	for m in crew:
+		if int(m["team"]) != side and int(m["ship"]) == side and float(m["hp"]) > 0.0 and float(m["fly"]) <= 0.0:
+			near = mini(near, ShipLayout.frame_at(L, Vector2i(m["tile"]).x))
+	if near == 1 << 20:
+		return 0
+	var n := 0
+	for k in hs.size():
+		if int(hs[k]["frame"]) <= near and float(sides[side]["hatch"][k]) <= 0.0:
+			sides[side]["hatch"][k] = HATCH
+			n += 1
+	if n > 0:
+		var fr: Array = []
+		for k in hs.size():
+			if float(sides[side]["hatch"][k]) > 0.0:
+				fr.append(str(int(hs[k]["frame"])))
+		_say("%s the bulkhead%s at frame %s: %d each to cut, %d ÷ 1 a second = %d s." % ["They seal" if side == 1 else "We seal", "s" if fr.size() > 1 else "",
+			" and ".join(fr), int(HATCH), int(HATCH), int(HATCH)])
+	return n
 
 ## noise in the core (a heavy door being cut, a hull cut): up to three of the ship's own crew who are
 ## free run to that room; their captain stays put
@@ -1142,6 +1174,8 @@ func _seal() -> void:
 	if sel < 0 or done != "" or int(crew[sel]["ship"]) != 0:
 		_say("Pick one of your crew on your own ship: D seals the doors of their room.")
 		return
+	if not (lay[0].get("hatches", []) as Array).is_empty() and _manned(0, "BRIDGE") and seal_hatches(0) > 0:
+		return                                         # full-size deck: the bridge seals the spine's bulkheads
 	var rn: String = crew[sel]["room"]
 	var blast: bool = s.outfit.has("blast_doors") and _manned(0, "BRIDGE")
 	if not blast and not s.use_kit("door_seal"):
@@ -2349,6 +2383,18 @@ func _walk(m: Dictionary, delta: float) -> void:
 				rd["seal"] = maxf(0.0, float(rd["seal"]) - delta * 2.0)
 				_hint("cut%s" % into, "%s is cutting through the sealed door of %s." % [m["name"], into])
 			break
+		var hk: int = int(lay[m["ship"]].get("hatch_of", {}).get(ShipLayout.dkey(Vector2i(m["tile"]), Vector2i(path[0])), -1))
+		if hk >= 0 and float(sides[m["ship"]]["hatch"][hk]) > 0.0 and int(m["team"]) != int(m["ship"]):
+			# a sealed bulkhead: its own crew cycle it and it seals behind them; boarders have to cut it
+			var own := false
+			var hr := 2.0 if bool(m["st"]["cuts"]) else 1.0
+			sides[m["ship"]]["hatch"][hk] = maxf(0.0, float(sides[m["ship"]]["hatch"][hk]) - delta * hr)
+			if not own and not (sides[m["ship"]]["hatch_heard"] as Dictionary).has(hk):
+				sides[m["ship"]]["hatch_heard"][hk] = true
+				_say("%s cuts at the sealed bulkhead at frame %d: %d ÷ %d a second = %d s." % [m["name"], int(lay[m["ship"]]["hatches"][hk]["frame"]), int(HATCH), int(hr), int(HATCH / hr)])
+			if float(sides[m["ship"]]["hatch"][hk]) <= 0.0:
+				_say("The bulkhead at frame %d is open." % int(lay[m["ship"]]["hatches"][hk]["frame"]))
+			break
 		if into != here_rn and float(rd.get("heavy", 0.0)) > 0.0 and int(m["team"]) != int(m["ship"]):
 			var rate := 2.0 if bool(m["st"]["cuts"]) else 1.0
 			rd["heavy"] = maxf(0.0, float(rd["heavy"]) - delta * rate)
@@ -3089,6 +3135,13 @@ func _ai() -> void:
 		var m: Dictionary = crew[i]
 		if m["team"] == 1 and m["hp"] > 0.0 and float(m["move"]) <= 0.0 and m["ship"] == 1:
 			free.append(i)
+	# boarders aboard and past the stern bulkhead: they seal the spine between them and the bridge (once)
+	if not bool(sd.get("sealed_once", false)) and t > 6.0:
+		for i in _my_crew():
+			if int(crew[i]["ship"]) == 1 and float(crew[i]["hp"]) > 0.0 and float(crew[i]["fly"]) <= 0.0:
+				if seal_hatches(1) > 0:
+					sd["sealed_once"] = true
+				break
 	# boarders in their ship? send defenders
 	for i in _my_crew():
 		if crew[i]["ship"] == 1 and float(crew[i]["move"]) <= 0.0:
