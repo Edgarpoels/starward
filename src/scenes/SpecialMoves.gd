@@ -131,12 +131,13 @@ func _fire() -> void:
 			enc._say("Spores sown behind it; its living hull regrows %d%% a second for %d s." % [int(100.0 * float(spec()["heal_k"])), int(spec()["heal_s"])])
 		"blink":
 			Sound.play("zz_blink")
-			enc.booms.append({"p": tp, "life": 0.5, "size": 30.0})
+			enc.rune_gate(tp)                       # the OpenFX Rune Gate at both ends of the jump
+			enc.rune_gate(aim)
 			enc.them["p"] = enc._wrap(aim)
 			enc.them["v"] = enc._rel(aim, enc.me["p"]).normalized() * 30.0
 			enc.them["head"] = enc._rel(aim, enc.me["p"]).angle()
 			enc.them["cd"] = 0.0                     # out of the jump, guns first
-			enc.booms.append({"p": aim, "life": 0.5, "size": 30.0})
+
 		"lanterns":
 			Sound.play("zz_decoy")
 			for i in int(spec()["n"]):

@@ -221,6 +221,7 @@ func _ready() -> void:
 	them_tex = load(StarChartS.contact_sprite(c))
 	spm = SpecialMovesS.new()
 	spm.setup(self)
+	_openfx_setup()
 	them_h = clampf(8.0 * pow(float(c["mass_t"]), 0.3), 18.0, 70.0)
 	them["hull"] = float(c["hull_mj"])
 	them["shield"] = float(c["shield_mj"])
@@ -700,7 +701,10 @@ func _hit_them(mj: float, text: String) -> void:
 	elif c["special"] == "blink" and spec_cd <= 0.0:
 		spec_cd = 8.0
 		var side: Vector2 = _rel(them["p"], me["p"]).normalized().orthogonal() * (1.0 if rng.randf() < 0.5 else -1.0)
+		rune_gate(them["p"])
 		them["p"] += side * 120.0
+		rune_gate(them["p"])
+		Sound.play("zz_blink")
 		booms.append({"p": them["p"], "life": 0.5, "size": 30.0})
 		_say("It flickers and jumps 120 m sideways!")
 
@@ -1633,6 +1637,7 @@ func _process(delta: float) -> void:
 		bo["life"] = float(bo["life"]) - delta
 	booms = booms.filter(func(x): return float(x["life"]) > 0.0)
 	_fx_step(delta)
+	_runes_step(delta)
 	var r: float = _rel(me["p"], them["p"]).length()
 	if outcome == "" and not hostile and r > FLEE_M:
 		outcome = "parted"
@@ -2706,6 +2711,9 @@ func _draw() -> void:
 		var sz := float(bo["size"]) * zoom * 2.0 * (1.2 - float(bo["life"]) * 0.3)
 		draw_texture_rect(glow_tex, Rect2(_w2s(bo["p"], cam) - Vector2(sz, sz) * 0.5, Vector2(sz, sz)), false, Color(1, 1, 1, clampf(float(bo["life"]), 0.0, 1.0)))
 	_fx_draw(cam, font)
+	last_cam = cam
+	if fx_add:
+		fx_add.queue_redraw()
 	_chase_draw(cam, font)
 	_banner(font)
 	# an arrow at the edge if they are off screen
@@ -2748,6 +2756,81 @@ func _draw() -> void:
 		for i in CONTROLS.size():
 			draw_string(font, Vector2(SHEET.position.x + 8, SHEET.end.y - 14 + i * 8), CONTROLS[i], HORIZONTAL_ALIGNMENT_LEFT, SHEET.size.x - 16, 6, Color(UI.PALE, 0.9))
 	UI.strip().draw(ci, Rect2(0, 284, 640, 50))
+
+## --- OpenFX effects (selimagirel/OpenFX, MIT; owner, 21 Dec) ---------------------------------------
+## Rune Gate marks the Aethel blink: drawn additively (its dark centre adds nothing, so the ship
+## shows through and only the runes glow), tinted Aethel lavender, played in 0.5 s at both ends of
+## the jump. Radar is a small looping scope in the top right, tinted HUD green, with the real
+## contacts plotted on it.
+const RUNE_S := 0.5
+const RUNE_TINT := Color("#aaa5ff")
+const RADAR_PX := 53.0                       # about 160 px at 1080p (the view is 640 wide, ×3)
+const RADAR_RANGE_M := 1200.0
+const RADAR_TINT := Color("#5dcc6d")
+var rune_frames: Array = []
+var radar_frames: Array = []
+var runes: Array = []                        # {p, t}
+var fx_add: Node2D                           # additive layer for the glow effects
+var last_cam := Vector2.ZERO
+
+func _openfx_setup() -> void:
+	for i in 28:
+		var pth := "res://assets/fx/openfx/rune_gate/%03d.png" % i
+		if ResourceLoader.exists(pth):
+			rune_frames.append(load(pth))
+	for i in 36:
+		var pth2 := "res://assets/fx/openfx/radar/%03d.png" % i
+		if ResourceLoader.exists(pth2):
+			radar_frames.append(load(pth2))
+	fx_add = Node2D.new()
+	var mat := CanvasItemMaterial.new()
+	mat.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
+	fx_add.material = mat
+	fx_add.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	fx_add.draw.connect(_draw_add)
+	add_child(fx_add)
+
+## a Rune Gate at this world point (the Aethel blink calls it at both ends of the jump)
+func rune_gate(p: Vector2) -> void:
+	runes.append({"p": p, "t": 0.0})
+
+func _runes_step(delta: float) -> void:
+	for r in runes:
+		r["t"] = float(r["t"]) + delta
+	runes = runes.filter(func(x): return float(x["t"]) < RUNE_S)
+
+func _draw_add() -> void:
+	if rune_frames.is_empty():
+		return
+	for r in runes:
+		var k := clampf(float(r["t"]) / RUNE_S, 0.0, 0.999)
+		var tex: Texture2D = rune_frames[int(k * rune_frames.size())]
+		var q := _w2s(r["p"], last_cam)
+		var sz := maxf(40.0, them_h / PX_PER_M * zoom * 2.2)
+		fx_add.draw_texture_rect(tex, Rect2(q - Vector2(sz, sz) * 0.5, Vector2(sz, sz)), false, RUNE_TINT)
+
+## the scope: the looping sweep, then the real contacts (them, drones, missiles) at true bearing and range
+func _radar(at: Vector2) -> void:
+	if radar_frames.is_empty():
+		return
+	var tex: Texture2D = radar_frames[int(fmod(t * 24.0, float(radar_frames.size())))]
+	var rect := Rect2(at, Vector2(RADAR_PX, RADAR_PX))
+	draw_texture_rect(tex, rect, false, Color(RADAR_TINT, 0.9))
+	var c0 := rect.get_center()
+	var rad := RADAR_PX * 0.42
+	var plot := func(p: Vector2, col: Color, size: float):
+		var rel: Vector2 = _rel(me["p"], p)
+		var d := minf(rel.length() / RADAR_RANGE_M, 1.0)
+		draw_circle(c0 + rel.normalized() * d * rad, size, col)
+	if outcome != "won":
+		plot.call(them["p"], UI.DANGER if hostile else UI.GOLD, 1.6)
+	if spm:
+		for dr in spm.drones:
+			plot.call(dr["p"], Color(1.0, 0.7, 0.3), 0.8)
+	for m in missiles:
+		plot.call(m["p"], Color(0.9, 0.95, 1.0) if m["mine"] else Color(1.0, 0.5, 0.4), 0.7)
+	draw_circle(c0, 1.2, Color.WHITE)
+	draw_string(get_theme_default_font(), rect.position + Vector2(2, RADAR_PX - 2), "%d m" % int(RADAR_RANGE_M), HORIZONTAL_ALIGNMENT_LEFT, -1, 5, Color(RADAR_TINT, 0.9))
 
 ## --- the overlay (owner, 20 Dec: the right-hand panel goes; the battle gets the whole width) ---
 const LOG_W := 510.0
@@ -2819,6 +2902,7 @@ func _hud(font: Font) -> void:
 		draw_circle(Vector2(wx + 2, 18), 2.0, UI.LOGO if ready else Color(UI.PALE, 0.5))
 		draw_string(font, Vector2(wx + 7, 21), txt, HORIZONTAL_ALIGNMENT_LEFT, 250, 6, UI.CREAM if ready else UI.PALE)
 		wx += 250.0
+	_radar(Vector2(VIEW.end.x - RADAR_PX - 4.0, HUD_H + 4.0))
 	var pw := "power: " + String(POWER[power]["name"]).to_lower() + ("   shields DOWN" if not me["up"] else "")
 	draw_string(font, Vector2(VIEW.end.x - 140, 21), pw, HORIZONTAL_ALIGNMENT_LEFT, 112, 6, UI.PALE)
 
