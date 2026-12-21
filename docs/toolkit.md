@@ -84,6 +84,7 @@ Links ending in "…" were shortened in the owner's own post; the full address w
 | Awesome Gamedev Agent Skills | https://gamedev-skills.github.io/awesome-gamedev-agent-skills/ | Reference list; owner asked about walking animation. Check a skill's licence before copying. |
 | nightglass-kestrel | https://github.com/kevintngo/nightglass-kestrel | MIT, Three.js weapon attacks that export GLB. Useful reference for fight animation timing. |
 | Game-Anything | local tool on the owner's PC | Style packs and genre templates; only on the owner's machine. |
+| Humanoit | https://github.com/azakhary/humanoit | **Maybe later, not for the game now** (checked 21 Dec 2026). Browser editor to shape, dress, groom hair and rig realistic 3D humans; exports rigged GLB with animation clips. The code is MIT, but the character models, rig data and textures are excluded from MIT and fall under Epic (Unreal Engine) publisher terms or other third-party terms, so an exported character can't simply ship in Starward. Only the Momentum rig (Apache 2.0) and three skin maps (MIT) are freely usable. Realistic heavy humans (about 83 MB of data) also don't fit our stylised look or phones. Needs desktop Chrome or Edge on the owner's PC. Could serve as a face and proportion reference for Gemini sheets. |
 
 ### 3D, Blender and rigging (owner's "12 GitHub projects" post, 20 Dec)
 
