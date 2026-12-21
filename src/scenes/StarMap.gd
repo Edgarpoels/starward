@@ -102,7 +102,15 @@ func _build() -> void:
 	var reg: Dictionary = chart.region_of(sel)
 	_line("%s star, about %s K.  %s" % [target.get("type", "?"), _temp(String(target.get("type", "G"))), "Owners: " + CK.race(target.get("owner", "terran")).get("name", "?")], UI.PALE, 7)
 	if target.has("real"):
-		_line(target["real"], UI.CREAM, 7)
+		# (audit P8) two distances for one star: say which is which. The real one is in 3D space; the
+		# chart is a flat picture spread out so the stars don't overlap, and jumps follow the chart.
+		var real: String = String(target["real"])
+		var m := RegEx.create_from_string("^([0-9.]+) ly[ .:]*").search(real)
+		if m and chart.star("sol").size() > 0:
+			_line("From the Sun: %s ly (real, in 3D space). %s" % [m.get_string(1), real.substr(m.get_end()).strip_edges()], UI.CREAM, 7)
+			_line("The chart is flat, so it shows %.1f ly from Sol (a flat map can't keep every 3D distance). Jumps go from where you are now, by chart distance." % chart.dist_ly("sol", sel), UI.PALE, 7)
+		else:
+			_line(real, UI.CREAM, 7)
 	if target.get("type", "") != "BH":
 		var fd: float = chart.flare_day(sel)
 		if chart.flaring(sel, st.day):
@@ -116,7 +124,7 @@ func _build() -> void:
 		var rng_ly: float = chart.jump_range(s.skill("Navigation"))
 		var dx: float = chart.pos(sel).x - chart.pos(here).x
 		var dy: float = chart.pos(sel).y - chart.pos(here).y
-		_line("Distance √(%.1f² + %.1f²) = %.1f ly" % [absf(dx), absf(dy), c["ly"]], UI.CREAM, 8)
+		_line("From %s: √(%.1f² + %.1f²) = %.1f ly" % [String(chart.star(here).get("name", here)), absf(dx), absf(dy), c["ly"]], UI.CREAM, 8)
 		_line("Jump: %.1f t fuel, %.1f days.  Your range: %.1f ly." % [c["fuel"], c["days"], rng_ly], UI.CREAM, 8)
 		var ok: bool = c["ly"] <= rng_ly and c["fuel"] <= s.fuel_t
 		var b := UI.button("JUMP" if ok else ("Out of range" if c["ly"] > rng_ly else "Not enough fuel"), func(): _jump(sel), 160)

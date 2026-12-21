@@ -273,7 +273,14 @@ func _ready() -> void:
 		_goto("Encounter")
 	if "--starmapdemo" in OS.get_cmdline_user_args():
 		GameState.story.day = 120.0
+		for a3 in OS.get_cmdline_user_args():        # --mapat=<star id>: start the map at that star
+			if a3.begins_with("--mapat="):
+				GameState.ship.star = a3.substr(8)
 		_goto("StarMap")
+		for a2 in OS.get_cmdline_user_args():        # --mapsel=<star id>: open with that star selected
+			if a2.begins_with("--mapsel="):
+				current.sel = a2.substr(9)
+				current._build.call_deferred()
 		if "--races" in OS.get_cmdline_user_args():      # the diplomacy card (plan §5)
 			GameState.story.stand("oort", 50.0)
 			GameState.story.stand("vaurak", -15.0)
