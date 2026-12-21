@@ -3,6 +3,9 @@
 
     /opt/bl/bin/python -I tools/blender/crew3d/contact_sheet.py --out docs/crew3d-all.png \
         assets/models/crew/*.glb
+
+--yaws 0,-90 renders each model from several sides (cells next to each other); --refs DIR puts the
+picture DIR/<model name>.png (the front cut-out it was built from) in front of them, to compare.
 """
 import argparse
 import math
@@ -63,25 +66,45 @@ def render_front(path, tmp, yaw=0.0, arms=78.0):
     return out
 
 
+def _ref_cell(path):
+    out = Image.new("RGBA", CELL, BG)
+    if not os.path.exists(path):
+        return out
+    im = Image.open(path).convert("RGBA")
+    k = min((CELL[0] - 8) / im.width, (CELL[1] - 8) / im.height)
+    im = im.resize((max(1, int(im.width * k)), max(1, int(im.height * k))), Image.LANCZOS)
+    out.alpha_composite(im, ((CELL[0] - im.width) // 2, CELL[1] - 4 - im.height))
+    ImageDraw.Draw(out).text((4, CELL[1] - 14), "picture", fill=(255, 255, 255, 255))
+    return out
+
+
 def main():
     argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else sys.argv[1:]
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", required=True)
     ap.add_argument("--cols", type=int, default=9)
     ap.add_argument("--yaw", type=float, default=0.0, help="0 front, 90 the figure's left, 180 back")
+    ap.add_argument("--yaws", default=None, help="several, comma separated (e.g. 0,-90): one cell each")
+    ap.add_argument("--refs", default=None, help="folder of <name>.png reference pictures, shown first")
     ap.add_argument("glbs", nargs="+")
     args = ap.parse_args(argv)
     tmp = tempfile.mkdtemp(prefix="crew3d_cs_")
     glbs = sorted(args.glbs)
+    yaws = [float(v) for v in args.yaws.split(",")] if args.yaws else [args.yaw]
+    per = len(yaws) + (1 if args.refs else 0)          # cells per model
     rows = (len(glbs) + args.cols - 1) // args.cols
     lab = 18
-    sheet = Image.new("RGBA", (CELL[0] * args.cols, (CELL[1] + lab) * rows), (60, 60, 64, 255))
+    sheet = Image.new("RGBA", (CELL[0] * args.cols * per, (CELL[1] + lab) * rows), (60, 60, 64, 255))
     d = ImageDraw.Draw(sheet)
     for i, p in enumerate(glbs):
-        t = render_front(p, tmp, args.yaw)
-        x, y = (i % args.cols) * CELL[0], (i // args.cols) * (CELL[1] + lab)
-        sheet.alpha_composite(t, (x, y + lab))
         name = os.path.splitext(os.path.basename(p))[0]
+        x, y = (i % args.cols) * CELL[0] * per, (i // args.cols) * (CELL[1] + lab)
+        cells = []
+        if args.refs:
+            cells.append(_ref_cell(os.path.join(args.refs, name + ".png")))
+        cells += [render_front(p, tmp, yw) for yw in yaws]
+        for k, t in enumerate(cells):
+            sheet.alpha_composite(t, (x + k * CELL[0], y + lab))
         mb = os.path.getsize(p) / 1e6
         d.text((x + 4, y + 3), "%s  %.2f MB" % (name, mb), fill=(255, 255, 255, 255))
     os.makedirs(os.path.dirname(os.path.abspath(args.out)) or ".", exist_ok=True)

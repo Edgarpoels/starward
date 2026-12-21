@@ -14,6 +14,7 @@ from mathutils import Quaternion, Vector
 N_BONES = 4
 RING_SIDES = 10
 RINGS = 28
+FRONT_CUT = "green"                   # "green": crew uniform; "runs": armour (see _cut_runs)
 SWAY_DEG = (4.0, 6.0, 8.0, 10.0)      # per bone, root to tip
 SWAY_LAG = 0.7                        # radians of phase lag per bone (the tip follows)
 SWAY_PERIOD = 1.6                     # seconds, rounded so every clip holds whole swings
@@ -37,9 +38,10 @@ def cut_tail(front, side, back=None):
     # are green, the tail is not: below the hips, non-green pixels between the outermost green
     # pixels of a row are tail (the boots and feet, the lowest 10 %, are kept); below the hands,
     # anything outside them is tail too.
-    ft = _cut_legs(front)
+    cut = _cut_runs if FRONT_CUT == "runs" else _cut_legs
+    ft = cut(front)
     if back is not None:
-        _cut_legs(back)
+        cut(back)
     for v in (front, side) + ((back,) if back is not None else ()):
         ys, _ = np.nonzero(v.mask)
         v.top, v.bottom = ys.min(), ys.max() + 1
@@ -69,6 +71,39 @@ def _cut_legs(view):
         if row > top + 0.68 * H:
             cut[row, :x0] = m[row, :x0]
             cut[row, x1:] = m[row, x1:]
+    cut = mk._dilate(mk._erode(cut, 1), 1) & m
+    view.mask = m & ~cut
+    return cut
+
+
+def _cut_runs(view):
+    """Front or back of an armoured Vaurak (legs not one uniform colour): in the lower body a narrow
+    run with a leg run on each side of it, at the legs' centre, is the tail hanging between them.
+    Where the tail touches a leg (the back view, mostly) nothing is cut: it is painted, not fitted."""
+    import make_crew3d as mk
+    m = view.mask
+    ys, xs = np.nonzero(m)
+    top, bot = ys.min(), ys.max() + 1
+    H = bot - top
+    legs = m[int(bot - 0.35 * H):bot]
+    cx = np.nonzero(legs)[1].mean()
+    found = []
+    for row in range(int(top + 0.5 * H), int(bot - 0.06 * H)):
+        rr = mk.runs(m[row])
+        for i in range(1, len(rr) - 1):
+            a, b = rr[i]
+            if b - a < 0.09 * H and a - 0.06 * H <= cx <= b + 0.06 * H:
+                found.append((row, a, b))
+    cut = np.zeros_like(m)
+    if found:
+        # the tail is a strip hanging down the middle: cut that strip from just above the first row
+        # where it stands free down to its tip, also where it touches a leg or the crotch
+        rows = np.array([f[0] for f in found])
+        c = np.median([(f[1] + f[2]) / 2 for f in found])
+        w = np.median([f[2] - f[1] for f in found]) + 2
+        r0, r1 = int(rows.min() - 0.03 * H), int(rows.max()) + 1
+        a, b = int(round(c - w / 2)), int(round(c + w / 2)) + 1
+        cut[r0:r1, a:b] = m[r0:r1, a:b]
     cut = mk._dilate(mk._erode(cut, 1), 1) & m
     view.mask = m & ~cut
     return cut

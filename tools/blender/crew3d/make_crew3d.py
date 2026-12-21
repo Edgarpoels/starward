@@ -287,6 +287,13 @@ def runs(row):
     return list(zip(np.nonzero(d == 1)[0], np.nonzero(d == -1)[0]))  # [start, end)
 
 
+def _fill_enclosed(mask):
+    """Mask with holes that do not reach the picture border filled (PIL flood fill, no scipy)."""
+    im = Image.fromarray((np.pad(mask, 1) * 255).astype(np.uint8), "L").copy()
+    ImageDraw.floodfill(im, (0, 0), 128)
+    return (np.asarray(im) != 128)[1:-1, 1:-1]
+
+
 def row_controls(rm, rp, gap_keep=0.05):
     """Control points (model edge -> picture edge) for one row.
 
@@ -311,6 +318,15 @@ def row_controls(rm, rp, gap_keep=0.05):
     groups = {}
     for i in range(n + m):
         groups.setdefault(find(i), []).append(i)
+    # runs that overlap nothing on the other side (a foot planted wider in the picture than the
+    # mannequin's, so their columns never meet): pair them up left to right when the counts agree,
+    # else the leg stays put and the rows below the overlap bend it into a diagonal ribbon
+    lone_m = [i for i in range(n) if len(groups[find(i)]) == 1]
+    lone_p = [n + j for j in range(m) if len(groups[find(n + j)]) == 1]
+    if lone_m and len(lone_m) == len(lone_p):
+        for i, j in zip(sorted(lone_m, key=lambda k: rm[k][0]), sorted(lone_p, key=lambda k: rp[k - n][0])):
+            groups.pop(find(j))
+            groups[find(i)].append(j)
     src, dst = [], []
     for g in groups.values():
         ms = sorted(rm[i] for i in g if i < n)
@@ -388,10 +404,12 @@ def landmarks(mask):
         if seg.all():
             crotch = r
             break
-    # neck: narrowest row of the central run
+    # neck: narrowest row of the central run (enclosed holes, e.g. a dark chest plate the keying
+    # lost, filled first: a hole is not a narrow neck)
+    solid = _fill_enclosed(mask)
     best = None
     for r in range(int(top + 0.09 * H), int(top + 0.2 * H)):
-        rr = runs(mask[r])
+        rr = runs(solid[r])
         if not rr:
             continue
         w = min((b - a) for a, b in rr if a <= cx + 2 and b >= cx - 2) if any(a <= cx + 2 and b >= cx - 2 for a, b in rr) else 1e9
@@ -982,6 +1000,9 @@ def main():
     ap.add_argument("--work", default=None, help="folder for the baked texture and debug pictures")
     ap.add_argument("--tail", action="store_true", help="the figure has a tail (Vaurak): cut it out of the "
                     "pictures for the body fit, add a tube on 4 bones (Tail.01-04) with a baked sway")
+    ap.add_argument("--tail-cut", default="green", choices=["green", "runs"],
+                    help="how the tail is found in the front/back pictures: green (crew uniform legs) or "
+                    "runs (armoured legs: the narrow run between the legs)")
     ap.add_argument("--no-clips", action="store_true", help="export mesh + skin only (no animations)")
     args = ap.parse_args(argv)
     if not args.work:
@@ -1000,6 +1021,7 @@ def main():
     T = None
     if args.tail:
         import tail
+        tail.FRONT_CUT = args.tail_cut
         tinfo = tail.cut_tail(front, side, back)
     F = fit(args, rig, body, front, side)
     if args.tail:

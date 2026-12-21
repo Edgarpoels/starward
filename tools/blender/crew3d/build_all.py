@@ -7,7 +7,8 @@ Each folder holds dir0..dir7 (0 front, 2 the figure's left side, i.e. facing the
 picture, 4 back), so dir0/dir2/dir4 are the front/side/back the pipeline wants. The model is written
 to assets/models/crew/<key>.glb: the key is the folder name, which is what the game looks up
 (RigSprite3D.key_for: human_<caste>_<sex>, <race>_<sex>). captain.glb (the captain's own key in
-Fig3D) is a copy of human_aurel_m.glb, the captain's figure. Vaurak get a tail (--tail).
+Fig3D) is built on its own from the Gemini CAPTAIN-3D pictures (see README: "The captain"), so it is
+not touched here; --captain-copy makes it a copy of human_aurel_m.glb again. Vaurak get a tail (--tail).
 Run from the repository root.
 """
 import argparse
@@ -56,6 +57,7 @@ def main():
     ap.add_argument("--checks", default=None, help="write a check sheet per model into this folder")
     ap.add_argument("--quaternius", default=os.environ.get("QUATERNIUS_DIR", ""))
     ap.add_argument("--work", default=None)
+    ap.add_argument("--captain-copy", action="store_true", help="captain.glb = a copy of human_aurel_m.glb")
     args = ap.parse_args()
     args.work = args.work or tempfile.mkdtemp(prefix="crew3d_all_")
     os.makedirs(args.work, exist_ok=True)
@@ -77,7 +79,7 @@ def main():
         res = list(ex.map(lambda k: build(k, args), keys))
     for key, ok, msg in res:
         print("%-16s %s" % (key, msg))
-    if any(k == CAPTAIN and ok for k, ok, _ in res):
+    if args.captain_copy and any(k == CAPTAIN and ok for k, ok, _ in res):
         shutil.copyfile(os.path.join(OUT, CAPTAIN + ".glb"), os.path.join(OUT, "captain.glb"))
         print("captain.glb = %s.glb" % CAPTAIN)
     for k in skipped:
