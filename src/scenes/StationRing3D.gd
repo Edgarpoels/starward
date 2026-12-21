@@ -74,6 +74,7 @@ func setup(door_list: Array, rect: Rect2) -> void:
 	_environment()
 	_build()
 	_people()
+	_walkers()
 	cam = Camera3D.new()
 	cam.fov = 30.0
 	cam.far = 400.0
@@ -230,7 +231,18 @@ func _build() -> void:
 	# lamps along the ring between the doors: soft pools, no shadows (the phone budget)
 	for k in 6:
 		var a := deg_to_rad(float(doors[k % doors.size()]["ang"]) + 30.0) if doors.size() == 6 else TAU * k / 6.0
-		_lamp(ring_xf(a, R_OUT - 0.6, 2.3), Color(0.75, 0.85, 1.0), 1.6, 7.5)
+		_lamp(ring_xf(a, R_OUT - 0.6, 2.3), Color(1.0, 0.8, 0.58), 1.9, 8.5)     # warm pools along the ring
+	# a soft warm glow on the floor along the atrium rail, and a cool one under the glass edge
+	var under := _glow(Color(1.0, 0.75, 0.5), 0.35)
+	under.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	under.albedo_color = Color(1.0, 0.75, 0.5, 0.22)
+	under.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	world.add_child(annulus(R_IN, R_IN + 0.9, 0.0, TAU, 0.012, under))
+	var below := _glow(Color(0.4, 0.7, 1.0), 0.5)
+	below.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	below.albedo_color = Color(0.4, 0.7, 1.0, 0.25)
+	below.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	world.add_child(annulus(R_IN - 1.2, R_IN, 0.0, TAU, -0.05, below))
 
 func _strip_arc(r: float, a0: float, a1: float, y: float, mat: Material) -> MeshInstance3D:
 	var st := SurfaceTool.new()
@@ -278,47 +290,154 @@ func _wedge(d: Dictionary, floor_m: Material, wall_m: Material) -> void:
 	world.add_child(wall_line(ring_xf(a1, R_OUT), ring_xf(a1, R_W), WALL_H, wall_m))
 	world.add_child(wall_arc(R_W, a0, a1, WALL_H, wall_m))
 	var col: Color = d.get("col", Color(1.0, 0.82, 0.5))
-	var light := _lamp(ring_xf(da, (R_OUT + R_W) * 0.5, 2.4), col.lerp(Color(1, 1, 1), 0.4), 1.8, 10.0)
-	# the door: two lit posts and a lintel, and a strip on the floor across the doorway
+	var light := _lamp(ring_xf(da, (R_OUT + R_W) * 0.5, 2.4), col.lerp(Color(1.0, 0.85, 0.65), 0.55), 2.1, 11.0)
+	# the door: a clean lit arch in the wedge's own colour and one band across the threshold
 	var half := (DOOR_W * 0.5) / R_OUT
 	var fm := _glow(col, 0.4)
-	for s in [-1.0, 1.0]:
-		var p := ring_xf(da + s * half, R_OUT)
+	fm.albedo_color = col * 0.6
+	for sgn in [-1.0, 1.0]:
 		var post := MeshInstance3D.new()
 		var bm := BoxMesh.new()
-		bm.size = Vector3(0.12, WALL_H, 0.12)
+		bm.size = Vector3(0.16, WALL_H + 0.1, 0.16)
 		post.mesh = bm
 		post.material_override = fm
-		post.position = p + Vector3(0, WALL_H * 0.5, 0)
+		post.position = ring_xf(da + sgn * half, R_OUT) + Vector3(0, (WALL_H + 0.1) * 0.5, 0)
 		world.add_child(post)
-	var lintel := _strip_arc(R_OUT, da - half, da + half, WALL_H, fm)
+	var lintel := MeshInstance3D.new()
+	var lm := BoxMesh.new()
+	lm.size = Vector3(DOOR_W + 0.16, 0.16, 0.16)
+	lintel.mesh = lm
+	lintel.material_override = fm
+	lintel.position = ring_xf(da, R_OUT * cos(half), WALL_H + 0.1)
+	lintel.rotation.y = -da + PI * 0.5
 	world.add_child(lintel)
 	var flm := _glow(col, 0.3)
-	for k in 3:
-		world.add_child(_strip_arc(R_OUT - 0.25 + 0.25 * k, da - half, da + half, 0.02, flm))
+	flm.albedo_color = col * 0.5
+	world.add_child(annulus(R_OUT - 0.45, R_OUT + 0.25, da - half, da + half, 0.015, flm))
 	var lb := Label3D.new()
 	lb.text = String(d["name"])
 	lb.font_size = 44
-	lb.pixel_size = 0.009
+	lb.pixel_size = 0.008
 	lb.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	lb.modulate = col.lightened(0.3)
+	lb.modulate = col.lightened(0.35)
 	lb.outline_size = 12
 	lb.outline_modulate = Color(0.02, 0.02, 0.04, 0.95)
-	lb.position = ring_xf(da, R_OUT, WALL_H + 0.6)
+	lb.position = ring_xf(da, R_OUT, WALL_H + 0.65)
 	world.add_child(lb)
 	door_fx[String(d["id"])] = {"frame": fm, "floor": flm, "label": lb, "light": light, "col": col}
-	# a little furniture so each wedge reads: a counter or console at the far wall, crates in the hangar
-	var props: Array = d.get("props", [])
-	for pr in props:
-		var mi := MeshInstance3D.new()
-		var bm2 := BoxMesh.new()
-		bm2.size = pr["size"]
-		mi.mesh = bm2
-		mi.material_override = _mat("trim")
-		var pa := da + deg_to_rad(float(pr.get("da", 0.0)))
-		mi.position = ring_xf(pa, float(pr["r"]), float((pr["size"] as Vector3).y) * 0.5)
-		mi.rotation.y = -pa
-		world.add_child(mi)
+	_dress(String(d["id"]), da, col)
+
+# --- dressing: each wedge told apart without reading its sign ----------------------------------------
+const ITEM := "res://art/3d/items/%s.glb"
+
+## a ship-kit prop (art/3d/items, built in metres) at (angle offset, radius) in a wedge, turned to face
+## the ring (yaw 0) or by a quarter turn
+func _prop(item: String, da: float, off_deg: float, r: float, yaw_deg: float = 0.0, sc: float = 1.0) -> Node3D:
+	var path := ITEM % item
+	if not ResourceLoader.exists(path):
+		return null
+	var n: Node3D = (load(path) as PackedScene).instantiate()
+	var a := da + deg_to_rad(off_deg)
+	n.position = ring_xf(a, r)
+	n.rotation.y = -a - PI * 0.5 + deg_to_rad(yaw_deg)       # its front towards the station's middle
+	n.scale = Vector3.ONE * sc
+	world.add_child(n)
+	return n
+
+func _box(da: float, off_deg: float, r: float, size_m: Vector3, mat: Material, y: float = -1.0) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = size_m
+	mi.mesh = bm
+	mi.material_override = mat
+	var a := da + deg_to_rad(off_deg)
+	mi.position = ring_xf(a, r, size_m.y * 0.5 if y < 0.0 else y)
+	mi.rotation.y = -a
+	world.add_child(mi)
+	return mi
+
+func _dress(id: String, da: float, col: Color) -> void:
+	var dark := StandardMaterial3D.new()
+	dark.albedo_color = Color(0.09, 0.1, 0.12)
+	dark.roughness = 0.6
+	dark.metallic = 0.4
+	match id:
+		"ops":
+			# consoles in an arc round a holo table: the ship's orders and the star chart
+			for k in [-12.0, -4.0, 4.0, 12.0]:
+				_prop("station_console" if absf(k) > 8.0 else "helm_console", da, k, 21.6)
+			_prop("comms_console", da, -15.0, 17.0, 90.0)
+			var base := _box(da, 0.0, 17.6, Vector3(1.6, 0.9, 1.6), dark)
+			var holo := MeshInstance3D.new()
+			var cm := CylinderMesh.new()
+			cm.top_radius = 0.75
+			cm.bottom_radius = 0.75
+			cm.height = 0.9
+			holo.mesh = cm
+			var hm := _glow(Color(0.35, 0.8, 1.0), 0.9)
+			hm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			hm.albedo_color = Color(0.35, 0.8, 1.0, 0.18)
+			holo.material_override = hm
+			holo.position = base.position + Vector3(0, 0.95, 0)
+			world.add_child(holo)
+			holo_spin = holo
+		"crew":
+			# lockers along one wall, a desk with a chair: the personnel office and the recruit pool
+			for k in 4:
+				_prop("locker", da, -17.0 + k * 4.2, 21.8)
+			_prop("lab_bench", da, 10.0, 18.5, 90.0)
+			_prop("pilot_seat", da, 10.0, 17.3, 270.0)
+			_prop("bunk", da, 15.0, 21.0, 90.0)
+		"yard":
+			# a great window on the far wall with our ship's nose beyond it, a crane over the floor
+			var win := _glow(Color(0.25, 0.45, 0.8), 0.35)
+			win.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			win.albedo_color = Color(0.2, 0.35, 0.6, 0.55)
+			_box(da, 0.0, R_W - 0.15, Vector3(7.5, 2.0, 0.08), win, 1.3)
+			var nose := _prop("nose_window", da, 0.0, R_W + 2.2, 180.0, 1.6)
+			if nose:
+				nose.position.y = 0.3
+			_prop("lander", da, -11.0, 19.0, 30.0, 0.35)
+			EnvKit.put(world, STYLE, "pillar", Transform3D(Basis(), ring_xf(da + deg_to_rad(12.0), 20.5)))
+			EnvKit.put(world, STYLE, "beam", Transform3D(Basis(Vector3.UP, -da), ring_xf(da + deg_to_rad(6.0), 19.0, 3.0)))
+			_prop("engine_bell", da, 8.0, 16.5)
+		"trade":
+			# stalls with goods and stacked cargo: the depot
+			for k in [-10.0, 0.0, 10.0]:
+				_prop("shell_rack", da, k, 21.7)
+			_prop("station_console", da, -4.0, 17.0, 180.0)
+			for c in [[-15.0, 18.0], [-16.0, 19.6], [14.0, 17.5], [15.5, 19.2], [14.5, 19.0]]:
+				_prop("cargo_crate", da, c[0], c[1])
+		"airlock":
+			# the great hatch at the far wall, suits racked either side, oxygen bottles
+			var hatch := _prop("door_frame", da, 0.0, R_W - 0.2, 0.0, 1.5)
+			if hatch == null:
+				_box(da, 0.0, R_W - 0.2, Vector3(3.0, 2.4, 0.3), dark)
+			for k in [-12.0, -8.0, 8.0, 12.0]:
+				_prop("locker", da, k, 21.8)
+			_prop("o2_tank", da, -15.0, 19.0)
+			_prop("o2_tank", da, 15.0, 19.0)
+		"quarters":
+			# bunks in a row, and the memorial wall: a dark panel of small lit plates
+			for k in [-14.0, -7.0, 7.0, 14.0]:
+				_prop("bunk", da, k, 20.5, 90.0)
+			_box(da, 0.0, R_W - 0.12, Vector3(4.2, 2.1, 0.1), dark, 1.15)
+			var plate := _glow(Color(0.95, 0.85, 0.6), 0.6)
+			var n_names := maxi(6, (GameState.ship.memorial as Array).size())
+			for k in n_names:
+				var col_k := k % 6
+				var row_k := k / 6
+				var pl := _box(da, -6.0 + col_k * 2.4, R_W - 0.2, Vector3(0.45, 0.12, 0.04), plate if k < (GameState.ship.memorial as Array).size() else dark, 1.75 - row_k * 0.3)
+				pl.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			var ml := Label3D.new()
+			ml.text = "IN MEMORY"
+			ml.font_size = 32
+			ml.pixel_size = 0.006
+			ml.modulate = Color(0.95, 0.85, 0.6, 0.85)
+			ml.position = ring_xf(da, R_W - 0.25, 2.25)
+			ml.rotation.y = -da - PI * 0.5
+			world.add_child(ml)
+var holo_spin: MeshInstance3D
 
 # --- the backdrop: stars and Earth under the glass ---------------------------------------------------
 
@@ -382,6 +501,26 @@ func _people() -> void:
 		f.set("heading", _heading_to(f.position, ring_xf(oa, R_MID)))
 		officers.append({"fig": f, "ang": oa, "door": dk, "name": String(m.get("name", "")), "role": String(m.get("role", ""))})
 		k += 1
+
+## a few people strolling the ring (crew off duty, dock hands): slow, some each way, at their own lanes
+var walkers: Array = []        # {fig, ang, r, dir, ms}
+func _walkers() -> void:
+	var looks := [["terran", "f", "Science"], ["oort", "m", "Engineering"], ["sylvari", "x", "Medicine"], ["terran", "m", "Navigation"]]
+	for k in 3:
+		var lk: Array = looks[k]
+		var key := Fig3D.model_key({"race": lk[0], "sex": lk[1], "role": lk[2], "name": "Walker %d" % k})
+		var f := _fighter(Fig3D.CREW_DIR % key if key != "" else "", Color(0.5, 0.55, 0.6))
+		walkers.append({"fig": f, "ang": TAU * (0.15 + 0.31 * k), "r": [R_MID - 1.3, R_MID + 1.2, R_MID - 0.6][k], "dir": [1.0, -1.0, 1.0][k], "ms": [0.8, 0.95, 0.7][k]})
+
+func _step_walkers(delta: float) -> void:
+	for w in walkers:
+		w["ang"] = fposmod(float(w["ang"]) + float(w["dir"]) * float(w["ms"]) * delta / float(w["r"]), TAU)
+		var f: Node3D = w["fig"]
+		f.position = ring_xf(float(w["ang"]), float(w["r"]))
+		var tg := Vector3(-sin(float(w["ang"])), 0, cos(float(w["ang"]))) * float(w["dir"])
+		f.set("heading", atan2(tg.x, tg.z))
+		f.call("set_ground_speed", float(w["ms"]))
+		f.call("step", delta)
 
 ## Fighter3D heading (StrikeClock convention: atan2(x, z) of the direction faced)
 static func _heading_to(from: Vector3, to: Vector3) -> float:
@@ -492,8 +631,8 @@ func step(delta: float) -> void:
 		var d := absf(_wrap(door_angle(id) - ang)) * R_MID
 		var k := clampf(1.0 - (d - 1.0) / 6.0, 0.0, 1.0)            # brightens over the last 7 m
 		var pulse := 1.0 + (0.25 * sin(t * 4.0) if id == near else 0.0)
-		(fx["frame"] as StandardMaterial3D).emission_energy_multiplier = (0.35 + 2.4 * k) * pulse
-		(fx["floor"] as StandardMaterial3D).emission_energy_multiplier = (0.2 + 1.6 * k) * pulse
+		(fx["frame"] as StandardMaterial3D).emission_energy_multiplier = (0.3 + 0.9 * k) * pulse     # never so bright it turns white
+		(fx["floor"] as StandardMaterial3D).emission_energy_multiplier = (0.15 + 0.75 * k) * pulse
 		(fx["label"] as Label3D).modulate.a = 0.55 + 0.45 * k
 	for o in officers:
 		var f: Node3D = o["fig"]
@@ -504,6 +643,9 @@ func step(delta: float) -> void:
 		f.set("heading", h + _wrap(want - h) * (1.0 - exp(-delta * 5.0)))
 		f.call("set_ground_speed", 0.0)
 		f.call("step", delta)
+	if holo_spin:
+		holo_spin.rotation.y += delta * 0.4
+	_step_walkers(delta)
 	if earth:
 		earth_spin += delta * 0.01
 		var c := cam.unproject_position(Vector3(0, -30.0, 0)) * (size / Vector2(vp.size))
@@ -521,19 +663,31 @@ func _place_captain(delta: float) -> void:
 	captain.call("step", delta)
 
 var cam_fwd := Vector3.ZERO
+var intro_t := 0.0             # on arrival: the station from high above, sinking down behind the captain
+const INTRO_S := 3.5
 func _place_cam(delta: float) -> void:
 	# above and behind the captain, looking a few metres ahead along the ring: the ring curves away
-	# in front, the wedge doors pass on one side and the atrium on the other. Turning round swings
-	# the camera round behind them over a second or so.
+	# in front, the wedge doors pass on one side and the atrium on the other. Close enough that the
+	# crew read on a phone (the captain about 60 px tall at 1280 × 720). Turning round swings the
+	# camera round behind them over a second or so.
 	var k := 1.0 if delta >= 1.0 else 1.0 - exp(-delta * 2.2)
 	var fwd := Vector3(-sin(ang), 0, cos(ang)) * heading_dir
 	cam_fwd = fwd if cam_fwd == Vector3.ZERO else cam_fwd.slerp(fwd, k).normalized()
 	var f := cam_fwd.rotated(Vector3.UP, drag_yaw)
-	var focus := captain.position + f * 3.5 + Vector3(0, 0.8, 0)
-	var dist := 30.0
-	var pr := deg_to_rad(PITCH)
-	cam.position = focus - f * dist * cos(pr) + Vector3(0, dist * sin(pr), 0)
-	cam.look_at(focus, Vector3.UP)
+	var focus := captain.position + f * 2.5 + Vector3(0, 0.9, 0)
+	var dist := 22.0
+	var pr := deg_to_rad(48.0)
+	var want := focus - f * dist * cos(pr) + Vector3(0, dist * sin(pr), 0)
+	if delta < 1.0:
+		intro_t += delta
+	var w := smoothstep(0.0, 1.0, clampf(intro_t / INTRO_S, 0.0, 1.0))
+	if not "--nointro" in OS.get_cmdline_user_args() and w < 1.0:
+		var high := Vector3(0, 95.0, 0.01) + (focus - Vector3(focus.x, 0, focus.z)) * 0.0
+		cam.position = high.lerp(want, w)
+		cam.look_at(Vector3.ZERO.lerp(focus, w), Vector3.UP)
+	else:
+		cam.position = want
+		cam.look_at(focus, Vector3.UP)
 	if "--stationtop" in OS.get_cmdline_user_args():   # debug: the whole station from straight above
 		cam.position = Vector3(0, 110, 0.01)
 		cam.look_at(Vector3.ZERO, Vector3.UP)
