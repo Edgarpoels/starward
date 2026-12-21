@@ -110,6 +110,16 @@ func set_music(on: bool) -> void:
 	else:
 		pad_t = 0.0
 
+## the same as play, but at most once every `gap` seconds per sound (cutting, vents, repeated hits:
+## a steady rhythm, never machine-gun spam)
+var last_at := {}
+func play_gap(name: String, gap: float, vol_db: float = 0.0) -> void:
+	var now_s := Time.get_ticks_msec() / 1000.0
+	if now_s - float(last_at.get(name, -99.0)) < gap:
+		return
+	last_at[name] = now_s
+	play(name, vol_db)
+
 func play(name: String, vol_db: float = 0.0) -> void:
 	if quiet or not sfx_on:
 		return

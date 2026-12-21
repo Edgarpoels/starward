@@ -115,7 +115,9 @@ func _fire() -> void:
 				enc.bolts.append({"p": tp + d * 20.0, "v": tv + d * float(spec()["speed"]), "mj": float(spec()["mj"]), "mine": false,
 					"life": enc._rel(tp, aim).length() / float(spec()["speed"]) * 1.8, "name": "Salvo missile"})
 			enc._say("Salvo away: %d missiles at %d m/s along the locked line." % [n, int(spec()["speed"])])
+			Sound.play("zz_salvo")
 		"pods", "embers":
+			Sound.play("zz_pod_launch" if kind == "pods" else "zz_ember_drone")
 			var n := int(spec()["n"])
 			for i in n:
 				var d := dir.rotated((i - (n - 1) * 0.5) * 0.35)
@@ -125,8 +127,10 @@ func _fire() -> void:
 			for i in int(spec()["n"]):
 				drones.append({"kind": "mine", "p": tp + back * (50.0 + 55.0 * i) + back.orthogonal() * (i - 1) * 40.0, "v": back * 6.0, "life": float(spec()["life"])})
 			heal_t = float(spec()["heal_s"])
+			Sound.play("zz_spore_mine", -4.0)
 			enc._say("Spores sown behind it; its living hull regrows %d%% a second for %d s." % [int(100.0 * float(spec()["heal_k"])), int(spec()["heal_s"])])
 		"blink":
+			Sound.play("zz_blink")
 			enc.booms.append({"p": tp, "life": 0.5, "size": 30.0})
 			enc.them["p"] = enc._wrap(aim)
 			enc.them["v"] = enc._rel(aim, enc.me["p"]).normalized() * 30.0
@@ -134,6 +138,7 @@ func _fire() -> void:
 			enc.them["cd"] = 0.0                     # out of the jump, guns first
 			enc.booms.append({"p": aim, "life": 0.5, "size": 30.0})
 		"lanterns":
+			Sound.play("zz_decoy")
 			for i in int(spec()["n"]):
 				var a := TAU * i / float(spec()["n"])
 				drones.append({"kind": "lantern", "p": tp + Vector2.from_angle(a) * 70.0, "v": tv * 0.3 + Vector2.from_angle(a) * 8.0, "life": float(spec()["life"])})
@@ -164,6 +169,7 @@ func _drones_step(delta: float) -> void:
 			"mine":
 				if rel.length() < float(Specials.SPEC["spores"]["trigger_m"]) and enc.outcome == "":
 					dr["life"] = 0.0
+					Sound.play_gap("zz_spore_mine", 0.3)
 					enc.me["v"] = Vector2(enc.me["v"]) * float(Specials.SPEC["spores"]["slow"])
 					enc._hit_me(float(Specials.SPEC["spores"]["mj"]), "Spore mine bursts: %.1f MJ, and the spores clog your thrusters (speed ×%.1f)" % [float(Specials.SPEC["spores"]["mj"]), float(Specials.SPEC["spores"]["slow"])])
 		dr["p"] = enc._wrap(Vector2(dr["p"]) + Vector2(dr["v"]) * delta)

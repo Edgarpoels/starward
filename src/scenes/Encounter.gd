@@ -2257,6 +2257,7 @@ func _cinder_burst(e_mj: float) -> void:
 	ram_state = ""
 	shake = 1.0
 	booms.append({"p": them["p"], "life": 1.0, "size": 70.0})
+	Sound.play("zz_ram_burst")
 	_hit_me(dmg, "CINDER BURST! Crash ½ μ v² = %.0f MJ, half through the hull, plus its %d MJ core: %.0f MJ" % [e_mj, int(CINDER_CORE_MJ), dmg])
 	them["hull"] = -float(c["hull_mj"])
 	if GameState.ship.hull <= 0.0 and outcome == "":

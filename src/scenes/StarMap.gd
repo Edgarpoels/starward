@@ -344,6 +344,7 @@ const AllyQuests = preload("res://src/sim/AllyQuests.gd")
 func _ally_quests() -> void:
 	var st = GameState.story
 	for race in AllyQuests.complete(st, GameState.ship):
+		Sound.play("zz_reward")
 		GameState.say("The %s thank you for bringing their relic home: %d MU, and their standing rises (+%d)." % [race.capitalize(), int(AllyQuests.REWARD_MU), int(AllyQuests.REWARD_STANDING)])
 	for race in Diplomacy.RACES:
 		var q: Dictionary = AllyQuests.offer(st, GameState.galaxy, race)

@@ -577,6 +577,7 @@ func _may_cut(key: String) -> bool:
 	if int(_cutting.get(key, -1)) == f:
 		return false
 	_cutting[key] = f
+	Sound.play_gap("zz_cutting", 0.55, -7.0)        # the cutter's rasp, steady while anyone cuts
 	return true
 
 # --- heat vents (Pyre ships): every VENT_CYCLE s the vents round the forge flare for VENT_BURN s ------
@@ -596,6 +597,7 @@ func _vents_step(delta: float) -> void:
 			continue
 		if not vents_hot():
 			continue
+		Sound.play_gap("zz_vent_flare", VENT_CYCLE - 0.5, -8.0)   # once per flare, not every frame
 		for m in crew:
 			if int(m["ship"]) == side and float(m["hp"]) > 0.0 and float(m["fly"]) <= 0.0 \
 					and Vector2i(roundi(float(m["pos"].x)), roundi(float(m["pos"].y))) in vs and int(m["team"]) != side:
@@ -657,6 +659,7 @@ func _cards_step() -> void:
 					and Vector2(o["pos"]).distance_to(Vector2(cd["tile"])) < 0.8:
 				cards[String(cd["colour"])] = true
 				_say("%s picks up the %s keycard: %s doors open for us now." % [o["name"], cd["colour"], cd["colour"]])
+				Sound.play("zz_keycard")
 				card_drops.remove_at(k)
 				break
 
@@ -685,9 +688,11 @@ func _locked_for(m: Dictionary, a: Vector2i, b: Vector2i, delta: float) -> bool:
 	if String(lk["kind"]) == "card" and cards.has(String(lk["colour"])):
 		st["open"] = true
 		_say("%s swipes the %s card: %s opens." % [m["name"], lk["colour"], where])
+		Sound.play("zz_keycard", -4.0)
 		return false
 	if String(lk["kind"]) == "code" and _code_known(side, String(lk["ref"])):
 		st["open"] = true
+		Sound.play("zz_code_beep")
 		_say("%s keys in %s, the %s's compartment code read off its door: %s opens." % [m["name"], ShipLayout.lock_code(lay[side], lk),
 			String(lay[side].get("names", {}).get(lk["ref"], lk["ref"])).to_lower(), where])
 		return false
@@ -696,6 +701,7 @@ func _locked_for(m: Dictionary, a: Vector2i, b: Vector2i, delta: float) -> bool:
 		st["told"] = true
 		var need := ("a %s card" % lk["colour"]) if String(lk["kind"]) == "card" else ("the %s's compartment code (on its door)" % String(lay[side].get("names", {}).get(lk["ref"], lk["ref"])).to_lower())
 		_say("%s is locked: it wants %s. Cutting it instead: %d ÷ %d a second = %d s." % [where, need, int(LOCK_CUT), int(rate), int(LOCK_CUT / rate)])
+		Sound.play("zz_card_denied")
 	if _may_cut("lock|%d|%s" % [side, dk]):
 		st["cut"] = maxf(0.0, float(st["cut"]) - delta * rate)
 	if float(st["cut"]) <= 0.0:
@@ -729,6 +735,7 @@ func seal_hatches(side: int) -> int:
 			if float(sides[side]["hatch"][k]) > 0.0:
 				fr.append(str(int(hs[k]["frame"])))
 		var hst2 := HATCH * float(hs[0].get("strength", 1.0))
+		Sound.play("zz_bulkhead")
 		_say("%s the bulkhead%s at frame %s: %d each to cut, %d ÷ 1 a second = %d s." % ["They seal" if side == 1 else "We seal", "s" if fr.size() > 1 else "",
 			" and ".join(fr), int(hst2), int(hst2), int(hst2)])
 	return n
@@ -736,6 +743,7 @@ func seal_hatches(side: int) -> int:
 ## noise in the core (a heavy door being cut, a hull cut): up to three of the ship's own crew who are
 ## free run to that room; their captain stays put
 func _alarm(side: int, rn: String) -> void:
+	Sound.play_gap("zz_alarm", 4.0, -4.0)          # the core alarm, once when the cutting starts
 	var n := 0
 	for j in crew.size():
 		var o: Dictionary = crew[j]
@@ -809,6 +817,7 @@ func _breach_core() -> void:
 	breach = "core"
 	log_lines = log_lines.filter(func(l): return not String(l).begins_with("Through their airlock"))     # we did not come that way
 	_say("We cut in through the hull at %s: %d s with the cutter, and the whole core hears it." % [_where(one_ship, rn, rn), int(CORE_CUT_S)])
+	Sound.play_gap("zz_alarm", 4.0, -4.0)
 	_alarm(one_ship, rn)
 	_begin()
 
@@ -1364,6 +1373,7 @@ func _seal() -> void:
 		_say("No door seal kits left (Outfitter), and no blast doors.")
 		return
 	sides[0]["rooms"][rn]["seal"] = 20.0
+	Sound.play("zz_bulkhead")
 	_say("%s: doors of %s sealed%s. Strength %d ÷ their cutting rate %d a second = %d s to cut through." % [crew[sel]["name"], rn, " from the bridge" if blast else "",
 		int(Tactics.WELD_STRENGTH), int(Tactics.CUT_RATE["boarder"]), int(Tactics.cut_time(Tactics.WELD_STRENGTH, Tactics.CUT_RATE["boarder"]))])
 
@@ -2575,6 +2585,7 @@ func _walk(m: Dictionary, delta: float) -> void:
 		if lay[m["ship"]].get("crawl", {}).has(ck) and String(m.get("crawl_done", "")) != ck:
 			m["crawl_done"] = ck                     # the crawlway: CRAWL_S on hands and knees, then through
 			m["crawl"] = CRAWL_S
+			Sound.play_gap("zz_crawl", 1.0, -6.0)
 			if int(m["team"]) != int(m["ship"]):
 				_hint("crawl" + ck, "%s squeezes through the maintenance crawlway into %s: %d s on hands and knees." % [m["name"],
 					_where(int(m["ship"]), String(lay[m["ship"]]["crawl"][ck]), String(lay[m["ship"]]["crawl"][ck])), int(CRAWL_S)])
@@ -3282,6 +3293,7 @@ func _captain_step() -> void:
 			m["run"] = true
 			m["hold"] = true
 			_say("Their captain runs for the escape pod!")
+			Sound.play("zz_pod_launch")
 		return
 	# fleeing: caught by anyone of ours beside him, gone if he reaches the pod
 	for o in crew:
