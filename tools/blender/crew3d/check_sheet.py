@@ -103,7 +103,9 @@ def render(args, rig, body, pictures):
     tiles_bot = []
     cam.data.ortho_scale = h * 1.35
     for clip, yaw in (("Walk_Loop", 60), ("Melee_Hook", 30)):
-        act = bpy.data.actions[clip]
+        act = bpy.data.actions.get(clip)
+        if act is None:          # built --no-clips: the game borrows the mannequin's
+            continue
         f0, f1 = act.frame_range
         for i in range(4):
             fr = f0 + (f1 - f0) * i / 4.0

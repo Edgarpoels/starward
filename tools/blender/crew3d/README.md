@@ -84,16 +84,56 @@ godot --headless --path . --script res://tools/blender/crew3d/godot_check.gd -- 
 `build_all.py` builds every folder of `art/figures_painted/` (dir0 front, dir2 side, dir4 back) into
 `assets/models/crew/<folder>.glb`, about 4 minutes for all 33 on 4 CPU cores. The file name is the
 figure key the game uses everywhere else (`RigSprite3D.key_for`: `human_<caste>_<sex>`,
-`<race>_<sex>`), and `captain.glb` (the key `Fig3D.model_key` gives the captain) is a copy of
-`human_aurel_m.glb`. 34 files, 37.6 MB (1.09 to 1.18 MB each), plus the textures Godot extracts on
-import (`<key>_albedo.jpg`, about 100 KB each).
+`<race>_<sex>`). `captain.glb` (the key `Fig3D.model_key` gives the captain) is built on its own from
+the CAPTAIN-3D pictures (see "The captain" below); `--captain-copy` brings back the old copy of
+`human_aurel_m.glb`. About 1.1 MB each, plus the textures Godot extracts on import
+(`<key>_albedo.jpg`).
 
-**Why every crew GLB keeps its own clips.** Fighter3D can borrow clips from `mannequin.glb` for a model
-exported without any (`--no-clips` makes such a file, 0.6 MB). That is not safe for these models: the
-borrowed clips carry the mannequin's hip position (hips 0.92 m up, root at the origin) while each
-fitted skeleton has its own (the captain's hips are 0.83 m up and the root is shifted), so a borrowed
-Walk would float the figure about 9 cm and shift it sideways. Clips exported from the fitted skeleton
-are exact. If the game ever borrows for crew, it should rescale the hips track by the rest heights.
+**Borrowed clips.** Fighter3D borrows clips from `mannequin.glb` for a model exported without any
+(`--no-clips`, about 0.46 MB instead of 1.1 MB). Each fitted skeleton has its own hip height and
+root, so the borrowed position tracks are retargeted: the game keeps the model's own rest position
+and adds the clip's offset from the mannequin's rest (`own_rest + (key - mannequin_rest)`), which is
+what Blender writes into a fitted model's own clips anyway (checked: a model with its own clips and
+the same model borrowing agree to within 1 cm at hips and feet). The crew GLBs still carry their own
+clips; rebuilding them with `--no-clips` would save about 0.6 MB each (about 20 MB for all 34).
+
+## The captain
+
+```
+/opt/bl/bin/python -I tools/blender/crew3d/prep_sheet.py --front CAPTAIN-3D-FRONT.jpg \
+    --side CAPTAIN-3D-SIDE.jpg --back CAPTAIN-3D-BACK.jpg --out /tmp/prep/CAPTAIN \
+    --erase front:1084,490,1156,600 --erase side:925,478,988,558 --badge front:1120,546,19
+/opt/bl/bin/python -I tools/blender/crew3d/make_crew3d.py --front /tmp/prep/CAPTAIN/front.png \
+    --side /tmp/prep/CAPTAIN/side.png --back /tmp/prep/CAPTAIN/back.png --tex 1024 \
+    --out assets/models/crew/captain.glb
+```
+
+The Gemini captain pictures wear a third-party chest insignia. It must not be in the game:
+`--erase view:x0,y0,x1,y1` paints a box out to the tunic colour around it (inpainted from the
+surrounding figure pixels, so folds carry on), and `--badge view:cx,cy,r` paints a small gold
+six-point Starward star in its place on the front. The side view is erased too; the back has none.
+Check `docs/captain3d-check.png` after any rebuild.
+
+## Enemies (round 8 boarding sheets)
+
+```
+/opt/bl/bin/python -I tools/blender/crew3d/prep_sheet.py --sheet ENEMY-R8-HUMAN-HEAVY.jpg --out /tmp/eprep/HUMAN-HEAVY
+/opt/bl/bin/python -I tools/blender/crew3d/build_enemies.py --prep /tmp/eprep --jobs 4 [--only HUMAN-HEAVY] [--checks /tmp/checks]
+/opt/bl/bin/python -I tools/blender/crew3d/contact_sheet.py --out docs/enemies3d-round8.png --yaws 0,90 \
+    --refs /tmp/refs --cols 4 assets/models/enemy/*.glb
+```
+
+`prep_sheet.py` cuts a Gemini sheet (three views side by side on a gradient studio backdrop with a
+floor and contact shadows) into transparent `front/side/back.png`: it models the backdrop row by row,
+keys out what matches it (with a stricter dark threshold near the feet for floor shadows), splits
+the three figures by columns and blobs (a tail stays with its view), fills small holes and writes
+`masks.png` to check by eye.
+
+`build_enemies.py` turns every `<RACE>-<ROLE>` folder into `assets/models/enemy/<name>.glb`, the
+names `Fig3D.enemy_path` loads: `captain_<race>` for CAPTAIN, `<race>` for the base role (WARRIOR;
+TROOPER for human and pyre; RAIDER for scavenger) and `<race>_<role>` for the rest (HEAVY, SCOUT).
+Models are 9000 triangles with a 512 texture and no clips (they borrow, see above), about 0.46 MB;
+Vaurak keep their own clips because the tail sway is baked into them (about 1.04 MB).
 
 **Vaurak tail** (`--tail`, `tail.py`): the tail is cut out of the pictures before the body fit (side:
 everything behind the back line below the waist; front and back: non-green pixels between the
@@ -147,6 +187,8 @@ The current Krellid and Oort paintings are upright and two-armed, so neither is 
 - `tail.py`: the Vaurak tail (cut, tube, bones, sway).
 - `slim_glb.py`: drops rest-value animation channels and rebuilds the GLB's buffer.
 - `build_all.py`: every figure in `art/figures_painted/`, in parallel.
+- `prep_sheet.py`: cuts a Gemini sheet (or three single pictures) into keyed views; badge erase.
+- `build_enemies.py`: every enemy race and role folder into `assets/models/enemy/`, in parallel.
 - `contact_sheet.py`: front renders of many GLBs in one labelled grid (`docs/crew3d-all.png`).
 - `check_sheet.py`: the check sheet renderer (Blender Workbench, headless).
 - `godot_check.gd`: headless Godot check (clips, bones, triangles); give it a folder for one line per GLB.
