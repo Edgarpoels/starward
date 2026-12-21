@@ -381,6 +381,28 @@ static func calm_kit(style: String) -> void:
 		if m == null or m.has_meta("calm"):
 			continue
 		m.set_meta("calm", true)
+		if String(m.get_meta("source", "")) == "gemini":
+			# a painted texture (round 7): keep the paint, only lift the floor a touch so the figures read
+			# against it and soften its relief; no contrast cut, no change of scale
+			m.normal_scale *= 0.6
+			if slot == "floor" and m.albedo_texture:
+				# bring every race's deck to the same middle brightness (a pale deck is not lifted, a dark one is)
+				var img2 := m.albedo_texture.get_image()
+				if img2:
+					img2 = img2.duplicate()
+					if img2.is_compressed():
+						img2.decompress()
+					var sum := 0.0
+					var n := 0
+					for y in range(0, img2.get_height(), 16):
+						for x in range(0, img2.get_width(), 16):
+							sum += img2.get_pixel(x, y).get_luminance()
+							n += 1
+					var mean := sum / maxf(1.0, float(n))
+					var f := clampf(0.34 / maxf(0.05, mean), 0.8, 1.12)        # a gentle lift at most: past ~1.1 a pale deck washes out under the forge light
+					m.albedo_color = m.albedo_color * Color(f, f, f * 1.03)
+					m.set_meta("lift", f)
+			continue
 		if m.albedo_texture:                         # half the texture's contrast: the lattice lines fade into the plate
 			var img := m.albedo_texture.get_image()
 			if img:
@@ -428,7 +450,12 @@ static func low_kit(info: Dictionary, cap: float) -> void:
 ## floor on a boarded deck: plain blue-grey steel plates with dark seams, nothing busy behind the
 ## figures (the kit floor has its lattice in its shape, not only its texture). Only this deck's
 ## floor MultiMeshes change; the kit's walls stay.
-static func clean_floor(info: Dictionary) -> void:
+static func clean_floor(info: Dictionary, style: String = "") -> void:
+	var paint: Material = null
+	if style != "" and not "--plainplates" in OS.get_cmdline_user_args():
+		var fm := preload("res://src/render/EnvMaterials.gd").material(style, "floor") as StandardMaterial3D
+		if fm and String(fm.get_meta("source", "")) == "gemini":
+			paint = fm                               # round 7: the race's painted deck on the flat plates
 	for n in info.get("nodes", []):
 		var mmi := n as MultiMeshInstance3D
 		if mmi == null or not _piece(mmi) in ["floor", "floor_grate"]:
@@ -436,6 +463,8 @@ static func clean_floor(info: Dictionary) -> void:
 		var m := _old_piece("floor_plate" if _piece(mmi) == "floor" else "floor_grate")
 		if m:
 			mmi.multimesh.mesh = m
+			if paint and _piece(mmi) == "floor":
+				mmi.material_override = paint
 
 static var _old_pieces := {}
 static func _old_piece(item: String) -> Mesh:
