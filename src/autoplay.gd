@@ -256,9 +256,24 @@ func _map(cur) -> void:
 			cur._buy_fuel(want, price)
 			return
 	var goal: String = ROUTE[leg]
+	# (audit P12) money in the hold but a starter fit: before the last legs into the Core, fly the route
+	# back to Earth, re-arm at the Yard and come out again, rather than meet the flagship with laser_1
+	if goal == "coreward" and not did.has("rearm") and s.credits > 30000.0 and (s.fitted_class("laser") < 2 or s.fitted_class("deflector") < 2):
+		did["rearm"] = true
+		did["rearm_dock"] = true
+		var sol_i: int = ROUTE.rfind("sol", leg - 1)
+		if sol_i >= 0:
+			var back: Array = ROUTE.slice(sol_i, leg)
+			back.reverse()
+			var out: Array = ROUTE.slice(sol_i + 1, leg)
+			var nr: Array = ROUTE.slice(0, leg) + back.slice(1) + out + ROUTE.slice(leg)
+			ROUTE = nr
+			_status("re-arming: %d MU but a class %d laser and class %d shields; back to Earth first" % [int(s.credits), s.fitted_class("laser"), s.fitted_class("deflector")])
+			return
 	if here == goal:
-		if here == "sol" and (s.hull < 70.0 or (explore and not did.has("dock%d" % leg))):
+		if here == "sol" and (s.hull < 70.0 or did.get("rearm_dock", false) or (explore and not did.has("dock%d" % leg))):
 			did["dock%d" % leg] = true                # home: sell data, refine, build
+			did["rearm_dock"] = false
 			s.location = "earth"
 			GameState.goto("StarportDeck")
 			return
