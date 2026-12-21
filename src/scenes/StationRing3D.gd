@@ -43,6 +43,7 @@ var target := INF           # walk_to: the angle to stop at (INF = none)
 var heading_dir := 1.0      # +1 walking clockwise, −1 anticlockwise
 var speed := 0.0
 var cam_ang := 0.0
+var yard_k := 0.0
 var peek := 0.0              # 0..1: how far the view has leant in through the door the captain stands at
 var drag_yaw := 0.0         # touch drag: turns the view a little either way
 var earth: Sprite2D
@@ -376,19 +377,19 @@ func _ship_outside(da: float) -> void:
 	# measure, then scale so its longest side spans most of the window (about 15 m)
 	var box := _aabb(holder, Transform3D())
 	var long_x := box.size.x >= box.size.z
-	var sc := 15.0 / maxf(0.1, maxf(box.size.x, box.size.z))
+	var sc := 18.0 / maxf(0.1, maxf(box.size.x, box.size.z))
 	var tangent_yaw := -da          # +x along the ring's tangent at this angle
 	holder.basis = Basis(Vector3.UP, tangent_yaw + (0.0 if long_x else PI * 0.5)).scaled(Vector3.ONE * sc)
 	var c := box.get_center()
-	holder.position = ring_xf(da, R_W + 8.5, 0.8) - holder.basis * Vector3(c.x, box.position.y, c.z)
+	holder.position = ring_xf(da, R_W + 7.5, -4.0) - holder.basis * Vector3(c.x, box.position.y, c.z)
 	# floodlights on the hull and a dock gantry under it
 	var fl := OmniLight3D.new()
 	fl.light_color = Color(1.0, 0.92, 0.8)
-	fl.light_energy = 3.0
-	fl.omni_range = 16.0
-	fl.position = ring_xf(da, R_W + 3.0, 6.0)
+	fl.light_energy = 2.2
+	fl.omni_range = 20.0
+	fl.position = ring_xf(da, R_W + 2.0, 3.5)
 	world.add_child(fl)
-	var deck := annulus(R_W + 0.1, R_W + 11.0, da - deg_to_rad(16.0), da + deg_to_rad(16.0), -0.6, HM.mat(Color(0.16, 0.17, 0.2), 0.5, 0.6))
+	var deck := annulus(R_W + 0.1, R_W + 11.0, da - deg_to_rad(16.0), da + deg_to_rad(16.0), -4.6, HM.mat(Color(0.16, 0.17, 0.2), 0.5, 0.6))
 	world.add_child(deck)
 
 func _aabb(n: Node, xf: Transform3D) -> AABB:
@@ -422,7 +423,46 @@ func _prop(item: String, da: float, off_deg: float, r: float, yaw_deg: float = 0
 	n.rotation.y = -a - PI * 0.5 + deg_to_rad(yaw_deg)       # its front towards the station's middle
 	n.scale = Vector3.ONE * sc
 	world.add_child(n)
+	_restyle(n)
 	return n
+
+## the item kit's pale hull grey reads as bare white under the station's lamps: pale parts take the
+## station kit's trim plating over a dark metal base, mid greys go dark metal, and every lit face
+## (screens, status lights) glows in the wedge's own colour
+var dress_col := Color(0.45, 0.75, 1.0)
+var _rest_cache := {}
+func _restyle(n: Node) -> void:
+	for mi in n.find_children("*", "MeshInstance3D", true, false):
+		var m3 := mi as MeshInstance3D
+		if m3.mesh == null:
+			continue
+		for i in m3.mesh.get_surface_count():
+			var m := m3.get_active_material(i) as StandardMaterial3D
+			if m == null:
+				continue
+			var key := "%s|%s" % [m.get_instance_id(), dress_col.to_html()]
+			if not _rest_cache.has(key):
+				_rest_cache[key] = _restyled(m)
+			m3.set_surface_override_material(i, _rest_cache[key])
+
+func _restyled(m: StandardMaterial3D) -> Material:
+	var c := m.albedo_color
+	if m.emission_enabled:
+		var g := _glow(dress_col.lerp(m.emission, 0.25), 1.1)
+		g.albedo_color = dress_col * 0.25
+		return g
+	if c.get_luminance() > 0.55:
+		var trim := _mat("trim").duplicate() as StandardMaterial3D
+		if trim == null:
+			trim = StandardMaterial3D.new()
+		trim.albedo_color = Color(0.56, 0.58, 0.62)
+		trim.metallic = 0.3
+		trim.roughness = 0.55
+		return trim
+	var d := m.duplicate() as StandardMaterial3D
+	d.albedo_color = c.darkened(0.1)
+	d.metallic = clampf(d.metallic, 0.2, 0.35)
+	return d
 
 func _box(da: float, off_deg: float, r: float, size_m: Vector3, mat: Material, y: float = -1.0) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
@@ -437,6 +477,7 @@ func _box(da: float, off_deg: float, r: float, size_m: Vector3, mat: Material, y
 	return mi
 
 func _dress(id: String, da: float, col: Color) -> void:
+	dress_col = col
 	var dark := StandardMaterial3D.new()
 	dark.albedo_color = Color(0.09, 0.1, 0.12)
 	dark.roughness = 0.6
@@ -502,6 +543,9 @@ func _dress(id: String, da: float, col: Color) -> void:
 			# bunks in a row, and the memorial wall: a dark panel of small lit plates
 			for k in [-14.0, -7.0, 7.0, 14.0]:
 				_prop("bunk", da, k, 20.5, 90.0)
+			for k in [-10.5, 10.5]:           # warm reading lamps over each pair of bunks
+				_lamp(ring_xf(da + deg_to_rad(k), 19.8, 2.2), Color(1.0, 0.78, 0.5), 2.4, 8.0)
+			_lamp(ring_xf(da, R_W - 1.5, 2.4), Color(1.0, 0.85, 0.6), 1.6, 6.0)   # and on the memorial wall
 			_box(da, 0.0, R_W - 0.12, Vector3(4.2, 2.1, 0.1), dark, 1.15)
 			var plate := _glow(Color(0.95, 0.85, 0.6), 0.6)
 			var n_names := maxi(6, (GameState.ship.memorial as Array).size())
@@ -761,10 +805,14 @@ func _place_cam(delta: float) -> void:
 	if "--peekdebug" in OS.get_cmdline_user_args() and Engine.get_frames_drawn() % 15 == 0:
 		print("peek ", peek, " walking ", walking(), " near ", door_near(), " speed ", speed)
 	var out := Vector3(cos(ang), 0, sin(ang))
-	var f := cam_fwd.rotated(Vector3.UP, drag_yaw).slerp(out, 0.55 * pk).normalized()
-	var focus := captain.position + f * (2.5 + 4.5 * pk) + Vector3(0, 0.9, 0)
-	var dist := 19.0
-	var pr := deg_to_rad(46.0 - 8.0 * pk)     # leaning in: a little flatter, to see to the far wall
+	# the yard leans further and pulls back: its window and the ship beyond are the point of it
+	var yard := pk * (1.0 if door_near() == "yard" else 0.0)
+	yard_k = yard if delta >= 1.0 else move_toward(yard_k, yard, delta * 0.8)
+	var yk := smoothstep(0.0, 1.0, yard_k)
+	var f := cam_fwd.rotated(Vector3.UP, drag_yaw).slerp(out, 0.55 * pk + 0.3 * yk).normalized()
+	var focus := captain.position + f * (2.5 + 3.2 * pk + 4.0 * yk) + Vector3(0, 0.9 - 1.2 * pk, 0)
+	var dist := 19.0 + 7.0 * yk
+	var pr := deg_to_rad(46.0 - 8.0 * pk - 6.0 * yk)     # leaning in: a little flatter, to see to the far wall
 	var want := focus - f * dist * cos(pr) + Vector3(0, dist * sin(pr), 0)
 	if delta < 1.0:
 		intro_t += delta
