@@ -1,84 +1,542 @@
 extends CanvasLayer
-## On-screen controls for phones and tablets. Each button presses a real key
-## (arrows, Space, E, Esc, X, V, M, G, F, D), so every scene that reads the keyboard
-## works by touch with no changes. Multi-touch: steer and fire at the same time.
-## Shown when the device has a touch screen, or with --touch. The PAD button hides it.
+## Touch controls for phones and tablets, built for each scene.
+##
+## Each scene gets only what it needs (LAYOUTS below):
+##   stick     a floating stick on the left that sends the arrow keys ("all" or "h" for left/right only)
+##   primary   one big button (72 dp) under the right thumb
+##   secondary one 56 dp button beside it
+##   context   up to three 48 dp buttons above them
+##   top       up to three 48 dp buttons down one edge ("top_side": "left" or "right", under COMMS)
+## Menus, talk panels and shop screens get no pad at all.
+## A scene or overlay can declare its own layout with func touch_controls() -> Dictionary.
+##
+## Buttons are named by action (FIRE, WARP), and press real keys through _send(), so scene
+## code does not change. A button with a hold time draws a ring that fills while it is held.
+## Sizes are in dp from the real screen, so a 72 dp button is the same size on every phone.
+##
+## No double hits: the pad turns off Godot's own touch-to-mouse copy and makes its own,
+## only for touches that do not start on a pad button. A tap on FIRE never also presses
+## the scene button underneath it.
+##
+## Settings: Touch controls Auto / On / Off, on the Title screen (user://settings.cfg).
+## Test flags: --touch (force on), --touchdpi=<scale> (pretend screen density, 2.625 = Pixel 7).
 
-const PAD := 34.0
-var root: Node2D
-var shown := true
-var toggle: TouchScreenButton
+signal mode_changed
+
+const SETTINGS := "user://settings.cfg"
+const MODES := ["auto", "on", "off"]
+const PRIMARY_DP := 72.0
+const SECONDARY_DP := 56.0
+const CONTEXT_DP := 48.0
+const EDGE_DP := 16.0
+const STICK_DP := 60.0          # stick radius: a 120 dp circle
+const GAP_DP := 8.0
+const DEAD := 0.35              # stick dead zone, as a share of the radius
+const TAP_S := 0.3              # a quick tap in the stick zone is passed to the scene as a click
+const TAP_MOVE_DP := 10.0
+
+const CREAM := Color(0.94, 0.93, 0.89)
+const GOLD := Color(0.88, 0.7, 0.24)
+const FILL := Color(0.12, 0.3, 0.23, 0.5)
+const FILL_DOWN := Color(0.3, 0.6, 0.45, 0.7)
+
+## Each button: [label, key, hold seconds (0 = none)].
+const LAYOUTS := {
+	"Encounter": {"stick": "all",
+		"primary": ["FIRE", KEY_SPACE], "secondary": ["FIRE 2", KEY_E],
+		"context": [["SHIELDS", KEY_F], ["WARP", KEY_G, 3.0], ["POWER", KEY_R]],
+		"top": [["PAUSE", KEY_P], ["SHIP", KEY_TAB], ["BRAKE", KEY_X]], "top_side": "left"},
+	"RoverSurface": {"stick": "all",
+		"primary": ["FIRE", KEY_F], "secondary": ["JETS", KEY_SPACE],
+		"context": [["SCAN", KEY_Q], ["WEAPON", KEY_R], ["ACTION", KEY_E]],
+		"top": [["GUIDE", KEY_G], ["MAP", KEY_Z]], "top_side": "left"},
+	"SpaceFlight": {"stick": "all",
+		"primary": ["ORBIT", KEY_E], "secondary": ["BRAKE", KEY_X],
+		"context": [["VIEW", KEY_V]], "top": [["MAP", KEY_M]]},
+	"StarportDeck": {"stick": "h", "primary": ["ENTER", KEY_E], "secondary": ["RUN", KEY_SHIFT]},
+	# the ruin is played by tapping tiles and the scene's own buttons; only the camera turn is added
+	"RuinExplore": {"context": [["TURN ⟲", KEY_Q], ["TURN ⟳", KEY_E]]},
+	# boarding: orders are the scene's own buttons; no arrows, so the camera never pans by surprise
+	# PAUSE, STANCE and the orders are already on its bar; only FLASH and SEAL are added, up the right edge
+	"CloseCombat": {"top": [["FLASH", KEY_F], ["SEAL", KEY_D]]},
+	# these have their own buttons or drag controls
+	"OrbitalScan": {}, "Hangar": {}, "Recruit": {}, "Depot": {}, "TalkPanel": {}, "LockPanel": {},
+	"Title": {}, "CrewCreate": {}, "Intro": {}, "StarMap": {}, "Ending": {},
+}
+## Overlays found inside the current scene that change the layout while they are shown.
+const OVERLAYS := ["CloseCombat", "Hangar", "Recruit", "Depot", "TalkPanel", "LockPanel"]
+
+var mode := "auto"
+var active := false
+var scene_name := ""
+var scene: Node
+var layout: Dictionary = {}
+var layout_key := ""
+var buttons: Array = []         # {label, key, hold, centre, r, down_by, t}
+var stick := {}                 # {idx, origin, pos, engaged, t, keys}
+var stick_mode := ""
+var mouse_idx := -1             # the touch that plays the mouse for the scene
+var mouse_at := Vector2.ZERO
+var pad_touches := {}           # touch index -> button index
+var dpi_override := 0.0
+var sent: Array = []            # last keys sent, for tests
+var draw_node: Node2D
+var portrait: Control
+var scan_t := 0.0
+var last_sig := ""
+const SYNTH_DEVICE := 77     # marks the mouse events the pad makes, so it never eats its own
 
 func _ready() -> void:
 	layer = 90
-	var want := DisplayServer.is_touchscreen_available() or "--touch" in OS.get_cmdline_user_args()
-	if not want:
-		set_process(false)
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--touchdpi="):
+			dpi_override = float(a.get_slice("=", 1))
+	var cfg := ConfigFile.new()
+	if cfg.load(SETTINGS) == OK:
+		mode = str(cfg.get_value("touch", "mode", "auto"))
+	draw_node = Node2D.new()
+	draw_node.draw.connect(_draw_pad)
+	add_child(draw_node)
+	_build_portrait()
+	_apply_mode()
+
+# ---------------------------------------------------------------- settings
+
+func wanted() -> bool:
+	match mode:
+		"on": return true
+		"off": return false
+	return DisplayServer.is_touchscreen_available() or "--touch" in OS.get_cmdline_user_args()
+
+func set_mode(m: String) -> void:
+	mode = m if m in MODES else "auto"
+	var cfg := ConfigFile.new()
+	cfg.load(SETTINGS)
+	cfg.set_value("touch", "mode", mode)
+	cfg.save(SETTINGS)
+	_apply_mode()
+	mode_changed.emit()
+
+func next_mode() -> void:
+	set_mode(MODES[(MODES.find(mode) + 1) % MODES.size()])
+
+func mode_label() -> String:
+	return "TOUCH " + {"auto": "AUTO", "on": "ON", "off": "OFF"}[mode]
+
+func _apply_mode() -> void:
+	_release_all()
+	active = wanted()
+	# the pad makes its own mouse copy of touches, so pad taps never reach the scene
+	Input.emulate_mouse_from_touch = not active
+	set_process(true)
+	_rebuild()
+
+# ---------------------------------------------------------------- sizes
+
+## Screen pixels per dp: the screen density.
+func density() -> float:
+	if dpi_override > 0.0:
+		return dpi_override
+	var s := DisplayServer.screen_get_scale()
+	if OS.has_feature("mobile") and s <= 1.0:
+		s = maxf(1.0, DisplayServer.screen_get_dpi() / 160.0)
+	return maxf(s, 1.0)
+
+## Game pixels (the 640 x 360 canvas) for a size in dp.
+func px(dp: float) -> float:
+	var stretch := get_viewport().get_final_transform().x.x
+	if stretch <= 0.0:
+		stretch = 1.0
+	# kept between 0.6 and 1.5 canvas pixels a dp, so a big monitor or a headless test stays sane
+	return clampf(dp * density() / stretch, dp * 0.6, dp * 1.5)
+
+# ---------------------------------------------------------------- scenes
+
+## Main calls this when it changes scene.
+func on_scene(node: Node, name: String) -> void:
+	scene = node
+	scene_name = name
+	_rebuild()
+
+## Kept for scenes written for the old pad (the round station): off = tap to walk, only BACK (Esc).
+## New scenes should declare func touch_controls() -> Dictionary instead.
+## The owner is the scene asking: a scene rebuilt before the old one leaves cannot be undone by the old one.
+var dpad_on := true
+var dpad_owner: Object = null
+func set_dpad(on: bool, owner: Object = null) -> void:
+	if on and owner != null and dpad_owner != null and is_instance_valid(dpad_owner) and owner != dpad_owner:
 		return
-	root = Node2D.new()
-	add_child(root)
-	var vh := 360.0
-	var vw := 640.0
-	# left: arrows
-	var cx := 58.0
-	var cy := vh - 72.0
-	_key(root, "▲", KEY_UP, Vector2(cx, cy - PAD))
-	_key(root, "▼", KEY_DOWN, Vector2(cx, cy + PAD))
-	_key(root, "◀", KEY_LEFT, Vector2(cx - PAD, cy))
-	_key(root, "▶", KEY_RIGHT, Vector2(cx + PAD, cy))
-	# right: actions
-	var rx := vw - 44.0
-	_key(root, "SPACE", KEY_SPACE, Vector2(rx, cy + 14.0), 1.3)
-	_key(root, "E", KEY_E, Vector2(rx - PAD * 1.3, cy + 14.0))
-	_key(root, "X", KEY_X, Vector2(rx - PAD * 1.3, cy + 14.0 - PAD))
-	_key(root, "ESC", KEY_ESCAPE, Vector2(rx, cy + 14.0 - PAD * 1.3))
-	# a thin row of extra keys along the right edge
-	var y := 70.0
-	for k in [["V", KEY_V], ["M", KEY_M], ["G", KEY_G], ["F", KEY_F], ["D", KEY_D], ["Z", KEY_Z], ["⇧", KEY_SHIFT]]:
-		_key(root, k[0], k[1], Vector2(vw - 14.0, y), 0.6)
-		y += 22.0
-	toggle = _key(self, "PAD", KEY_NONE, Vector2(vw - 14.0, 44.0), 0.6)
-	toggle.pressed.connect(func():
-		shown = not shown
-		root.visible = shown)
+	dpad_on = on
+	dpad_owner = null if on else owner
+	_rebuild()
 
-func _tex(size: float, label: String) -> ImageTexture:
-	var s := int(size)
-	var img := Image.create(s, s, false, Image.FORMAT_RGBA8)
-	var c := Vector2(size, size) * 0.5
-	for y in s:
-		for x in s:
-			var d := Vector2(x + 0.5, y + 0.5).distance_to(c)
-			if d < size * 0.5 - 1.0:
-				img.set_pixel(x, y, Color(0.12, 0.3, 0.23, 0.45))
-			elif d < size * 0.5:
-				img.set_pixel(x, y, Color(0.88, 0.7, 0.24, 0.7))
-	return ImageTexture.create_from_image(img)
+func _find_layout() -> Array:
+	if not dpad_on:
+		return ["no-dpad", {"context": [["BACK", KEY_ESCAPE]]}]
+	# a visible overlay inside the scene wins: boarding, the hangar, a shop, a talk panel
+	if scene and is_instance_valid(scene):
+		var o := _overlay_in(scene, 0)
+		if not o.is_empty():
+			return o
+		if scene.has_method("touch_controls"):
+			return [scene_name + "*", scene.touch_controls()]
+	# the comms panel covers the scene
+	var main := get_tree().root.get_node_or_null("Main")
+	if main and main.get("comms") and main.comms.visible:
+		return ["comms", {}]
+	return [scene_name, LAYOUTS.get(scene_name, {})]
 
-func _key(parent: Node, label: String, key: Key, at: Vector2, scale_k: float = 1.0) -> TouchScreenButton:
-	var size := PAD * 0.9 * scale_k
-	var b := TouchScreenButton.new()
-	b.texture_normal = _tex(size, label)
-	b.position = at - Vector2(size, size) * 0.5
-	b.passby_press = true
-	parent.add_child(b)
-	var l := Label.new()
-	l.text = label
-	l.add_theme_font_size_override("font_size", int(clampf(size * 0.32, 6.0, 11.0)))
-	l.add_theme_color_override("font_color", Color(0.94, 0.93, 0.89))
-	l.size = Vector2(size, size)
-	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	b.add_child(l)
-	if key != KEY_NONE:
-		b.pressed.connect(func(): _send(key, true))
-		b.released.connect(func(): _send(key, false))
-	return b
+func _overlay_in(n: Node, depth: int) -> Array:
+	for c in n.get_children():
+		if not (c is CanvasItem) or not c.visible:
+			continue
+		if c.has_method("touch_controls") and c != scene:
+			return [str(c.get_path()) + "*", c.touch_controls()]
+		var s: Script = c.get_script()
+		if s:
+			var base := s.resource_path.get_file().get_basename()
+			if base in OVERLAYS:
+				return [base, LAYOUTS.get(base, {})]
+		if depth < 2:
+			var r := _overlay_in(c, depth + 1)
+			if not r.is_empty():
+				return r
+	return []
+
+func _rebuild() -> void:
+	var found := _find_layout() if active else ["off", {}]
+	var lay: Dictionary = found[1]
+	var vr0 := get_viewport().get_visible_rect()
+	var sig := "%s|%s|%.2f|%s" % [found[0], str(lay), px(PRIMARY_DP), str(vr0.size)]
+	if sig == last_sig:
+		return
+	last_sig = sig
+	layout_key = found[0]
+	_release_all()
+	layout = lay
+	buttons.clear()
+	stick_mode = str(layout.get("stick", ""))
+	var vr := get_viewport().get_visible_rect()
+	var W := vr.size.x
+	var H := vr.size.y
+	var m := px(EDGE_DP)
+	var gap := px(GAP_DP)
+	var P := px(PRIMARY_DP) * 0.5
+	var S := px(SECONDARY_DP) * 0.5
+	var C := px(CONTEXT_DP) * 0.5
+	var pc := Vector2(W - m - P, H - m - P)
+	if layout.has("primary"):
+		_add(layout["primary"], pc, P)
+	var sc := Vector2(pc.x - P - gap - S, H - m - S)
+	if layout.has("secondary"):
+		_add(layout["secondary"], sc, S)
+	# context buttons in an arc above the thumb buttons
+	var spots := [Vector2(pc.x, pc.y - P - gap - C),
+		Vector2(sc.x - S * 0.3, sc.y - S - gap - C - P * 0.35),
+		Vector2(sc.x - S - gap - C, H - m - C)]
+	if not layout.has("primary"):
+		spots = [Vector2(W - m - C, H - m - C), Vector2(W - m - 3 * C - gap, H - m - C), Vector2(W - m - C, H - m - 3 * C - gap)]
+	var ctx: Array = layout.get("context", [])
+	for i in mini(ctx.size(), 3):
+		_add(ctx[i], spots[i], C)
+	# the top column runs down the right edge, under the COMMS button
+	var top: Array = layout.get("top", [])
+	var tx := m * 0.5 + C if str(layout.get("top_side", "right")) == "left" else W - m * 0.5 - C
+	for i in mini(top.size(), 3):
+		_add(top[i], Vector2(tx, 40.0 + C + i * (2 * C + gap)), C)
+	draw_node.queue_redraw()
+
+func _add(spec: Array, centre: Vector2, r: float) -> void:
+	buttons.append({"label": String(spec[0]), "key": int(spec[1]), "hold": float(spec[2]) if spec.size() > 2 else 0.0,
+		"centre": centre, "r": r, "down_by": -1, "t": 0.0})
+
+## Where the pad sits, for scenes that want to keep their own buttons clear of it.
+func pad_rects() -> Array:
+	var out := []
+	for b in buttons:
+		out.append(Rect2(b["centre"] - Vector2.ONE * b["r"], Vector2.ONE * b["r"] * 2.0))
+	return out
+
+# ---------------------------------------------------------------- input
+
+func _process(delta: float) -> void:
+	scan_t -= delta
+	if scan_t <= 0.0:
+		scan_t = 0.25
+		_rebuild()
+		_update_portrait()
+	var held := false
+	for b in buttons:
+		if b["down_by"] != -1:
+			b["t"] += delta
+			held = true
+	if held or not stick.is_empty():
+		draw_node.queue_redraw()
+	# a finger resting in the stick zone with no movement becomes a stick after a moment
+	if not stick.is_empty() and not stick["engaged"]:
+		stick["t"] += delta
+
+func _input(event: InputEvent) -> void:
+	if not active:
+		return
+	if event is InputEventScreenTouch:
+		_touch(event.index, event.position, event.pressed)
+		get_viewport().set_input_as_handled()
+	elif event is InputEventScreenDrag:
+		_drag(event.index, event.position)
+	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.device != SYNTH_DEVICE:
+		# a desktop mouse (or --touch testing) can press the pad buttons too
+		var hit := _button_at(event.position)
+		if event.pressed and hit >= 0:
+			_press(hit, -10)
+			get_viewport().set_input_as_handled()
+		elif not event.pressed and pad_touches.has(-10):
+			_unpress(-10)
+			get_viewport().set_input_as_handled()
+
+func _touch(idx: int, pos: Vector2, down: bool) -> void:
+	if down:
+		var hit := _button_at(pos)
+		if hit >= 0:
+			_press(hit, idx)
+			return
+		if stick_mode != "" and stick.is_empty() and _in_stick_zone(pos) and not _scene_button_at(pos):
+			stick = {"idx": idx, "origin": pos, "pos": pos, "engaged": false, "t": 0.0, "keys": []}
+			return
+		if mouse_idx == -1:
+			mouse_idx = idx
+			_mouse_button(pos, true)
+		return
+	if pad_touches.has(idx):
+		_unpress(idx)
+	elif not stick.is_empty() and stick["idx"] == idx:
+		var tap: bool = not stick["engaged"] and stick["t"] < TAP_S
+		var at: Vector2 = stick["origin"]
+		_stick_keys([])
+		stick = {}
+		draw_node.queue_redraw()
+		if tap and mouse_idx == -1:
+			# a quick tap: the scene gets it as a click (a door, a star, a tile)
+			_mouse_button(at, true)
+			_mouse_button(at, false)
+	elif idx == mouse_idx:
+		_mouse_button(pos, false)
+		mouse_idx = -1
+
+func _drag(idx: int, pos: Vector2) -> void:
+	if not stick.is_empty() and stick["idx"] == idx:
+		stick["pos"] = pos
+		if not stick["engaged"] and pos.distance_to(stick["origin"]) > px(TAP_MOVE_DP):
+			stick["engaged"] = true
+		if stick["engaged"]:
+			_stick_keys(_stick_dirs())
+	elif pad_touches.has(idx):
+		# sliding off a button lets it go; sliding onto another presses that one
+		var hit := _button_at(pos)
+		if hit != pad_touches[idx]:
+			_unpress(idx)
+			if hit >= 0:
+				_press(hit, idx)
+	elif idx == mouse_idx:
+		var ev := InputEventMouseMotion.new()
+		ev.position = _to_window(pos)
+		ev.global_position = ev.position
+		ev.relative = _to_window(pos) - _to_window(mouse_at)
+		ev.button_mask = MOUSE_BUTTON_MASK_LEFT
+		mouse_at = pos
+		_parse(ev)
+
+func _stick_dirs() -> Array:
+	var r := px(STICK_DP)
+	var v: Vector2 = (stick["pos"] - stick["origin"]) / r
+	if v.length() > 1.0:
+		# the base follows a finger that runs past the edge
+		stick["origin"] = stick["pos"] - v.normalized() * r
+		v = v.normalized()
+	var out := []
+	if v.x < -DEAD: out.append(KEY_LEFT)
+	if v.x > DEAD: out.append(KEY_RIGHT)
+	if stick_mode != "h":
+		if v.y < -DEAD: out.append(KEY_UP)
+		if v.y > DEAD: out.append(KEY_DOWN)
+	return out
+
+func _stick_keys(now: Array) -> void:
+	if stick.is_empty():
+		return
+	for k in stick["keys"]:
+		if not k in now:
+			_send(k, false)
+	for k in now:
+		if not k in stick["keys"]:
+			_send(k, true)
+	stick["keys"] = now
+
+func _press(i: int, idx: int) -> void:
+	var b: Dictionary = buttons[i]
+	pad_touches[idx] = i
+	if b["down_by"] == -1:
+		b["t"] = 0.0
+		_send(b["key"], true)
+	b["down_by"] = idx
+	draw_node.queue_redraw()
+
+func _unpress(idx: int) -> void:
+	var i: int = pad_touches.get(idx, -1)
+	pad_touches.erase(idx)
+	if i < 0 or i >= buttons.size():
+		return
+	var b: Dictionary = buttons[i]
+	if b["down_by"] == idx and not i in pad_touches.values():
+		b["down_by"] = -1
+		_send(b["key"], false)
+	draw_node.queue_redraw()
+
+func _release_all() -> void:
+	for idx in pad_touches.keys():
+		_unpress(idx)
+	_stick_keys([])
+	stick = {}
+	if mouse_idx != -1:
+		_mouse_button(mouse_at, false)
+		mouse_idx = -1
+
+func _button_at(pos: Vector2) -> int:
+	for i in buttons.size():
+		var b: Dictionary = buttons[i]
+		# a little slack round each button, as fingers are wider than they look
+		if pos.distance_to(b["centre"]) <= b["r"] * 1.1:
+			return i
+	return -1
+
+func _in_stick_zone(pos: Vector2) -> bool:
+	var vr := get_viewport().get_visible_rect()
+	return pos.x < vr.size.x * 0.45 and pos.y > vr.size.y * 0.3
+
+## A scene button under the finger keeps the touch, so the stick never steals a button.
+func _scene_button_at(pos: Vector2) -> bool:
+	return _button_under(get_tree().root, pos)
+
+func _button_under(n: Node, pos: Vector2) -> bool:
+	if n is CanvasItem and not n.visible:
+		return false
+	if n is BaseButton and not n.disabled and n.get_global_rect().has_point(pos):
+		return true
+	for c in n.get_children():
+		if c != self and _button_under(c, pos):
+			return true
+	return false
+
+func _to_window(pos: Vector2) -> Vector2:
+	return get_viewport().get_final_transform() * pos
+
+func _mouse_button(pos: Vector2, down: bool) -> void:
+	var ev := InputEventMouseButton.new()
+	ev.button_index = MOUSE_BUTTON_LEFT
+	ev.pressed = down
+	ev.position = _to_window(pos)
+	ev.global_position = ev.position
+	ev.button_mask = MOUSE_BUTTON_MASK_LEFT if down else 0
+	mouse_at = pos
+	_parse(ev)
+
+func _parse(ev: InputEvent) -> void:
+	ev.device = SYNTH_DEVICE
+	Input.parse_input_event(ev)
 
 func _send(key: Key, down: bool) -> void:
 	var ev := InputEventKey.new()
 	ev.keycode = key
 	ev.physical_keycode = key
 	ev.pressed = down
+	sent.append([key, down])
+	if sent.size() > 40:
+		sent.pop_front()
 	Input.parse_input_event(ev)
+
+# ---------------------------------------------------------------- drawing
+
+func _draw_pad() -> void:
+	if not active:
+		return
+	var font := ThemeDB.fallback_font
+	for b in buttons:
+		var c: Vector2 = b["centre"]
+		var r: float = b["r"]
+		var down: bool = b["down_by"] != -1
+		draw_node.draw_circle(c, r, FILL_DOWN if down else FILL)
+		draw_node.draw_arc(c, r - 1.0, 0, TAU, 40, GOLD, 1.5, true)
+		if b["hold"] > 0.0 and down:
+			var k := clampf(b["t"] / b["hold"], 0.0, 1.0)
+			draw_node.draw_arc(c, r - 3.0, -PI / 2, -PI / 2 + TAU * k, 40, CREAM, 3.0, true)
+		var fs := int(clampf(r * 0.42, 8.0, 14.0))
+		var label: String = b["label"]
+		var w := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+		if w > r * 1.8:
+			fs = maxi(7, int(fs * r * 1.8 / w))
+			w = font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+		draw_node.draw_string(font, c + Vector2(-w * 0.5, fs * 0.36), label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, CREAM)
+		if b["hold"] > 0.0 and not down:
+			var hs := "hold"
+			var hw := font.get_string_size(hs, HORIZONTAL_ALIGNMENT_LEFT, -1, 7).x
+			draw_node.draw_string(font, c + Vector2(-hw * 0.5, r * 0.62), hs, HORIZONTAL_ALIGNMENT_LEFT, -1, 7, Color(CREAM, 0.7))
+	if stick_mode == "":
+		return
+	var R := px(STICK_DP)
+	if stick.is_empty() or not stick["engaged"]:
+		# a faint ring shows where the stick lives
+		var vr := get_viewport().get_visible_rect()
+		var home := Vector2(px(EDGE_DP) + R, vr.size.y - px(EDGE_DP) - R)
+		draw_node.draw_arc(home, R, 0, TAU, 48, Color(GOLD, 0.35), 1.0, true)
+		var t := "MOVE" if stick_mode == "all" else "◀ WALK ▶"
+		var tw := font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, 9).x
+		draw_node.draw_string(font, home + Vector2(-tw * 0.5, 3), t, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color(CREAM, 0.45))
+		return
+	var o: Vector2 = stick["origin"]
+	var p: Vector2 = stick["pos"]
+	draw_node.draw_circle(o, R, Color(FILL, 0.3))
+	draw_node.draw_arc(o, R, 0, TAU, 48, GOLD, 1.5, true)
+	var k2: Vector2 = o + (p - o).limit_length(R)
+	draw_node.draw_circle(k2, R * 0.4, FILL_DOWN)
+
+# ---------------------------------------------------------------- portrait
+
+func _build_portrait() -> void:
+	var cl := CanvasLayer.new()
+	cl.layer = 128
+	add_child(cl)
+	portrait = Control.new()
+	portrait.set_anchors_preset(Control.PRESET_FULL_RECT)
+	portrait.mouse_filter = Control.MOUSE_FILTER_STOP
+	portrait.visible = false
+	portrait.draw.connect(_draw_portrait)
+	cl.add_child(portrait)
+
+func _portrait_wanted() -> bool:
+	if "--portrait" in OS.get_cmdline_user_args():
+		return true
+	if not (OS.has_feature("web_android") or OS.has_feature("web_ios") or (OS.has_feature("web") and active)):
+		return false
+	var ws := DisplayServer.window_get_size()
+	return ws.y > ws.x
+
+func _update_portrait() -> void:
+	var want := _portrait_wanted()
+	if want != portrait.visible:
+		portrait.visible = want
+		portrait.queue_redraw()
+
+func _draw_portrait() -> void:
+	var vr := get_viewport().get_visible_rect()
+	portrait.draw_rect(Rect2(Vector2.ZERO, vr.size), Color(0.02, 0.03, 0.05, 0.96))
+	var c := vr.size * 0.5 + Vector2(0, -30)
+	# a phone turning on its side
+	var tall := Rect2(c + Vector2(-70, -40), Vector2(44, 80))
+	var wide := Rect2(c + Vector2(10, -22), Vector2(80, 44))
+	portrait.draw_rect(tall, Color(CREAM, 0.5), false, 3.0)
+	portrait.draw_rect(wide, GOLD, false, 3.0)
+	portrait.draw_arc(c + Vector2(-10, -10), 34, -PI * 0.9, -PI * 0.35, 16, GOLD, 3.0, true)
+	var font := ThemeDB.fallback_font
+	for row in [["Turn your phone sideways", 26, GOLD, 70], ["Starward plays in landscape.", 16, CREAM, 100]]:
+		var w := font.get_string_size(row[0], HORIZONTAL_ALIGNMENT_LEFT, -1, row[1]).x
+		portrait.draw_string(font, Vector2(vr.size.x * 0.5 - w * 0.5, c.y + row[3]), row[0], HORIZONTAL_ALIGNMENT_LEFT, -1, row[1], row[2])

@@ -92,7 +92,7 @@ func _ready() -> void:
 	var args := OS.get_cmdline_user_args()
 	var demo := false
 	for a in args:
-		if a.begins_with("--") and a != "--title":
+		if a.begins_with("--") and a != "--title" and a != "--touch" and not a.begins_with("--touchdpi=") and a != "--portrait":
 			demo = true
 	_goto("StarportDeck" if demo else "Title")
 	for a in args:
@@ -402,6 +402,7 @@ func _goto(scene_name: String) -> void:
 	stage.add_child(inst)
 	current = inst
 	Guide.on_scene(inst, scene_name)
+	TouchPad.on_scene(inst, scene_name)
 	Guide.scene_loaded(scene_name)
 	comms.visible = false
 	if GameState.story and not scene_name in ["Title", "CrewCreate", "Intro"]:

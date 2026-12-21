@@ -364,7 +364,10 @@ func _keys() -> void:
 		hail_box = null
 	var s = GameState.ship
 	var done := outcome != ""
-	keys_box = UI.row([
+	if TouchPad.active:
+		_touch_keys(done)
+	else:
+		keys_box = UI.row([
 		_key("SCAN", scanned, _scan, 50, not done),
 		_key("BOARD (B)", true, _board_plan, 62, true) if (not done and board_ready()) else _key("HAIL", false, _hail_menu, 46, not done and talk == null and (not hostile or c.get("race", "") == "pyre")),
 		_key("SHIELDS (F) " + ("UP" if me["up"] else "DOWN"), me["up"], _toggle_shields, 100, not done and s.shield_mj() > 0.0),
@@ -373,7 +376,7 @@ func _keys() -> void:
 		_key("WARP OUT (G)", warp_t > 0.0, _flee_tip, 84, not done),
 		_key("CONTINUE", done, _leave, 104, done and outcome != "prize") if done else _key("POWER (R) " + String(POWER[power]["name"]), power != "balanced", _cycle_power, 104, true),
 	])
-	keys_box.position = Vector2(4, 293)
+		keys_box.position = Vector2(4, 293)
 	add_child(keys_box)
 	if helps_box:
 		helps_box.queue_free()
@@ -422,8 +425,25 @@ func _keys() -> void:
 	grid.scale = Vector2(0.66, 0.66)
 	var gw: float = grid.get_combined_minimum_size().x * grid.scale.x
 	grid.position = Vector2(VIEW.end.x - 4.0 - gw, 253)      # bottom right, over the battle
+	if TouchPad.active:
+		# the thumb buttons live bottom right on a phone: the cards sit at the top, in the middle
+		grid.position = Vector2((VIEW.size.x - gw) * 0.5, 24.0)
 	add_child(grid)
 	helps_box = grid
+
+## On a phone the touch pad has FIRE, FIRE 2, SHIELDS, WARP and POWER, so the bar keeps
+## only SCAN and HAIL (or BOARD), made finger-sized, in the middle between the thumbs.
+func _touch_keys(done: bool) -> void:
+	var h := TouchPad.px(48.0)
+	var ks: Array = [_key("SCAN", scanned, _scan, 64, not done),
+		_key("BOARD", true, _board_plan, 72, true) if (not done and board_ready()) else _key("HAIL", false, _hail_menu, 64, not done and talk == null and (not hostile or c.get("race", "") == "pyre"))]
+	if done:
+		ks.append(_key("CONTINUE", true, _leave, 104, outcome != "prize"))
+	for k in ks:
+		(k as Button).custom_minimum_size.y = h
+		(k as Button).add_theme_font_size_override("font_size", 11)
+	keys_box = UI.row(ks)
+	keys_box.position = Vector2(150, size.y - h - 2.0 if size.y > 0.0 else 330.0 - h)
 
 ## SCAN and HAIL stop the fight clock while they happen (owner, 16 Dec): you watch the scan
 ## finish, or wait to see whether they answer.
