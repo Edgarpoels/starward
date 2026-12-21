@@ -135,3 +135,4 @@ Screen every item first; don't paste whole lists in.
 ## Checked, not for us
 
 - 21 Dec 2026: Codex CLI, Bevy, Phaser, PixiJS, Three.js, React Three Fiber, Drei, Babylon.js, Rapier, Matter.js, Colyseus, Zustand, Howler.js (other engines or web-only); prisma-render (no licence, offline renderer).
+- 21 Dec 2026: OpenAI "The next generation of game development" (GPT-Ada, Voyager early access): invite-only for selected partner companies, used through OpenAI's paid API or Codex; demos were Unreal games. Not available to us, paid, and nothing for Godot. openai.com is also blocked from the cloud chats; checked through news reports (Digital Trends, iClarified, Wccftech).
