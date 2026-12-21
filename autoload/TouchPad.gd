@@ -12,7 +12,12 @@ var esc_key: TouchScreenButton
 var dpad_on := true
 
 ## a scene that walks by tapping (the station ring) hides the pad: only ESC stays
-func set_dpad(on: bool) -> void:
+var dpad_owner: Object = null
+
+func set_dpad(on: bool, who: Object = null) -> void:
+	if on and who != null and dpad_owner != who:
+		return                                       # another scene hid it since: leave it hidden
+	dpad_owner = null if on else who
 	dpad_on = on
 	if root == null:
 		return

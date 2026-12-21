@@ -54,6 +54,7 @@ var pending_door := ""             # a door tapped from afar: opened when the ca
 var last_step_d := 0.0
 var demo_i := 0
 var demo_t := 0.0
+var demo_open := false
 
 func _ready() -> void:
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
@@ -62,7 +63,7 @@ func _ready() -> void:
 	ring.setup(DOORS, Rect2(0, 0, 640, 304))
 	px = ring.px
 	if TouchPad.has_method("set_dpad"):
-		TouchPad.set_dpad(false)                       # tap to walk here: only ESC stays on the pad
+		TouchPad.set_dpad(false, self)                 # tap to walk here: only ESC stays on the pad
 	panel = PanelContainer.new()
 	panel.position = Vector2(70, 12)
 	panel.custom_minimum_size = Vector2(500, 0)
@@ -82,7 +83,7 @@ func _ready() -> void:
 
 func _exit_tree() -> void:
 	if TouchPad.has_method("set_dpad"):
-		TouchPad.set_dpad(true)
+		TouchPad.set_dpad(true, self)
 
 func _process(delta: float) -> void:
 	t += delta
@@ -940,8 +941,12 @@ func _station_demo(delta: float) -> void:
 		pending_door = id
 		ring.walk_to(ring.door_angle(id))
 		demo_t = 0.0
+	elif open_door == id and not demo_open:
+		demo_open = true                            # just went in: look round the room for a moment
+		demo_t = 0.0
 	elif open_door == id and demo_t > 2.5:
 		_close()
+		demo_open = false
 		demo_i += 1
 		demo_t = 0.0
 	elif open_door == "" and ring.door_near() == id and pending_door == "" and demo_t > 0.5:
