@@ -3,11 +3,15 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://c8rqe21lb64qj"
-valid=false
+path="res://.godot/imported/door-quarters.jpg-fac93d41fabdb4e95c653ce249770283.ctex"
+metadata={
+"vram_texture": false
+}
 
 [deps]
 
 source_file="res://docs/station/door-quarters.jpg"
+dest_files=["res://.godot/imported/door-quarters.jpg-fac93d41fabdb4e95c653ce249770283.ctex"]
 
 [params]
 

@@ -43,6 +43,7 @@ var target := INF           # walk_to: the angle to stop at (INF = none)
 var heading_dir := 1.0      # +1 walking clockwise, −1 anticlockwise
 var speed := 0.0
 var cam_ang := 0.0
+var peek := 0.0              # 0..1: how far the view has leant in through the door the captain stands at
 var drag_yaw := 0.0         # touch drag: turns the view a little either way
 var earth: Sprite2D
 var earth_spin := 0.0
@@ -228,6 +229,20 @@ func _build() -> void:
 	# the wedges
 	for d in doors:
 		_wedge(d, floor_m, wall_m)
+	# between the wedges: the roofs of the service spaces, plated, so there is no black hole beside
+	# each room; a faint warm seam light along each roof's ring edge
+	var roof_m: Material = _mat("wall").duplicate()     # a copy: the kit's material is shared
+	if roof_m is StandardMaterial3D:
+		(roof_m as StandardMaterial3D).albedo_color = Color(0.55, 0.55, 0.6)
+	var seam := _glow(Color(1.0, 0.7, 0.4), 0.5)
+	seam.albedo_color = Color(0.5, 0.35, 0.2)
+	for k in doors.size():
+		var a1 := deg_to_rad(float(doors[k]["ang"]) + WEDGE_HALF)
+		var a2 := deg_to_rad(float(doors[(k + 1) % doors.size()]["ang"]) - WEDGE_HALF)
+		if a2 <= a1:
+			a2 += TAU
+		world.add_child(annulus(R_OUT, R_W, a1, a2, WALL_H, roof_m))
+		world.add_child(annulus(R_OUT + 0.05, R_OUT + 0.2, a1, a2, WALL_H + 0.01, seam))
 	# lamps along the ring between the doors: soft pools, no shadows (the phone budget)
 	for k in 6:
 		var a := deg_to_rad(float(doors[k % doors.size()]["ang"]) + 30.0) if doors.size() == 6 else TAU * k / 6.0
@@ -288,7 +303,19 @@ func _wedge(d: Dictionary, floor_m: Material, wall_m: Material) -> void:
 	world.add_child(annulus(R_OUT, R_W, a0, a1, 0.0, floor_m))
 	world.add_child(wall_line(ring_xf(a0, R_OUT), ring_xf(a0, R_W), WALL_H, wall_m))
 	world.add_child(wall_line(ring_xf(a1, R_OUT), ring_xf(a1, R_W), WALL_H, wall_m))
-	world.add_child(wall_arc(R_W, a0, a1, WALL_H, wall_m))
+	if String(d["id"]) == "yard":
+		# the yard's far wall is one great window onto the docking bay: a low sill, glass above
+		world.add_child(wall_arc(R_W, a0, a1, 0.45, wall_m))
+		var glass := StandardMaterial3D.new()
+		glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		glass.albedo_color = Color(0.55, 0.75, 1.0, 0.1)
+		glass.metallic = 0.6
+		glass.roughness = 0.05
+		glass.cull_mode = BaseMaterial3D.CULL_DISABLED
+		var pane := wall_arc(R_W, a0, a1, WALL_H, glass)
+		world.add_child(pane)
+	else:
+		world.add_child(wall_arc(R_W, a0, a1, WALL_H, wall_m))
 	var col: Color = d.get("col", Color(1.0, 0.82, 0.5))
 	var light := _lamp(ring_xf(da, (R_OUT + R_W) * 0.5, 2.4), col.lerp(Color(1.0, 0.85, 0.65), 0.55), 2.1, 11.0)
 	# the door: a clean lit arch in the wedge's own colour and one band across the threshold
@@ -327,8 +354,61 @@ func _wedge(d: Dictionary, floor_m: Material, wall_m: Material) -> void:
 	door_fx[String(d["id"])] = {"frame": fm, "floor": flm, "label": lb, "light": light, "col": col}
 	_dress(String(d["id"]), da, col)
 
+## the player's own ship (HangarModels, read only) moored outside the yard window, long side to the glass
+func _ship_outside(da: float) -> void:
+	var holder := Node3D.new()
+	world.add_child(holder)
+	var built := false
+	var ship = GameState.ship if GameState else null
+	if ship != null:
+		var hm = HM.new()
+		hm.build_ship(holder, ship.modules, ship.module_table, ship.hull_id)
+		built = holder.get_child_count() > 0
+	if not built:
+		var mi := MeshInstance3D.new()
+		var cap := CapsuleMesh.new()
+		cap.radius = 2.0
+		cap.height = 14.0
+		mi.mesh = cap
+		mi.rotation.z = PI * 0.5
+		mi.material_override = HM.mat(Color(0.7, 0.72, 0.75), 0.5, 0.4)
+		holder.add_child(mi)
+	# measure, then scale so its longest side spans most of the window (about 15 m)
+	var box := _aabb(holder, Transform3D())
+	var long_x := box.size.x >= box.size.z
+	var sc := 15.0 / maxf(0.1, maxf(box.size.x, box.size.z))
+	var tangent_yaw := -da          # +x along the ring's tangent at this angle
+	holder.basis = Basis(Vector3.UP, tangent_yaw + (0.0 if long_x else PI * 0.5)).scaled(Vector3.ONE * sc)
+	var c := box.get_center()
+	holder.position = ring_xf(da, R_W + 8.5, 0.8) - holder.basis * Vector3(c.x, box.position.y, c.z)
+	# floodlights on the hull and a dock gantry under it
+	var fl := OmniLight3D.new()
+	fl.light_color = Color(1.0, 0.92, 0.8)
+	fl.light_energy = 3.0
+	fl.omni_range = 16.0
+	fl.position = ring_xf(da, R_W + 3.0, 6.0)
+	world.add_child(fl)
+	var deck := annulus(R_W + 0.1, R_W + 11.0, da - deg_to_rad(16.0), da + deg_to_rad(16.0), -0.6, HM.mat(Color(0.16, 0.17, 0.2), 0.5, 0.6))
+	world.add_child(deck)
+
+func _aabb(n: Node, xf: Transform3D) -> AABB:
+	var out := AABB()
+	var first := true
+	var here: Transform3D = xf * ((n as Node3D).transform if n is Node3D else Transform3D())
+	if n is MeshInstance3D and (n as MeshInstance3D).mesh:
+		out = here * (n as MeshInstance3D).mesh.get_aabb()
+		first = false
+	for ch in n.get_children():
+		var b := _aabb(ch, here)
+		if b.size == Vector3.ZERO:
+			continue
+		out = b if first else out.merge(b)
+		first = false
+	return out
+
 # --- dressing: each wedge told apart without reading its sign ----------------------------------------
 const ITEM := "res://art/3d/items/%s.glb"
+const HM = preload("res://src/render/HangarModels.gd")
 
 ## a ship-kit prop (art/3d/items, built in metres) at (angle offset, radius) in a wedge, turned to face
 ## the ring (yaw 0) or by a quarter turn
@@ -389,18 +469,19 @@ func _dress(id: String, da: float, col: Color) -> void:
 			_prop("pilot_seat", da, 10.0, 17.3, 270.0)
 			_prop("bunk", da, 15.0, 21.0, 90.0)
 		"yard":
-			# a great window on the far wall with our ship's nose beyond it, a crane over the floor
-			var win := _glow(Color(0.25, 0.45, 0.8), 0.35)
-			win.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-			win.albedo_color = Color(0.2, 0.35, 0.6, 0.55)
-			_box(da, 0.0, R_W - 0.15, Vector3(7.5, 2.0, 0.08), win, 1.3)
-			var nose := _prop("nose_window", da, 0.0, R_W + 2.2, 180.0, 1.6)
-			if nose:
-				nose.position.y = 0.3
+			# the great window on the far wall, our own ship moored beyond it side-on under floodlights;
+			# a gantry crane, the lander on its cradle and an engine bell being serviced on this side
+			var frame := _glow(col, 0.5)
+			frame.albedo_color = col * 0.5
+			for k in [-18.0, -9.0, 0.0, 9.0, 18.0]:
+				_box(da, k, R_W, Vector3(0.18, WALL_H, 0.18), frame, WALL_H * 0.5)
+			_ship_outside(da)
 			_prop("lander", da, -11.0, 19.0, 30.0, 0.35)
 			EnvKit.put(world, STYLE, "pillar", Transform3D(Basis(), ring_xf(da + deg_to_rad(12.0), 20.5)))
 			EnvKit.put(world, STYLE, "beam", Transform3D(Basis(Vector3.UP, -da), ring_xf(da + deg_to_rad(6.0), 19.0, 3.0)))
 			_prop("engine_bell", da, 8.0, 16.5)
+			_lamp(ring_xf(da - deg_to_rad(9.0), 18.0, 2.6), Color(1.0, 0.85, 0.6), 2.2, 9.0)
+			_lamp(ring_xf(da + deg_to_rad(9.0), 18.0, 2.6), Color(1.0, 0.85, 0.6), 2.2, 9.0)
 		"trade":
 			# stalls with goods and stacked cargo: the depot
 			for k in [-10.0, 0.0, 10.0]:
@@ -673,10 +754,17 @@ func _place_cam(delta: float) -> void:
 	var k := 1.0 if delta >= 1.0 else 1.0 - exp(-delta * 2.2)
 	var fwd := Vector3(-sin(ang), 0, cos(ang)) * heading_dir
 	cam_fwd = fwd if cam_fwd == Vector3.ZERO else cam_fwd.slerp(fwd, k).normalized()
-	var f := cam_fwd.rotated(Vector3.UP, drag_yaw)
-	var focus := captain.position + f * 2.5 + Vector3(0, 0.9, 0)
+	# standing still at a door, the view leans in to look through it at the room beyond
+	var want_peek := 1.0 if (not walking() and door_near() != "") else 0.0
+	peek = want_peek if delta >= 1.0 else move_toward(peek, want_peek, delta * 0.8)
+	var pk := smoothstep(0.0, 1.0, peek)
+	if "--peekdebug" in OS.get_cmdline_user_args() and Engine.get_frames_drawn() % 15 == 0:
+		print("peek ", peek, " walking ", walking(), " near ", door_near(), " speed ", speed)
+	var out := Vector3(cos(ang), 0, sin(ang))
+	var f := cam_fwd.rotated(Vector3.UP, drag_yaw).slerp(out, 0.55 * pk).normalized()
+	var focus := captain.position + f * (2.5 + 4.5 * pk) + Vector3(0, 0.9, 0)
 	var dist := 19.0
-	var pr := deg_to_rad(46.0)
+	var pr := deg_to_rad(46.0 - 8.0 * pk)     # leaning in: a little flatter, to see to the far wall
 	var want := focus - f * dist * cos(pr) + Vector3(0, dist * sin(pr), 0)
 	if delta < 1.0:
 		intro_t += delta

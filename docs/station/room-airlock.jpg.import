@@ -3,11 +3,15 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://mbmun67bcn6r"
-valid=false
+path="res://.godot/imported/room-airlock.jpg-612c6d36960caee97a9b254eba666bd8.ctex"
+metadata={
+"vram_texture": false
+}
 
 [deps]
 
 source_file="res://docs/station/room-airlock.jpg"
+dest_files=["res://.godot/imported/room-airlock.jpg-612c6d36960caee97a9b254eba666bd8.ctex"]
 
 [params]
 

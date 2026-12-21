@@ -941,19 +941,23 @@ func _station_demo(delta: float) -> void:
 			get_tree().quit()
 		return
 	var id: String = DOORS[demo_i]["id"]
-	if open_door == "" and pending_door == "" and ring.door_near() != id:
-		pending_door = id
-		ring.walk_to(ring.door_angle(id))
+	if open_door == "" and ring.walking():
+		demo_t = 0.0                                # count the pause from when the captain stops
+	if open_door == "" and ring.door_near() != id:
+		if not ring.walking():
+			ring.walk_to(ring.door_angle(id))      # walk there, stop, let the view lean in, then open
 		demo_t = 0.0
 	elif open_door == id and not demo_open:
 		demo_open = true                            # just went in: look round the room for a moment
 		demo_t = 0.0
+		print("DEMO room %s frame %d" % [id, Engine.get_frames_drawn()])
 	elif open_door == id and demo_t > 2.5:
 		_close()
 		demo_open = false
 		demo_i += 1
 		demo_t = 0.0
-	elif open_door == "" and ring.door_near() == id and pending_door == "" and demo_t > 0.5:
+	elif open_door == "" and ring.door_near() == id and not ring.walking() and demo_t > 2.2:
+		print("DEMO door %s frame %d" % [id, Engine.get_frames_drawn()])   # standing at the door, looking in
 		_open(id)
 		demo_t = 0.0
 

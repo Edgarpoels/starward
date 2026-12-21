@@ -3,11 +3,15 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://d0w57ghyymyk"
-valid=false
+path="res://.godot/imported/door-trade.jpg-7491b7603bb351766185189dee56d261.ctex"
+metadata={
+"vram_texture": false
+}
 
 [deps]
 
 source_file="res://docs/station/door-trade.jpg"
+dest_files=["res://.godot/imported/door-trade.jpg-7491b7603bb351766185189dee56d261.ctex"]
 
 [params]
 
