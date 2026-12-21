@@ -31,7 +31,17 @@
     {"id": "relic_hunter", "title": "Relic hunter", "from": "Museum of the Spaceport", "day": 60, "need": {"artefact": 3}, "reward": 5000, "skill": "Science",
      "text": "Ancient artefacts lie on many worlds. Find three and bring them home for study."},
     {"id": "diamond_rush", "title": "Diamond rush", "from": "Spaceport Shipyard", "day": 80, "need": {"mined_diamond": 0.3}, "reward": 3000, "skill": "Engineering",
-     "text": "Carbon planets may hide diamond under their graphite crust. Industrial lasers need it. Mine 0.3 t."}
+     "text": "Carbon planets may hide diamond under their graphite crust. Industrial lasers need it. Mine 0.3 t."},
+    {"id": "delta_survey", "title": "River delta survey", "from": "Colony Office", "day": 5, "need": {"delta_low": 1}, "reward": 2200, "skill": "Science",
+     "text": "Deltas make rich farmland. Find a river delta below 200 m and land on it. Read the contours: a delta is flat, low ground where a valley meets the sea."},
+    {"id": "plateau_30n", "title": "High plateau at 30° N", "from": "Planetary Science Institute", "day": 15, "need": {"plateau_2km_30n": 1}, "reward": 2600, "skill": "Navigation",
+     "text": "We want a telescope site: high, flat and dry. Land on a plateau above 2 km, at about 30° N (between 23° and 37° N). Use the map's grid and contours."},
+    {"id": "grassland_census", "title": "Grassland census", "from": "Interstellar Zoological Society", "day": 20, "need": {"grassland_grazer": 3, "grassland_predator": 1}, "reward": 2800, "skill": "Medicine",
+     "text": "Record three plant-eaters and one predator on a grassland or savanna. Expect far fewer predators: only about 10% of the energy passes up each step."},
+    {"id": "placer_gold", "title": "Follow the water", "from": "Spaceport Shipyard", "day": 25, "need": {"mined_placer": 2}, "reward": 3000, "skill": "Engineering",
+     "text": "Heavy metal grains collect where a river slows down. Trace a river downhill on the orbit map (FLOW), land where the slope flattens, and mine 2 t of placer gravel."},
+    {"id": "salt_flats", "title": "Salts from a dry lake", "from": "Earth Agri-Combine", "day": 30, "need": {"mined_evaporite": 3}, "reward": 2400, "skill": "Science",
+     "text": "When a lake with no outlet dries up, its salts stay behind. Find a hollow where the water ends (FLOW) and mine 3 t of evaporite salts."}
   ],
   "clue_mail": {
     "flare_curves": "Every recorded flare has the same light curve. Nature never repeats so exactly. Lead: measure how fast the wave travels; scan flares at stars at different distances from the Core.",
@@ -45,7 +55,11 @@
     "resonance": "The Pyre ships ring like bells at one frequency. With the cipher you can stun their flagship and board it."
   },
   "day_mail": [
-    {"day": 1, "from": "Spaceport Operations", "subject": "Welcome aboard, Captain", "text": "Your ship, crew and first contracts are ready. New jobs arrive in this inbox; the QUESTS tab tracks them. Survey data sells at the Colony Office in Operations."},
+    {"day": 1, "from": "Spaceport Operations", "subject": "Welcome aboard, Captain", "text": "Your ship, crew and first contracts are ready. New jobs arrive in this inbox; the QUESTS tab tracks them. Survey data sells at the Colony Office in Operations, and the Colony Office helps you found colonies: Sol is growing again."},
+    {"day": 2, "from": "Union Archive Office", "subject": "Why we are alone", "text": "Captain, a little history before you go. Two centuries ago Sol was a member of a Galactic Federation, with the Aethel, the Sylvari, the Oort, the Krellid and others. It fell apart when its members fought over Forebear relics; the Vaurak and the Pyre wanted the most powerful of them all. The trade routes went dark and we were cut off. The races you meet will remember us. Some will remember old debts."},
+    {"day": 12, "from": "Union Archive Office", "subject": "The Federation archives", "text": "The Federation kept its records in archives across its worlds. Most now lie in ruins. Anything you find in Forebear and Federation ruins may hold clues to what is causing the flares. Bring it home."},
+    {"day": 40, "from": "Colony Office", "subject": "Sol reaches out again", "text": "For two centuries we stayed behind our own frontier. Now we are building again: every colony you found makes fuel, widens Sol's sphere of influence and shows the old races that we are back. Build a colony kit at the Spaceport workshop to start."},
+    {"day": 70, "from": "Union Archive Office", "subject": "Old frontiers", "text": "Our charts from Federation days show every race's frontier as it was. As you explore, chart where they are now. Some races have pulled back; others have pushed forward. A growing Sol may worry the more defensive ones."},
     {"day": 100, "from": "Earth Science Council", "subject": "350 days left", "text": "The wave has passed the Core worlds. Keep scanning flares and gathering clues; every lead matters."},
     {"day": 225, "from": "Earth Science Council", "subject": "Halfway", "text": "Half our time is gone. If you know a way to stop the wave, now is the time to commit to it."},
     {"day": 350, "from": "Earth Science Council", "subject": "100 days left", "text": "The Sagittarius worlds are flaring. Evacuation ships are filling. We are counting on you."},

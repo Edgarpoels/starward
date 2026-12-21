@@ -36,11 +36,14 @@ func _add_symbol_fonts() -> void:
 # flight controls: "free" (push the way you want to go) or "rotate" (steer and thrust).
 # Kept in its own small settings file, not in the save slots.
 var flight_mode := "free"
+# the finisher cam in close combat (push-in and slow motion on a knockdown); some players get motion sick
+var finisher_cam := true
 
 func load_settings() -> void:
 	var cf := ConfigFile.new()
 	if cf.load("user://settings.cfg") == OK:
 		flight_mode = String(cf.get_value("controls", "flight", "free"))
+		finisher_cam = bool(cf.get_value("view", "finisher_cam", true))
 
 func set_flight_mode(m: String) -> void:
 	flight_mode = m
@@ -49,6 +52,15 @@ func set_flight_mode(m: String) -> void:
 	var cf := ConfigFile.new()
 	cf.load("user://settings.cfg")
 	cf.set_value("controls", "flight", m)
+	cf.save("user://settings.cfg")
+
+func set_finisher_cam(on: bool) -> void:
+	finisher_cam = on
+	if "--smoke" in OS.get_cmdline_user_args() or "--autoplay" in OS.get_cmdline_user_args():
+		return
+	var cf := ConfigFile.new()
+	cf.load("user://settings.cfg")
+	cf.set_value("view", "finisher_cam", on)
 	cf.save("user://settings.cfg")
 
 func new_game(p_seed: int = 1991) -> void:
@@ -92,8 +104,18 @@ func show_history(id: String) -> void:
 func say(text: String) -> void:
 	toast.emit(text)
 
+## the scene test suites set this (however they are launched), so scenes skip briefings and report panels
+## and saves go to the test slot
+var testing := false
+
+## true under a test suite, or when the given command-line flag was passed
+func test_mode(flag: String = "") -> bool:
+	return testing or (flag != "" and flag in OS.get_cmdline_user_args())
+
 func save_path(slot: int) -> String:
 	# any demo, test or recording flag (they all start with --) uses the test slot
+	if testing:
+		return "user://saves/test_slot_%d.json" % slot
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--"):
 			return "user://saves/test_slot_%d.json" % slot

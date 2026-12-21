@@ -17,6 +17,7 @@ const LOAN_RATE := 0.02            # per trip
 const FUEL_PRICE := 25.0           # MU per tonne at Earth
 const TOW_COST := 900.0
 const ROLES := ["Science", "Navigation", "Engineering", "Communications", "Medicine"]
+const SKILLS := ["Science", "Navigation", "Engineering", "Communications", "Medicine", "Combat"]   # posts + fighting
 
 var credits: float = 3000.0
 var diff_damage := 1.0     # set from the difficulty (Support / Core / Stretch)
@@ -59,23 +60,54 @@ func _init() -> void:
 	for r in Data.load_json("res://src/data/races.json"):
 		race_table[r["id"]] = r
 	crew = [
-		make_officer("Rin Calder", "terran", 0, "Science"),
-		make_officer("Tomas Vey", "terran", 1, "Navigation"),
-		make_officer("Priya Holm", "terran", 2, "Engineering"),
-		make_officer("Juno Adeyemi", "terran", 3, "Communications"),
-		make_officer("Ezra Lind", "terran", 0, "Medicine"),
+		make_officer("Rin Calder", "terran", 3, "Science", "f"),
+		make_officer("Tomas Vey", "terran", 4, "Navigation", "m"),
+		make_officer("Priya Holm", "terran", 2, "Engineering", "f"),
+		make_officer("Juno Adeyemi", "terran", 0, "Communications", "f"),
+		make_officer("Ezra Lind", "terran", 5, "Medicine", "m"),
 	]
+	add_starting_fighters()
 
 # --- Officers ------------------------------------------------------------------
 # Every officer has all five skills as levels with XP; only the one for their
 # post (role) matters on duty. Each race has a ceiling per skill (cap ÷ 25) and
 # learns some skills faster than others.
 
-func make_officer(nm: String, race: String, portrait: int, role: String) -> Dictionary:
+## Faces carry the sex shown on the card (audit P4): humans 100 + sex×10 + skin tone (6 tones),
+## other races 200 + sex×10 + k (2 faces per sex). `k` picks within the set.
+const SEXES := ["f", "m", "x"]
+static func face_for(race: String, sex: String, k: int) -> int:
+	var si := maxi(0, SEXES.find(sex))
+	if race == "terran":
+		return 100 + si * 10 + posmod(k, 6)
+	return 200 + si * 10 + posmod(k, 2)
+
+## the sex the four old shared Terran portraits show (female, male, female, male)
+const OLD_TERRAN_SEX := ["f", "m", "f", "m"]
+
+## a face and a sex that agree: old saves and old portraits are moved onto the per-sex sets
+static func fix_face(c: Dictionary) -> void:
+	var race := String(c.get("race", "terran"))
+	var p := int(c.get("portrait", 0))
+	if p >= 100:
+		if not c.has("sex"):
+			c["sex"] = SEXES[(p / 10) % 10 % 3]
+		elif SEXES[(p / 10) % 10 % 3] != String(c["sex"]):
+			c["portrait"] = face_for(race, String(c["sex"]), p % 10)
+		return
+	if not c.has("sex"):
+		c["sex"] = OLD_TERRAN_SEX[posmod(p, 4)] if race == "terran" else "x"
+	c["portrait"] = face_for(race, String(c["sex"]), p)
+
+func make_officer(nm: String, race: String, portrait: int, role: String, sex: String = "") -> Dictionary:
 	var sk := {}
-	for r in ROLES:
+	for r in SKILLS:
 		sk[r] = {"level": 1, "xp": 0.0}
-	var o := {"name": nm, "race": race, "portrait": portrait, "role": role, "skills": sk, "level": 1, "xp": 0.0}
+	var o := {"name": nm, "race": race, "portrait": portrait, "role": role, "skills": sk, "level": 1, "xp": 0.0,
+		"state": "ok", "hp_max": HP_BASE, "hp": HP_BASE, "recover_days": 0.0, "wage": WAGE_OFFICER, "hired_day": 0.0, "missions": 0}
+	if sex != "":
+		o["sex"] = sex
+		o["portrait"] = face_for(race, sex, portrait)
 	return o
 
 func max_level(race: String, skill_name: String) -> int:
@@ -92,12 +124,16 @@ func officer(role: String) -> int:
 			return i
 	return -1
 
+## the skill a member's role uses: their post, or Combat for fighters
+static func role_skill(role: String) -> String:
+	return "Combat" if role == "Fighter" else role
+
 func _sync(i: int) -> void:
 	# "level" and "xp" on an officer always mirror the skill of their post
 	var c: Dictionary = crew[i]
 	_ensure_skills(c)
-	c["level"] = int(c["skills"][c["role"]]["level"])
-	c["xp"] = float(c["skills"][c["role"]]["xp"])
+	c["level"] = int(c["skills"][role_skill(c["role"])]["level"])
+	c["xp"] = float(c["skills"][role_skill(c["role"])]["xp"])
 
 func _ensure_skills(c: Dictionary) -> void:
 	Gear.ensure(c)
@@ -110,6 +146,17 @@ func _ensure_skills(c: Dictionary) -> void:
 		c["race"] = "terran"
 	if not c.has("portrait"):
 		c["portrait"] = 0
+	fix_face(c)
+	# the squad fields (20 Dec): older saves get them here
+	if not (c["skills"] as Dictionary).has("Combat"):
+		c["skills"]["Combat"] = {"level": 1, "xp": 0.0}
+	for k in [["state", "ok"], ["hp_max", HP_BASE], ["recover_days", 0.0], ["hired_day", 0.0], ["missions", 0]]:
+		if not c.has(k[0]):
+			c[k[0]] = k[1]
+	if not c.has("hp"):
+		c["hp"] = float(c["hp_max"])
+	if not c.has("wage"):
+		c["wage"] = WAGE_FIGHTER if String(c.get("role", "")) == "Fighter" else WAGE_OFFICER
 
 func skill_xp(i: int, skill_name: String, xp: float) -> void:
 	var c: Dictionary = crew[i]
@@ -137,23 +184,94 @@ const HULLS := {
 	"scout": {"name": "Survey scout", "price": 0.0, "hull_mj": 200.0, "dry_t": 0.0, "fuel_t": 0.0, "cargo_t": 0.0,
 		"acc": 0.0, "turn": 0.0, "top": 0.0, "laser_x": 1.0, "missiles": 4, "size": 1.0, "sprite": "res://assets/map/ship.png"},
 	"vanguard": {"name": "Vanguard cruiser", "price": 60000.0, "hull_mj": 480.0, "dry_t": 18.0, "fuel_t": 30.0, "cargo_t": 20.0,
-		"acc": 45.0, "turn": 60.0, "top": 45.0, "laser_x": 1.5, "missiles": 8, "size": 1.3, "sprite": "res://assets/map/vanguard.png"},
+		"acc": 74.0, "turn": 160.0, "top": 45.0, "laser_x": 1.5, "missiles": 8, "size": 1.3, "sprite": "res://assets/map/vanguard.png"},
+	# given by the Federation after you are taken prisoner: light and nimble, but a small tank and hold,
+	# so it cannot go far. Land, mine and trade near home until you can buy your ship back.
+	"skiff": {"name": "Federation skiff", "price": 0.0, "hull_mj": 90.0, "dry_t": -14.0, "fuel_t": -20.0, "cargo_t": -12.0,
+		"acc": -22.0, "turn": -182.0, "top": 0.0, "laser_x": 0.6, "missiles": 0, "size": 0.7, "sprite": "res://assets/map/ship.png"},
 }
+const NEW_SCOUT_PRICE := 9000.0   # a bare survey scout, for a captain in a skiff who will not pay the ransom
+var impound: Dictionary = {}      # the ship the captors took: {"hull_id", "modules", "ransom"}
+
+## Taken prisoner: the captors keep your ship and its fittings. The Federation gives you a skiff.
+func take_prisoner() -> void:
+	if hull_id != "skiff":
+		impound = {"hull_id": hull_id, "modules": modules.duplicate(), "ransom": ransom_for(hull_id, modules)}
+	hull_id = "skiff"
+	modules = []
+	cargo.clear()
+	missiles = 0
+	hull = 100.0
+	fuel_t = minf(fuel_t, fuel_cap_t())
+## what it costs to get a ship back: a third of the hull's price and half of what its fittings cost
+func ransom_for(hid: String, mods: Array) -> float:
+	var v := float(HULLS.get(hid, HULLS["scout"])["price"]) / 3.0
+	for id in mods:
+		v += float(module_table.get(id, {}).get("price", 0.0)) * 0.5
+	return maxf(2500.0, roundf(v / 100.0) * 100.0)
+## pay the ransom: your old ship and every fitting come back
+func buy_back() -> bool:
+	if impound.is_empty() or credits < float(impound["ransom"]):
+		return false
+	credits -= float(impound["ransom"])
+	hull_id = String(impound["hull_id"])
+	modules = (impound["modules"] as Array).duplicate()
+	impound = {}
+	hull = 100.0
+	missiles = missile_load() if fitted_class("missile") > 0 else 0
+	fuel_t = minf(fuel_t, fuel_cap_t())
+	return true
 func hull_spec() -> Dictionary: return HULLS.get(hull_id, HULLS["scout"])
 func sprite_path() -> String: return String(hull_spec()["sprite"])
 func hull_mj() -> float: return float(hull_spec()["hull_mj"])
-func missile_load() -> int: return int(hull_spec()["missiles"])
+func missile_load() -> int: return int(hull_spec()["missiles"]) * maxi(1, launchers())   # each launcher brings its own magazine
 # in a fight: extra push, turn rate and top speed from the hull and the combat thrusters
 func combat_acc_bonus() -> float: return float(hull_spec()["acc"]) + _mod_sum("combat_acc")
 func combat_turn_bonus() -> float: return float(hull_spec()["turn"]) + _mod_sum("turn_dps")
 func combat_top_bonus() -> float: return float(hull_spec()["top"]) + _mod_sum("top_ms")
+
+# --- handling in a fight: real a = F ÷ m (owner, 18 Dec) --------------------------------------
+# Every push upgrade is a thruster FORCE. Its "combat_acc" number is the push it gives a ship of the
+# reference mass (the stock scout, 60 t), so F = combat_acc × 60 t. Extra tonnes of armour, fuel or
+# cargo then cost acceleration, as they should. Turning works the same way with torque ÷ moment of
+# inertia; inertia grows with mass × size², so a bigger hull turns slower at the same mass.
+const REF_T := 60.0            # t: the stock scout, fully fuelled
+const BASE_PUSH := 70.0        # m/s² the stock scout's combat thrusters give it at REF_T
+const BASE_TURN := 267.0       # °/s the stock scout turns at REF_T
+const MIN_ACC := 15.0          # m/s²: even a badly overloaded ship can still move
+const MIN_TURN := 90.0         # °/s: a gentle floor so a heavy ship stays playable
+const COMBAT_TOP := 190.0      # m/s; only a slingshot round the planet beats it
+func combat_force_kn() -> float: return (BASE_PUSH + combat_acc_bonus()) * REF_T      # t·m/s² = kN
+func combat_torque() -> float: return (BASE_TURN + combat_turn_bonus()) * REF_T
+## mass_t, acc (m/s²), turn (°/s), top (m/s) and force_kn; eng = the engine power setting (1 = normal)
+func combat_handling(eng: float = 1.0) -> Dictionary:
+	var m := maxf(1.0, total_mass_t())
+	var size := float(hull_spec()["size"])
+	var acc := maxf(MIN_ACC, combat_force_kn() / m * eng)
+	var turn := maxf(MIN_TURN, combat_torque() / (m * size * size)) + 6.0 * (skill("Navigation") - 1)
+	var top := (COMBAT_TOP + combat_top_bonus()) * (1.0 + (eng - 1.0) * 0.5)
+	return {"mass_t": m, "acc": acc, "turn": turn, "top": top, "force_kn": combat_force_kn()}
+## antigravity hold: a charge store; while it runs the cargo in the hold weighs nothing
+func grav_store_mj() -> float: return _mod_sum("grav_mj")
+func grav_drain_mw() -> float: return _mod_sum("grav_mw")
+func grav_recharge_mw() -> float: return _mod_sum("grav_recharge_mw")
+func grav_seconds() -> float: return grav_store_mj() / maxf(0.1, grav_drain_mw())
+## how much quicker the ship is with the hold's mass taken out: total mass ÷ (total − cargo)
+func grav_boost_x() -> float:
+	if grav_store_mj() <= 0.0:
+		return 1.0
+	var m := total_mass_t()
+	return m / maxf(1.0, m - cargo_mass_t())
 func laser_full_bonus_m() -> float: return _mod_sum("laser_full_m")
 func laser_cd_x() -> float: return 1.0 - _mod_sum("laser_cd_cut")
 ## buy the other ship: fittings, crew and cargo move across, the hull is new
 func buy_hull(id: String) -> bool:
-	if not HULLS.has(id) or id == hull_id or float(HULLS[id]["price"]) > credits:
+	var price := float(HULLS.get(id, {}).get("price", 0.0))
+	if id == "scout" and hull_id == "skiff":
+		price = NEW_SCOUT_PRICE              # from a skiff a scout is bought, not given
+	if not HULLS.has(id) or id == hull_id or id == "skiff" or price > credits:
 		return false
-	credits -= float(HULLS[id]["price"])
+	credits -= price
 	hull_id = id
 	hull = 100.0
 	if fitted_class("missile") > 0:
@@ -167,6 +285,8 @@ func retro_thrust_kn() -> float: return RETRO_THRUST_KN + _mod_sum("thrust_kn")
 func scan_bonus_px() -> float: return _mod_sum("scan_px")
 func scanner_class() -> int: return fitted_class("scanner")
 func deep_scan() -> bool: return _mod_sum("deep") > 0.0
+func assay_scan() -> bool: return _mod_sum("assay") > 0.0      # class 4+: reads each deposit's purity before you drill
+func rare_scan() -> bool: return _mod_sum("rare") > 0.0        # class 5: marks rare deposits across the site
 func heat_limit_kw() -> float: return 600.0 + _mod_sum("heat_kw")
 func has_chute() -> bool: return _mod_sum("chute") > 0.0
 func chute_cda() -> float: return _mod_sum("chute")
@@ -177,10 +297,10 @@ func drill_speed() -> float: return 1.0 + _mod_sum("drill_x")
 const TV_BASE_T := 2.4
 func rover_mass_t() -> float: return TV_BASE_T + _mod_sum("rv_t")
 func rover_grip() -> float: return 0.65 + _mod_sum("rv_mu") + diff_grip
-func rover_motor_kn() -> float: return 6.0 + _mod_sum("rv_kn")
+func rover_motor_kn() -> float: return 11.0 + _mod_sum("rv_kn")   # 11 kN on 2.4 t: brisk, until grip (μ m g) runs out
 func rover_jet_kn() -> float: return 6.0 + _mod_sum("rv_jet") + diff_jet
 func rover_tol() -> float: return 4.0 + _mod_sum("rv_tol")
-func rover_vmax() -> float: return 9.0 + _mod_sum("rv_vmax")
+func rover_vmax() -> float: return 12.0 + _mod_sum("rv_vmax")
 func rover_floats() -> bool: return _mod_sum("rv_float") > 0.0
 func rover_weapons() -> Array:
 	var out := ["stun"]
@@ -197,22 +317,122 @@ const MISSILE_LOAD := 4
 func shield_mj() -> float: return _mod_sum("shield_mj")
 func shield_mw() -> float: return _mod_sum("shield_mw")
 func laser_mw() -> float: return _mod_sum("laser_mw") * float(hull_spec()["laser_x"])    # the cruiser has twin mounts
-func missile_mj() -> float: return _mod_sum("missile_mj")
-func missile_dv() -> float: return _mod_sum("missile_dv")
+# two weapon hardpoints (owner, 18 Dec): any ship weapon family in either; the best launcher sets the missiles
+func missile_mj() -> float: return _best_launcher("missile_mj")
+func missile_dv() -> float: return _best_launcher("missile_dv")
+
+# --- Weapon hardpoints ------------------------------------------------------------------------
+# The ship has two hardpoints. Any weapon family can go in either (two lasers, two launchers, or
+# one of each). The hardpoints are simply the first two weapon modules in `modules`, in order, so
+# old saves and anything that edits `modules` keep working.
+const WEAPON_GROUPS := ["laser", "missile"]
+const HARDPOINTS := 2
+func is_weapon(id: String) -> bool:
+	return module_table.has(id) and String(module_table[id].get("group", "")) in WEAPON_GROUPS
+## [slot 1 id, slot 2 id]; "" for an empty hardpoint
+func hardpoints() -> Array:
+	var out := []
+	for id in modules:
+		if is_weapon(id) and out.size() < HARDPOINTS:
+			out.append(id)
+	while out.size() < HARDPOINTS:
+		out.append("")
+	return out
+func slot_group(i: int) -> String:
+	var id: String = hardpoints()[i]
+	return "" if id == "" else String(module_table[id]["group"])
+func slot_laser_mw(i: int) -> float:
+	var id: String = hardpoints()[i]
+	if id == "" or slot_group(i) != "laser":
+		return 0.0
+	return float(module_table[id].get("laser_mw", 0.0)) * float(hull_spec()["laser_x"])
+func slot_missile(i: int, key: String) -> float:
+	var id: String = hardpoints()[i]
+	return 0.0 if id == "" or slot_group(i) != "missile" else float(module_table[id].get(key, 0.0))
+func launchers() -> int:
+	var n := 0
+	for i in HARDPOINTS:
+		if slot_group(i) == "missile":
+			n += 1
+	return n
+func _best_launcher(key: String) -> float:
+	var b := 0.0
+	for i in HARDPOINTS:
+		b = maxf(b, slot_missile(i, key))
+	return b
+## Fit a weapon on hardpoint `slot` (0 or 1); slot -1 = an empty hardpoint, else the one holding the
+## same family (an upgrade), else the second. Pays the price less half the value of what it replaces.
+func install_weapon(id: String, slot: int = -1) -> bool:
+	if not is_weapon(id):
+		return false
+	var hp := hardpoints()
+	if slot < 0:
+		slot = target_slot(id)
+	var old: String = hp[slot]
+	if old == id or lock_reason(id) != "":
+		return false
+	var price := float(module_table[id]["price"]) - (roundf(float(module_table[old]["price"]) * 0.5) if old != "" else 0.0)
+	if price > credits:
+		return false
+	credits -= price
+	if old != "":
+		modules.remove_at(_weapon_index(slot))
+		modules.insert(_weapon_insert_at(slot), id)
+	else:
+		modules.insert(_weapon_insert_at(slot), id)
+	if launchers() > 0:
+		missiles = missile_load()
+	return true
+## the hardpoint a new weapon goes on by default: an empty one, else the one with the same family, else the second
+func target_slot(id: String) -> int:
+	var hp := hardpoints()
+	var k := hp.find("")
+	if k >= 0:
+		return k
+	var g: String = module_table[id]["group"]
+	for j in HARDPOINTS:
+		if String(module_table[hp[j]]["group"]) == g:
+			return j
+	return HARDPOINTS - 1
+## where hardpoint `slot`'s module sits in `modules`
+func _weapon_index(slot: int) -> int:
+	var n := -1
+	for k in modules.size():
+		if is_weapon(modules[k]):
+			n += 1
+			if n == slot:
+				return k
+	return -1
+func _weapon_insert_at(slot: int) -> int:
+	var k := _weapon_index(slot)
+	if k >= 0:
+		return k
+	return modules.size() if slot > 0 or _weapon_index(0) < 0 else _weapon_index(0)
+## swap what the two hardpoints hold
+func swap_hardpoints() -> void:
+	var a := _weapon_index(0)
+	var b := _weapon_index(1)
+	if a >= 0 and b >= 0:
+		var t: String = modules[a]
+		modules[a] = modules[b]
+		modules[b] = t
 func damage_mj(mj: float) -> void:
 	# hits are energy (MJ); armour turns some of it aside
 	damage(mj / hull_mj() * 100.0)
 
 func fitted_class(group: String) -> int:
 	# class 1 is the standard kit every ship starts with (no parachute at all: class 0)
-	var c := 0 if group in ["chute", "deflector", "laser", "missile", "lens", "capacitor", "rv_float", "rv_mortar", "rv_net", "rv_laser", "rv_sonic"] else 1
+	var c := 0 if group in ["gravdrive", "chute", "deflector", "laser", "missile", "lens", "capacitor", "rv_float", "rv_mortar", "rv_net", "rv_laser", "rv_sonic"] else 1
 	for id in modules:
 		if module_table[id].get("group", "") == group:
 			c = maxi(c, int(module_table[id]["class"]))
 	return c
 
 func trade_in(id: String) -> float:
-	# half the price of whatever this replaces in the same group
+	# half the price of whatever this replaces in the same group (weapons: on the hardpoint it goes to)
+	if is_weapon(id):
+		var old: String = hardpoints()[target_slot(id)]
+		return roundf(float(module_table[old]["price"]) * 0.5) if old != "" else 0.0
 	var g: String = module_table[id].get("group", "")
 	for old in modules:
 		if module_table[old].get("group", "") == g:
@@ -233,7 +453,7 @@ func skill(role: String) -> int:
 	if i < 0:
 		return 1
 	_ensure_skills(crew[i])
-	return int(crew[i]["skills"][role]["level"])
+	return int(crew[i]["skills"][role_skill(role)]["level"])
 
 func cruise_burn_multiplier() -> float:
 	# a better Navigator plots tighter burns: 3% less fuel per level above 1
@@ -269,7 +489,15 @@ func add_cargo(id: String, tonnes: float, purity: float) -> float:
 	var added := minf(tonnes, cargo_cap_t() - cargo_mass_t())
 	if added <= 0.0:
 		return 0.0
-	cargo.append({"id": id, "tonnes": snappedf(added, 0.1), "purity": purity})
+	var lot := {"id": id, "tonnes": snappedf(added, 0.1), "purity": purity}
+	# where it came from, for the Trade Depot's mineral cards: the body, and the landing site if on the rover
+	if location != "":
+		lot["from"] = location
+		var ml := Engine.get_main_loop()
+		var gs: Node = (ml as SceneTree).root.get_node_or_null("GameState") if ml is SceneTree else null
+		if gs != null and gs.get("ctx") is Dictionary and gs.ctx.get("site") is Vector2:
+			lot["site"] = [snappedf(gs.ctx["site"].x, 0.001), snappedf(gs.ctx["site"].y, 0.001)]
+	cargo.append(lot)
 	return added
 
 func lot_value(lot: Dictionary) -> float:
@@ -309,6 +537,8 @@ func refine_ice() -> float:
 		else:
 			lot["tonnes"] = snappedf(float(lot["tonnes"]) * (1.0 - use / water), 0.1)
 			i += 1
+	if made > 0.0:
+		gain("craft", 3.0)
 	return made
 
 # --- Workshop: refine ore, then build parts --------------------------------------
@@ -342,7 +572,10 @@ func refine_lot(i: int) -> Dictionary:
 		p["t"] = made
 	else:
 		materials[p["to"]] = snappedf(float(materials.get(p["to"], 0.0)) + float(p["t"]), 0.01)
+	var ore_t := float(cargo[i]["tonnes"])
 	cargo.remove_at(i)
+	gain("craft", 8.0 + 2.0 * ore_t)
+	deed("refined_t", ore_t)
 	return p
 
 func can_build(r: Dictionary, artefacts: Array) -> bool:
@@ -359,6 +592,8 @@ func can_build(r: Dictionary, artefacts: Array) -> bool:
 func build(r: Dictionary, artefacts: Array) -> bool:
 	if not can_build(r, artefacts):
 		return false
+	if module_table.has(String(r["gives"])) and lock_reason(String(r["gives"])) != "":
+		return false
 	for k in r["needs"]:
 		if not String(k).begins_with("artefact:"):
 			materials[k] = snappedf(float(materials[k]) - float(r["needs"][k]), 0.01)
@@ -367,6 +602,9 @@ func build(r: Dictionary, artefacts: Array) -> bool:
 			hull = minf(100.0, hull + 40.0)
 		"missiles":
 			missiles += 4
+		"colony_kit":
+			colony_kits += 1
+			deed("built")
 		_:
 			var id: String = r["gives"]
 			var g: String = module_table[id].get("group", "")
@@ -374,12 +612,17 @@ func build(r: Dictionary, artefacts: Array) -> bool:
 				if g != "" and module_table[old].get("group", "") == g:
 					modules.erase(old)
 			modules.append(id)
+			gain("craft", 20.0)
+			deed("built")
+	gain("craft", 10.0)
 	return true
 
 # --- Yard and crew ----------------------------------------------------------
 
 func install(id: String) -> bool:
-	if id in modules or not module_table.has(id):
+	if is_weapon(id):
+		return install_weapon(id)                   # weapons go on a hardpoint (two of them)
+	if id in modules or not module_table.has(id) or lock_reason(id) != "":
 		return false
 	var price := float(module_table[id]["price"]) - trade_in(id)
 	if price > credits:
@@ -408,18 +651,18 @@ func repair() -> bool:
 func train_cost(i: int, skill_name: String = "") -> float:
 	var c: Dictionary = crew[i]
 	_ensure_skills(c)
-	var sn: String = skill_name if skill_name != "" else c["role"]
+	var sn: String = skill_name if skill_name != "" else role_skill(c["role"])
 	return 200.0 * int(c["skills"][sn]["level"])
 
 func can_train(i: int, skill_name: String = "") -> bool:
 	var c: Dictionary = crew[i]
 	_ensure_skills(c)
-	var sn: String = skill_name if skill_name != "" else c["role"]
+	var sn: String = skill_name if skill_name != "" else role_skill(c["role"])
 	return int(c["skills"][sn]["level"]) < max_level(c["race"], sn)
 
 func train(i: int, skill_name: String = "") -> bool:
 	# a training session at the Spaceport: 60 XP (times the race's learning rate)
-	var sn: String = skill_name if skill_name != "" else crew[i]["role"]
+	var sn: String = skill_name if skill_name != "" else role_skill(crew[i]["role"])
 	var c := train_cost(i, sn)
 	if c > credits or not can_train(i, sn):
 		return false
@@ -431,7 +674,7 @@ func add_xp(i: int, xp: float) -> void:
 	# on-the-job experience goes to the skill of the officer's post
 	if i < 0 or i >= crew.size():
 		return
-	skill_xp(i, crew[i]["role"], xp)
+	skill_xp(i, role_skill(crew[i]["role"]), xp)
 
 func xp_for(role: String, xp: float) -> void:
 	add_xp(officer(role), xp)
@@ -472,6 +715,7 @@ func complete(id: String) -> bool:
 	credits += float(c["reward"])
 	active.erase(id)
 	done.append(id)
+	gain("science" if c["type"] == "survey" else "craft", 20.0)
 	return true
 
 func take_loan(amount: float = 5000.0) -> void:
@@ -518,6 +762,10 @@ func survey_mark(id: String, step: String) -> bool:
 	survey[id]["done_" + step] = true
 	if not survey[id].get("sold", false):
 		survey[id][step] = true
+	gain("science", {"scan": 15.0, "analyse": 25.0, "land": 40.0}.get(step, 10.0))
+	if not survey[id].get("full", false) and survey[id].has("done_scan") and survey[id].has("done_analyse") and survey[id].has("done_land"):
+		survey[id]["full"] = true
+		deed("full_surveys")
 	return true
 
 func survey_tag(id: String, tag: String) -> void:
@@ -549,6 +797,8 @@ func survey_value(id: String, b: Dictionary) -> Dictionary:
 		else:
 			mu -= 300.0
 			verdict = "tag wrong ✗"
+	# better instruments, better data: +15% per mineral-scanner class above 1
+	mu *= 1.0 + 0.15 * maxi(0, scanner_class() - 1)
 	return {"mu": maxf(mu, 0.0), "parts": parts, "verdict": verdict}
 
 # --- Outfitter: crew gear for boarding fights ----------------------------------
@@ -556,7 +806,7 @@ func survey_value(id: String, b: Dictionary) -> Dictionary:
 ## buy an item for one officer; whatever it replaces is sold back at half price
 func buy_gear(i: int, id: String) -> bool:
 	var it: Dictionary = Gear.item(id)
-	if it.is_empty():
+	if it.is_empty() or gear_lock_reason(id) != "":
 		return false
 	var c: Dictionary = crew[i]
 	Gear.ensure(c)
@@ -600,10 +850,444 @@ func buy_outfit(id: String) -> bool:
 	outfit.append(id)
 	return true
 
+# --- Experience: three tracks, three tiers (owner, 19 Dec) --------------------------------
+# Crafting grows by refining and building, Combat by winning fights, Analysis by scanning and
+# surveying. MU buys an upgrade; the tier says whether the yard will fit it:
+#   class 1-2 anyone · class 3 needs tier 2 in its track · class 4-5 need tier 3 AND the track's licence quest.
+const TRACKS := {
+	"craft": {"name": "Crafting", "tiers": ["Apprentice", "Artisan", "Master"], "how": "refine ore and build parts at the workshop"},
+	"combat": {"name": "Combat", "tiers": ["Recruit", "Veteran", "Ace"], "how": "win fights in space and on board"},
+	"science": {"name": "Analysis", "tiers": ["Surveyor", "Analyst", "Expert"], "how": "scan contacts, scan, analyse and land on worlds"},
+}
+const TIER_XP := [0.0, 150.0, 450.0]
+## which track each upgrade group belongs to
+const GROUP_TRACK := {
+	"laser": "combat", "missile": "combat", "deflector": "combat", "armour": "combat", "thruster": "combat",
+	"lens": "combat", "capacitor": "combat",
+	"scanner": "science", "radar": "science", "medbay": "science",
+	"engine": "craft", "tank": "craft", "shield": "craft", "chute": "craft", "cargo": "craft", "gravdrive": "craft",
+	"drill": "craft", "wheels": "craft", "rv_motor": "craft", "rv_susp": "craft", "rv_jets": "craft",
+	"rv_float": "craft", "rv_mortar": "craft", "rv_net": "craft", "rv_laser": "craft", "rv_sonic": "craft",
+}
+## the licence quest that opens class 4-5 in each track
+const LICENCES := {
+	"combat": {"name": "Fleet combat licence", "text": "Win 3 real fights (not practice), and capture one ship by boarding it.",
+		"need": {"wins": 3, "captures": 1}},
+	"craft": {"name": "Shipwright's licence", "text": "Refine 20 t of ore and build 3 parts at the Spaceport workshop.",
+		"need": {"refined_t": 20, "built": 3}},
+	"science": {"name": "Survey Corps licence", "text": "Fully survey 5 worlds: scan from orbit, analyse, and land.",
+		"need": {"full_surveys": 5}},
+}
+## The peaceful road (owner, 19 Dec): artefacts on far-off worlds carry the old designs. Each one
+## found adds ARTEFACT_XP to its track, and two of a track's artefacts earn its licence without a fight.
+const ARTEFACT_DESIGNS := {
+	"vaurak_blade": "combat", "pyre_shard": "combat", "forebear_core": "combat",
+	"krell_chime": "craft", "sylvari_seed": "craft", "oort_beacon": "craft",
+	"aethel_lens": "science", "star_disc": "science", "first_probe": "science",
+}
+const ARTEFACT_XP := 100.0
+const ARTEFACTS_FOR_LICENCE := 2
+var test_artefacts: Array = []    # tests only: artefacts found when there is no GameState
+var track_xp: Dictionary = {"craft": 0.0, "combat": 0.0, "science": 0.0}
+var deeds: Dictionary = {}        # counters for the licence quests
+var licences: Array = []          # tracks whose licence is earned
+var colony_kits: int = 0          # built at the workshop, used to found a colony (src/sim/Colonies.gd)
+
+func found_artefacts() -> Array:
+	var gs := _gs()
+	if gs and gs.get("story"):
+		return gs.story.artefacts
+	return test_artefacts
+
+## artefacts found that carry this track's designs
+func design_count(tr: String) -> int:
+	var n := 0
+	for a in found_artefacts():
+		if ARTEFACT_DESIGNS.get(String(a), "") == tr:
+			n += 1
+	return n
+
+## experience that counts towards the tier: earned XP plus the designs from artefacts
+func tier_xp(tr: String) -> float:
+	return float(track_xp.get(tr, 0.0)) + ARTEFACT_XP * design_count(tr)
+
+## a licence is earned by its quest or by finding two of the track's artefacts
+func has_licence(tr: String) -> bool:
+	return tr in licences or design_count(tr) >= ARTEFACTS_FOR_LICENCE
+
+func artefact_names(tr: String) -> String:
+	var names := []
+	for a in ARTEFACT_DESIGNS:
+		if ARTEFACT_DESIGNS[a] == tr:
+			names.append(String(a).replace("_", " "))
+	return ", ".join(names)
+
+func track_tier(tr: String) -> int:
+	var v := tier_xp(tr)
+	var t := 1
+	for k in TIER_XP.size():
+		if v >= TIER_XP[k]:
+			t = k + 1
+	return t
+
+func tier_name(tr: String) -> String:
+	return String(TRACKS[tr]["tiers"][track_tier(tr) - 1])
+
+## XP to the next tier, or -1 at the top
+func xp_to_next(tr: String) -> float:
+	var t := track_tier(tr)
+	return -1.0 if t >= TIER_XP.size() else TIER_XP[t] - tier_xp(tr)
+
+func _gs() -> Node:
+	var ml := Engine.get_main_loop()
+	return (ml as SceneTree).root.get_node_or_null("GameState") if ml is SceneTree else null
+
+func _tell(text: String) -> void:
+	var gs := _gs()
+	if gs and gs.has_method("say"):
+		gs.say(text)
+
+## add experience; Support learns quicker, Stretch slower; a better mineral scanner speeds up Analysis
+func gain(tr: String, amount: float) -> void:
+	if not track_xp.has(tr) or amount <= 0.0:
+		return
+	var k := 1.0
+	var gs := _gs()
+	if gs and gs.get("story"):
+		k = {"support": 1.5, "core": 1.0, "stretch": 0.8}.get(String(gs.story.difficulty), 1.0)
+	if tr == "science":
+		k *= 1.0 + 0.15 * maxi(0, scanner_class() - 1)
+	var before := track_tier(tr)
+	track_xp[tr] = snappedf(float(track_xp[tr]) + amount * k, 0.1)
+	if track_tier(tr) > before:
+		_tell("%s experience: you are now %s (tier %d). %s" % [TRACKS[tr]["name"], tier_name(tr), track_tier(tr),
+			"Class 3 upgrades are open in this track." if track_tier(tr) == 2 else ("Class 4-5 upgrades are open." if has_licence(tr) else "Class 4-5 open once you hold the %s." % LICENCES[tr]["name"])])
+
+## count something towards the licence quests
+func deed(key: String, n: float = 1.0) -> void:
+	deeds[key] = float(deeds.get(key, 0.0)) + n
+	for tr in LICENCES:
+		if tr in licences:
+			continue
+		var ok := true
+		for need in LICENCES[tr]["need"]:
+			if float(deeds.get(need, 0.0)) < float(LICENCES[tr]["need"][need]):
+				ok = false
+		if ok:
+			licences.append(tr)
+			_tell("Quest done: %s! %s upgrades of class 4-5 %s." % [LICENCES[tr]["name"], TRACKS[tr]["name"], "are open now" if track_tier(tr) >= 3 else "open once you reach tier 3"])
+
+## how far along a licence quest is, e.g. "wins 2/3 · captures 0/1"
+func licence_progress(tr: String) -> String:
+	var parts := []
+	for need in LICENCES[tr]["need"]:
+		var nice: String = {"refined_t": "tonnes refined", "built": "parts built", "full_surveys": "full surveys"}.get(need, need)
+		parts.append("%s %d/%d" % [nice, int(minf(float(deeds.get(need, 0.0)), float(LICENCES[tr]["need"][need]))), int(LICENCES[tr]["need"][need])])
+	return " · ".join(parts)
+
+## demos, tests and the recorded clips: every tier and licence open
+func unlock_all() -> void:
+	for tr in TRACKS:
+		track_xp[tr] = TIER_XP[TIER_XP.size() - 1]
+		if not tr in licences:
+			licences.append(tr)
+
+## the tier a class of upgrade needs: 1-2 → 1, 3 → 2, 4+ → 3
+static func tier_for_class(cls: int) -> int:
+	return 1 if cls <= 2 else (2 if cls == 3 else 3)
+
+## "" if this module may be fitted, else why not (shown on the Yard and hangar buttons)
+func lock_reason(id: String) -> String:
+	if not module_table.has(id):
+		return ""
+	var m: Dictionary = module_table[id]
+	var tr: String = GROUP_TRACK.get(String(m.get("group", "")), "")
+	if tr == "":
+		return ""
+	var cls := int(m.get("class", 1))
+	var need := tier_for_class(cls)
+	if track_tier(tr) < need:
+		return "Needs %s tier %d (%s): %d XP more. Gain it as you %s, or from artefacts on far-off worlds." % [TRACKS[tr]["name"], need, TRACKS[tr]["tiers"][need - 1], int(ceilf(TIER_XP[need - 1] - tier_xp(tr))), TRACKS[tr]["how"]]
+	if cls >= 4 and not has_licence(tr):
+		return "Needs the %s: %s (%s) Or find %d artefacts with its designs (%d/%d: %s)." % [LICENCES[tr]["name"], LICENCES[tr]["text"], licence_progress(tr), ARTEFACTS_FOR_LICENCE, mini(design_count(tr), ARTEFACTS_FOR_LICENCE), ARTEFACTS_FOR_LICENCE, artefact_names(tr)]
+	return ""
+
+## personal weapons and armour (Outfitter tiers 1-8): 1-3 anyone, 4-5 Combat tier 2, 6-8 Combat tier 3 + licence
+func gear_lock_reason(id: String) -> String:
+	var ft := Gear.family_of(id)
+	if ft.is_empty():
+		return ""
+	var t := int(ft[1])
+	var need := 1 if t <= 3 else (2 if t <= 5 else 3)
+	if track_tier("combat") < need:
+		return "Needs Combat tier %d (%s)." % [need, TRACKS["combat"]["tiers"][need - 1]]
+	if t >= 6 and not has_licence("combat"):
+		return "Needs the %s." % LICENCES["combat"]["name"]
+	return ""
+
+# --- Squad: officers and fighters, wounds, deaths, wages (owner, 20 Dec) ------------------------
+# X-COM style: everyone on board has hp, a state (ok / wounded) and a wage. The dead leave the crew
+# for the memorial. The boarding fights read these; the Spaceport RECRUIT room hires more.
+
+const HP_BASE := 100.0
+const WAGE_OFFICER := 6.0           # MU a day (a crew of 8 costs about 40 MU a day)
+const WAGE_FIGHTER := 4.0
+const BUNKS := {"scout": 8, "skiff": 10, "vanguard": 14}   # officers + fighters; the captain has a cabin
+const BLEED_OUT_S := {"support": INF, "core": 30.0, "stretch": 15.0}   # seconds a downed member can wait
+const HEAL_BASE := 5.0              # HP a day in the medbay, before the Medicine officer helps
+var memorial: Array = []            # {name, race, role, day, cause}
+var crew_day := 0.0                 # the day wages and healing were last worked out
+
+func bunks() -> int:
+	return int(BUNKS.get(hull_id, 8))
+
+## a new career: three marines join the five officers
+func add_starting_fighters() -> void:
+	for f in [["Sam Okafor", "terran", 1, 3, "m"], ["Lena Brandt", "terran", 4, 2, "f"], ["Kofi Mensah", "terran", 0, 2, "m"]]:
+		crew.append(make_fighter(f[0], f[1], f[2], f[3], f[4]))
+
+func make_fighter(nm: String, race: String, portrait: int, combat_lv: int, sex: String = "") -> Dictionary:
+	var o := make_officer(nm, race, portrait, "Fighter", sex)
+	o["skills"]["Combat"]["level"] = combat_lv
+	o["level"] = combat_lv
+	o["wage"] = WAGE_FIGHTER
+	return o
+
+## who can be sent into a fight: everyone not in the medbay
+func deployable() -> Array:
+	var out := []
+	for i in crew.size():
+		_ensure_skills(crew[i])
+		if String(crew[i]["state"]) == "ok":
+			out.append(i)
+	return out
+
+func wages_per_day() -> float:
+	var w := 0.0
+	for c in crew:
+		w += float(c.get("wage", 0.0))
+	return w
+
+## HP healed a day: 5 + 2 × the Medicine officer's level, ×1.5 with a medbay fitted, ×0.6 on Stretch
+func heal_rate(tier: String = "core") -> float:
+	var r := HEAL_BASE + 2.0 * float(skill("Medicine"))
+	if "medbay" in outfit or "medbay" in modules:
+		r *= 1.5
+	if tier == "stretch":
+		r *= 0.6
+	return r
+
+## hurt in a fight: to the medbay until healed (recover_days = HP missing ÷ heal rate)
+func wound(i: int, hp_left: float, tier: String = "core") -> void:
+	if i < 0 or i >= crew.size():
+		return
+	var c: Dictionary = crew[i]
+	_ensure_skills(c)
+	c["hp"] = clampf(hp_left, 1.0, float(c["hp_max"]))
+	c["state"] = "wounded"
+	c["recover_days"] = snappedf((float(c["hp_max"]) - float(c["hp"])) / heal_rate(tier), 0.1)
+
+## killed: off the crew and onto the memorial; a post they held passes to the best of the rest
+func kill(i: int, cause: String = "", day: float = -1.0) -> void:
+	if i < 0 or i >= crew.size():
+		return
+	var c: Dictionary = crew[i]
+	memorial.append({"name": c["name"], "race": c.get("race", "terran"), "role": c["role"], "day": day if day >= 0.0 else crew_day, "cause": cause})
+	var post := String(c["role"])
+	crew.remove_at(i)
+	if post in ROLES:
+		fill_post(post)
+
+## the best ok member who is not already an officer takes the post, with their own skill
+func fill_post(post: String) -> int:
+	var best := -1
+	var top := -1.0
+	for j in crew.size():
+		_ensure_skills(crew[j])
+		if String(crew[j]["role"]) in ROLES:
+			continue
+		# the highest skill for the post wins; someone fit for duty beats someone in the medbay
+		var score := float(crew[j]["skills"][post]["level"]) * 10.0 + (1.0 if String(crew[j]["state"]) == "ok" else 0.0)
+		if score > top:
+			top = score
+			best = j
+	if best >= 0:
+		crew[best]["role"] = post
+		_sync(best)
+	return best
+
+## a crew member went down in a fight: Support evacuates everyone wounded; Core and Stretch lose
+## those who bled out before anyone reached them (BLEED_OUT_S)
+func downed(i: int, bled_out: bool, tier: String = "core", cause: String = "", day: float = -1.0) -> String:
+	if tier == "support" or not bled_out:
+		wound(i, 1.0, tier)
+		return "wounded"
+	kill(i, cause, day)
+	return "dead"
+
+## days pass (worked out lazily, from the last time): the medbay heals, wages are paid
+func crew_tick(day: float, tier: String = "core") -> Dictionary:
+	if crew_day < 0.0:
+		crew_day = day
+	var dt := day - crew_day
+	if dt <= 0.0:
+		crew_day = maxf(crew_day, day)
+		return {"days": 0.0, "paid": 0.0, "healed": []}
+	var healed := []
+	for c in crew:
+		_ensure_skills(c)
+		if String(c["state"]) == "wounded":
+			c["recover_days"] = maxf(0.0, float(c["recover_days"]) - dt)
+			c["hp"] = minf(float(c["hp_max"]), float(c["hp"]) + heal_rate(tier) * dt)
+			if float(c["recover_days"]) <= 0.0:
+				c["state"] = "ok"
+				c["hp"] = float(c["hp_max"])
+				healed.append(String(c["name"]))
+	# the captain is not in crew (no bunk, no wage) but can be hurt in a boarding: the medbay heals them too
+	if not cap.is_empty() and String(cap.get("state", "ok")) == "wounded":
+		var hpm := float(cap.get("hp_max", HP_BASE))
+		var hp := float(cap.get("hp", 1.0))
+		if not cap.has("recover_days"):
+			cap["recover_days"] = (hpm - hp) / heal_rate(tier)
+		cap["recover_days"] = maxf(0.0, float(cap["recover_days"]) - dt)
+		cap["hp"] = minf(hpm, hp + heal_rate(tier) * dt)
+		if float(cap["recover_days"]) <= 0.0:
+			cap["state"] = "ok"
+			cap["hp"] = hpm
+			healed.append(captain)
+	var paid := wages_per_day() * dt
+	credits -= paid
+	crew_day = day
+	return {"days": dt, "paid": paid, "healed": healed}
+
+# --- Recruit pool (Spaceport RECRUIT room) ----------------------------------------------------
+# 3-6 people wait at the Spaceport. The list is new every 30 days. Who turns up depends on which
+# races are friendly and how far Sol's frontier reaches; each has a hire fee and a daily wage.
+
+var pool: Array = []
+var pool_day := -999.0
+const POOL_DAYS := 30.0
+const FIRST := ["Ari", "Bex", "Cato", "Dara", "Eli", "Fen", "Gus", "Hana", "Ivo", "Jai", "Kai", "Lior", "Mae", "Noor", "Oren", "Pia", "Quin", "Rhea", "Sol", "Tam", "Uma", "Vik", "Wren", "Yara", "Zed"]
+const LAST := ["Ash", "Brook", "Crane", "Dale", "Eck", "Frost", "Gale", "Hale", "Imre", "Jory", "Kade", "Lune", "Marsh", "North", "Orr", "Pike", "Quay", "Reyes", "Stone", "Thorne", "Vale", "Wynn"]
+
+## races that send recruits: always humans; a race once you are on good terms (standing 20+), more if allied
+func recruit_races(standing: Dictionary, allied: Array) -> Array:
+	var out := ["terran", "terran"]
+	for r in ["krellid", "sylvari", "vaurak", "aethel", "oort"]:
+		var sd := float(standing.get(r, 0.0))
+		if r in allied:
+			out += [r, r]
+		elif sd >= 20.0:
+			out.append(r)
+	return out
+
+func refresh_pool(day: float, standing: Dictionary, allied: Array, seed_k: int = 0) -> bool:
+	if not pool.is_empty() and day - pool_day < POOL_DAYS:
+		return false
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash("pool%d_%d" % [int(day / POOL_DAYS), seed_k])
+	var races := recruit_races(standing, allied)
+	pool.clear()
+	var n := rng.randi_range(3, 6)
+	for k in n:
+		var race: String = races[rng.randi() % races.size()]
+		var nm: String = "%s %s" % [FIRST[rng.randi() % FIRST.size()], LAST[rng.randi() % LAST.size()]]
+		var officer_kind := k == 0 or rng.randf() < 0.3
+		var sx: String = SEXES[rng.randi() % 3]
+		var m: Dictionary
+		if officer_kind:
+			var post: String = ROLES[rng.randi() % ROLES.size()]
+			m = make_officer(nm, race, rng.randi() % 6, "Fighter", sx)
+			m["skills"][post]["level"] = 1
+			m["offer"] = post            # an officer recruit: can fill an empty post
+			m["wage"] = WAGE_OFFICER
+		else:
+			m = make_fighter(nm, race, rng.randi() % 6, 1, sx)
+		m["fee"] = 400.0 if officer_kind else 250.0
+		pool.append(m)
+	pool_day = day
+	return true
+
+## why someone cannot be hired now ("" if they can)
+func hire_block(k: int) -> String:
+	if k < 0 or k >= pool.size():
+		return "Nobody there."
+	if crew.size() >= bunks():
+		return "No free bunk: %d of %d are taken." % [crew.size(), bunks()]
+	if float(pool[k]["fee"]) > credits:
+		return "The hire fee is %d MU; you have %d MU." % [int(pool[k]["fee"]), int(credits)]
+	return ""
+
+## Making room (audit P6: on day 0 all 8 bunks are full): your weakest fit fighter can be let go,
+## paid off with a week's wages, so a recruit can take their bunk. Officers are never let go this way.
+const PAYOFF_DAYS := 7.0
+func weakest_fighter() -> int:
+	var best := -1
+	for i in crew.size():
+		var c: Dictionary = crew[i]
+		if String(c.get("role", "")) != "Fighter" or String(c.get("state", "ok")) != "ok":
+			continue
+		if best < 0 or int(c.get("level", 1)) < int(crew[best].get("level", 1)):
+			best = i
+	return best
+
+func payoff(i: int) -> float:
+	return PAYOFF_DAYS * float(crew[i].get("wage", WAGE_FIGHTER))
+
+## why a swap (let the weakest fighter go, hire recruit k) cannot happen now ("" if it can)
+func swap_block(k: int) -> String:
+	if k < 0 or k >= pool.size():
+		return "Nobody there."
+	if crew.size() < bunks():
+		return "There is a free bunk: just hire."
+	var w := weakest_fighter()
+	if w < 0:
+		return "Every bunk holds an officer or someone in the medbay: no fighter to let go."
+	var cost: float = float(pool[k]["fee"]) + payoff(w)
+	if cost > credits:
+		return "Hire fee %d + pay-off %d = %d MU; you have %d MU." % [int(pool[k]["fee"]), int(payoff(w)), int(cost), int(credits)]
+	return ""
+
+## let the weakest fighter go (a week's pay) and hire recruit k into their bunk
+func hire_swap(k: int, day: float) -> Dictionary:
+	if swap_block(k) != "":
+		return {}
+	var w := weakest_fighter()
+	var gone: Dictionary = crew[w]
+	credits -= payoff(w)
+	crew.remove_at(w)
+	var m := hire(k, day)
+	m["replaced"] = String(gone["name"])
+	return m
+
+## hire from the pool: pays the fee; an officer recruit takes their post if it is empty
+func hire(k: int, day: float) -> Dictionary:
+	if hire_block(k) != "":
+		return {}
+	var m: Dictionary = pool[k]
+	pool.remove_at(k)
+	credits -= float(m["fee"])
+	var post := String(m.get("offer", ""))
+	m.erase("fee")
+	m.erase("offer")
+	m["hired_day"] = day
+	m["role"] = post if post != "" and officer(post) < 0 else "Fighter"
+	crew.append(m)
+	_sync(crew.size() - 1)
+	return m
+
+## posts with nobody in them (after a death with no one to step up)
+func empty_posts() -> Array:
+	var out := []
+	for r in ROLES:
+		if officer(r) < 0:
+			out.append(r)
+	return out
+
 # --- Save -------------------------------------------------------------------
 
 const SAVE_KEYS := ["credits", "fuel_t", "hull", "modules", "cargo", "crew", "location",
-		"logged", "active", "done", "loan", "trips", "missiles", "captain", "cap", "star", "survey", "materials", "kit", "outfit", "hull_id"]
+		"logged", "active", "done", "loan", "trips", "missiles", "captain", "cap", "star", "survey", "materials", "kit", "outfit", "hull_id", "impound", "track_xp", "deeds", "licences", "colony_kits", "memorial", "crew_day", "pool", "pool_day"]
 
 func to_dict() -> Dictionary:
 	var d := {}
@@ -615,7 +1299,14 @@ func from_dict(d: Dictionary) -> void:
 	for k in SAVE_KEYS:
 		if d.has(k):
 			set(k, d[k])
+	if not d.has("track_xp") and d.has("credits"):
+		# a save from before experience: start every track at tier 2 so nothing already open is taken away
+		track_xp = {"craft": TIER_XP[1], "combat": TIER_XP[1], "science": TIER_XP[1]}
+	for tr in TRACKS:
+		track_xp[tr] = float(track_xp.get(tr, 0.0))
 	trips = int(trips)
+	crew_day = float(crew_day) if d.has("crew_day") else -1.0     # an older save: start the wage clock on load
+	colony_kits = int(colony_kits)
 	for i in crew.size():
 		_ensure_skills(crew[i])
 		for r in ROLES:

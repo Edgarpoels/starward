@@ -25,6 +25,8 @@ const DOORS := [
 ]
 
 var px := 200.0
+var hangar: Control = null       # the 3D hangar (src/scenes/Hangar.gd), opened from the yard
+var hangar_demo_done := false
 var face := 1.0
 var cam := 0.0
 var walk_t := 0.0
@@ -35,6 +37,8 @@ var deck: Texture2D
 var walk_sheet: Texture2D
 var t := 0.0
 var demo_walking := false
+var depot: Control = null        # the Trade Depot room (src/scenes/Depot.gd)
+var depot_demo_seeded := false
 
 func _ready() -> void:
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
@@ -65,12 +69,17 @@ func _process(delta: float) -> void:
 	last_px = px
 	walk_amp = move_toward(walk_amp, 1.0 if moved > 0.01 else 0.0, delta * (5.0 if moved > 0.01 else 7.0))
 	var crig: CutoutRig = captain_body.get("rig", null)
+	if crig != null:
+		if cap_anim == null:
+			cap_anim = FightAnim.new("human", 2.0)
+		cap_anim.move_to = (2.0 if running else 1.0) if moved > 0.01 else 0.0
+		cap_anim.step(delta, moved, crig.cycle, crig.run_cycle())
 	if crig != null and moved > 0.01:
 		# a soft footfall as each heel lands (phase 0.25 and 0.75)
-		var si := int(floor(walk_dist / crig.cycle * 2.0 + 0.5))
+		var si := int(floor(walk_dist / (crig.run_cycle() if running else crig.cycle) * 2.0 + 0.5))
 		if si != step_i:
 			if step_i >= 0:
-				Sound.play("land", -16.0)
+				Sound.play("step" if si % 2 == 0 else "step2", -2.0)     # left, right: two slightly different boots
 			step_i = si
 	if open_door == "":
 		var dir := 0.0
@@ -78,10 +87,11 @@ func _process(delta: float) -> void:
 			dir -= 1.0
 		if Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT):
 			dir += 1.0
+		running = Input.is_key_pressed(KEY_SHIFT) and dir != 0.0
 		if dir != 0.0:
 			face = dir
 			walk_t += delta
-		px = clampf(px + dir * WALK_SPEED * delta, 20.0, DECK_W - 20.0)
+		px = clampf(px + dir * WALK_SPEED * (RUN_MULT if running else 1.0) * delta, 20.0, DECK_W - 20.0)
 	else:
 		if Input.is_key_pressed(KEY_ESCAPE):
 			_close()
@@ -92,10 +102,37 @@ func _process(delta: float) -> void:
 		GameState.ship.install("heavy_thrusters")
 		GameState.ship.install("chute_1")
 		if "--rich" in OS.get_cmdline_user_args():     # show the cruiser offer and affordable upgrades
+			GameState.ship.unlock_all()
 			GameState.ship.credits = 90000.0
 			GameState.story.add_clue("toll_way")
+		if "--skiff" in OS.get_cmdline_user_args():     # after being taken prisoner: the skiff, ransom and a new scout
+			GameState.ship.install("laser_2")
+			GameState.ship.take_prisoner()
+			GameState.ship.credits = 4000.0
 		_open("yard")
-	if "--yarddemo" in OS.get_cmdline_user_args():
+	if not hangar_demo_done:
+		for a in OS.get_cmdline_user_args():
+			if a.begins_with("--hangardemo"):          # --hangardemo=ship|lander|rover  (add --hangarpreview=<module id>)
+				hangar_demo_done = true
+				if not "--hangarlocked" in OS.get_cmdline_user_args():   # --hangarlocked: a new captain's tiers
+					GameState.ship.unlock_all()
+				GameState.ship.credits = 90000.0
+				for id in ["thruster_2", "laser_2", "missile_1", "deflector_1", "fuel_tank", "chute_1", "wheels_2", "drill_2"]:
+					GameState.ship.install(id)
+				if "--skiff" in OS.get_cmdline_user_args():      # see the Federation skiff in the hangar
+					GameState.ship.take_prisoner()
+				if "--vanguard" in OS.get_cmdline_user_args():   # see the Vanguard in the hangar
+					GameState.ship.hull_id = "vanguard"
+				_open("yard")
+				_open_hangar(a.get_slice("=", 1) if "=" in a else "ship")
+				return
+	if "--crewdemo" in OS.get_cmdline_user_args() and open_door == "":   # Personnel and the Outfitter (weapon tiers)
+		GameState.ship.unlock_all()
+		GameState.ship.credits = 90000.0
+		for cl in ["toll_way", "flare_speed", "forebears", "spectrum"]:
+			GameState.story.add_clue(cl)
+		_open("crew")
+	if "--yarddemo" in OS.get_cmdline_user_args() or "--crewdemo" in OS.get_cmdline_user_args():
 		for a in OS.get_cmdline_user_args():
 			if a.begins_with("--scroll="):
 				for sc in find_children("*", "ScrollContainer", true, false):
@@ -134,6 +171,9 @@ var captain_body: Dictionary = {}
 var frame_cache := {}
 var walk_cache := {}
 var rig_cache := {}               # key -> CutoutRig (bone-rigged walk) or null
+var cap_anim: FightAnim = null    # the captain's walk and run, from the fight animator
+var running := false
+const RUN_MULT := 2.1             # Shift: run (the run cycle has a flight phase)
 const WALK_SPEED := 115.0         # px a second on the deck (a brisk walk for a 92 px figure)
 var walk_dist := 0.0              # px walked: drives the rig's step so the feet never slide
 var last_px := -1.0
@@ -184,6 +224,8 @@ func _build_deck_crew() -> void:
 			captain_body = {}
 	for i in s.crew.size():
 		var o: Dictionary = s.crew[i]
+		if not String(o.get("role", "")) in CK.ROLES or String(o.get("state", "ok")) != "ok":
+			continue      # officers on duty stand at the windows; fighters are in the barracks
 		var b := _body(String(o.get("race", "terran")), String(o.get("sex", "")), int(o.get("portrait", 0)), String(o.get("role", "")))
 		if (b["fr"] as Array).is_empty():
 			continue
@@ -207,7 +249,10 @@ func _draw_body(b: Dictionary, x: float, dir: int, walk: float) -> void:
 		draw_set_transform(Vector2(x, FLOOR_Y + 1), 0.0, Vector2(1.0, 0.28))
 		draw_circle(Vector2.ZERO, BODY_H * 0.2, Color(0, 0, 0, 0.22))
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-		rig.draw(self, Vector2(x, FLOOR_Y), -1.0 if dir == 2 else 1.0, fposmod(walk_dist / rig.cycle, 1.0), walk_amp if b == captain_body else 1.0)
+		if b == captain_body and cap_anim != null:
+			rig.draw_pose(self, Vector2(x, FLOOR_Y), -1.0 if dir == 2 else 1.0, cap_anim.pose)
+		else:
+			rig.draw(self, Vector2(x, FLOOR_Y), -1.0 if dir == 2 else 1.0, fposmod(walk_dist / rig.cycle, 1.0), walk_amp if b == captain_body else 1.0)
 		return
 	if walk >= 0.0 and wk.size() > 0 and (dir == 2 or dir == 6):
 		# painted walk cycle (drawn walking left; mirrored for right)
@@ -225,11 +270,17 @@ func _draw_body(b: Dictionary, x: float, dir: int, walk: float) -> void:
 	var w := h * tex.get_width() / float(tex.get_height())
 	var bob := 0.0
 	var lean := 0.0
+	var breathe := 1.0
 	if walk >= 0.0:
 		bob = absf(sin(walk * TAU)) * 2.5
 		lean = sin(walk * TAU) * 0.035
+	else:
+		# standing: slow breathing and a gentle weight shift, each person on their own phase
+		var ph := float(String(b.get("name", "")).hash() % 997) * 0.01
+		breathe = 1.0 + 0.007 * sin(t * 1.6 + ph)
+		lean = 0.006 * sin(t * 0.45 + ph * 1.7) + 0.003 * sin(t * 1.1 + ph)
 	var base := Vector2(x, FLOOR_Y)
-	draw_set_transform(base, lean, Vector2(1.0, 1.0 - bob * 0.004))
+	draw_set_transform(base, lean, Vector2(1.0, (1.0 - bob * 0.004) * breathe))
 	draw_texture_rect(tex, Rect2(-w * 0.5, -h - bob, w, h), false)
 	draw_set_transform(Vector2.ZERO)
 	draw_circle(base + Vector2(0, 1), w * 0.28, Color(0, 0, 0, 0.18))
@@ -280,7 +331,7 @@ func _draw() -> void:
 
 func _finish_draw(font: Font) -> void:
 	UI.strip().draw(get_canvas_item(), Rect2(0, 304, 640, 30))
-	draw_string(font, Vector2(14, 323), "A/D or arrows to walk  ·  E at a door  ·  or click a door", HORIZONTAL_ALIGNMENT_LEFT, -1, 9, UI.PALE)
+	draw_string(font, Vector2(14, 323), "A/D or arrows to walk (Shift to run)  ·  E at a door  ·  or click a door", HORIZONTAL_ALIGNMENT_LEFT, -1, 9, UI.PALE)
 	if _near_door() != "" and open_door == "":
 		draw_string(font, Vector2(420, 323), "Press E to enter", HORIZONTAL_ALIGNMENT_RIGHT, 206, 10, UI.GOLD)
 
@@ -289,9 +340,16 @@ func _finish_draw(font: Font) -> void:
 func _close() -> void:
 	open_door = ""
 	panel.visible = false
+	_free_depot()
+
+func _free_depot() -> void:
+	if depot != null:
+		depot.queue_free()
+		depot = null
 
 func _open(id: String) -> void:
 	open_door = id
+	_free_depot()
 	for c in panel_box.get_children():
 		c.queue_free()
 	match id:
@@ -299,13 +357,30 @@ func _open(id: String) -> void:
 		"crew": _crew()
 		"yard": _yard()
 		"trade": _trade()
+		"recruit": _recruit()
 		"airlock": _airlock()
 	panel_box.add_child(UI.button("Back to the deck  (Esc)", _close, 160))
-	panel.visible = true
+	panel.visible = not id in ["trade", "recruit"]
 	GameState.notify()
 
 func _refresh() -> void:
 	_open(open_door)
+
+## the 3D hangar sits over the deck; the deck stops walking and listening until you leave it
+func _open_hangar(b: String) -> void:
+	if hangar != null:
+		return
+	hangar = preload("res://src/scenes/Hangar.gd").new()
+	hangar.bay = b if b in ["ship", "lander", "rover"] else "ship"
+	panel.visible = false
+	set_process(false)
+	set_process_unhandled_input(false)
+	hangar.closed.connect(func():
+		hangar = null
+		set_process(true)
+		set_process_unhandled_input(true)
+		_open("yard"))
+	add_child(hangar)
 
 func _title(text: String) -> void:
 	panel_box.add_child(UI.label(text, UI.GOLD, 13))
@@ -400,10 +475,13 @@ var crew_sel := 0
 
 func _crew() -> void:
 	var s = GameState.ship
-	_title("Personnel — the captain and five officers")
+	_title("Personnel — the captain, five officers and the fighters")
+	panel_box.add_child(UI.button("Recruitment office: hire fighters and officers", func(): _open("recruit"), 300))
 	# faces along the top: click one to see their skills
-	var faces := HBoxContainer.new()
-	faces.add_theme_constant_override("separation", 4)
+	var faces := GridContainer.new()
+	faces.columns = 5
+	faces.add_theme_constant_override("h_separation", 4)
+	faces.add_theme_constant_override("v_separation", 2)
 	if not s.cap.is_empty():                       # the captain (you) first
 		var cf := Control.new()
 		cf.custom_minimum_size = Vector2(88, 64)
@@ -426,7 +504,9 @@ func _crew() -> void:
 			var font := f.get_theme_default_font()
 			f.draw_string(font, Vector2(50, 12), CK.POST.get(o["role"], o["role"]).split(" ")[0], HORIZONTAL_ALIGNMENT_LEFT, 40, 6, UI.GOLD)
 			f.draw_string(font, Vector2(50, 22), String(o["name"]).split(" ")[0], HORIZONTAL_ALIGNMENT_LEFT, 40, 7, UI.CREAM)
-			f.draw_string(font, Vector2(50, 32), "L%d" % s.skill(o["role"]), HORIZONTAL_ALIGNMENT_LEFT, 40, 7, UI.CREAM)
+			f.draw_string(font, Vector2(50, 32), "L%d" % int(o.get("level", 1)), HORIZONTAL_ALIGNMENT_LEFT, 40, 7, UI.CREAM)
+			if String(o.get("state", "ok")) == "wounded":
+				f.draw_string(font, Vector2(50, 42), "medbay %.0f d" % float(o.get("recover_days", 0.0)), HORIZONTAL_ALIGNMENT_LEFT, 40, 6, UI.DANGER)
 			f.draw_string(font, Vector2(2, 58), CK.race(o.get("race", "terran"))["short"], HORIZONTAL_ALIGNMENT_LEFT, 80, 6, CK.colour(o.get("race", "terran"))))
 		f.gui_input.connect(func(ev):
 			if ev is InputEventMouseButton and ev.pressed:
@@ -434,17 +514,18 @@ func _crew() -> void:
 				_refresh())
 		faces.add_child(f)
 	panel_box.add_child(faces)
+	crew_sel = clampi(crew_sel, 0, s.crew.size() - 1)
 	var c: Dictionary = s.crew[crew_sel]
 	var race: String = c.get("race", "terran")
 	_text("%s — %s, %s.  %s" % [c["name"], CK.POST.get(c["role"], c["role"]), CK.race(race)["name"], CK.POST_JOB.get(c["role"], "")], UI.CREAM)
-	for sk in CK.ROLES:
+	for sk in s.SKILLS:
 		var skn: String = sk
 		var lvl: int = int(c["skills"][skn]["level"])
 		var top: int = s.max_level(race, skn)
 		var xp: float = float(c["skills"][skn]["xp"])
 		var need: float = s.PE.xp_next(lvl)
-		var lbl := UI.label("%s%s  L%d of %d   %d / %d XP   learns ×%.1f" % ["▶ " if skn == c["role"] else "   ", skn, lvl, top, int(xp), int(need), s.learn_rate(race, skn)],
-			UI.GOLD if skn == c["role"] else UI.CREAM, 8)
+		var lbl := UI.label("%s%s  L%d of %d   %d / %d XP   learns ×%.1f" % ["▶ " if skn == s.role_skill(c["role"]) else "   ", skn, lvl, top, int(xp), int(need), s.learn_rate(race, skn)],
+			UI.GOLD if skn == s.role_skill(c["role"]) else UI.CREAM, 8)
 		lbl.custom_minimum_size = Vector2(290, 0)
 		var b := UI.button("Train %s" % TelemetryExplain.mu(s.train_cost(crew_sel, skn)) if lvl < top else "Race limit", func():
 			if not s.train(crew_sel, skn):
@@ -471,24 +552,46 @@ func _outfitter(i: int) -> void:
 		", helmet" if g["helmet"] else "", st["armour"], 1.0 + st["armour"], int(st["air"]),
 		"hull risk %d%% a second" % int(st["hull"] * 100.0) if st["gun"] != "" else "no gun"], UI.PALE)
 	var items: Dictionary = Gear.data()["items"]
+	var top := Gear.max_tier()
+	_text("Weapon tiers: each family has 8, from chemical to gravity. Outfitters here sell up to tier %d; learn more (clues) to unlock better. Tiers 4-5 need Combat tier 2 (%s), tiers 6-8 need Combat tier 3 and the %s. You are %s." % [top, s.TRACKS["combat"]["tiers"][1], s.LICENCES["combat"]["name"], s.tier_name("combat")], UI.PALE)
 	for slot in ["hand", "gun", "suit", "armour", "armour_extra"]:
 		var row := []
+		var offer := []
+		var seen_fam := {}
 		for id in items:
-			var it: Dictionary = items[id]
-			if it["slot"] != slot:
+			var ft0 := Gear.family_of(id)
+			if ft0.is_empty():
+				offer.append(id)
+				continue
+			var fam: String = ft0[0]
+			if seen_fam.has(fam):
+				continue
+			seen_fam[fam] = true
+			# the family's next step up from what this officer wears, else its first tier
+			var cur := Gear.family_of(String(g.get(slot, "")))
+			var t := 1
+			if not cur.is_empty() and cur[0] == fam:
+				t = mini(int(cur[1]) + 1, top) if int(cur[1]) < top else int(cur[1])
+			offer.append(Gear.tier_id(fam, t))
+		for id in offer:
+			var it: Dictionary = Gear.item(id)
+			if it.is_empty() or it["slot"] != slot:
 				continue
 			var gid: String = id
 			var have: bool = (bool(g["helmet"]) if slot == "armour_extra" else String(g.get(slot, "")) == gid)
-			var label: String = ("✓ " if have else "") + "%s %s" % [String(it["name"]).replace("Body armour", "Armour").replace("(gel rounds)", ""), TelemetryExplain.mu(Gear.price(gid))]
+			var fam_t := Gear.family_of(gid)
+			var tier_s := "" if fam_t.is_empty() else " T%d" % int(fam_t[1])
+			var glock: String = s.gear_lock_reason(gid)
+			var label: String = ("✓ " if have else "") + "%s%s %s" % [String(it["name"]).replace("Body armour", "Armour").replace("(gel rounds)", ""), tier_s, TelemetryExplain.mu(Gear.price(gid)) if glock == "" else "locked"]
 			var b := UI.button(label, func():
 				if not s.buy_gear(i, gid):
-					GameState.say("Already wearing it, or not enough MU.")
+					GameState.say(s.gear_lock_reason(gid) if s.gear_lock_reason(gid) != "" else "Already wearing it, or not enough MU.")
 				else:
 					GameState.say("%s: %s" % [it["name"], it["text"]])
 				_refresh(), 150)
 			b.add_theme_font_size_override("font_size", 7)
-			b.tooltip_text = String(it["text"])
-			b.disabled = have
+			b.tooltip_text = String(it["text"]) + (("\nLocked: " + glock) if glock != "" else "")
+			b.disabled = have or glock != ""
 			row.append(b)
 		for k in range(0, row.size(), 3):
 			panel_box.add_child(UI.row(row.slice(k, k + 3)))
@@ -524,7 +627,7 @@ const YARD_GROUPS := [
 	["thruster", "Combat thrusters", "standard"], ["lens", "Laser focusing mirror", "none"], ["capacitor", "Laser capacitor bank", "none"],
 	["engine", "Landing engine", "450 kN"], ["tank", "Fuel tank", "30 t"], ["shield", "Heat shield", "600 kW/m²"],
 	["chute", "Parachute", "none"], ["radar", "Landing radar", "sees 900 m"], ["armour", "Hull armour", "standard"],
-	["cargo", "Cargo hold", "20 t"], ["scanner", "Rover scanner", "standard"], ["drill", "Rover drill", "steel bit"],
+	["cargo", "Cargo hold", "20 t"], ["medbay", "Medbay", "bunks only"], ["scanner", "Rover scanner", "standard"], ["drill", "Rover drill", "steel bit"],
 	["wheels", "TV wheels", "grip 0.65"], ["rv_motor", "TV motor", "6 kN"], ["rv_susp", "TV suspension", "lands from 4 m/s"],
 	["rv_jets", "TV jump jets", "6 kN"], ["rv_float", "TV pontoons", "none"], ["rv_mortar", "TV seismic mortar", "none"],
 	["rv_net", "TV specimen net", "none"], ["rv_laser", "TV cutting laser", "none"], ["rv_sonic", "TV sonic pulse", "none"]]
@@ -532,6 +635,10 @@ const YARD_GROUPS := [
 func _yard() -> void:
 	var s = GameState.ship
 	_title("Ship & TV Yard — upgrades")
+	panel_box.add_child(UI.row([
+		UI.button("Into the hangar: your ship in 3D", func(): _open_hangar("ship"), 190),
+		UI.button("Lander bay", func(): _open_hangar("lander"), 90),
+		UI.button("Rover bay", func(): _open_hangar("rover"), 90)]))
 	_text("Dry mass %.1f t  ·  Fuel %d t  ·  Cargo %d t  ·  Landing thrust %d kN  ·  Heat shield %d kW/m²  ·  Radar %d m" % [s.dry_mass_t(), int(s.fuel_cap_t()), int(s.cargo_cap_t()), int(s.retro_thrust_kn()), int(s.heat_limit_kw()), int(s.radar_m())])
 	_text("Every part has a class. Better classes cost more and most weigh more: a heavier ship needs more fuel and a stronger engine. Your old part is traded in for half its price.", UI.PALE)
 	var pv := Control.new()                     # the ship as it looks now, parts and all
@@ -547,6 +654,34 @@ func _yard() -> void:
 		pv.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE))
 	panel_box.add_child(pv)
 	panel_box.add_child(UI.row([UI.label("Mass, thrust and fuel"), UI.help(func(): TelemetryExplain.show_card("rocketry", {"mass_t": s.total_mass_t(), "fuel_t": s.fuel_t, "thrust_kn": s.CRUISE_THRUST_KN, "ve": s.CRUISE_VE}))]))
+	# taken prisoner: you fly the Federation skiff until you buy your ship back or buy a new one
+	if s.hull_id == "skiff":
+		var sk: Dictionary = s.HULLS["skiff"]
+		_text("You are flying the %s: hull %d MJ, fuel %d t, hold %d t, no missiles. It cannot go far: land and work near home." % [sk["name"], int(sk["hull_mj"]), int(s.fuel_cap_t()), int(s.cargo_cap_t())], UI.DANGER)
+		if not s.impound.is_empty():
+			var ransom := float(s.impound["ransom"])
+			var old_name := String(s.HULLS.get(String(s.impound["hull_id"]), s.HULLS["scout"])["name"])
+			var bb := UI.button("Pay the ransom: %s" % TelemetryExplain.mu(ransom), func():
+				if s.buy_back():
+					GameState.say("Your %s is back, with every fitting." % old_name)
+				else:
+					GameState.say("Not enough MU.")
+				GameState.notify()
+				_refresh())
+			bb.disabled = ransom > s.credits
+			var bl := UI.label("Get your %s back with its %d fittings. Ransom = ⅓ of the hull's price + ½ of what the fittings cost." % [old_name, (s.impound["modules"] as Array).size()], UI.CREAM, 10)
+			bl.custom_minimum_size = Vector2(250, 0)
+			bl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			panel_box.add_child(UI.row([bl, bb]))
+		var nb := UI.button("Buy a bare survey scout: %s" % TelemetryExplain.mu(s.NEW_SCOUT_PRICE), func():
+			if s.buy_hull("scout"):
+				GameState.say("A new survey scout. No fittings yet: the Yard can fit them.")
+			else:
+				GameState.say("Not enough MU.")
+			GameState.notify()
+			_refresh())
+		nb.disabled = s.NEW_SCOUT_PRICE > s.credits
+		panel_box.add_child(nb)
 	# the endgame ship: offered once the road to the Core is known
 	var vg: Dictionary = s.HULLS["vanguard"]
 	if s.hull_id == "vanguard":
@@ -566,7 +701,11 @@ func _yard() -> void:
 		panel_box.add_child(UI.row([vl, vb]))
 	else:
 		_text("The yard is laying down a new cruiser hull. It will be offered when you have found the road to the Core.", UI.PALE)
+	_experience_section(s)
+	_hardpoints_section(s)
 	for gr in YARD_GROUPS:
+		if String(gr[0]) in s.WEAPON_GROUPS:
+			continue                                 # weapons have their own hardpoint section above
 		var cls: int = s.fitted_class(gr[0])
 		var now := String(gr[2])
 		var nxt: Dictionary = {}
@@ -589,16 +728,23 @@ func _yard() -> void:
 		else:
 			var cost: float = float(nxt["price"]) - s.trade_in(nxt["id"])
 			var nid: String = nxt["id"]
-			var bt := UI.button("Class %d: %s" % [int(nxt["class"]), TelemetryExplain.mu(cost)], func():
+			var why_locked: String = s.lock_reason(nid)
+			var bt := UI.button(("Class %d: %s" % [int(nxt["class"]), TelemetryExplain.mu(cost)]) if why_locked == "" else "Class %d: locked" % int(nxt["class"]), func():
 				if not s.install(nid):
-					GameState.say("Not enough MU.")
+					GameState.say(s.lock_reason(nid) if s.lock_reason(nid) != "" else "Not enough MU.")
 				else:
 					GameState.say("Fitted: %s." % s.module_table[nid]["name"])
 				GameState.notify()
 				_refresh())
-			bt.disabled = cost > s.credits
+			bt.disabled = cost > s.credits or why_locked != ""
+			bt.tooltip_text = why_locked
 			parts.append(bt)
-			parts.append(UI.help(func(): TelemetryExplain.show_card("upgrade", {"module": nxt, "ship_t": s.total_mass_t()})))
+			if why_locked != "":
+				lbl.text += "\nLocked: " + why_locked
+			if String(gr[0]) == "medbay":
+				parts.append(UI.help(func(): _medbay_card(s)))
+			else:
+				parts.append(UI.help(func(): TelemetryExplain.show_card("upgrade", {"module": nxt, "ship_t": s.total_mass_t()})))
 		panel_box.add_child(UI.row(parts))
 	var rc: float = s.repair_cost()
 	var rb := UI.button("Repair hull (%s)" % TelemetryExplain.mu(rc), func():
@@ -608,32 +754,116 @@ func _yard() -> void:
 	rb.disabled = rc <= 0.0
 	panel_box.add_child(rb)
 
+## The medbay's maths card, worked out for your own crew: recovery days = HP missing ÷ heal rate.
+func _medbay_card(s) -> void:
+	var tier: String = String(GameState.story.difficulty)
+	var now: float = s.heal_rate(tier)
+	var base: float = now / (1.5 if ("medbay" in s.outfit or "medbay" in s.modules) else 1.0)
+	var fitted: float = base * 1.5
+	var missing := 50.0
+	var who := "a crew member 50 HP down"
+	for c in s.crew:
+		var m: float = float(c.get("hp_max", 100.0)) - float(c.get("hp", 100.0))
+		if m > 0.5:
+			missing = m
+			who = "%s (%d HP down)" % [String(c.get("name", "crew")), int(m)]
+			break
+	TelemetryExplain.show_custom("Medbay", "recovery days = HP missing ÷ heal rate", [
+		"Heal rate now: %.1f HP a day (5 + 2 × your Medicine officer's level%s)." % [base, ", ×0.6 on Stretch" if tier == "stretch" else ""],
+		"With the medbay: %.1f × 1.5 = %.1f HP a day." % [base, fitted],
+		"For %s: %d ÷ %.1f = %.1f days now, %d ÷ %.1f = %.1f days with the medbay." % [who, int(missing), base, missing / base, int(missing), fitted, missing / fitted],
+		"Crew in the medbay can't be sent into a fight, so faster healing means a stronger squad sooner.",
+	])
+
+## Experience (owner, 19 Dec): three tracks, three tiers, a licence quest each. MU buys a part;
+## the tier and the licence say whether the yard may fit it.
+func _experience_section(s) -> void:
+	_text("Experience  ·  class 1-2 for anyone, class 3 needs tier 2, class 4-5 need tier 3 and the track's licence. Fight, craft or survey for it, or find artefacts on far-off worlds: each carries old designs (+%d XP), and %d of a track's artefacts earn its licence." % [int(s.ARTEFACT_XP), s.ARTEFACTS_FOR_LICENCE], UI.GOLD)
+	for tr in s.TRACKS:
+		var to_next: float = s.xp_to_next(tr)
+		var lic: Dictionary = s.LICENCES[tr]
+		var arts: int = s.design_count(tr)
+		var line := "%s: %s (tier %d), %d XP%s%s  ·  %s %s" % [s.TRACKS[tr]["name"], s.tier_name(tr), s.track_tier(tr), int(s.tier_xp(tr)),
+			(" (%d from artefacts)" % int(s.ARTEFACT_XP * arts)) if arts > 0 else "",
+			("  (%d to the next tier)" % int(ceilf(to_next))) if to_next > 0.0 else "  (top tier)",
+			lic["name"], "✓ earned" if s.has_licence(tr) else "— quest: %s (%s), or artefacts %d/%d (%s)" % [lic["text"], s.licence_progress(tr), mini(arts, s.ARTEFACTS_FOR_LICENCE), s.ARTEFACTS_FOR_LICENCE, s.artefact_names(tr)]]
+		_text(line, UI.CREAM if s.has_licence(tr) else UI.PALE)
+
+## Two weapon hardpoints: what each holds, a swap, and every weapon class with a button per hardpoint
+func _hardpoints_section(s) -> void:
+	var hp: Array = s.hardpoints()
+	var names := []
+	for k in s.HARDPOINTS:
+		names.append("%d: %s" % [k + 1, String(s.module_table[hp[k]]["name"]) if hp[k] != "" else "empty"])
+	var sw := UI.button("Swap", func():
+		s.swap_hardpoints()
+		GameState.notify()
+		_refresh(), 50)
+	sw.disabled = hp.has("")
+	var head := UI.label("Weapon hardpoints  ·  " + "   ·   ".join(names), UI.GOLD, 10)
+	head.custom_minimum_size = Vector2(300, 0)
+	head.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	panel_box.add_child(UI.row([head, sw]))
+	var ids: Array = []
+	for id in s.module_table:
+		if s.is_weapon(id):
+			ids.append(id)
+	ids.sort_custom(func(a, b): return [String(s.module_table[a]["group"]), int(s.module_table[a]["class"])] < [String(s.module_table[b]["group"]), int(s.module_table[b]["class"])])
+	for id in ids:
+		var m: Dictionary = s.module_table[id]
+		var lk: String = s.lock_reason(id)
+		var lbl := UI.label("%s  ·  %s%s" % [m["name"], String(m["text"]).get_slice(".", 0), ("\nLocked: " + lk) if lk != "" else ""], UI.CREAM if lk == "" else UI.PALE, 9)
+		lbl.custom_minimum_size = Vector2(230, 0)
+		lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		var parts: Array = [lbl]
+		for k in s.HARDPOINTS:
+			var old: String = hp[k]
+			var cost: float = float(m["price"]) - (roundf(float(s.module_table[old]["price"]) * 0.5) if old != "" else 0.0)
+			var slot: int = k
+			var b := UI.button("→ %d: %s" % [k + 1, TelemetryExplain.mu(cost)], func():
+				if not s.install_weapon(id, slot):
+					GameState.say("Not enough MU.")
+				else:
+					GameState.say("Fitted on hardpoint %d: %s." % [slot + 1, m["name"]])
+				GameState.notify()
+				_refresh(), 86)
+			b.disabled = old == id or cost > s.credits or s.lock_reason(id) != ""
+			b.tooltip_text = s.lock_reason(id)
+			parts.append(b)
+		parts.append(UI.help(func(): TelemetryExplain.show_card("upgrade", {"module": m, "ship_t": s.total_mass_t()})))
+		panel_box.add_child(UI.row(parts))
+
+## the Recruitment office is a graphical room too (src/scenes/Recruit.gd)
+func _recruit() -> void:
+	depot = preload("res://src/scenes/Recruit.gd").new()
+	depot.closed.connect(func(): _open("crew"))
+	add_child(depot)
+
+## the Trade Depot is its own graphical room (src/scenes/Depot.gd): hold and sales, refinery, workshop
 func _trade() -> void:
+	if "--depotdemo" in OS.get_cmdline_user_args() and not depot_demo_seeded:
+		_seed_depot_demo()
+	depot = preload("res://src/scenes/Depot.gd").new()
+	depot.closed.connect(_close)
+	add_child(depot)
+
+func _seed_depot_demo() -> void:
+	depot_demo_seeded = true
 	var s = GameState.ship
-	_title("Trade Depot")
-	_text("Fuel: %.1f / %d t at %s per t" % [s.fuel_t, int(s.fuel_cap_t()), TelemetryExplain.mu(s.FUEL_PRICE)])
-	panel_box.add_child(UI.row([
-		UI.button("Buy 5 t", func(): s.buy_fuel(5.0); _refresh()),
-		UI.button("Fill tank", func(): s.buy_fuel(999.0); _refresh()),
-		UI.button("Refine ice → fuel", func():
-			var made: float = s.refine_ice()
-			GameState.say("Refined %.1f t of propellant." % made if made > 0.0 else "No ice to refine, or the tank is full.")
-			_refresh()),
-		UI.help(func(): TelemetryExplain.show_card("electrolysis", {"water_t": _water_in_hold(s)})),
-	]))
-	_title("Cargo hold")
-	if s.cargo.is_empty():
-		_text("Empty. Land on the Moon, Mars, Ceres or Europa and use the rover to mine.", UI.PALE)
-	for i in s.cargo.size():
-		var lot: Dictionary = s.cargo[i]
-		var md: Dictionary = s.mineral_table[lot["id"]]
-		var lbl := UI.label("%s (%s)  %.1f t  ·  %d%% pure" % [md["name"], md["formula"], float(lot["tonnes"]), int(float(lot["purity"]) * 100.0)])
-		lbl.custom_minimum_size = Vector2(280, 0)
-		panel_box.add_child(UI.row([lbl,
-			UI.button("Sell %s" % TelemetryExplain.mu(s.lot_value(lot)), func(): s.sell_lot(i); _refresh()),
-			UI.help(func(): TelemetryExplain.show_card("trade", {"name": md["name"], "tonnes": float(lot["tonnes"]), "purity": float(lot["purity"]), "price": float(md["price"])})),
-		]))
-	_workshop()
+	s.track_xp["craft"] = 140.0      # one refine away from Artisan, so the clip shows a tier-up and class 3 opening
+	s.credits = maxf(s.credits, 6000.0)
+	s.fuel_t = maxf(0.0, s.fuel_t - 12.0)
+	for d in [["mars", "iron_oxide", 4.0, 0.72, Vector2(0.62, 0.41)], ["moon", "ilmenite", 3.0, 0.8, Vector2(0.44, 0.31)],
+			["ceres", "platinum", 0.3, 0.9, Vector2(0.71, 0.55)], ["io", "sulfur", 3.0, 0.85, Vector2(0.3, 0.6)],
+			["europa", "water_ice", 3.0, 0.9, Vector2(0.52, 0.2)]]:
+		s.location = d[0]
+		GameState.ctx = {"site": d[4]}
+		s.add_cargo(d[1], d[2], d[3])
+	s.location = "earth"
+	GameState.ctx = {}
+	var seed_mats := {"titanium": 0.5, "steel": 3.2, "glass": 0.4, "iron": 1.1, "sulfuric_acid": 0.6, "magnesium": 0.7}
+	for m in seed_mats:
+		s.materials[m] = seed_mats[m]
 
 func sell_survey() -> float:
 	var s = GameState.ship
@@ -650,65 +880,6 @@ func sell_survey() -> float:
 	if total != 0.0:
 		GameState.say("The Colony Office pays %s for your survey data." % TelemetryExplain.mu(total))
 	return total
-
-func _workshop() -> void:
-	var s = GameState.ship
-	var cd: Dictionary = s.craft_data()
-	_title("Workshop — refine ore, then build")
-	var any := false
-	for i in s.cargo.size():
-		var lot: Dictionary = s.cargo[i]
-		var p: Dictionary = s.refine_preview(lot)
-		if p.is_empty():
-			continue
-		any = true
-		var md: Dictionary = s.mineral_table[lot["id"]]
-		var to_name: String = "propellant" if p["to"] == "FUEL" else cd["materials"].get(p["to"], p["to"])
-		var lbl := UI.label("%.1f t %s (%d%% pure) → %.2f t %s" % [float(lot["tonnes"]), md["name"], int(float(lot["purity"]) * 100.0), float(p["t"]), to_name], UI.CREAM)
-		lbl.custom_minimum_size = Vector2(280, 0)
-		panel_box.add_child(UI.row([lbl, UI.button("Refine", func():
-			var r: Dictionary = s.refine_lot(i)
-			if r.is_empty():
-				GameState.say("Nothing refined (is the fuel tank full?).")
-			else:
-				GameState.say("Refined into %.2f t of %s." % [float(r["t"]), to_name])
-			_refresh()),
-			UI.help(func(): TelemetryExplain.show_custom("Refining %s" % md["name"], "product = pure ore × mass fraction",
-				["Ore: %.1f t at %d%% purity = %.2f t of pure %s (%s)." % [float(lot["tonnes"]), int(float(lot["purity"]) * 100.0), float(p["pure"]), md["name"], md["formula"]],
-				p["why"], "%.2f t × %s = %.2f t of %s." % [float(p["pure"]), str(p["yield"]), float(p["t"]), to_name],
-				"Mass is never lost in a reaction: atoms are only rearranged. What is not product leaves as other substances."]))]))
-	if not any:
-		_text("No ore to refine. Mine on the rover and bring it here.", UI.PALE)
-	var mats := []
-	for m in s.materials:
-		if float(s.materials[m]) > 0.0:
-			mats.append("%s %.2f t" % [cd["materials"].get(m, m), float(s.materials[m])])
-	_text("Stores: " + (", ".join(mats) if not mats.is_empty() else "empty"), UI.GOLD)
-	for r in cd["build"]:
-		var need := []
-		for k in r["needs"]:
-			if String(k).begins_with("artefact:"):
-				need.append("the %s" % load("res://src/scenes/SurfaceLife.gd").artefact_info(String(k).substr(9)).get("name", k))
-			else:
-				need.append("%s t %s" % [str(r["needs"][k]), cd["materials"].get(k, k)])
-		var ok: bool = s.can_build(r, GameState.story.artefacts)
-		var lbl2 := UI.label("%s — needs %s" % [r["name"], ", ".join(need)], UI.CREAM if ok else UI.PALE)
-		lbl2.custom_minimum_size = Vector2(330, 0)
-		lbl2.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		var bb := UI.button("Build", func():
-			if s.build(r, GameState.story.artefacts):
-				GameState.say("Built: %s. %s" % [r["name"], r["text"]])
-				GameState.story.note("crafted")
-			_refresh())
-		bb.disabled = not ok
-		panel_box.add_child(UI.row([lbl2, bb]))
-
-func _water_in_hold(s) -> float:
-	var w := 0.0
-	for lot in s.cargo:
-		if lot["id"] == "water_ice":
-			w += float(lot["tonnes"]) * float(lot["purity"])
-	return w
 
 func _airlock() -> void:
 	var s = GameState.ship
@@ -744,11 +915,13 @@ func _demo(delta: float) -> void:
 		_close()
 	elif t > 10.5:
 		face = -1.0; demo_walking = true; walk_t += delta
-		px = maxf(px - WALK_SPEED * delta, 30.0)
+		running = "--rundemo" in OS.get_cmdline_user_args()
+		px = maxf(px - WALK_SPEED * (RUN_MULT if running else 1.0) * delta, 30.0)
 	if t > 14.0:
 		get_tree().quit()
 
 func smoke_test() -> void:
 	for d in DOORS:
 		_open(d["id"])
+	_open("recruit")
 	_close()

@@ -46,6 +46,10 @@ func _process(delta: float) -> void:
 		return
 	t += delta
 	shown += delta * 50.0
+	# recordings (--hist=...): turn the page by itself once the caption has been up a few seconds
+	var auto := " ".join(OS.get_cmdline_user_args())
+	if (auto.contains("--hist=") or auto.contains("--ruindemo")) and shown >= String(slides[idx][1]).length() + 150.0:
+		_next()
 	queue_redraw()
 
 func _next() -> void:

@@ -15,6 +15,7 @@ const SCENES := {
 	"OrbitalScan": "res://src/scenes/OrbitalScan.tscn",
 	"RoverSurface": "res://src/scenes/RoverSurface.tscn",
 	"Encounter": "res://src/scenes/Encounter.tscn",
+	"RuinExplore": "res://src/scenes/RuinExplore.tscn",
 }
 const STAGE_RECT := Rect2(0, 16, 640, 334)
 
@@ -91,7 +92,7 @@ func _ready() -> void:
 	var args := OS.get_cmdline_user_args()
 	var demo := false
 	for a in args:
-		if a.begins_with("--") and a != "--title":
+		if a.begins_with("--") and a != "--title" and a != "--touch" and not a.begins_with("--touchdpi=") and a != "--portrait":
 			demo = true
 	_goto("StarportDeck" if demo else "Title")
 	for a in args:
@@ -100,6 +101,9 @@ func _ready() -> void:
 			GameState.story.flags["tut"] = n
 			var sc: String = Guide.steps[n]["scene"]
 			_goto("StarportDeck" if sc == "any" else sc)
+	for a4 in args:                                  # --lockdemo=beam|sequence|lever|power|binary|resonance
+		if a4.begins_with("--lockdemo="):
+			_lock_demo.call_deferred(a4.substr(11))
 	if "--createdemo" in args:
 		_goto("CrewCreate")
 	if "--introdemo" in args:
@@ -113,7 +117,7 @@ func _ready() -> void:
 		for arg in OS.get_cmdline_user_args():
 			if arg.begins_with("--body="):
 				GameState.ship.location = arg.substr(7)
-		GameState.ctx = {"site": Vector2(0.42, 0.08)}
+		GameState.ctx = {"site": Vector2(0.42, 0.4)}    # mid-latitudes: the poles are ice caps now
 		for arg in OS.get_cmdline_user_args():
 			if arg.begins_with("--findsite="):     # first map point of that ground type (shore, valley, mountains...)
 				var want := arg.substr(11)
@@ -124,6 +128,16 @@ func _ready() -> void:
 					if T.classify(bd, sp)["cls"] == want:
 						GameState.ctx = {"site": sp}
 						print("findsite ", want, " at ", sp)
+						break
+			if arg.begins_with("--findbiome="):    # first map point of that biome (forest, grassland, tundra...)
+				var want := arg.substr(12)
+				var bd: Dictionary = GameState.galaxy.body(GameState.ship.location)
+				var T = load("res://src/sim/Terrain.gd")
+				for k in 1500:
+					var sp := Vector2(fposmod(k * 0.618034, 1.0), 0.1 + 0.8 * fposmod(k * 0.381966 * 1.7, 1.0))
+					if String(T.biome(bd, sp).get("id", "")) == want:
+						GameState.ctx = {"site": sp}
+						print("findbiome ", want, " at ", sp)
 						break
 		_goto("RoverSurface")
 	if "--vanguard" in OS.get_cmdline_user_args():   # any demo, flown in the cruiser
@@ -187,6 +201,46 @@ func _ready() -> void:
 			get_tree().create_timer(2.6).timeout.connect(func():
 				for i in 6:
 					current._system_hit(100.0))
+	for a in OS.get_cmdline_user_args():                  # one fixed manoeuvre, stock or upgraded (a = F ÷ m)
+		if a.begins_with("--handlingdemo="):
+			GameState.new_game()
+			var hs = GameState.ship
+			hs.unlock_all()
+			hs.credits = 1e7
+			match a.substr(15):
+				"thrusters4": hs.install("thruster_4")
+				"armour5": hs.install("armour_5")
+				"both": hs.install("thruster_4"); hs.install("armour_5")
+				"loaded": hs.cargo = [{"id": "platinum", "tonnes": 20.0, "purity": 0.9}]
+				"grav4": hs.install("gravdrive_4"); hs.cargo = [{"id": "platinum", "tonnes": 20.0, "purity": 0.9}]
+			hs.credits = 3000.0
+			GameState.ctx = {"contact": "drone", "practice": true, "planet": false}
+			GameState.goto("Encounter")
+	for a in OS.get_cmdline_user_args():                  # chase test: stock or fully upgraded, same raider, 20 t of cargo
+		if a.begins_with("--chasedemo="):
+			GameState.new_game()
+			var cs = GameState.ship
+			cs.unlock_all()
+			cs.credits = 1e7
+			if a.substr(12) == "full":
+				for m in ["thruster_5", "armour_2", "gravdrive_4"]:
+					cs.install(m)
+			cs.cargo = [{"id": "platinum", "tonnes": 20.0, "purity": 0.9}]
+			cs.credits = 3000.0
+			GameState.ctx = {"contact": "raiders", "planet": false}
+			GameState.goto("Encounter")
+	for a in OS.get_cmdline_user_args():                  # the Pyre flagship with a given fit: --flagshiptest=laser_3,deflector_2
+		if a.begins_with("--flagshiptest="):
+			GameState.new_game()
+			var fs = GameState.ship
+			fs.unlock_all()
+			fs.credits = 1e7
+			for m in a.substr(15).split(",", false):
+				fs.install(m)
+			fs.credits = 3000.0
+			GameState.ctx = {"contact": "pyre_late", "contact_key": "flagship", "ending": "breakthrough"}
+			_goto("Encounter")
+			current.autopilot = true
 	for a in OS.get_cmdline_user_args():                  # time a practice fight flown by the test pilot
 		if a.begins_with("--practicetime="):
 			_goto("Title")
@@ -195,9 +249,16 @@ func _ready() -> void:
 			current.autopilot = true
 	if "--fightdemo" in OS.get_cmdline_user_args():   # recorded encounter demo
 		var s = GameState.ship
+		s.unlock_all()
 		s.credits = 30000.0
 		for m in ["laser_2", "missile_2", "deflector_2", "armour_2"]:
 			s.install(m)
+		for a in OS.get_cmdline_user_args():          # --fit=laser_3,laser_3: what the two hardpoints hold
+			if a.begins_with("--fit="):
+				s.credits = 1e7
+				var ws: PackedStringArray = a.substr(6).split(",")
+				for k in mini(ws.size(), 2):
+					s.install_weapon(ws[k], k)
 		s.credits = 3000.0
 		var cid := "drone" if "--drone" in OS.get_cmdline_user_args() else "raiders"
 		for a in OS.get_cmdline_user_args():
@@ -215,7 +276,18 @@ func _ready() -> void:
 		_goto("Encounter")
 	if "--starmapdemo" in OS.get_cmdline_user_args():
 		GameState.story.day = 120.0
+		for a3 in OS.get_cmdline_user_args():        # --mapat=<star id>: start the map at that star
+			if a3.begins_with("--mapat="):
+				GameState.ship.star = a3.substr(8)
 		_goto("StarMap")
+		for a2 in OS.get_cmdline_user_args():        # --mapsel=<star id>: open with that star selected
+			if a2.begins_with("--mapsel="):
+				current.sel = a2.substr(9)
+				current._build.call_deferred()
+		if "--races" in OS.get_cmdline_user_args():      # the diplomacy card (plan §5)
+			GameState.story.stand("oort", 50.0)
+			GameState.story.stand("vaurak", -15.0)
+			current._races.call_deferred()
 	if "--kindlingdemo" in OS.get_cmdline_user_args():   # the last screen, with every clue found
 		GameState.ship.star = "kindling"
 		for cl in GameState.story.data.get("clues", []):
@@ -238,6 +310,26 @@ func _ready() -> void:
 		_goto("StarMap")
 		current.event = current.EVENTS[2]
 		current._build()
+	for arg in OS.get_cmdline_user_args():      # recordings: open a starport door, show an ending
+		if arg.begins_with("--fit=") and not "--fightdemo" in OS.get_cmdline_user_args():
+			var keep: float = GameState.ship.credits
+			GameState.ship.credits = 1e7
+			var ws: PackedStringArray = arg.substr(6).split(",")
+			for k in mini(ws.size(), 2):
+				GameState.ship.install_weapon(ws[k], k)
+			GameState.ship.credits = maxf(keep, 20000.0)
+		if arg.begins_with("--door="):
+			current._open.call_deferred(arg.substr(7))
+			if "--medbaycard" in OS.get_cmdline_user_args():     # the medbay's maths card, for a crew member 45 HP down
+				GameState.ship.wound(5, 55.0, String(GameState.story.difficulty))
+				current._medbay_card.call_deferred(GameState.ship)
+		if arg.begins_with("--endingdemo="):
+			GameState.ctx = {"ending": arg.substr(13)}
+			_goto("Ending")
+	if "--ruindemo" in OS.get_cmdline_user_args():   # walk a generated ruin (--ruinkind=forebear|federation, --ruinworld=<id>)
+		_goto("RuinExplore")
+	if "--commsdemo" in OS.get_cmdline_user_args():
+		_toggle_comms.call_deferred()
 	for arg in OS.get_cmdline_user_args():      # recorded history scene: --hist=<id>
 		if arg.begins_with("--hist="):
 			_goto("StarMap")
@@ -310,6 +402,7 @@ func _goto(scene_name: String) -> void:
 	stage.add_child(inst)
 	current = inst
 	Guide.on_scene(inst, scene_name)
+	TouchPad.on_scene(inst, scene_name)
 	Guide.scene_loaded(scene_name)
 	comms.visible = false
 	if GameState.story and not scene_name in ["Title", "CrewCreate", "Intro"]:
@@ -326,6 +419,11 @@ func _goto(scene_name: String) -> void:
 
 func _refresh_hud() -> void:
 	var s = GameState.ship
+	if GameState.story and not s.crew.is_empty():
+		# the squad: days that passed heal the medbay and cost wages (ShipState.crew_tick)
+		var ct: Dictionary = s.crew_tick(float(GameState.story.day), String(GameState.story.difficulty))
+		if float(ct["days"]) >= 0.5:
+			_toast("Crew wages for %.1f days: %d MU%s" % [ct["days"], int(ct["paid"]), (". Back from the medbay: " + ", ".join(ct["healed"])) if not (ct["healed"] as Array).is_empty() else ""])
 	var where: String = "Earth Orbital Spaceport" if s.location == "earth" else str(GameState.galaxy.body(s.location).get("name", s.location))
 	comms_btn.visible = not (current and current.name in ["Title", "CrewCreate", "Intro"])
 	if GameState.story:
@@ -366,3 +464,24 @@ func _smoke() -> void:
 	await get_tree().process_frame
 	print("SMOKE_DONE")
 	get_tree().quit(0)
+
+## a lock instrument on its own, for screenshots (audit P3)
+func _lock_demo(kind: String) -> void:
+	var pz: Dictionary = {}
+	if kind == "resonance":
+		var rg := RandomNumberGenerator.new()
+		rg.seed = 3
+		pz = load("res://src/sim/StoryState.gd").cipher("resonance", rg)
+	else:
+		for k in 200:
+			var rg := RandomNumberGenerator.new()
+			rg.seed = k
+			var p2: Dictionary = load("res://src/sim/RuinRules.gd").make_puzzle("forebear" if kind in ["beam", "sequence", "lever"] else "federation", rg)
+			if String(p2["kind"]) == kind:
+				pz = p2
+				break
+	pz["title"] = "LOCKED DOOR"
+	var lp = load("res://src/scenes/LockPanel.gd").new()
+	lp.setup(pz, "core")
+	lp.position = Vector2(110, 30)
+	add_child(lp)

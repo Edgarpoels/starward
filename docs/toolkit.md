@@ -1,0 +1,138 @@
+# Starward toolkit and references
+
+The one shared list of tools, repos and links for every chat working on Starward.
+When the owner sends a new link or tool, add it here (with a one-line verdict) in a small commit.
+
+Owner rules that decide what goes in: **free only** (no paid AI, no Tripo, no Mixamo, no asset purchases),
+**ask before installing anything**, Godot 4.3 with the `gl_compatibility` renderer (phones and web).
+
+## In use now
+
+| Tool | What we use it for | Where |
+|---|---|---|
+| Godot 4.3 | The game engine. | `/opt/godot`; release zip: https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip |
+| Blender (bpy) | 3D crew, enemies and env-kit pieces, built by script. | `/opt/bl/bin/python`; `tools/blender/crew3d/`, `tools/env/` |
+| OpenSCAD | Simple hard-surface parts. | approved by the owner |
+| Quaternius Universal Animation Library and mannequin (CC0) | Skeleton and animation clips for all 3D figures. | `assets/models/base/`, `THIRD_PARTY_NOTICES.md` |
+| MengTo/Skills, Rain Hollow (MIT) | Fight timing, dungeon generator and its checks, the art-review loop. Ported as `SpaceDungeon.gd` and `StrikeClock.gd`. | https://github.com/MengTo/Skills#rain-hollow |
+| Gemini (owner's own account) | Owner generates art from our prompt docs. | Drive folder "Starward Gemini art". No API key is used here. |
+| PIL / numpy in Blender's Python | Cutting and keying Gemini sheets. | `/opt/bl/bin/python -I` |
+
+## How the boarding characters and environments are made
+
+The boarding and ruin fights follow Meng To's Rain Hollow (MengTo/Skills, MIT,
+https://github.com/MengTo/Skills/tree/main/agent-skills/game-development). The skills we used, and what replaced the paid steps:
+
+| Part | Source skill (MengTo/Skills) | Starward version |
+|---|---|---|
+| Dungeon and deck layout, with a checker so no map is broken | `procedural-dungeons` (floor.mjs, verify.mjs) | `src/sim/SpaceDungeon.gd` (ruins), `src/sim/ShipLayout.gd` (ship decks, keycards, `verify()`) |
+| Fight timing: wind-up, aim lock, dodge, max attackers, captain flees | `game-bosses` (encounter.mjs) | `src/sim/StrikeClock.gd`, used through `Strikes.gd` |
+| Character pipeline: turnaround sheet → 3D model → rig → animations | `character-turnaround-sheet`, `image-to-rigged-character`, `character-rig`, `video-to-animations` | Gemini turnaround (owner) → Blender script on the free Quaternius skeleton and clips (`tools/blender/crew3d/`, `src/render/Fighter3D.gd`). **Tripo and Mixamo were skipped: paid.** |
+| Dark interiors and the scoring loop (fixed view, score /10, fix one thing at a time) | `build-ultra-realistic-game-interiors`, `aaa-realism-persistence` | Env kit: `tools/env/env_kit.py`, `src/render/EnvKit.gd`, `EnvMaterials.gd`; textures from Gemini round 7 |
+
+Other skills in the same repo worth checking for later work: `author-game-foley` and `build-game-audio-feedback` (sound),
+`create-game-vfx` / `game-vfx` (effects), `design-game-encounters`, `tune-enemy-ai`, `build-wayfinder-hud`.
+
+## Reference games (look and ideas only, never copied)
+
+- Space Crew: Legendary Edition, ship upgrade screen: https://store.steampowered.com/app/1176710/Space_Crew_Legendary_Edition/
+- Rain Hollow (Meng To), for fight feel and dark interiors.
+
+## Owner-shared list, 21 Dec 2026: "19 repos for AI game development"
+
+Verdict for Starward (Godot 4.3, gl_compatibility, phone and web):
+
+| # | Repo | Verdict |
+|---|---|---|
+| 01 | Codex CLI, github.com/openai/codex | Not needed: another coding agent; we already have Claude Code chats. |
+| 02 | Godot, github.com/godotengine/godot | **In use.** |
+| 03 | Bevy (Rust engine) | Not for us: a different engine. |
+| 04 | Phaser (browser 2D) | Not for us: a different engine. |
+| 05 | PixiJS (browser 2D) | Not for us. |
+| 06 | Three.js | Not for us (Godot already exports to web). |
+| 07 | React Three Fiber | Not for us. |
+| 08 | Drei | Not for us. |
+| 09 | Babylon.js | Not for us. |
+| 10 | Blender MCP, github.com/ahujasid/blender-mcp | Not needed now: we drive Blender headless by script, which is repeatable. It needs Blender's window running, so only useful on the owner's PC. |
+| 11 | Rapier physics | Not needed: Godot physics covers us. |
+| 12 | Matter.js | Not for us (JavaScript). |
+| 13 | Godot MCP, github.com/Coding-Solo/godot-mcp | Maybe later: we already run Godot headless for tests, smoke runs and clips. Would help on the owner's PC to run the editor build. Ask before installing. |
+| 14 | Colyseus (multiplayer) | Not planned: Starward is single-player. |
+| 15 | Zustand | Not for us (React). |
+| 16 | Pixelorama, github.com/Orama-Interactive/Pixelorama | **Useful for the owner:** free pixel-art editor made in Godot, for touching up sprites and icons. |
+| 17 | Tiled, github.com/mapeditor/tiled | Low: our decks and dungeons are generated (`ShipLayout.gd`, `SpaceDungeon.gd`). |
+| 18 | Howler.js | Not for us (Godot has its own audio). |
+| 19 | ZzFX, github.com/KilledByAPixel/ZzFX | **In use (samples):** ported to `tools/sfx/zzfx.py` on branch `claude/sfx` (checked identical to the original); 20 sample sounds in `docs/sfx-samples/`, waiting for the owner's pick. MIT notice added. |
+
+## Owner-shared links found in other chats (search of 21 Dec 2026)
+
+Links ending in "…" were shortened in the owner's own post; the full address was not given.
+
+### Voice and audio
+
+| Tool | Link | Verdict |
+|---|---|---|
+| VoiceStudio (runs OmniVoice by default) | https://github.com/debpalash/VoiceStudio (Docker: ghcr.io/debpalash/voicestudio:stable) | **Useful for character voices.** Tested in the Antiques Trader chat as a free local stand-in for ElevenLabs. Runs on the owner's PC. Owner: "always share useful stuff with other makers". |
+| OmniVoice | VoiceStudio's default speech model | **Usable because the game is free:** licence CC-BY-NC (non-commercial, credit needed). Owner accepted ("Game is free"). For anything paid, Apache-2.0 models such as CosyVoice3 or Qwen3-TTS instead. |
+| "SoundLab" | no link | Named in the Legions chat ("Now we have soundlab for the voices"); probably means VoiceStudio. Ask the owner if unsure. |
+
+### Agent skills and animation
+
+| Tool | Link | Verdict |
+|---|---|---|
+| MengTo/Skills, Alderford game skills | https://github.com/MengTo/Skills#alderford-game-skills | Saved for a future game (owner, Legions chat). |
+| Awesome Gamedev Agent Skills | https://gamedev-skills.github.io/awesome-gamedev-agent-skills/ | Reference list; owner asked about walking animation. Check a skill's licence before copying. |
+| nightglass-kestrel | https://github.com/kevintngo/nightglass-kestrel | MIT, Three.js weapon attacks that export GLB. Useful reference for fight animation timing. |
+| Game-Anything | local tool on the owner's PC | Style packs and genre templates; only on the owner's machine. |
+| Humanoit | https://github.com/azakhary/humanoit | **Maybe later, not for the game now** (checked 21 Dec 2026). Browser editor to shape, dress, groom hair and rig realistic 3D humans; exports rigged GLB with animation clips. The code is MIT, but the character models, rig data and textures are excluded from MIT and fall under Epic (Unreal Engine) publisher terms or other third-party terms, so an exported character can't simply ship in Starward. Only the Momentum rig (Apache 2.0) and three skin maps (MIT) are freely usable. Realistic heavy humans (about 83 MB of data) also don't fit our stylised look or phones. Needs desktop Chrome or Edge on the owner's PC. Could serve as a face and proportion reference for Gemini sheets. |
+
+### 3D, Blender and rigging (owner's "12 GitHub projects" post, 20 Dec)
+
+| Tool | Link | Verdict |
+|---|---|---|
+| Blender MCP | https://github.com/ahujasid/blender-mcp | See row 10 above. |
+| Blender Skills (EL4CTEO) | github.com/EL4CTEO/blende… | Blender workflows as Claude Code skills; maybe useful, check licence. |
+| TRELLIS.2 (Microsoft) | github.com/microsoft/TREL… | Image → textured 3D model. Free alternative to Tripo, but needs a strong GPU (owner's PC, not here). |
+| PartCrafter | github.com/wgsxm/PartCraf… | Image → model in separate parts. Needs a GPU. |
+| Hunyuan3D-Part (Tencent) | github.com/Tencent-Hunyua… | Splits a model into parts. Needs a GPU; check Tencent's licence terms. |
+| text-to-cad | github.com/earthtojake/te… | Describe a part, get a CAD file. Overlaps with our OpenSCAD use. |
+| gears (OpenSCAD) | https://github.com/chrisspen/gears | OpenSCAD gear library; handy for machine props. |
+| SkinTokens | github.com/VAST-AI-Resear… | Auto skeleton + skin weights. Needs a GPU; we already rig on the Quaternius skeleton. |
+| mink | https://github.com/kevinzakka/mink | Python inverse kinematics for robot arms; not needed (Godot has IK). |
+| Closed Chain IK | github.com/gkjohnson/clos… | Same for Three.js; not for us. |
+| MuJoCo (DeepMind) | github.com/google-deepmin… | Robot physics simulator; not for us. |
+| Tripo | (paid) | **Refused by the owner:** "I don't want to use money for this". |
+
+### Motion design (owner's "20 repos for motion designers" post, 20 Dec; all links shortened)
+
+HyperFrames (heygen-com/hyp…), Remotion skills (remotion-dev/s…), GSAP (greensock/gsap…), LottieFiles (LottieFiles/mo…),
+NiazMorshed200…, doorlessai/exp…, Jakubantalik/t…, CloudAI-X/thre…, scottstts/Thre…, gokayfem/shade…, wheresryan22/a…,
+Motion (motiondivision…), anime.js (juliangarnier/…), Manim (ManimCommunity…), Motion Canvas (motion-canvas/…), Spark (sparkjsdev/spa…).
+Verdict: web and video tools, not for the Godot game. Manim or Motion Canvas could make maths explainer videos for DNEP lessons.
+
+### Shaders and effects
+
+| Tool | Link | Verdict |
+|---|---|---|
+| glsl-studies | https://github.com/gokayfem/glsl-studies | Shader examples; ideas can be rewritten as Godot shaders (check licence before copying code). |
+| OpenFX | https://github.com/selimagirel/OpenFX | **Maybe, needs a style test** (checked 21 Dec 2026). A browser tool with 108 pixel-art effect and interface presets: attacks, Astral portals and pulses, UI (coin collect, cooldown wipe), HUD (radar, health bar), panels and screens. Exports PNG sprite sheets with JSON, which Godot can play. MIT, and the effects are drawn by code, so exports are ours to use. The preview character art (Onyx) is excluded, and exports leave the actor out anyway. Runs offline with no install (python http.server). Risk: chunky pixel art may clash with Starward's painted ships and 3D boarding. Best candidates are Astral effects for jump gates and Aethel blink, and the cooldown and radar HUD pieces. |
+| Pixel lake water shader + Cozywater (Civax) | github.com/dominonotesexp… (MIT), lab at dominonotesexpert.github.io/pixel-summer-h… | MIT pixel water with wake and buoyancy; useful for 2.5D water. |
+| Prisma Engine (Mdx2025/prisma-render) | https://github.com/Mdx2025/prisma-render | **No.** Experimental offline C++ renderer, not a game engine, can't run in Godot; Blender covers stills. No licence shown, so nothing from it can ship. |
+
+### More reference games (look and ideas only)
+
+FTL (slow, tactical ship fights), Starflight (landing and launch), Myth II: Soulblighter, Diablo 2 and Aliens: Colonial Marines (ruins and boarding),
+X-COM (squad hurt or dead, recruit pool). For other DNEP games: Capitalism II (business sim), Overcooked (Antiques Trader order bar).
+
+## How to add to this file (when the owner posts a list)
+
+Screen every item first; don't paste whole lists in.
+1. Check it: what it does, its licence, whether it runs in or alongside Godot 4.3 (gl_compatibility, phone and web), whether it costs money, and whether it needs a GPU or the owner's PC.
+2. Add a row only if the verdict is **in use**, **useful** or **maybe later**, with the reason and the link.
+3. Everything else goes on one line under "Checked, not for us" with the date, so nobody checks it twice.
+4. No licence shown = can't ship anything from it. Paid = refused (owner's rule). Install nothing without asking.
+
+## Checked, not for us
+
+- 21 Dec 2026: Codex CLI, Bevy, Phaser, PixiJS, Three.js, React Three Fiber, Drei, Babylon.js, Rapier, Matter.js, Colyseus, Zustand, Howler.js (other engines or web-only); prisma-render (no licence, offline renderer).
+- 21 Dec 2026: OpenAI "The next generation of game development" (GPT-Ada, Voyager early access): invite-only for selected partner companies, used through OpenAI's paid API or Codex; demos were Unreal games. Not available to us, paid, and nothing for Godot. openai.com is also blocked from the cloud chats; checked through news reports (Digital Trends, iClarified, Wccftech).

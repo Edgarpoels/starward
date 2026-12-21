@@ -17,6 +17,9 @@ static var _fit := {}
 
 var L: Dictionary
 var key := "S"
+var emergency := false     # dead in space: red emergency lighting
+var tone := {}             # room -> lamp colour (the close-combat view sets warm and cool rooms)
+var race := ""             # enemy race: use art/3d/ships/hull_<race>.obj (built from the owner's paintings) when there is one
 var flip := false
 var doors := {}            # "ax,ay|bx,by" -> [panel_a, panel_b, axis]
 var room_lights := {}      # room -> OmniLight3D
@@ -24,6 +27,7 @@ var room_fx := {}          # room -> {fire: CPUParticles3D, smoke, vent, hole}
 var crew_nodes := {}       # crew index -> {spr, ring, tex}
 var roof: Node3D
 var painted := {}           # rooms drawn from a painted model: their light is already in the paint
+var shell := true           # floor plates and wall segments (off when the env kit builds them instead)
 var t := 0.0
 
 static func scene(path: String) -> PackedScene:
@@ -64,7 +68,23 @@ func build(layout: Dictionary, deck_key: String, side: int) -> void:
 	if flip:
 		hold.scale = Vector3(-1, 1, 1)
 		hold.position.x = W
+	var own_hull := "res://art/3d/ships/hull_%s.obj" % race
+	if race != "" and ResourceLoader.exists(own_hull):
+		var mi := MeshInstance3D.new()
+		mi.mesh = load(own_hull)
+		var mat := StandardMaterial3D.new()
+		mat.albedo_texture = load("res://art/3d/ships/hull_%s.png" % race)
+		mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+		mat.roughness = 0.75
+		mat.metallic = 0.2
+		mat.emission_enabled = true              # a little of the painting's own light, so the paint reads
+		mat.emission_texture = mat.albedo_texture
+		mat.emission_energy_multiplier = 0.35
+		mi.material_override = mat
+		hold.add_child(mi)
 	for part in ["hull", "roof"]:
+		if part == "hull" and race != "" and ResourceLoader.exists(own_hull):
+			continue
 		var ps := scene(SHIP_DIR % [part, key])
 		if ps:
 			var n: Node3D = ps.instantiate()
@@ -82,7 +102,7 @@ func build(layout: Dictionary, deck_key: String, side: int) -> void:
 				painted[rn] = true
 	# floors: plates in rooms, grating in corridors
 	for tl in L["walk"]:
-		if painted.has(L["walk"][tl]):
+		if painted.has(L["walk"][tl]) or not shell:
 			continue
 		_put("floor_grate" if L["walk"][tl] == "HALL" else "floor_plate", tile3(Vector2(tl)), 0.0)
 	# walls and doors on every edge between two different spaces
@@ -100,7 +120,7 @@ func build(layout: Dictionary, deck_key: String, side: int) -> void:
 				var pa := _put("door_panel", pos, rot)
 				var pb := _put("door_panel", pos, rot)
 				doors[_dk(tl, nb)] = [pa, pb, Vector3(0, 0, 1) if dv.x != 0 else Vector3(1, 0, 0), pos, 0.0]
-			elif not painted.has(L["walk"][tl]) and not painted.has(other):
+			elif not painted.has(L["walk"][tl]) and not painted.has(other) and shell:
 				_put("wall_segment", pos, rot)
 	# furniture, room by room
 	var fit := fittings()
@@ -223,11 +243,15 @@ func show_room(rn: String, hp: int, hp_max: int, fire: float, breach: bool, vent
 	if fx.is_empty():
 		return
 	var lt: OmniLight3D = room_lights[rn]
-	var base: Color = {"REACTOR": Color(0.6, 1.0, 0.8), "ENGINES": Color(1.0, 0.8, 0.6), "SHIELDS": Color(0.7, 0.85, 1.0)}.get(rn, Color(1.0, 0.96, 0.9))
+	var base: Color = tone.get(rn, {"REACTOR": Color(0.6, 1.0, 0.8), "ENGINES": Color(1.0, 0.8, 0.6), "SHIELDS": Color(0.7, 0.85, 1.0)}.get(rn, Color(1.0, 0.96, 0.9)))
 	var col := base.lerp(Color(1.0, 0.45, 0.55), clampf((85.0 - o2) / 85.0, 0.0, 1.0))
 	var e := (1.4 if lit else 0.45) * (0.5 if painted.has(rn) else 1.0)
 	if hp <= 0:
 		e *= 0.5 + 0.5 * absf(sin(t * 9.0 + rn.length()))       # flickering when wrecked
+	if emergency:
+		# dead in space: the reactor is down, only the red emergency lamps glow (a slow pulse)
+		col = Color(1.0, 0.18, 0.12)
+		e = 0.55 + 0.15 * sin(t * 2.2 + rn.length())
 	if fire > 0.0:
 		col = col.lerp(Color(1.0, 0.55, 0.2), 0.6)
 		e += fire * (1.0 + 0.4 * sin(t * 17.0))

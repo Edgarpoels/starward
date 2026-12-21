@@ -18,6 +18,7 @@ const DIFF := {
 const RACES := ["terran", "krellid", "sylvari", "vaurak", "aethel", "oort", "pyre"]
 
 var day: float = 0.0               # ship days since the commission
+var colonies: Array = []           # Sol's settlements (src/sim/Colonies.gd has the rules)
 var difficulty := "core"
 var flags: Dictionary = {}         # story beats that have happened
 var clues: Array = []              # clue ids found (see story.json)
@@ -35,6 +36,8 @@ var counts: Dictionary = {}        # event -> amount (quakes, worlds scanned, to
 var artefacts: Array = []          # artefact ids found
 var bestiary: Array = []           # creature ids scanned
 var history_seen: Array = []       # history scene ids shown
+var ruins: Dictionary = {}         # world id -> what the party has done there {seen, locks, traps, keys, loot}
+var archives: Dictionary = {}      # Federation archive entry id -> "full" or "part" (read without the language)
 
 func _init() -> void:
 	data = Data.load_json("res://src/data/story.json") if FileAccess.file_exists("res://src/data/story.json") else {}
@@ -144,18 +147,22 @@ static func cipher(kind: String, rng: RandomNumberGenerator) -> Dictionary:
 				seq.append(a * int(pow(r, k)))
 			var ans: int = a * int(pow(r, 4))
 			var opts := [ans, seq[3] + (seq[3] - seq[2]), seq[3] * 2 + r, ans + a * r]
-			return {"q": "The Hive clicks a number pattern: %d, %d, %d, %d, … What comes next?" % seq,
+			return {"q": "The Hive clicks a number pattern: %d, %d, %d, %d … Click it back: set your fifth bar so it carries the pattern on." % seq,
 				"opts": _shuffle(opts, rng), "a": ans,
-				"why": "Each number is %d times the one before (a ratio of %d), so %d × %d = %d." % [r, r, seq[3], r, ans]}
+				"why": "Each number is %d times the one before (a ratio of %d), so %d × %d = %d." % [r, r, seq[3], r, ans],
+				"kind": "sequence", "title": "THE HIVE'S PATTERN", "hint": "Compare each number with the one before it: is it added on, or multiplied?",
+				"data": {"seq": seq, "r": r, "target": ans, "min": 0, "max": ans * 2, "step": 1, "start": seq[3]}}
 		"binary":
 			var shown := 5 + rng.randi() % 10
 			var ask := 9 + rng.randi() % 20
 			while ask == shown:
 				ask = 9 + rng.randi() % 20
 			var opts := [ask, ask + 1, ask ^ 2, ask + 4]
-			return {"q": "The Collective shows light lines: %s means %d. What does %s mean?" % [_bars(shown), shown, _bars(ask)],
+			return {"q": "The Collective shows light lines: %s means %d. Light your own lines to say %d." % [_bars(shown), shown, ask],
 				"opts": _shuffle(_unique(opts), rng), "a": ask,
-				"why": "Lit lines are 1s and dark lines 0s, read as binary: place values 16, 8, 4, 2, 1. %s = %d." % [_bars(ask), ask]}
+				"why": "Lit lines are 1s and dark lines 0s, read as binary: place values 16, 8, 4, 2, 1. %s = %d." % [_bars(ask), ask],
+				"kind": "binary", "title": "THE COLLECTIVE'S LINES", "hint": "Each line is worth double the one to its right: 1, 2, 4, 8, 16. Add the lit ones.",
+				"data": {"target": ask}}
 		"resonance":
 			var pr: Array = [[3, 2], [4, 3], [5, 4]][rng.randi() % 3]
 			var base: int = [200, 300, 400][rng.randi() % 3]
@@ -163,9 +170,11 @@ static func cipher(kind: String, rng: RandomNumberGenerator) -> Dictionary:
 			var mine: int = [240, 360, 480][rng.randi() % 3]
 			var ans: int = mine * pr[0] / pr[1]
 			var opts := [ans, mine + (hi - base), mine * 2, ans + 40]
-			return {"q": "The Swarm pulses %d Hz, then %d Hz, over and over. Answer its rhythm: you send %d Hz, then …?" % [base, hi, mine],
+			return {"q": "The Swarm pulses %d Hz, then %d Hz, over and over. Answer its rhythm: you send %d Hz, then tune your second tone." % [base, hi, mine],
 				"opts": _shuffle(_unique(opts), rng), "a": ans,
-				"why": "%d → %d is a ratio of %d:%d (×%.3f). Keep the ratio, not the gap: %d × %d ÷ %d = %d Hz." % [base, hi, pr[0], pr[1], float(pr[0]) / pr[1], mine, pr[0], pr[1], ans]}
+				"why": "%d → %d is a ratio of %d:%d (×%.3f). Keep the ratio, not the gap: %d × %d ÷ %d = %d Hz." % [base, hi, pr[0], pr[1], float(pr[0]) / pr[1], mine, pr[0], pr[1], ans],
+				"kind": "resonance", "title": "THE SWARM'S RHYTHM", "hint": "Keep their ratio (second ÷ first), not the gap between the tones.",
+				"data": {"base": base, "hi": hi, "mine": mine, "target": ans, "min": mine, "max": mine * 2, "step": 10, "start": mine}}
 	return {}
 
 static func _bars(n: int) -> String:
@@ -220,7 +229,7 @@ func path_progress() -> Dictionary:
 	}
 
 const SAVE_KEYS := ["difficulty", "day", "flags", "clues", "lexicon", "standing", "met", "flares_scanned", "samples", "ending",
-	"mail", "quests", "counts", "artefacts", "bestiary", "history_seen"]
+	"mail", "quests", "counts", "artefacts", "bestiary", "history_seen", "colonies", "ruins", "archives"]
 
 func to_dict() -> Dictionary:
 	var d := {}

@@ -19,6 +19,23 @@ func _init() -> void:
 	_full_loop()
 	_upgrades()
 	_story()
+	_pixel_crew()
+	_ecology()
+	_terrain()
+	_fauna_art()
+	_colonies()
+	_station_prices()
+	_lock_instruments()
+	_squad()
+	_ruins()
+	_ruin_rules()
+	_ruin_finds()
+	_ruin_foes()
+	_ruin_foe_bands()
+	_tracker_weld()
+	_sentry_throw()
+	_step12()
+	_locomotion()
 	print("RESULT passes=%d fails=%d" % [passes, fails])
 	quit(1 if fails > 0 else 0)
 
@@ -126,6 +143,7 @@ func _galaxy() -> void:
 
 func _ship() -> void:
 	var s := ShipScript.new()
+	s.unlock_all()   # tiers and licences have their own tests
 	var before: float = s.credits
 	s.fuel_t = 10.0
 	var got: float = s.buy_fuel(5.0)
@@ -139,6 +157,7 @@ func _ship() -> void:
 	s.start_trip()
 	var saved := s.to_dict()
 	var t := ShipScript.new()
+	t.unlock_all()   # tiers and licences have their own tests
 	t.from_dict(saved)
 	check("save round trip", JSON.stringify(t.to_dict()) == JSON.stringify(saved))
 	check("loan compounds per trip", near(t.loan, 5100.0, 0.01))
@@ -151,6 +170,7 @@ func _full_loop() -> void:
 	# Earth Spaceport fit-out -> Moon landing & ice mining -> refining -> sale
 	var g := GalaxyScript.new(1991)
 	var s := ShipScript.new()
+	s.unlock_all()   # tiers and licences have their own tests
 	check("start at Earth", s.location == "earth")
 	s.accept("moon_ice")
 	s.fuel_t = 20.0
@@ -200,6 +220,7 @@ func _full_loop() -> void:
 
 func _upgrades() -> void:
 	var s = ShipScript.new()
+	s.unlock_all()   # tiers and licences have their own tests
 	s.credits = 20000.0
 	check("starter ship: engine class 1, no parachute", s.fitted_class("engine") == 1 and s.fitted_class("chute") == 0)
 	var t0: float = s.retro_thrust_kn()
@@ -224,6 +245,7 @@ func _upgrades() -> void:
 
 func _combat() -> void:
 	var s = ShipScript.new()
+	s.unlock_all()   # tiers and licences have their own tests
 	s.credits = 99999.0
 	check("starter ship is unarmed, no shields", s.laser_mw() == 0.0 and s.shield_mj() == 0.0 and s.missiles == 0)
 	s.install("laser_2"); s.install("missile_1"); s.install("deflector_1")
@@ -262,6 +284,7 @@ func _story() -> void:
 		for k in 5:
 			var c := StoryScript.cipher(kind, rng)
 			check("cipher %s has answer" % kind, int(c["a"]) in c["opts"], str(c))
+			check("cipher %s is an instrument to tune, not a choice (audit P3)" % kind, c.has("data") and c.has("kind") and not String(c["q"]).ends_with("?"), String(c["q"]))
 	# the chart: Pythagoras, the wave reaches Sol on day 900, Core flared before day 0
 	var ch := ChartScript.new()
 	var d := ch.dist_ly("sol", "alpha_cen")
@@ -284,6 +307,7 @@ func _story() -> void:
 	check("ruin placed", ch.planets("old_lantern")[0].get("ruin", "") == "forebears")
 	# officers: race ceilings stop training; XP goes to the post's skill
 	var s := ShipScript.new()
+	s.unlock_all()   # tiers and licences have their own tests
 	s.credits = 1e7
 	s.crew[0] = s.make_officer("Test", "vaurak", 0, "Science")
 	for k in 200:
@@ -302,9 +326,1228 @@ func _story() -> void:
 	check("vent force 101 kPa × 0.5 m² ≈ 50 kN", near(GearT.vent_force_kn(101.0, 0.5), 50.5, 1e-6))
 	check("suit 3 has magnetic boots", bool(b["mag"]) and near(float(b["air"]), 300.0, 1e-6))
 	var sg := ShipScript.new()
+	sg.unlock_all()   # tiers and licences have their own tests
 	sg.credits = 5000.0
 	check("buy a sidearm", sg.buy_gear(0, "sidearm") and String(sg.crew[0]["gear"]["gun"]) == "sidearm" and near(sg.credits, 4400.0, 1e-6))
 	check("swap sells the old one back at half", sg.buy_gear(0, "foam_gun") and near(sg.credits, 4400.0 - 800.0 + 300.0, 1e-6))
 	check("kit packs", sg.buy_kit("breach_charge") and int(sg.kit["breach_charge"]) == 3 and sg.use_kit("breach_charge") and int(sg.kit["breach_charge"]) == 2)
 	check("gear survives a save", (ShipScript.new() as Object) != null and JSON.stringify(sg.to_dict()).contains("foam_gun"))
 	check("stretch foes carry better guns", String(GearT.foe_gear("terran", true)["gun"]) == "carbine")
+	# weapon tiers (17 Dec): 8 per family, tier 1 is the old item, damage and price climb
+	var t8: Dictionary = GearT.item("pistol_t8")
+	check("pistol tier 8 exists", String(t8.get("name", "")) == "Grav pistol" and int(t8["tier"]) == 8)
+	check("tier 8 damage = base × 3.24", near(float(t8["dmg"]), 10.0 * 3.24, 1e-6))
+	check("tier 1 is the old sidearm", GearT.family_of("sidearm") == ["pistol", 1] and GearT.tier_id("pistol", 1) == "sidearm")
+	check("lasers barely kick", float(GearT.item("pistol_t3")["recoil"]) < float(GearT.item("sidearm")["recoil"]))
+	check("armour tiers keep the old ids", GearT.tier_id("armour", 2) == "armour_2" and near(float(GearT.item("armour_t8")["armour"]), 3.0, 1e-6))
+	check("late-era Krellid carry tier-5 blades", String(GearT.foe_gear("krellid", false, 4)["hand"]) == "blade_t5")
+	var st8: Dictionary = GearT.stats({"hand": "blade_t8", "gun": "rifle_t8", "suit": "", "armour": "armour_t8", "helmet": false}, "terran")
+	check("tier-8 fighter outclasses tier 1", GearT.power(st8) > 5.0 * GearT.power(GearT.stats(GearT.default_gear(), "terran")))
+	var sb := ShipScript.new()
+	sb.unlock_all()   # tiers and licences have their own tests
+	sb.credits = 1e6
+	check("buy a tier-4 rifle", sb.buy_gear(0, "rifle_t4") and String(sb.crew[0]["gear"]["gun"]) == "rifle_t4")
+	# handling is a = F ÷ m (owner, 18 Dec): mass and upgrades must be felt
+	var hs := ShipScript.new()
+	hs.unlock_all()   # tiers and licences have their own tests
+	hs.credits = 1e7
+	var h0: Dictionary = hs.combat_handling()
+	check("stock scout pushes about 70 m/s²", near(float(h0["acc"]), 70.0, 0.5))
+	hs.install("armour_5")
+	var h1: Dictionary = hs.combat_handling()
+	check("heavy armour is clearly sluggish (a = F ÷ m)", float(h1["acc"]) < 0.75 * float(h0["acc"]) and float(h1["turn"]) < float(h0["turn"]))
+	var hs2 := ShipScript.new()
+	hs2.unlock_all()   # tiers and licences have their own tests
+	hs2.credits = 1e7
+	hs2.install("thruster_4")
+	check("class 4 thrusters are clearly quicker", float(hs2.combat_handling()["acc"]) > 2.0 * float(h0["acc"]))
+	var hs3 := ShipScript.new()
+	hs3.unlock_all()   # tiers and licences have their own tests
+	hs3.fuel_t = 5.0
+	check("an empty tank makes the ship lighter and quicker", float(hs3.combat_handling()["acc"]) > float(h0["acc"]))
+	var hs4 := ShipScript.new()
+	hs4.unlock_all()   # tiers and licences have their own tests
+	hs4.credits = 1e7
+	hs4.buy_hull("vanguard")
+	hs4.fuel_t = hs4.fuel_cap_t()
+	check("a full Vanguard turns slower than a scout but stays playable", float(hs4.combat_handling()["turn"]) < float(h0["turn"]) and float(hs4.combat_handling()["turn"]) >= 90.0)
+	# enemies obey a = F ÷ m and fit upgrades as the game goes on (FoeFit)
+	var FF = load("res://src/sim/FoeFit.gd")
+	var raid := {"id": "raiders", "mass_t": 55.0, "accel": 4.5, "turn_dps": 110.0, "top_speed": 55.0, "hull_mj": 120.0, "shield_mj": 40.0, "shield_mw": 4.0,
+		"weapon": {"kind": "laser", "mw": 8.0}, "laser_mw": 8.0, "missiles": 2, "missile_mj": 20.0}
+	var f0: Dictionary = FF.fit(raid, 0)
+	var f5: Dictionary = FF.fit(raid, 5)
+	check("threat 0 leaves a ship as it was", near(float(f0["accel"]), 4.5, 0.01) and near(float(f0["hull_mj"]), 120.0, 0.01))
+	check("an upgraded foe still obeys a = F ÷ m", near(float(f5["accel"]), float(f5["thrust_kn"]) / float(f5["mass_t"]), 0.001))
+	check("late foes are tougher and better armed", float(f5["hull_mj"]) > 1.5 * 120.0 and float(f5["weapon"]["mw"]) > 8.0 and int(f5["missiles"]) > 2)
+	var fst = StoryScript.new()
+	fst.day = 0.0
+	check("threat starts at 0 on Core", FF.level(fst) == 0)
+	fst.day = 130.0
+	fst.clues = ["a", "b", "c"]
+	check("threat rises with days and clues", FF.level(fst) == 3)
+	fst.difficulty = "stretch"
+	check("Stretch is one threat level harder", FF.level(fst) == 4)
+	# experience: three tracks, three tiers, a licence quest each (owner, 19 Dec)
+	var ex := ShipScript.new()
+	ex.credits = 1e7
+	check("a new captain starts at tier 1 in every track", ex.track_tier("craft") == 1 and ex.track_tier("combat") == 1 and ex.track_tier("science") == 1)
+	check("class 1-2 parts are open to anyone", ex.lock_reason("laser_2") == "" and ex.lock_reason("wide_scanner") == "")
+	check("class 3 needs tier 2 in its track", ex.lock_reason("laser_3").contains("tier 2") and not ex.install("laser_3"))
+	ex.gain("craft", 150.0)
+	check("150 Crafting XP: tier 2 opens class 3 crafting parts, not combat ones", ex.track_tier("craft") == 2 and ex.lock_reason("engine_3") == "" and ex.lock_reason("laser_3") != "")
+	ex.gain("combat", 450.0)
+	check("tier 3 alone is not enough for class 4: it needs the licence quest", ex.track_tier("combat") == 3 and ex.lock_reason("laser_4").contains("Fleet combat licence"))
+	ex.deed("wins", 3.0)
+	check("the quest shows how far along it is", ex.licence_progress("combat") == "wins 3/3 · captures 0/1")
+	ex.deed("captures")
+	check("3 wins and a capture earn the Fleet combat licence", "combat" in ex.licences and ex.lock_reason("laser_4") == "" and ex.install("laser_4"))
+	check("a weapon on a hardpoint obeys the same lock", not ex.install_weapon("missile_4") or ex.lock_reason("missile_4") == "")
+	var ex2 := ShipScript.new()
+	ex2.cargo = [{"id": "iron_oxide", "tonnes": 4.0, "purity": 0.7}]
+	ex2.refine_lot(0)
+	check("refining ore gives Crafting XP and counts towards the Shipwright's licence", float(ex2.track_xp["craft"]) > 10.0 and float(ex2.deeds.get("refined_t", 0.0)) == 4.0)
+	ex2.survey_mark("mars", "scan"); ex2.survey_mark("mars", "analyse"); ex2.survey_mark("mars", "land")
+	check("scan, analyse and land on a world: 80 Analysis XP and one full survey", is_equal_approx(float(ex2.track_xp["science"]), 80.0) and float(ex2.deeds.get("full_surveys", 0.0)) == 1.0)
+	check("doing the same step again gives nothing", not ex2.survey_mark("mars", "scan") and is_equal_approx(float(ex2.track_xp["science"]), 80.0))
+	check("personal weapons: tier 4 needs Combat tier 2", ex2.gear_lock_reason("rifle_t4") != "" and ex2.gear_lock_reason("rifle_t3") == "" and not ex2.buy_gear(0, "rifle_t4"))
+	var ex3 := ShipScript.new()
+	ex3.unlock_all()
+	ex3.credits = 1e6
+	check("the mineral scanner goes to class 5", ex3.install("scanner_5") and ex3.scanner_class() == 5 and ex3.assay_scan() and ex3.rare_scan() and ex3.deep_scan())
+	ex3.survey_mark("moon", "scan")
+	var ex4 := ShipScript.new()
+	ex4.survey_mark("moon", "scan")
+	check("a better scanner speeds up Analysis XP", float(ex3.track_xp["science"]) > float(ex4.track_xp["science"]) + 0.0)
+	var mb := {"id": "moon", "habitable": false}
+	check("a better scanner makes survey data worth more", float(ex3.survey_value("moon", mb)["mu"]) > float(ex4.survey_value("moon", mb)["mu"]))
+	var ex5 := ShipScript.new()
+	ex5.from_dict(ex.to_dict())
+	check("experience, quest counters and licences are saved", ex5.track_tier("combat") == 3 and "combat" in ex5.licences and float(ex5.deeds.get("wins", 0.0)) == 3.0)
+	var ex6 := ShipScript.new()
+	ex6.from_dict({"credits": 100.0, "modules": ["laser_3"]})
+	check("a save from before experience starts at tier 2, so class 3 stays open", ex6.track_tier("craft") == 2 and ex6.lock_reason("engine_3") == "")
+	# the Vaurak breacher's ram charge (owner, 20 Dec)
+	var RM = load("res://src/sim/Ram.gd")
+	check("ram: the telegraph lasts at least 2 s", RM.SPOOL_S >= 2.0)
+	check("ram: you must clear half the two ships' widths", is_equal_approx(RM.clear_distance(40.0, 60.0), 50.0))
+	check("ram: a sideways dodge of that much makes it miss", not RM.will_hit(Vector2.ZERO, Vector2.RIGHT, Vector2(300, 51), 50.0) and RM.will_hit(Vector2.ZERO, Vector2.RIGHT, Vector2(300, 20), 50.0))
+	check("ram: behind the prow is safe", not RM.will_hit(Vector2.ZERO, Vector2.RIGHT, Vector2(-100, 0), 50.0))
+	check("ram: time to impact = distance ÷ closing speed", is_equal_approx(RM.time_to_impact(520.0, 260.0), 2.0))
+	check("ram: a = 2s ÷ t² (50 m in 2 s needs 25 m/s²)", is_equal_approx(RM.accel_needed(50.0, 2.0), 25.0))
+	var sp0: Dictionary = RM.split(100.0)
+	check("ram: the prow takes less and the target more", float(sp0["target_mj"]) > 100.0 and float(sp0["ram_mj"]) < 100.0)
+	check("ram: after a miss it needs time to turn (your window)", RM.RECOVER_S >= 3.0)
+	check("ram: the clamp stops the prow at 60% of your hull, so a hit leads to boarding, not a wreck", is_equal_approx(float(RM.split(2500.0, 200.0)["target_mj"]), 120.0))
+	var brc := {}
+	for cc1 in JSON.parse_string(FileAccess.get_file_as_string("res://src/data/contacts.json")):
+		if String(cc1["id"]) == "vaurak_breacher":
+			brc = cc1
+	# every race flies its own ships (owner, 20 Dec): no trader or special borrows the frigate picture
+	var own_art := true
+	for cc2 in JSON.parse_string(FileAccess.get_file_as_string("res://src/data/contacts.json")):
+		var cid2 := String(cc2["id"])
+		if cid2.ends_with("_trader") or cid2 == "vaurak_breacher":
+			var sp: String = ChartScript.contact_sprite(cc2)
+			if sp.ends_with("_middle.png") or not ResourceLoader.exists(sp):
+				own_art = false
+				print("  borrows: ", cid2, " ", sp)
+	check("traders and the breacher fly their own pictures", own_art)
+	# race special ships (owner, 20 Dec) and their Rain Hollow rules (src/sim/Specials.gd)
+	var SP = load("res://src/sim/Specials.gd")
+	var cmap := {}
+	for cc3 in JSON.parse_string(FileAccess.get_file_as_string("res://src/data/contacts.json")):
+		cmap[String(cc3["id"])] = cc3
+	var all_there := true
+	for race3 in ChartScript.SPECIAL_FRIGATE:
+		var sid3: String = ChartScript.SPECIAL_FRIGATE[race3]
+		if not cmap.has(sid3) or String(cmap[sid3]["race"]) != race3 or not ChartScript.contact_sprite(cmap[sid3]).contains("special") and not ChartScript.contact_sprite(cmap[sid3]).contains("cinder"):
+			all_there = false
+			print("  special ship missing or borrowing: ", sid3)
+	check("every race has its own special frigate, with its own picture", all_there and cmap.has("pyre_mother") and ChartScript.contact_sprite(cmap["pyre_mother"]).ends_with("pyre_mother.png"))
+	check("special ships count as frigates (the mother as a battleship)", ChartScript.class_of("krellid_brood") == "frigate" and ChartScript.class_of("pyre_mother") == "battleship")
+	check("specials: tell → active → recover in order, aim locked for the last part of the tell",
+		SP.phase("salvo", 0.1) == "tell" and not SP.locked("salvo", 0.1) and SP.locked("salvo", 1.0) and SP.phase("salvo", 1.7) == "active" and SP.phase("salvo", 3.0) == "recover" and SP.phase("salvo", 9.0) == "")
+	check("dodge maths: arrives in d ÷ v; clear in √(2s ÷ a)", is_equal_approx(SP.eta(340.0, 170.0), 2.0) and is_equal_approx(SP.clear_time(32.0, 64.0), 1.0))
+	check("you can dodge a 2 s salvo with 64 m/s² (1 s to slide 32 m), not with 8 m/s² (2.8 s)", SP.can_dodge(340.0, 170.0, 32.0, 64.0) and not SP.can_dodge(340.0, 170.0, 32.0, 8.0))
+	check("the salvo's fan widens with range: 2 d tan(spread)", SP.salvo_width("salvo", 400.0) > SP.salvo_width("salvo", 200.0) * 1.9)
+	check("a missing picture falls back to the race's frigate", ChartScript.contact_sprite({"race": "oort", "sprite": "res://nope.png"}).ends_with("oort_middle.png"))
+	check("the Vaurak breacher is a ramming, boarding frigate", String(brc.get("special", "")) == "ram" and bool(brc.get("boarders", false)) and ChartScript.class_of("vaurak_breacher") == "frigate")
+	# stances, gifts and frontiers (plan §5)
+	var DP = load("res://src/sim/Diplomacy.gd")
+	var sd0 = StoryScript.new()
+	check("history sets the start: Oort friendly-neutral, Vaurak defensive, Pyre aggressive",
+		DP.stance(sd0, "oort") == "neutral" and DP.stance(sd0, "vaurak") == "defensive" and DP.stance(sd0, "pyre") == "aggressive")
+	sd0.stand("vaurak", -30.0)
+	check("firing on them sours it: Vaurak turn aggressive", DP.stance(sd0, "vaurak") == "aggressive")
+	sd0.stand("oort", 60.0)
+	check("standing 60+: allied, with better prices", DP.stance(sd0, "oort") == "allied" and DP.price_factor(sd0, "oort") < 1.0)
+	var gx = GalaxyScript.new()
+	sd0.colonies.append(load("res://src/sim/Colonies.gd").found(gx.body("mars"), "dome", 0.0, "sol"))
+	sd0.day = 2000.0
+	check("Sol's colonies worry the defensive Sylvari more than the Oort", DP.worry(sd0, "sylvari") > DP.worry(sd0, "oort") * 5.0, "%f %f" % [DP.worry(sd0, "sylvari"), DP.worry(sd0, "oort")])
+	check("the working shows at every tier", DP.explain(sd0, "sylvari", "core").contains("worry") and DP.explain(sd0, "sylvari", "stretch").contains("−") and DP.explain(sd0, "sylvari", "support").contains("worried"))
+	sd0.artefacts.append("sylvari_seed")
+	var sylv0: float = float(sd0.standing.get("sylvari", 0.0))
+	check("return a race its own relic: +30, once", DP.give_gift(sd0, "sylvari") == "sylvari_seed" and float(sd0.standing["sylvari"]) - sylv0 == 30.0 and DP.give_gift(sd0, "sylvari") == "")
+	check("each race has a past and an aim", DP.HISTORY["aethel"]["past"].contains("Federation") and DP.HISTORY["vaurak"]["agenda"].contains("Kindling"))
+	var chd := ChartScript.new()
+	var kf: Array = DP.charted(sd0, chd, "vaurak")
+	check("the Vaurak have frontier wormholes to chart", int(kf[1]) >= 1 and int(kf[0]) == 0, str(kf))
+	check("no charts from a race that is not allied", DP.share_charts(sd0, chd, "vaurak").is_empty())
+	sd0.stand("vaurak", 200.0)
+	var shared: Array = DP.share_charts(sd0, chd, "vaurak")
+	var kf2: Array = DP.charted(sd0, chd, "vaurak")
+	check("allies share their charts: every Vaurak frontier gate marked, once", shared.size() == int(kf[1]) and int(kf2[0]) == int(kf2[1]) and DP.share_charts(sd0, chd, "vaurak").is_empty(), "%s %s" % [str(shared), str(kf2)])
+	# ship classes and danger zones (plan §4)
+	var chz := ChartScript.new()
+	check("danger rises with distance from Sol: Sol 1, Spur 2, Sagittarius 3, Scutum 4, Core 5",
+		chz.region_danger("sol") == 1 and chz.region_danger("spur") == 2 and chz.region_danger("sagittarius") == 3 and chz.region_danger("scutum") == 4 and chz.region_danger("core") == 5)
+	var near_sol := {"scout": 0, "trader": 0, "frigate": 0, "battleship": 0}
+	var far_out := {"scout": 0, "trader": 0, "frigate": 0, "battleship": 0}
+	for k in 200:
+		near_sol[ChartScript.pick_class(1, (k + 0.5) / 200.0)] += 1
+		far_out[ChartScript.pick_class(5, (k + 0.5) / 200.0)] += 1
+	check("around Sol: only scouts and traders", near_sol["frigate"] == 0 and near_sol["battleship"] == 0 and near_sol["trader"] > 60)
+	check("at the Core: mostly frigates and battleships, no traders", far_out["battleship"] >= 90 and far_out["trader"] == 0)
+	check("a frontier wormhole is often guarded by a battleship", ChartScript.pick_class(2, 0.1, true) == "battleship")
+	check("classes map onto the contacts", ChartScript.class_of("krellid_early") == "scout" and ChartScript.class_of("vaurak_late") == "battleship" and ChartScript.class_of("oort_trader") == "trader")
+	var cids := {}
+	for cc0 in JSON.parse_string(FileAccess.get_file_as_string("res://src/data/contacts.json")):
+		cids[String(cc0["id"])] = cc0
+	var every := true
+	for race in ["terran", "krellid", "sylvari", "vaurak", "aethel", "oort"]:
+		for suffix in ["_early", "_middle", "_late", "_trader"]:
+			if not cids.has(race + suffix):
+				every = false
+	check("every race has scout, frigate, battleship and trader ships", every)
+	check("traders are unarmed civilians", String(cids["oort_trader"]["weapon"]["kind"]) == "none" and bool(cids["oort_trader"].get("civilian", false)))
+	var rr := RandomNumberGenerator.new()
+	rr.seed = 7
+	var bad := ""
+	for k in 400:
+		var star_id: String = ["tau_ceti", "vessa", "kessi", "verdant", "clanhold", "coreward"][k % 6]
+		var who: String = chz.encounter_for(star_id, rr, 200.0)
+		if who != "" and not cids.has(who):
+			bad = who
+	check("every meeting picks a ship that exists", bad == "", bad)
+	# collisions (plan §1): a 2-D elastic collision
+	var CO = load("res://src/sim/Collide.gd")
+	var cr: Dictionary = CO.elastic(80.0, Vector2(30, 0), 180.0, Vector2(-10, 0), Vector2.RIGHT)
+	var p0 := 80.0 * 30.0 + 180.0 * -10.0
+	var p1: float = 80.0 * Vector2(cr["v1"]).x + 180.0 * Vector2(cr["v2"]).x
+	check("crash: momentum is conserved", absf(p0 - p1) < 1e-3, "%f %f" % [p0, p1])
+	var ke0 := 0.5 * 80.0 * 900.0 + 0.5 * 180.0 * 100.0
+	var ke1: float = 0.5 * 80.0 * Vector2(cr["v1"]).length_squared() + 0.5 * 180.0 * Vector2(cr["v2"]).length_squared()
+	check("crash: kinetic energy is conserved (elastic)", absf(ke0 - ke1) < 0.05)
+	check("crash: damage E = ½ μ v², μ = m1 m2 ÷ (m1 + m2)", absf(float(cr["e_mj"]) - 0.5 * (80.0 * 180.0 / 260.0) * 1600.0 / 1000.0) < 1e-6)
+	check("crash: the lighter ship is thrown further", absf(Vector2(cr["v1"]).x - 30.0) > absf(Vector2(cr["v2"]).x + 10.0))
+	var cr7: Dictionary = CO.elastic(80.0, Vector2(30, 5), 180.0, Vector2(-10, 0), Vector2.RIGHT, 0.7)
+	var vrel_after: float = (Vector2(cr7["v1"]) - Vector2(cr7["v2"])).dot(Vector2.RIGHT)
+	check("crash: with restitution 0.7 they bounce apart at 0.7 of the closing speed", absf(vrel_after + 0.7 * 40.0) < 1e-3, str(vrel_after))
+	check("crash: the sideways speed is kept, so they slide past each other", is_equal_approx(Vector2(cr7["v1"]).y, 5.0))
+	check("crash: ships moving apart do not collide", float(CO.elastic(80.0, Vector2(-5, 0), 180.0, Vector2(5, 0), Vector2.RIGHT)["e_mj"]) == 0.0)
+	var sk: Dictionary = CO.soak(60.0, 10.0)
+	check("crash: shields soak first but are mostly wiped out", is_equal_approx(float(sk["soak"]), 10.0) and float(sk["shield_left"]) <= 18.0 + 1e-6 and float(sk["hull_mj"]) == 0.0)
+	check("point-blank shots mostly miss; 100 m is fine", CO.point_blank_k(30.0) < 0.5 and CO.point_blank_k(100.0) == 1.0)
+	# the peaceful road: artefacts carry the designs (owner, 19 Dec)
+	var pz0 := ShipScript.new()
+	pz0.credits = 1e7
+	pz0.gain("combat", 150.0)                     # e.g. practice fights, which stop at tier 2
+	pz0.test_artefacts = ["vaurak_blade"]
+	check("an artefact adds its designs: +100 XP to its track", is_equal_approx(pz0.tier_xp("combat"), 250.0) and pz0.track_tier("combat") == 2)
+	check("one artefact is not a licence", not pz0.has_licence("combat") and pz0.lock_reason("laser_4").contains("artefacts"))
+	pz0.test_artefacts = ["vaurak_blade", "pyre_shard", "forebear_core"]
+	check("three combat artefacts and practice: Ace and the licence without a real fight", pz0.track_tier("combat") == 3 and pz0.has_licence("combat") and pz0.lock_reason("laser_5") == "" and pz0.lock_reason("deflector_4") == "")
+	check("artefacts open only their own track", pz0.track_tier("craft") == 1 and not pz0.has_licence("science"))
+	check("high-tier crew weapons open too", pz0.gear_lock_reason("rifle_t6") == "")
+	# taken prisoner: the Federation skiff (owner, 19 Dec)
+	var pz := ShipScript.new()
+	pz.credits = 1e7
+	pz.install("laser_3"); pz.install("thruster_3")
+	pz.cargo = [{"id": "platinum", "tonnes": 5.0, "purity": 0.9}]
+	var pz_mods: Array = pz.modules.duplicate()
+	var cap0: float = pz.fuel_cap_t()
+	pz.credits = 0.0
+	pz.take_prisoner()
+	check("prisoner: you fly the skiff, fittings and cargo gone", pz.hull_id == "skiff" and pz.modules.is_empty() and pz.cargo.is_empty())
+	check("the skiff has a smaller tank and hold", pz.fuel_cap_t() < cap0 * 0.5 and pz.cargo_cap_t() < 10.0 and pz.fuel_t <= pz.fuel_cap_t())
+	check("the skiff is lighter, so it is nimble (a = F ÷ m)", pz.total_mass_t() < 40.0)
+	var hz: Dictionary = pz.combat_handling()
+	check("the skiff's small thrusters keep it sane: push under 130 m/s², turn under 500 °/s", hz["acc"] < 130.0 and hz["turn"] < 500.0, "%.0f m/s² %.0f °/s" % [hz["acc"], hz["turn"]])
+	var ransom: float = pz.impound["ransom"]
+	check("ransom = ⅓ hull price + ½ fittings, at least 2,500 MU", ransom >= 2500.0)
+	check("no ransom money, no ship back", not pz.buy_back() and pz.hull_id == "skiff")
+	check("a scout is not free from a skiff", not pz.buy_hull("scout"))
+	pz.credits = ransom
+	check("pay the ransom: the old ship and all its fittings come back", pz.buy_back() and pz.hull_id == "scout" and pz.modules == pz_mods and pz.impound.is_empty() and pz.credits == 0.0)
+	var pz2 := ShipScript.new()
+	pz2.take_prisoner()
+	pz2.credits = pz2.NEW_SCOUT_PRICE
+	check("or buy a bare scout instead", pz2.buy_hull("scout") and pz2.hull_id == "scout" and pz2.credits == 0.0)
+	var pz3 := ShipScript.new()
+	pz3.take_prisoner()
+	var d3: Dictionary = pz3.to_dict()
+	var pz4 := ShipScript.new()
+	pz4.from_dict(d3)
+	check("the skiff and the impounded ship are saved", pz4.hull_id == "skiff" and not pz4.impound.is_empty())
+	var old_save := ShipScript.new()
+	old_save.from_dict({"credits": 10.0})
+	check("old saves load with nothing impounded", old_save.impound.is_empty())
+	# two weapon hardpoints (owner, 18 Dec)
+	var w1 := ShipScript.new()
+	w1.unlock_all()   # tiers and licences have their own tests
+	w1.credits = 1e7
+	check("a new ship has two empty hardpoints", w1.hardpoints() == ["", ""])
+	w1.install("laser_2")
+	w1.install("missile_2")
+	check("laser then launcher fill hardpoints 1 and 2", w1.hardpoints() == ["laser_2", "missile_2"])
+	w1.install("laser_3")
+	check("a better laser replaces the laser, not the launcher", w1.hardpoints() == ["laser_3", "missile_2"])
+	w1.install_weapon("laser_3", 1)
+	check("two lasers at once", w1.hardpoints() == ["laser_3", "laser_3"] and w1.launchers() == 0 and w1.laser_mw() > w1.slot_laser_mw(0))
+	w1.install_weapon("missile_3", 0)
+	w1.swap_hardpoints()
+	check("swap the two hardpoints", w1.hardpoints() == ["laser_3", "missile_3"])
+	var w2 := ShipScript.new()
+	w2.unlock_all()   # tiers and licences have their own tests
+	w2.credits = 1e7
+	w2.install_weapon("missile_2", 0)
+	var one: int = w2.missile_load()
+	w2.install_weapon("missile_2", 1)
+	check("two launchers carry twice the missiles", w2.missile_load() == 2 * one)
+	var w3 := ShipScript.new()
+	w3.unlock_all()   # tiers and licences have their own tests
+	w3.from_dict({"modules": ["deflector_2", "laser_2", "armour_2", "missile_2"]})
+	check("an old save's laser and launcher become hardpoints 1 and 2", w3.hardpoints() == ["laser_2", "missile_2"])
+	# fight animation (18 Dec): race timing, a seamless run loop, a stable body spring, combos
+	var FA = load("res://src/render/FightAnim.gd")
+	var hu = FA.new("human")
+	var va = FA.new("vaurak")
+	var kr = FA.new("krellid")
+	hu.play("roundhouse")
+	va.play("roundhouse")
+	kr.play("roundhouse")
+	check("vaurak wind-ups are longer than human", float(va.evs[0][0]) > float(hu.evs[0][0]))
+	check("krellid wind-ups are shorter than human", float(kr.evs[0][0]) < float(hu.evs[0][0]))
+	var r0: Array = FA.run_leg(0.0)
+	var r1: Array = FA.run_leg(0.9999)
+	check("run cycle loops seamlessly", near(float(r0[0]), float(r1[0]), 0.5) and near(float(r0[1]), float(r1[1]), 0.5))
+	check("swing knee folds past 100°", float(FA.run_leg(0.55)[1]) > 100.0)
+	check("a jab snaps the head, a knee folds the body", FA.react_for("jab", 1, false) == "hit_head" and FA.react_for("knee", 2, false) == "hit_fold")
+	check("a sweep takes the legs; a finisher knocks down", FA.react_for("sweep", 2, false) == "knockdown" and FA.react_for("uppercut", 3, false) == "knockdown")
+	check("a blade reaches further than bare hands", float(GearT.stats({"hand": "blade_t3"}, "human")["reach"]) > float(GearT.stats({"hand": "none"}, "human")["reach"]))
+	check("the owner's mix: the jab is motion capture, the roundhouse hand-made", FA._clips()["jab"].get("mocap", false) and not FA._clips()["roundhouse"].get("mocap", false))
+	var pa = FA.new("human")
+	pa.play("parry", "block")
+	check("parry is a short one-shot that sends a spark", pa.busy() and float(pa.evs[0][0]) == 0.0)
+	var sp = FA.new("krellid")
+	sp.play("flurry")
+	sp.step(0.9)                      # one long frame (loading)
+	var finite := true
+	for k in sp.pose:
+		if is_nan(float(sp.pose[k])) or absf(float(sp.pose[k])) > 1000.0:
+			finite = false
+	check("body spring survives a long frame", finite)
+	var chn = FA.new("human")
+	chn.play_chain(["jab", "cross", "hook"])
+	var seen := {}
+	for k in 120:
+		chn.step(1.0 / 60.0)
+		seen[chn.clip] = true
+	check("combo chains jab → cross → hook", seen.has("cross") and seen.has("hook"))
+	var hits := 0
+	var hb = FA.new("human")
+	hb.play("flurry")
+	for k in 90:
+		for ev in hb.step(1.0 / 60.0):
+			if ev == "hit":
+				hits += 1
+	check("krellid flurry lands four blows", hits == 4)
+
+
+## HD-2D crew sprites: the facing row follows the camera, sheets load, Gemini grids are cut right
+func _pixel_crew() -> void:
+	var PC = load("res://src/render/PixelCrew.gd")
+	var cam := Basis()                     # camera looking down -z
+	check("facing the camera picks row 0 (front)", PC.dir_row(Vector3(0, 0, 1), cam) == 0)
+	check("facing screen right picks row 2", PC.dir_row(Vector3(1, 0, 0), cam) == 2)
+	check("facing away picks row 4 (back)", PC.dir_row(Vector3(0, 0, -1), cam) == 4)
+	var turned := Basis(Vector3.UP, PI / 2.0)  # the camera turned 90°: the same heading shows another side
+	check("turning the camera turns the figure", PC.dir_row(Vector3(1, 0, 0), turned) == 0)
+	var all_ok := true
+	for race in ["human", "krellid", "sylvari", "vaurak", "aethel", "oort", "pyre"]:
+		var d: Dictionary = PC.sheet_for({"race": race, "sex": "f", "team": 0, "role": "Science"})
+		var tx: Texture2D = d["tex"]
+		if tx == null or (bool(d["indexed"]) and tx.get_width() != PC.CELL.x * PC.COLS):
+			all_ok = false
+	check("a sprite sheet for every race", all_ok)
+	# a Gemini-style sheet: magenta background, 12 x 8 grid of 100 x 120 cells, one block per cell
+	var src := Image.create(1200, 960, false, Image.FORMAT_RGBA8)
+	src.fill(Color(1, 0, 1))
+	for r in 8:
+		for c in 12:
+			src.fill_rect(Rect2i(c * 100 + 40, r * 120 + 30, 20, 70), Color(0.2, 0.4, 0.8))
+	var out: Image = PC.cut_sheet(src, 12, 8)
+	var cw: int = PC.GEM_CELL.x
+	var ch: int = PC.GEM_CELL.y
+	var centre := out.get_pixel(5 * cw + cw / 2, 3 * ch + ch / 2)
+	var corner := out.get_pixel(5 * cw + 2, 3 * ch + 2)
+	# a frame drawn facing right in every row: the left rows get it mirrored
+	var one := Image.create(cw * 12, ch * 8, false, Image.FORMAT_RGBA8)
+	one.fill_rect(Rect2i(2 * cw + 60, 2 * ch + 20, 10, 60), Color(1, 0, 0))     # right row, column 2: a mark on the right
+	PC.fix_right_only(one, [2])
+	check("right-only frames mirrored for the left rows", one.get_pixel(2 * cw + cw - 1 - 65, 6 * ch + 50).a > 0.5 and one.get_pixel(2 * cw + 65, 6 * ch + 50).a < 0.5)
+	# race attacks: a Krellid flurry is three quick blows, a Vaurak blow is one slow heavy one
+	var PS = load("res://src/render/PixelSprite3D.gd")
+	var kr = PS.new()
+	kr.race = "krellid"
+	var va = PS.new()
+	va.race = "vaurak"
+	var kp: Dictionary = kr.melee_plan()
+	var vpl: Dictionary = va.melee_plan()
+	check("Krellid four-arm flurry: three quick strikes", int(kp["n"]) == 3 and float(kp["gap"]) < 0.2)
+	check("Vaurak heavy blow: one strike, longer wind-up, bigger push", int(vpl["n"]) == 1 and float(vpl["wind"]) > float(kp["wind"]) and float(vpl["power"]) > float(kp["power"]) * 3.0)
+	kr.free()
+	va.free()
+	check("Gemini sheet: cut into the 12 x 8 grid, background keyed out", out.get_width() == cw * 12 and out.get_height() == ch * 8 and centre.a > 0.5 and corner.a < 0.5)
+
+func _ecology() -> void:
+	# food webs, Kleiber's law and body shapes (src/sim/Ecology.gd)
+	var E = load("res://src/sim/Ecology.gd")
+	var area := 512.0 * 512.0
+	check("10% rule: each level holds a tenth of the one below", absf(E.level_kj("grassland", area, 2) / E.level_kj("grassland", area, 1) - 0.1) < 1e-6)
+	check("top predators get 0.1% of the plants' energy", absf(E.level_kj("forest", area, 4) / E.level_kj("forest", area, 1) - 0.001) < 1e-6)
+	check("rainforest grows more than tundra", E.npp("rainforest") > 10.0 * E.npp("tundra"))
+	check("Kleiber: 16× the mass needs 8× the food", absf(E.need_kj(160.0) / E.need_kj(10.0) - 8.0) < 0.01)
+	check("fewer predators than plant-eaters of the same size", E.carrying("grassland", area, 3, 100.0) < E.carrying("grassland", area, 2, 100.0) * 0.11)
+	check("square-cube: high g makes animals smaller", E.size_factor(2.0, 15.0) < E.size_factor(1.0, 15.0))
+	check("square-cube: legs thicker in high g", absf(E.leg_factor(4.0) - 2.0) < 1e-6)
+	check("Bergmann: bigger in the cold", E.size_factor(1.0, -20.0) > E.size_factor(1.0, 30.0))
+	check("Allen: shorter limbs in the cold", E.limb_factor(-20.0) < E.limb_factor(30.0))
+	var L: Array = E.pyramid("savanna", area)
+	check("pyramid has four levels, shrinking", L.size() == 4 and float(L[3]["kj"]) < float(L[0]["kj"]))
+	var d: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://src/data/life.json"))
+	var ok := true
+	for f in d["fauna"]:
+		if not (f.has("mass_kg") and f.has("biomes") and f.has("landforms") and int(f["trophic"]) >= 1 and int(f["trophic"]) <= 4):
+			ok = false
+	check("every creature has a mass, biomes, landforms and a food level 1-4", ok)
+	# temperaments in Earth-like shares: mostly timid, few dangerous (addendum, 19 Dec)
+	var cnt := {"timid": 0, "indifferent": 0, "defensive": 0, "predatory": 0}
+	var all_have := true
+	for f in d["fauna"]:
+		var tm := String(f.get("temperament", ""))
+		if not cnt.has(tm) or not f.has("warn") or not f.has("flight_m"):
+			all_have = false
+		else:
+			cnt[tm] += 1
+	var n := float(d["fauna"].size())
+	check("every creature has a temperament, a warning sign and a flight distance", all_have)
+	check("about 60% timid (at least half)", cnt["timid"] / n >= 0.5, str(cnt))
+	check("defensive about 12% (5-20%)", cnt["defensive"] / n >= 0.05 and cnt["defensive"] / n <= 0.2, str(cnt))
+	check("predatory rare (under 10%)", cnt["predatory"] / n < 0.1, str(cnt))
+	var hyp := 0
+	for f in d["fauna"]:
+		if f.get("hypothetical", false):
+			hyp += 1
+	check("at least ten hypothetical-science creatures, flagged", hyp >= 10, str(hyp))
+
+func _terrain() -> void:
+	# landforms, biomes and water flow (src/sim/Terrain.gd), without the GameState autoload
+	var T = load("res://src/sim/Terrain.gd")
+	var G = GalaxyScript.new()
+	T.galaxy = G
+	var sites := {}     # "body|cls" -> first site found
+	for id in ["mars", "io", "moon", "tau_ceti_2", "procyon_1", "titan", "alpha_cen_0", "europa"]:
+		var bd: Dictionary = G.body(id)
+		for k in 260:
+			var sp := Vector2(fposmod(k * 0.618034, 1.0), 0.04 + 0.92 * fposmod(k * 0.7548777, 1.0))
+			var c: String = T.classify(bd, sp)["cls"]
+			if not sites.has(id + "|" + c):
+				sites[id + "|" + c] = sp
+	check("Mars has dunes, canyons and ice caps", sites.has("mars|dunes") and sites.has("mars|canyon") and sites.has("mars|glacier"), str(sites.keys()))
+	check("Io has volcanoes", sites.has("io|volcano"))
+	check("the Moon has no dunes, glaciers or volcanoes", not (sites.has("moon|dunes") or sites.has("moon|glacier") or sites.has("moon|volcano")))
+	check("an Earth-like world has deltas", sites.has("tau_ceti_2|delta") or sites.has("procyon_1|delta"))
+	check("Europa (no air) has no dunes", not sites.has("europa|dunes"))
+	var mars: Dictionary = G.body("mars")
+	if sites.has("mars|glacier"):
+		var gs: Vector2 = sites["mars|glacier"]
+		check("Mars ice caps lie at the poles", gs.y < 0.15 or gs.y > 0.85, str(gs))
+		check("glaciers are below -12 °C", float(T.classify(mars, gs)["temp_c"]) < -12.0)
+	if sites.has("alpha_cen_0|plateau"):
+		var ac: Dictionary = G.body("alpha_cen_0")
+		var pi: Dictionary = T.classify(ac, sites["alpha_cen_0|plateau"])
+		check("a plateau is high ground", float(pi["h"]) > T.q(ac, 0.72))
+	check("dunes give less grip", float(T.classify(mars, sites.get("mars|dunes", Vector2(0.5, 0.5)))["grip"]) < 1.0)
+	# the ground shapes
+	for key in [["mars|canyon", "walls"], ["io|volcano", "cone"], ["mars|dunes", "ridges"], ["alpha_cen_0|plateau", "cliff"]]:
+		if not sites.has(key[0]):
+			continue
+		var bd: Dictionary = G.body(String(key[0]).get_slice("|", 0))
+		var g: Dictionary = T.local_grid(bd, sites[key[0]])
+		var hs: PackedFloat32Array = g["h"]
+		var hmax := -1e9
+		var hmin := 1e9
+		for v in hs:
+			hmax = maxf(hmax, v)
+			hmin = minf(hmin, v)
+		var pad := float(g["pad"])
+		match key[1]:
+			"walls": check("canyon walls stand 30 m above the floor", hmax - pad > 30.0, "%.1f" % (hmax - pad))
+			"cone": check("a volcano cone rises 30 m above the pad", hmax - pad > 30.0, "%.1f" % (hmax - pad))
+			"ridges": check("dune ridges are at least 6 m high", hmax - hmin > 6.0, "%.1f" % (hmax - hmin))
+			"cliff": check("a plateau ends in a 30 m cliff", pad - hmin > 30.0, "%.1f" % (pad - hmin))
+	# biomes: the Whittaker table
+	check("hot and wet: tropical rainforest", T.biome_id(26.0, 0.9) == "rainforest")
+	check("hot and dry: hot desert", T.biome_id(26.0, 0.1) == "hot_desert")
+	check("mild and fairly wet: temperate forest", T.biome_id(10.0, 0.65) == "forest")
+	check("cold: tundra", T.biome_id(-6.0, 0.6) == "tundra")
+	check("a warm delta is wetland", T.biome_id(12.0, 0.5, "delta") == "wetland")
+	check("rain belts: wet at the equator, dry near 30°", absf(T.rain_belt(0.0) - 1.0) < 1e-4 and T.rain_belt(30.0) < 1e-4)
+	check("plants on an Earth-like world, none on Mars", T.has_biomes(G.body("tau_ceti_2")) and not T.has_biomes(mars))
+	check("air cools with height (lapse rate)", T.site_temp_c(G.body("tau_ceti_2"), Vector2(0.5, 0.5), 0.9) < T.site_temp_c(G.body("tau_ceti_2"), Vector2(0.5, 0.5), 0.55))
+	# where does the water go: a steep slope that flattens, ending in a hollow
+	var w := 40
+	var hm := PackedFloat32Array()
+	hm.resize(w * 3)
+	for x in w:
+		var hv := 1.0 - x * 0.04 if x < 15 else 0.4 - (x - 15) * 0.004
+		if x == w - 1:
+			hv = 1.1                       # a rim higher than the start (maps wrap east–west)
+		for y in 3:
+			hm[y * w + x] = hv
+	var fp: Dictionary = T.flow_path(hm, w, 3, Vector2i(0, 1), -1.0)
+	check("water runs downhill to a hollow", String(fp["end"]) == "basin", str(fp["end"]))
+	var pl := int(fp["placer"])
+	check("heavy grains drop where the slope flattens", pl >= 13 and pl <= 17, str(pl))
+	_ground_textures(T, G, sites)
+	T.galaxy = null
+
+func _ground_textures(T, G, sites: Dictionary) -> void:
+	# the painted ground textures (assets/surface/biome) and where Terrain lays them
+	for id in ["beach", "scree", "volcanic", "salt_flat", "seabed"] + T.WATER_TEX + T.BIOME_TEX.values():
+		var tx = load(T.texture_path(id))
+		check("ground texture %s loads" % id, tx is Texture2D and tx.get_width() >= 256, T.texture_path(id))
+	for bid in T.BIOMES:
+		check("biome %s has its own ground texture" % bid, T.biome_texture(bid) == bid)
+	check("an unknown biome keeps the world's own painting", T.biome_texture("vent") == "")
+	# plants: the sprite kind follows the biome, sized in metres from the plant type
+	var prng := RandomNumberGenerator.new()
+	prng.seed = 5
+	var conifers := 0
+	for k in 400:
+		if T.plant_kind("broadleaf", false, prng) == "conifer":
+			conifers += 1
+	check("temperate forest is mostly broadleaf with some conifers", conifers > 40 and conifers < 160, str(conifers))
+	check("plants on a stranger world are alien", T.plant_kind("conifer", true, prng) == "alien")
+	check("taiga plants are conifers", T.plant_kind("conifer", false, prng) == "conifer")
+	var ok_size := true
+	for kind in T.PLANT_M:
+		for k in 50:
+			var d: float = T.plant_size(kind, prng)
+			if d < float(T.PLANT_M[kind][0]) or d > float(T.PLANT_M[kind][1]):
+				ok_size = false
+	check("plant sizes stay in their ranges (jungle 12-20 m, moss 0.3-1 m)", ok_size)
+	var atlas = load("res://assets/life/plants_atlas.png")
+	check("plant atlas loads: 8 variants x 10 kinds of 128 px, plus the shadow row", atlas is Texture2D and atlas.get_width() == 1024 and atlas.get_height() == 1408)
+	var mx := func(a: PackedFloat32Array) -> float:
+		var m := 0.0
+		for v in a:
+			m = maxf(m, v)
+		return m
+	if sites.has("io|volcano"):
+		var g: Dictionary = T.local_grid(G.body("io"), sites["io|volcano"])
+		var L: Dictionary = T.ground_layers(g)["layers"]
+		check("a volcano is volcanic rock", mx.call(L["volcanic"]) > 0.95)
+		check("lava gets no water textures", mx.call(L["shallow_water"]) == 0.0 and mx.call(L["beach"]) == 0.0)
+	if sites.has("mars|canyon"):
+		var g: Dictionary = T.local_grid(G.body("mars"), sites["mars|canyon"])
+		check("scree on steep canyon walls", mx.call(T.ground_layers(g)["layers"]["scree"]) > 0.5)
+	# a coast: seabed under the water, sand just above it, shallow water at the edge only
+	var coast := ""
+	for k in sites.keys():
+		if String(k).ends_with("|shore") and String(T.liquid(G.body(String(k).get_slice("|", 0))).get("kind", "")) == "water":
+			coast = k
+	check("found a watery coast to test", coast != "")
+	if coast != "":
+		var g: Dictionary = T.local_grid(G.body(coast.get_slice("|", 0)), sites[coast])
+		var gl: Dictionary = T.ground_layers(g)
+		var L: Dictionary = gl["layers"]
+		var hg: PackedFloat32Array = g["h"]
+		var sea := float(g["sea"])
+		var ok_bed := true
+		var ok_beach := false
+		var deep_seen := false
+		for k in hg.size():
+			if hg[k] < sea and L["seabed"][k] < 1.0:
+				ok_bed = false
+			if hg[k] > sea and hg[k] < sea + 0.8 and L["beach"][k] > 0.9:
+				ok_beach = true
+			if hg[k] < sea - 10.0:
+				deep_seen = deep_seen or L["shallow_water"][k] < 0.05
+		check("seabed lies under all the water", ok_bed)
+		check("a sandy beach just above the waterline", ok_beach)
+		check("deep water is not shallow", deep_seen or mx.call(L["shallow_water"]) > 0.0)
+		check("the coast has water textures", bool(gl["water"]))
+	# a river: the river texture on the water, flowing along the valley
+	var tg: Dictionary = {}
+	var titan: Dictionary = G.body("titan")
+	for k in 1500:
+		var sp := Vector2(fposmod(k * 0.618034, 1.0), 0.1 + 0.8 * fposmod(k * 0.381966 * 1.7, 1.0))
+		if T.classify(titan, sp)["cls"] == "valley":
+			tg = T.local_grid(titan, sp)
+			break
+	check("Titan has a river valley", not tg.is_empty())
+	if not tg.is_empty():
+		var gl: Dictionary = T.ground_layers(tg)
+		check("a valley river uses the river texture", mx.call(gl["layers"]["river"]) == 1.0)
+		check("the river flows along the valley", Vector2(gl["flow"]).is_equal_approx(Vector2(tg["dir"]).normalized()))
+	# a lake with no way out dries to a ring of salt
+	var lk := {"n": 2, "tile": 8.0, "h": PackedFloat32Array([0, 0, 0, 0, -5, 0, 0, 0, 0]), "sea": -1.0, "liquid": {"kind": "water"},
+		"info": {"cls": "lake"}, "biome": {}, "world": "desert", "caldera": Vector2(-1, -1), "dir": Vector2.RIGHT}
+	var ll: Dictionary = T.ground_layers(lk, "sulfate_salts")["layers"]
+	check("salt crust rings a lake with no outlet", ll["salt_flat"][0] > 0.5 and ll["beach"][0] == 0.0, str(ll["salt_flat"]))
+	check("seabed under the lake", ll["seabed"][4] == 1.0)
+	lk["biome"] = {"id": "wetland"}
+	var lw: Dictionary = T.ground_layers(lk)
+	check("a wetland site shows the wetland texture", String(lw["biome_tex"]) == "wetland" and lw["layers"]["biome"][0] > 0.3)
+
+func _fauna_art() -> void:
+	# painted creatures: every species with a cell has its picture; the rest keep a drawing
+	# (reads life.json directly: SurfaceLife needs the GameState autoload)
+	var fauna: Array = JSON.parse_string(FileAccess.get_file_as_string("res://src/data/life.json"))["fauna"]
+	var painted := 0
+	var cells := {}
+	for f in fauna:
+		var cell := int(f["cell"])
+		cells[String(f["id"])] = cell
+		if cell >= 0:
+			check("%s has its painting (fauna_%d)" % [f["id"], cell], load("res://assets/life/fauna_%d.png" % cell) is Texture2D)
+			painted += 1
+		else:
+			check("%s keeps its drawing" % f["id"], String(f.get("draw", "")) != "")
+	check("every creature is painted", painted == fauna.size(), "%d of %d" % [painted, fauna.size()])
+	var want := {"canopyglider": 9, "herdrunner": 10, "stiltwader": 11, "burrower": 12, "cliffnester": 13, "ridgestalker": 14,
+		"ventcolony": 15, "driftbladder": 16, "sinkseed": 17, "cloudhunter": 18, "acidmote": 19, "methanecrawler": 20,
+		"spiregrazer": 21, "pancakecrawler": 22, "kitestrider": 23, "twilightgrazer": 24, "rockeater": 25, "thornback": 26, "lurkpit": 27}
+	for id in want:
+		check("%s uses fauna_%d" % [id, want[id]], int(cells.get(id, -1)) == int(want[id]))
+
+
+func _colonies() -> void:
+	# colonies (plan §6): suitability, logistic growth, supply and demand, influence, the kit
+	var C = load("res://src/sim/Colonies.gd")
+	var g = GalaxyScript.new()
+	var mars: Dictionary = g.body("mars")
+	check("colony: Earth is not a colony site", not C.suitability(g.body("earth"), true)["ok"])
+	check("colony: no colony on a gas giant", not C.suitability(g.body("jupiter"), true)["ok"])
+	check("colony: must land and survey first", not C.suitability(mars, false)["ok"])
+	var su: Dictionary = C.suitability(mars, true)
+	check("colony: Mars takes a domed colony with water", su["ok"] and su["kind"] == "dome" and su["water"], str(su))
+	var c: Dictionary = C.found(mars, "dome", 10.0, "sol")
+	check("colony: starts with 100 settlers", near(C.population(c, 10.0), 100.0, 0.01))
+	var p30: float = C.population(c, 40.0)
+	check("colony: grows by the logistic rule", p30 > 100.0 and p30 < float(c["k"]), str(p30))
+	check("colony: levels off near K", near(C.population(c, 2000.0), float(c["k"]), 1.0))
+	check("colony: rule of 70 (2%% a day doubles in 35 days)", near(C.doubling_days(c), 35.0, 0.01))
+	var dly: Dictionary = C.daily(c, 40.0)
+	check("colony: supply minus demand is net fuel", dly["what"] == "FUEL" and near(dly["net"], dly["made"] - dly["used"], 1e-6))
+	check("colony: nothing to collect on day one", near(C.stock(c, 10.0), 0.0, 1e-6))
+	check("colony: stock grows with time", C.stock(c, 60.0) > C.stock(c, 30.0))
+	check("colony: the store holds 30 days at most", C.stock(c, 3000.0) <= float(C.daily(c, 3000.0)["net"]) * 30.0 + 1e-6)
+	check("colony: influence widens as it grows", C.influence_ly(c, 300.0) > C.influence_ly(c, 10.0))
+	check("colony: freighter time = distance ÷ speed", near(C.freighter_days(10.0, 2.0), 5.0, 1e-6))
+	var s = ShipScript.new()
+	s.materials = {"steel": 3.0, "glass": 1.5, "titanium": 0.5, "magnesium": 0.5}
+	var kit: Dictionary = {}
+	for r in s.craft_data()["build"]:
+		if r["id"] == "colony_kit":
+			kit = r
+	check("colony: the workshop builds a colony kit", not kit.is_empty() and s.build(kit, []) and s.colony_kits == 1)
+	var st = StoryScript.new()
+	st.colonies.append(c)
+	var back = StoryScript.new()
+	back.from_dict(st.to_dict())
+	check("colony: colonies are saved", back.colonies.size() == 1 and String(back.colonies[0]["id"]) == "mars")
+
+## ruins: the same world gives the same map, every room can be reached, the fog remembers,
+## grid distance and the map's scale
+func _ruins() -> void:
+	var RG = load("res://src/sim/RuinGen.gd")
+	var FogS = load("res://src/sim/Fog.gd")
+	var a: Dictionary = RG.generate("tau_ceti_2", 12, "forebear")
+	var b: Dictionary = RG.generate("tau_ceti_2", 12, "forebear")
+	var c: Dictionary = RG.generate("garden_1", 12, "forebear")
+	check("the same world seed gives the same ruin", str(a["rooms"]) == str(b["rooms"]) and str(a["doors"]) == str(b["doors"]))
+	check("another world gives another ruin", str(a["rooms"]) != str(c["rooms"]))
+	var all_ok := true
+	var sizes_ok := true
+	for seed in ["a", "b", "c", "d", "e", "f", "g", "h"]:
+		for n in [8, 14, 20]:
+			var L: Dictionary = RG.generate(seed, n, "federation" if n == 14 else "forebear")
+			if L["rooms"].size() < 6:
+				sizes_ok = false
+			var start: Vector2i = L["console"]["R1"]
+			var got: Dictionary = RG.reachable(L, start)
+			for rn in L["rooms"]:
+				if not got.has(L["console"][rn]):
+					all_ok = false
+	check("every room of every ruin can be reached from the entrance", all_ok)
+	check("ruins have rooms enough to explore", sizes_ok)
+	var L2: Dictionary = a
+	var fog = FogS.new()
+	var s0: Vector2i = L2["console"]["R1"]
+	var fresh: int = fog.reveal(L2, [s0])
+	check("looking round the entrance reveals tiles", fresh > 4 and fog.state(s0) == 2)
+	var far: Vector2i = L2["console"][L2["rooms"].keys()[L2["rooms"].size() - 1]]
+	fog.reveal(L2, [far])
+	check("tiles once seen stay on the map after the party moves on", fog.state(s0) == 1)
+	var d: Dictionary = fog.to_dict()
+	var fog2 = FogS.new()
+	fog2.from_dict(d)
+	check("the explored map saves and loads", fog2.seen.size() == fog.seen.size() and fog2.state(s0) == 1)
+	# sight stops at walls: a tile in a far room is not seen from the entrance
+	var fog3 = FogS.new()
+	fog3.reveal(L2, [s0])
+	check("walls block sight (a far room stays unknown)", fog3.state(far) == 0)
+	check("grid distance is |dx| + |dy|", RG.manhattan(Vector2i(1, 2), Vector2i(4, 6)) == 7)
+	check("straight-line distance is Pythagoras × 2 m per tile", is_equal_approx(RG.straight_m(Vector2i(0, 0), Vector2i(3, 4)), 10.0))
+	var walked: Array = RG.path(L2, s0, far)
+	check("the walked path is never shorter than the grid distance", walked.size() >= RG.manhattan(s0, far))
+
+
+## step 6: traps, hazards, puzzles and locks
+func _ruin_rules() -> void:
+	var RG = load("res://src/sim/RuinGen.gd")
+	var RR = load("res://src/sim/RuinRules.gd")
+	var near_ok := true
+	var open_ok := true
+	var has_lock := true
+	var puz_ok := true
+	var wrong_ok := true
+	var tier_ok := true
+	var key_ok := true
+	for seed in ["a", "b", "c", "d", "e", "f"]:
+		for kind in ["forebear", "federation"]:
+			var L: Dictionary = RG.generate(seed, 12, kind)
+			RR.dress(L)
+			if L["locks"].is_empty():
+				has_lock = false
+			if not RR.all_reachable_when_open(L):
+				open_ok = false
+			var got: Dictionary = RG.reachable(L, L["console"]["R1"])
+			for lk in L["locks"]:
+				if not got.has(lk["door"][0]):
+					near_ok = false            # the near side of every lock can be reached with all locks shut
+				if lk.has("key"):
+					var kt: Vector2i = L["keys"][lk["key"]]["tile"]
+					if not got.has(kt):
+						key_ok = false
+				if lk.has("puzzle"):
+					var pz: Dictionary = lk["puzzle"]
+					if int(pz["answer"]) < 0 or not RR.check(pz, int(pz["answer"])):
+						puz_ok = false
+					for i in pz["options"].size():
+						if i != int(pz["answer"]) and RR.check(pz, i):
+							wrong_ok = false
+					for tier in ["support", "core", "stretch"]:
+						var shown: Array = RR.options_for(pz, tier)
+						if not shown.has(int(pz["answer"])) or shown.size() != {"support": 2, "core": 3, "stretch": 4}[tier]:
+							tier_ok = false
+	check("every ruin has at least one locked door", has_lock)
+	check("each lock can be reached before it is opened", near_ok)
+	check("each key lies where the party can reach it", key_ok)
+	check("with the locks open, every room can be reached", open_ok)
+	check("every puzzle has its answer among the options", puz_ok)
+	check("wrong answers do not open the door", wrong_ok)
+	check("Support shows 2 options, Core 3, Stretch 4, always with the answer", tier_ok)
+	var L2: Dictionary = RG.generate("tau_ceti_2", 12, "forebear")
+	RR.dress(L2)
+	var L3: Dictionary = RG.generate("tau_ceti_2", 12, "forebear")
+	RR.dress(L3)
+	check("traps and locks are the same on every visit", str(L2["traps"].keys()) == str(L3["traps"].keys()) and str(L2["locks"]) == str(L3["locks"]))
+	# a locked door really blocks the way until it opens
+	var lk: Dictionary = L2["locks"][0]
+	check("a locked door is not a step until it opens", not (L2["adj"][lk["door"][0]] as Array).has(lk["door"][1]))
+	RR.open_lock(L2, lk)
+	check("opening it puts the step back", (L2["adj"][lk["door"][0]] as Array).has(lk["door"][1]))
+	# traps
+	check("the energy field is on 2 s of every 4 s", RR.field_on(0.5) and RR.field_on(1.9) and not RR.field_on(2.5) and RR.field_on(4.2))
+	var plate := {"kind": "plate", "spotted": false, "done": false}
+	var hit: Dictionary = RR.trigger(plate, 0.0)
+	check("a pressure plate stings once and is spent", float(hit.get("dmg", 0.0)) > 0.0 and bool(plate["done"]))
+	var field := {"kind": "field", "spotted": true, "done": false}
+	check("an energy field only hurts while it is on", RR.trigger(field, 3.0).is_empty() and not RR.trigger(field, 1.0).is_empty())
+	# hazards: air left = start − rate × t; dose = rate × t
+	check("suit air: 60 s − 2 × 10 s = 40 s", is_equal_approx(RR.air_left(60.0, 10.0), 40.0) and RR.air_left(60.0, 40.0) == 0.0)
+	check("radiation dose = 4 mSv/s × 25 s = 100 mSv", is_equal_approx(RR.dose(25.0), 100.0))
+
+## (audit P3) every lock is an instrument: it starts wrong, and reads right at exactly its setting
+func _lock_instruments() -> void:
+	var RR2 = load("res://src/sim/RuinRules.gd")
+	var LP = load("res://src/scenes/LockPanel.gd")
+	var seen := {}
+	for k in 120:
+		var rg := RandomNumberGenerator.new()
+		rg.seed = k
+		var pz: Dictionary = RR2.make_puzzle("forebear" if k % 2 == 0 else "federation", rg)
+		var kd := String(pz["kind"])
+		seen[kd] = true
+		var lp = LP.new()
+		lp.setup(pz, "core")
+		var start_ok: bool = not lp.is_right()
+		var d: Dictionary = pz["data"]
+		match kd:
+			"binary":
+				var v := int(d["target"])
+				for i in 5:
+					lp.bits[i] = (v >> (4 - i)) & 1 == 1
+			"power":
+				for i in int(d["target"]) / int(d["per"]):
+					lp.bits[i] = true
+			_:
+				lp.value = float(d["target"])
+		if not (start_ok and lp.is_right() and not String(pz["q"]).ends_with("?")):
+			check("lock instrument %s (seed %d)" % [kd, k], false, str(d))
+		lp.free()
+	check("locks: beam, number, balance, power and binary are all instruments that start wrong and open at their setting", seen.size() == 5, str(seen.keys()))
+
+func _station_prices() -> void:
+	# alien stations: base price × Diplomacy.price_factor (allied 0.85 … aggressive 1.2); selling ÷ the factor
+	var P = load("res://src/sim/StationPrices.gd")
+	var st = StoryScript.new()
+	st.difficulty = "core"
+	var f: float = P.factor(st, "oort")
+	check("prices: a neutral race charges the base fuel price", near(f, 1.0, 1e-6) and near(P.fuel(st, "oort"), 84.0, 0.5), str(f))
+	st.stand("oort", 80.0)
+	check("prices: allies charge 0.85 × for fuel", st.allied("oort") and near(P.fuel(st, "oort"), roundf(84.0 * 0.85), 0.5), str(P.fuel(st, "oort")))
+	check("prices: allies pay more for cargo (÷ 0.85)", near(P.sell_mult(st, "oort", true), 1.7 / 0.85, 1e-6))
+	check("prices: repairs follow the factor", near(P.repair(st, "oort", 1000.0), roundf(1000.0 * 1.5 * 0.85), 0.5))
+	st.standing["vaurak"] = -60.0
+	check("prices: an aggressive race charges 1.2 ×", near(P.factor(st, "vaurak"), 1.2, 1e-6) and P.sell_mult(st, "vaurak", false) < 0.85)
+	check("prices: Earth's own stations have no stance factor", near(P.factor(st, "terran"), 1.0, 1e-6))
+	check("prices: the price line shows the reason and the sum", P.note(st, "oort", 84.0, "MU a tonne").begins_with("Allied: ×0.85") and "84 × 0.85 = 71" in P.note(st, "oort", 84.0, "MU a tonne"), P.note(st, "oort", 84.0, "MU a tonne"))
+	st.difficulty = "support"
+	check("prices: Support says it in words", "better price" in P.note(st, "oort", 84.0, "MU a tonne"))
+	st.difficulty = "stretch"
+	check("prices: Stretch adds where the stance comes from", "attitude" in P.note(st, "oort", 84.0, "MU a tonne"))
+
+## step 7: one find per ruin, in the deepest room; artefacts not found before come first; archives need the language
+func _ruin_finds() -> void:
+	var RG = load("res://src/sim/RuinGen.gd")
+	var RR = load("res://src/sim/RuinRules.gd")
+	var Ship = load("res://src/sim/ShipState.gd")
+	var one_ok := true
+	var deep_ok := true
+	for seed in ["a", "b", "c", "d"]:
+		for kind in ["forebear", "federation"]:
+			var L: Dictionary = RG.generate(seed, 12, kind)
+			RR.dress(L)
+			if not L.has("find") or not L["rooms"].has(L["find"]["room"]):
+				one_ok = false
+				continue
+			# the deepest room: no room is further from the entrance (all locks open)
+			for lk in L["locks"]:
+				RR.open_lock(L, lk)
+			var far: int = RG.path(L, L["console"]["R1"], L["find"]["tile"]).size()
+			for rn in L["rooms"]:
+				if RG.path(L, L["console"]["R1"], L["console"][rn]).size() > far + 0:
+					deep_ok = false
+	check("every ruin holds one find", one_ok)
+	check("the find is in the room furthest from the entrance", deep_ok)
+	var L2: Dictionary = RG.generate("tau_ceti_2", 12, "federation")
+	RR.dress(L2)
+	var first: String = RR.artefact_for(L2, [])
+	var second: String = RR.artefact_for(L2, [first])
+	check("an artefact already found is not found twice", first != "" and second != "" and first != second)
+	check("Federation ruins hold race artefacts, Forebear ruins Forebear ones", RR.FEDERATION_FINDS.has(first))
+	var all_found: Array = RR.FEDERATION_FINDS.duplicate()
+	check("with every artefact found, the vault holds salvage", RR.artefact_for(L2, all_found) == "")
+	check("Federation ruins have archive terminals", not L2["terminals"].is_empty())
+	var e := {"race": "krellid"}
+	check("an archive in Krellid is read in full by a Krellid crew member", RR.can_read(e, ["terran", "krellid"], {}))
+	check("…or with half their words learned", RR.can_read(e, ["terran"], {"krellid": 0.55}))
+	check("…and only in part without", not RR.can_read(e, ["terran"], {"krellid": 0.2}))
+	# artefacts feed the experience tracks (the peaceful road)
+	var sh = Ship.new()
+	sh.test_artefacts = []
+	var before: float = sh.tier_xp("science")
+	sh.test_artefacts.append("aethel_lens")
+	check("a science artefact adds 100 science experience", is_equal_approx(sh.tier_xp("science") - before, 100.0))
+	sh.test_artefacts.append("star_disc")
+	check("two science artefacts earn the science licence", sh.has_licence("science"))
+
+
+## step 9: hostiles in about a third of ruins, never at the entrance, a pack guarding the find
+func _ruin_foes() -> void:
+	var RG = load("res://src/sim/RuinGen.gd")
+	var RR = load("res://src/sim/RuinRules.gd")
+	var with_foes := 0
+	var n := 0
+	var entrance_ok := true
+	var guard_ok := true
+	var kind_ok := true
+	for k in 60:
+		var w := "world_%d" % k
+		var kind := "forebear" if k % 2 == 0 else "federation"
+		var L: Dictionary = RG.generate(w, 10, kind)
+		RR.dress(L)
+		n += 1
+		if L["foes"].is_empty():
+			continue
+		with_foes += 1
+		var guards := 0
+		for f in L["foes"]:
+			if String(f["room"]) == "R1":
+				entrance_ok = false
+			if String(f["room"]) == String(L["find"]["room"]):
+				guards += 1
+			if (kind == "forebear") != (String(f["kind"]) == "guardian"):
+				kind_ok = false
+		if guards < 2:
+			guard_ok = false
+	var share := float(with_foes) / float(n)
+	check("about a third of ruins have hostiles", share > 0.2 and share < 0.47, "%d of %d" % [with_foes, n])
+	check("never in the entrance room", entrance_ok)
+	check("a pack of two or more guards the find", guard_ok)
+	check("Forebear ruins have guardians, Federation ruins scavengers", kind_ok)
+	var a: Dictionary = RG.generate("world_3", 10, "federation")
+	RR.dress(a)
+	var b: Dictionary = RG.generate("world_3", 10, "federation")
+	RR.dress(b)
+	check("the same world has the same hostiles every visit", str(a["foes"]) == str(b["foes"]))
+
+## packs grow with distance from Sol: near 1–2, no elite, no Hard-hitting; far up to 4 with an elite
+func _ruin_foe_bands() -> void:
+	var RG = load("res://src/sim/RuinGen.gd")
+	var RR = load("res://src/sim/RuinRules.gd")
+	var near_ok := true
+	var far_max := 0
+	var far_elite := true
+	for k in 80:
+		for d in [2.0, 13.0]:
+			var L: Dictionary = RG.generate("w%d" % k, 10, "forebear")
+			L["dist_ly"] = d
+			RR.dress(L)
+			if L["foes"].is_empty():
+				continue
+			if d < 5.0:
+				if L["foes"].size() > 2:
+					near_ok = false
+				for f in L["foes"]:
+					if bool(f["elite"]) or String(f["trait"]) == "Hard-hitting":
+						near_ok = false
+			else:
+				far_max = maxi(far_max, L["foes"].size())
+				var has_elite := false
+				for f in L["foes"]:
+					if bool(f["elite"]):
+						has_elite = true
+				if not has_elite:
+					far_elite = false
+	check("near Sol: 1–2 foes, no elite, never Hard-hitting", near_ok)
+	check("far out: packs of up to 4 and more, led by an elite", far_max >= 4 and far_elite, "max %d" % far_max)
+	check("danger bands: under 5 ly, 5–10 ly, over 10 ly", RR.danger_band(2.0) == 0 and RR.danger_band(7.0) == 1 and RR.danger_band(12.0) == 2)
+
+## step 10: tracker and welding maths
+func _tracker_weld() -> void:
+	var T = load("res://src/sim/Tactics.gd")
+	check("time to contact = distance ÷ closing speed (12 m at 3 m/s = 4 s)", is_equal_approx(T.time_to_contact(12.0, 3.0), 4.0))
+	check("a contact that is not closing has no time to contact", T.time_to_contact(12.0, -1.0) < 0.0)
+	check("tracker pings quicken as contacts close", T.ping_period(2.0) < T.ping_period(20.0))
+	check("cut time = strength ÷ rate (60 ÷ 4 = 15 s)", is_equal_approx(T.cut_time(60.0, 4.0), 15.0))
+
+## step 11: sentry cover time and throws
+func _sentry_throw() -> void:
+	var T = load("res://src/sim/Tactics.gd")
+	check("a sentry's cover = rounds ÷ fire rate (60 ÷ 4 = 15 s)", is_equal_approx(T.sentry_seconds(60.0, 4.0), 15.0))
+	check("range = v² sin 2θ ÷ g (12 m/s at 45° on Earth ≈ 14.7 m)", absf(T.throw_range(12.0, 45.0, 9.81) - 14.68) < 0.05)
+	var th: float = T.throw_angle(10.0, 12.0, 9.81)
+	check("the angle found lands the throw where aimed", th > 0.0 and absf(T.throw_range(12.0, th, 9.81) - 10.0) < 0.01)
+	check("too far to reach gives no angle", T.throw_angle(30.0, 12.0, 9.81) < 0.0)
+	check("on the Moon (g = 1.62) the same throw goes 6 times further", absf(T.max_range(12.0, 1.62) / T.max_range(12.0, 9.81) - 6.06) < 0.05)
+	check("the blast is strongest at the centre and nothing beyond its radius", T.blast(0.0) > T.blast(1.0) and T.blast(2.0) == 0.0)
+
+## step 12: high ground, ranks, rarity, deeper levels
+func _step12() -> void:
+	var T = load("res://src/sim/Tactics.gd")
+	var RG = load("res://src/sim/RuinGen.gd")
+	var RR = load("res://src/sim/RuinRules.gd")
+	check("from a 1.2 m dais a 6-square gun reaches 7.2 squares", is_equal_approx(T.high_range(6.0, 1.2, 0.0), 7.2) and is_equal_approx(T.high_range(6.0, 0.0, 1.2), 6.0))
+	check("ranks by missions survived: 0 Recruit, 2 Trained, 5 Veteran, 9 Elite", T.rank_name(0) == "Recruit" and T.rank_name(2) == "Trained" and T.rank_name(5) == "Veteran" and T.rank_name(12) == "Elite")
+	check("missions to the next rank (3 → Veteran at 5: 2 to go)", T.to_next_rank(3) == 2 and T.to_next_rank(9) == 0)
+	check("each rank adds 5% damage and 5 health", is_equal_approx(T.rank_bonus(5)["dmg"], 1.1) and is_equal_approx(T.rank_bonus(5)["hp"], 10.0))
+	check("a rare cache is worth 3 × 200 = 600 MU", is_equal_approx(RR.cache_value(1), 600.0) and is_equal_approx(RR.cache_value(0), 200.0))
+	var L: Dictionary = RG.generate("deep_w", 10, "forebear")
+	RR.dress(L)
+	check("level 1 has a lift down in the find's room", not L["lift"].is_empty() and String(L["walk"][L["lift"]["tile"]]) == String(L["find"]["room"]))
+	var L3: Dictionary = RG.generate("deep_w|L3", 12, "forebear")
+	L3["level"] = 3
+	RR.dress(L3)
+	check("the deepest level has no lift further down", L3["lift"].is_empty())
+	var hi := 0
+	var ca := 0
+	for k in 10:
+		var Lk: Dictionary = RG.generate("h%d" % k, 12, "forebear")
+		RR.dress(Lk)
+		hi += Lk["high"].size()
+		ca += Lk["caches"].size()
+	check("ruins have daises and loot caches", hi > 0 and ca > 0)
+
+func _squad() -> void:
+	# the X-COM squad: 5 officers + fighters, bunks, wounds and the medbay, deaths and the memorial, wages, recruits
+	var s = ShipScript.new()
+	check("squad: a new crew is 5 officers and 3 fighters", s.crew.size() == 8 and s.officer("Medicine") >= 0 and String(s.crew[7]["role"]) == "Fighter")
+	check("squad: the scout has 8 bunks, the Vanguard 14", s.bunks() == 8 and int(s.BUNKS["vanguard"]) == 14 and int(s.BUNKS["skiff"]) == 10)
+	check("squad: everyone starts fit to deploy", s.deployable().size() == 8)
+	# making room (audit P6): with the bunks full on day 0, a recruit can still be hired by letting a fighter go
+	var sw = ShipScript.new()
+	sw.credits = 5000.0
+	sw.refresh_pool(0.0, {}, [])
+	check("recruits: on day 0 the bunks are full (no plain hire)", sw.hire_block(0) != "" and sw.crew.size() >= sw.bunks())
+	var wf0: int = sw.weakest_fighter()
+	var leaving: String = String(sw.crew[wf0]["name"]) if wf0 >= 0 else ""
+	var mu0: float = sw.credits
+	var fee0: float = float(sw.pool[0]["fee"]) if sw.pool.size() > 0 else 0.0
+	var pay0: float = sw.payoff(wf0) if wf0 >= 0 else 0.0
+	var got: Dictionary = sw.hire_swap(0, 0.0)
+	check("recruits: a swap lets the weakest fighter go (a week's pay) and hires into the bunk", not got.is_empty() and sw.crew.size() == sw.bunks() and is_equal_approx(mu0 - sw.credits, fee0 + pay0) and sw.crew.filter(func(c): return c["name"] == leaving).is_empty(), "%s %f" % [leaving, mu0 - sw.credits])
+	check("recruits: officers are never let go in a swap", sw.officer("Medicine") >= 0 and sw.officer("Science") >= 0)
+	# faces agree with the sex on the card (audit P4): default crew, recruits, and old saves repaired
+	var faces_ok := true
+	for cm in s.crew:
+		var fp := int(cm.get("portrait", 0))
+		if not cm.has("sex") or fp < 100 or ShipScript.SEXES[(fp / 10) % 10 % 3] != String(cm["sex"]):
+			faces_ok = false
+			print("  face/sex mismatch: ", cm["name"], " ", cm.get("sex", "?"), " ", fp)
+	check("faces: every starting crew member's face matches their sex", faces_ok)
+	check("faces: Juno is shown female and Ezra male, with faces to match", String(s.crew[3]["sex"]) == "f" and ShipScript.face_for("terran", "f", 0) == int(s.crew[3]["portrait"]) and String(s.crew[4]["sex"]) == "m")
+	s.refresh_pool(0.0, {}, [])
+	var pool_ok := true
+	for pm in s.pool:
+		var pp := int(pm.get("portrait", 0))
+		if pp < 100 or ShipScript.SEXES[(pp / 10) % 10 % 3] != String(pm.get("sex", "")):
+			pool_ok = false
+	check("faces: recruits' faces match their sex", pool_ok, str(s.pool.size()))
+	var old_save := {"name": "Old Juno", "race": "terran", "portrait": 3}
+	ShipScript.fix_face(old_save)
+	check("faces: an old save's portrait 3 (a man's face) becomes a male card with a male face", String(old_save["sex"]) == "m" and int(old_save["portrait"]) >= 100 and ShipScript.SEXES[(int(old_save["portrait"]) / 10) % 10 % 3] == "m")
+	var old2 := {"name": "Old Ezra", "race": "terran", "portrait": 0, "sex": "m"}
+	ShipScript.fix_face(old2)
+	check("faces: a male card on an old female portrait gets a male face", ShipScript.SEXES[(int(old2["portrait"]) / 10) % 10 % 3] == "m")
+	var old := {"name": "Old Hand", "race": "terran", "role": "Science", "level": 2, "xp": 0.0}
+	s._ensure_skills(old)
+	check("squad: old saves get the new fields", old["state"] == "ok" and float(old["hp"]) == 100.0 and old["skills"].has("Combat"))
+	var hr: float = s.heal_rate("core")
+	s.wound(5, 40.0, "core")
+	check("squad: recover days = HP missing ÷ heal rate", near(float(s.crew[5]["recover_days"]), snappedf(60.0 / hr, 0.1), 0.01) and s.deployable().size() == 7, str(s.crew[5]["recover_days"]))
+	check("squad: Stretch heals slower", s.heal_rate("stretch") < hr)
+	# the MEDBAY ship upgrade (Yard): heal rate ×1.5, so the same wound takes 1 ÷ 1.5 of the days
+	var mb = ShipScript.new()
+	check("medbay: sold at the Yard as a class 2 module", mb.module_table.has("medbay") and int(mb.module_table["medbay"]["class"]) == 2 and mb.lock_reason("medbay") == "")
+	mb.credits = 10000.0
+	check("medbay: can be fitted", mb.install("medbay") and "medbay" in mb.modules)
+	check("medbay: heal rate ×1.5", near(mb.heal_rate("core"), hr * 1.5, 0.001), "%.2f vs %.2f" % [mb.heal_rate("core"), hr])
+	mb.wound(6, 40.0, "core")
+	check("medbay: 60 HP missing heals in 60 ÷ (1.5 × rate) days", near(float(mb.crew[6]["recover_days"]), snappedf(60.0 / (hr * 1.5), 0.1), 0.01), str(mb.crew[6]["recover_days"]))
+	var c0: float = s.credits
+	var r: Dictionary = s.crew_tick(30.0, "core")
+	check("squad: the medbay heals in time", String(s.crew[5]["state"]) == "ok" and (r["healed"] as Array).size() == 1)
+	check("squad: wages are paid each day", near(c0 - s.credits, s.wages_per_day() * 30.0, 0.01))
+	check("squad: Support never loses anyone", s.downed(0, true, "support") == "wounded" and s.crew.size() == 8)
+	var sci_before: String = String(s.crew[s.officer("Science")]["name"])
+	var out: String = s.downed(s.officer("Science"), true, "core", "bled out on a boarding")
+	check("squad: Core loses those who bleed out", out == "dead" and s.crew.size() == 7 and s.memorial.size() == 1 and String(s.memorial[0]["name"]) == sci_before)
+	check("squad: the best of the rest takes the dead officer's post", s.officer("Science") >= 0 and String(s.crew[s.officer("Science")]["name"]) != sci_before)
+	check("squad: bleed-out is shorter on Stretch", float(s.BLEED_OUT_S["stretch"]) < float(s.BLEED_OUT_S["core"]))
+	# recruits
+	s.credits = 5000.0
+	s.refresh_pool(40.0, {"krellid": 70.0}, ["krellid"])
+	check("squad: 3 to 6 recruits wait at the Spaceport", s.pool.size() >= 3 and s.pool.size() <= 6)
+	check("squad: the pool is the same until 30 days pass", not s.refresh_pool(50.0, {}, []) and s.refresh_pool(71.0, {}, []))
+	var races: Array = s.recruit_races({"krellid": 70.0, "sylvari": 25.0}, ["krellid"])
+	check("squad: allies and friends send recruits", races.count("krellid") == 2 and races.count("sylvari") == 1 and not races.has("vaurak"))
+	var n0: int = s.crew.size()
+	var hired: Dictionary = s.hire(0, 71.0)
+	check("squad: hiring pays the fee and fills a bunk", not hired.is_empty() and s.crew.size() == n0 + 1 and s.credits < 5000.0)
+	while s.crew.size() < s.bunks():
+		s.crew.append(s.make_fighter("Extra", "terran", 0, 1))
+	s.refresh_pool(200.0, {}, [])
+	check("squad: no hiring without a free bunk", s.hire_block(0).begins_with("No free bunk"))
+	s.cap = {"race": "terran", "state": "wounded", "hp": 30.0, "hp_max": 100.0}
+	s.crew_tick(s.crew_day + 60.0, "core")
+	check("squad: a wounded captain heals in the medbay too", String(s.cap["state"]) == "ok" and float(s.cap["hp"]) == 100.0)
+	var back = ShipScript.new()
+	back.from_dict(s.to_dict())
+	check("squad: the memorial and the pool are saved", back.memorial.size() == 1 and back.pool.size() == s.pool.size())
+
+
+## movement feel (owner, 20 Dec): ramps, walk and run, turn then go
+func _locomotion() -> void:
+	var LM = load("res://src/sim/Locomotion.gd")
+	var dt := 1.0 / 30.0
+	# from standing, along a long straight path: full walking speed after about 0.45 s, not at once
+	var m := {"face": Vector2(1, 0)}
+	var first: float = LM.advance(m, dt, LM.WALK_MS, Vector2(1, 0), 20.0) / dt
+	check("no jump from standing to full speed", first < LM.WALK_MS * 0.2, "%.2f m/s on the first frame" % first)
+	var t := 0.0
+	while float(m["spd"]) < LM.WALK_MS - 0.01 and t < 2.0:
+		LM.advance(m, dt, LM.WALK_MS, Vector2(1, 0), 20.0)
+		t += dt
+	check("full walking speed after about 0.45 s", t > 0.35 and t < 0.6, "%.2f s" % t)
+	# braking: it stops at the end instead of overshooting
+	var left := 1.0
+	var moved := 0.0
+	for k in 120:
+		var d: float = LM.advance(m, dt, LM.WALK_MS, Vector2(1, 0), maxf(0.0, left - moved))
+		moved += d
+	check("eases to a stop at the end of the path", moved <= left + 0.25, "%.2f m for 1 m" % moved)
+	# an about-turn: no ground covered until they have turned (about a third of a second)
+	var m2 := {"face": Vector2(1, 0), "spd": 0.0}
+	var back := 0.0
+	for k in 6:
+		back += LM.advance(m2, dt, LM.WALK_MS, Vector2(-1, 0), 20.0)
+	check("they turn before they go", back < 0.02, "%.3f m in 0.2 s" % back)
+	check("…and the turn takes about a third of a second", Vector2(m2["face"]).dot(Vector2(-1, 0)) < 0.9)
+	# walk and run
+	check("walk 1.4 m/s, run 3.5 m/s", is_equal_approx(LM.top_ms({}), 1.4) and is_equal_approx(LM.top_ms({"run": true}), 3.5) and is_equal_approx(LM.top_ms({"under_fire": 2.0}), 3.5))
+
+	_no_stacking()
+	_readable_melee()
+	_strikes()
+
+func _no_stacking() -> void:
+	var LM = load("res://src/sim/Locomotion.gd")
+	var FS = LM
+	# up to 8 on one tile: every pair at least 0.7 m apart
+	var worst := INF
+	for n in range(2, 9):
+		var sl: Array = FS.slots(n)
+		for a in n:
+			for b in range(a + 1, n):
+				worst = minf(worst, Vector2(sl[a]).distance_to(Vector2(sl[b])))
+	check("no two figures on one tile closer than 0.7 m", worst >= 0.7, "%.2f m" % worst)
+	var off: Dictionary = FS.slot_offsets({0: Vector2(3, 3), 1: Vector2(3.1, 2.9), 2: Vector2(5, 5)})
+	check("figures sharing a tile get different places; one alone keeps the middle", Vector3(off[0]) != Vector3(off[1]) and Vector3(off[2]) == Vector3.ZERO)
+	# a doorway takes one at a time
+	var L := {"walk": {Vector2i(0, 0): "A", Vector2i(1, 0): "B"}, "doors": [[Vector2i(0, 0), Vector2i(1, 0)]]}
+	var crossing := {"tile": Vector2i(0, 0), "pos": Vector2(0.3, 0), "path": [Vector2i(1, 0)]}
+	var waiting := {"tile": Vector2i(0, 0), "pos": Vector2(0, 0), "path": [Vector2i(1, 0)]}
+	var busy: Dictionary = LM.doors_busy(L, [crossing, waiting])
+	var wm := {}
+	check("the next one waits while someone is in the doorway", LM.wait_at_door(L, waiting, wm, busy, 1.0 / 30.0))
+	wm["door_wait"] = 2.0
+	check("…but never more than 1.5 s (no lock-ups)", not LM.wait_at_door(L, waiting, wm, busy, 1.0 / 30.0))
+	check("…and walks through once the doorway is clear", not LM.wait_at_door(L, waiting, {}, {}, 1.0 / 30.0))
+
+
+func _readable_melee() -> void:
+	var T = load("res://src/sim/Tactics.gd")
+	var LM = load("res://src/sim/Locomotion.gd")
+	var dt := 1.0 / 30.0
+	var m := {}
+	var t := 0.0
+	var t_wind := -1.0
+	var t_land := -1.0
+	var dealt := 0.0
+	var hits := 0
+	var misses := 0
+	var rolls := [0.1, 0.5, 0.9, 0.3]
+	for k in int(60.0 / dt):
+		var sw: Dictionary = T.melee_step(m, dt, 10.0, 1, 0, rolls[(hits + misses) % rolls.size()])
+		t += dt
+		match String(sw.get("ev", "")):
+			"windup":
+				if t_wind < 0.0:
+					t_wind = t
+			"hit":
+				if t_land < 0.0:
+					t_land = t
+				dealt += float(sw["dmg"])
+				hits += 1
+			"miss":
+				if t_land < 0.0:
+					t_land = t
+				misses += 1
+	check("each blow has a 0.3 s wind-up before it lands", absf((t_land - t_wind) - T.WINDUP_S) < 0.05, "%.2f s" % (t_land - t_wind))
+	check("one blow every 1.6 s, not a stream", hits + misses >= 35 and hits + misses <= 38, "%d blows in 60 s" % (hits + misses))
+	check("misses happen (shown as a dodge or block)", misses > 0)
+	check("same damage per second on average as before", absf(dealt / 60.0 - 10.0 * float(hits) / float(hits + misses) / T.HIT_P) < 1.0, "%.1f per s" % (dealt / 60.0))
+	var a := {}
+	var b := {}
+	T.melee_step(a, dt, 10.0, 1, 0, 0.5)
+	T.melee_step(b, dt, 10.0, 1, 7, 0.5)
+	check("pairs start their swings at different moments", not is_equal_approx(float(a["swing"]), float(b["swing"])))
+	var off = LM.square_up(Vector2(3, 3), Vector2(3.2, 3), 0)
+	var spot := Vector2(3, 3) * 2.0 + Vector2(off.x, off.z)
+	var other := Vector2(3.2, 3) * 2.0 - Vector2(off.x, off.z)       # the foe's mirror place
+	check("a melee pair squares up at arm's length (1.1 m)", is_equal_approx(spot.distance_to(other), 1.1))
+
+
+## StrikeClock in the scenes (Strikes.gd): the same blow, replayed with fixed inputs
+func _strike_run(case: String) -> Dictionary:
+	var S = load("res://src/sim/Strikes.gd")
+	var dt := 1.0 / 30.0
+	var a := {"name": "V", "race": "human", "hp": 100.0, "pos": Vector2(0, 0), "face": Vector2(0, 1), "team": 1}
+	var t := {"name": "R", "hp": 100.0, "pos": Vector2(0, 0.55), "face": Vector2(0, -1), "team": 0, "stance": "guard" if case == "block" else "attack"}
+	var evs: Array = []
+	var locked := -1.0
+	var time := 0.0
+	for k in 120:
+		time += dt
+		if case == "door" and locked >= 0.0:
+			a["cover_m"] = 0.4
+		if case == "dodge" and locked >= 0.0:
+			t["dodge_t"] = 0.5
+		for e in S.engage(a, t, 10.0, dt, "core", [a], 0.5):
+			evs.append(String(e["ev"]))
+			if String(e["ev"]) == "lock":
+				locked = time
+				if case == "sidestep":
+					t["pos"] = Vector2(1.2, 0.55)              # steps 2.4 m off the line after the lock
+			if String(e["ev"]) == "hit":
+				t["hp"] = float(t["hp"]) - float(e["dmg"])
+		if "ready" in evs:
+			break
+	return {"evs": evs, "t": t, "a": a}
+
+func _strikes() -> void:
+	var S = load("res://src/sim/Strikes.gd")
+	var still: Dictionary = _strike_run("still")
+	check("replay: stand still and the blow lands", "hit" in still["evs"] and float(still["t"]["hp"]) < 100.0, str(still["evs"]))
+	check("…after a wind-up and an aim lock, never without", still["evs"].find("windup") < still["evs"].find("lock") and still["evs"].find("lock") < still["evs"].find("hit"))
+	var side: Dictionary = _strike_run("sidestep")
+	check("replay: step off the line after the lock and it misses", "miss" in side["evs"] and not "hit" in side["evs"], str(side["evs"]))
+	var door: Dictionary = _strike_run("door")
+	check("replay: a door shut in the way stops it", "cover" in door["evs"] and not "hit" in door["evs"], str(door["evs"]))
+	var blk: Dictionary = _strike_run("block")
+	check("a raised guard blocks it, at a cost in stamina", "block" in blk["evs"] and float(blk["t"].get("stamina", 100.0)) < 100.0)
+	var dg: Dictionary = _strike_run("dodge")
+	check("a roll's i-frames dodge it", "dodge" in dg["evs"])
+	check("then the attacker recovers: the punish window", "recover" in still["evs"] and "ready" in still["evs"])
+	# three attackers at most on one crew member
+	var t := {"hp": 100.0, "pos": Vector2(0, 0.55), "team": 0}
+	var foes: Array = []
+	for k in 4:
+		foes.append({"name": "F%d" % k, "race": "human", "hp": 100.0, "pos": Vector2(0, 0), "team": 1})
+	var started := 0
+	for f in foes:
+		for e in S.engage(f, t, 10.0, 1.0 / 30.0, "core", foes, 0.5):
+			if String(e["ev"]) == "windup":
+				started += 1
+	check("up to three may attack one crew member at once; a fourth waits", started == 3, str(started))
+	# from behind ×2, and poise breaks into a stagger
+	var att := {"pos": Vector2(0, 0)}
+	check("a blow from behind does ×2", S.behind(att, {"pos": Vector2(0, 0.55), "face": Vector2(0, 1)}) and not S.behind(att, {"pos": Vector2(0, 0.55), "face": Vector2(0, -1)}))
+	var tough := {"name": "R", "hp": 1000.0, "pos": Vector2(0, 0.55), "face": Vector2(0, -1), "team": 0}
+	var hitter := {"name": "V", "race": "vaurak", "hp": 100.0, "pos": Vector2(0, 0), "team": 1}
+	var staggered := false
+	for k in 30 * 12:
+		for e in S.engage(hitter, tough, 10.0, 1.0 / 30.0, "core", [hitter], 0.5):
+			if String(e["ev"]) == "hit" and bool(e["stagger"]):
+				staggered = true
+	check("enough heavy blows break poise into a stagger", staggered)
+	var aim := {"strike": {"state": "windup", "tick": 20, "move": {"half_angle": 0.45}, "clock": {"impact": 60}}}
+	check("the dodge sum shows on Core and not on Stretch", S.dodge_text(aim, "core").contains(" m ÷ 3.5 = ") and S.dodge_text(aim, "stretch") == "")

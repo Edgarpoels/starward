@@ -253,6 +253,76 @@ func _minerals(rng: RandomNumberGenerator, pool: Dictionary) -> Dictionary:
 
 # --- encounters ---------------------------------------------------------------------
 
+# --- ship classes and danger zones (owner, 20 Dec; plan §4) ------------------------------
+# Every race flies scouts, frigates and battleships (the contacts' early, middle and late ships)
+# and civilian traders. Near Sol you meet scouts and traders; frigates further out; battleships
+# guard the far regions and the wormhole frontiers. Danger rises with distance from Sol.
+const CLASS_TIER := {"scout": "early", "frigate": "middle", "battleship": "late"}
+## chance of each class by danger level 1-5 (scout, trader, frigate, battleship), in per cent
+const CLASS_MIX := {
+	1: {"scout": 55, "trader": 45, "frigate": 0, "battleship": 0},
+	2: {"scout": 45, "trader": 30, "frigate": 25, "battleship": 0},
+	3: {"scout": 20, "trader": 20, "frigate": 50, "battleship": 10},
+	4: {"scout": 15, "trader": 10, "frigate": 45, "battleship": 30},
+	5: {"scout": 10, "trader": 0, "frigate": 40, "battleship": 50},
+}
+
+## where a region's centre sits in the galaxy (light years, the Core at 0,0)
+func region_xy(rid: String) -> Vector2:
+	var r: Dictionary = regions.get(rid, {})
+	var a := deg_to_rad(float(r.get("angle", 90.0)))
+	return Vector2(cos(a), sin(a)) * float(r.get("core_ly", 26000.0))
+
+## light years from Sol's region to this one
+func region_ly_from_sol(rid: String) -> float:
+	return region_xy(rid).distance_to(region_xy("sol"))
+
+## danger 1 (home waters) to 5 (the Core), from the distance to Sol
+func region_danger(rid: String) -> int:
+	var d := region_ly_from_sol(rid)
+	if d < 1000.0: return 1
+	if d < 8000.0: return 2
+	if d < 19000.0: return 3
+	if d < 24000.0: return 4
+	return 5
+
+func danger(id: String) -> int:
+	return region_danger(String(star(id).get("region", "sol")))
+
+## a wormhole mouth outside Sol's own region is a frontier: battleships stand guard there
+func is_frontier(id: String) -> bool:
+	if String(star(id).get("region", "sol")) == "sol":
+		return false
+	for w in wormholes:
+		if String(w.get("a", "")) == id or String(w.get("b", "")) == id:
+			return true
+	return false
+
+## pick a class from the mix for this danger level
+static func pick_class(dl: int, roll: float, frontier: bool = false) -> String:
+	if frontier and roll < 0.35:
+		return "battleship"
+	var mix: Dictionary = CLASS_MIX[clampi(dl, 1, 5)]
+	var acc := 0.0
+	for k in ["scout", "trader", "frigate", "battleship"]:
+		acc += float(mix[k]) / 100.0
+		if roll < acc:
+			return k
+	return "frigate"
+
+## the class of a contact id: scout / frigate / battleship / trader / other
+const SPECIAL_FRIGATE := {"terran": "terran_lancer", "krellid": "krellid_brood", "sylvari": "sylvari_grove",
+	"vaurak": "vaurak_breacher", "aethel": "aethel_blink", "oort": "oort_lantern", "pyre": "pyre_cinder"}
+const SPECIAL_SHARE := 0.35
+const SPECIAL_SHARE_FRONTIER := 0.5
+
+static func class_of(contact_id: String) -> String:
+	if contact_id.ends_with("_trader"): return "trader"
+	if contact_id.ends_with("_early"): return "scout"
+	if contact_id.ends_with("_middle") or contact_id in SPECIAL_FRIGATE.values(): return "frigate"
+	if contact_id.ends_with("_late") or contact_id == "pyre_mother": return "battleship"
+	return "other"
+
 func encounter_for(id: String, rng: RandomNumberGenerator, day: float) -> String:
 	# who you meet on arrival: the star's owners, sometimes nobody
 	var s := star(id)
@@ -267,7 +337,24 @@ func encounter_for(id: String, rng: RandomNumberGenerator, day: float) -> String
 	var owner: String = s.get("owner", "terran")
 	if flaring(id, day) and rng.randf() < 0.35:
 		owner = "pyre"
-	var tier: String = region_of(id).get("tier", "early")
-	if owner == "pyre" and tier == "early":
-		tier = "middle" if day > 300.0 else "early"
-	return "%s_%s" % [owner, tier]
+	var cls := pick_class(danger(id), rng.randf(), is_frontier(id))
+	if owner == "pyre" and cls == "trader":
+		cls = "scout"                         # the Swarm does not trade
+	if cls == "trader":
+		return "%s_trader" % owner
+	# each race's special-role ship (owner, 20 Dec): one frigate in three, one in two at a frontier gate;
+	# the Pyre's swarm mother flies with their battleships
+	var sk: float = SPECIAL_SHARE_FRONTIER if is_frontier(id) else SPECIAL_SHARE
+	if cls == "frigate" and SPECIAL_FRIGATE.has(owner) and rng.randf() < sk:
+		return String(SPECIAL_FRIGATE[owner])
+	if cls == "battleship" and owner == "pyre" and rng.randf() < sk:
+		return "pyre_mother"
+	return "%s_%s" % [owner, CLASS_TIER[cls]]
+
+## Every race flies its own ships (owner, 20 Dec: "not borrow"): a contact's own picture, or
+## while its art is still on its way its sprite_fallback, then its race's frigate.
+static func contact_sprite(d: Dictionary) -> String:
+	for p in [String(d.get("sprite", "")), String(d.get("sprite_fallback", "")), "res://assets/ships/%s_middle.png" % String(d.get("race", ""))]:
+		if p != "" and ResourceLoader.exists(p):
+			return p
+	return "res://assets/map/ship.png"

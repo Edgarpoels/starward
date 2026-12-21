@@ -2,6 +2,7 @@
 *.tmp
 desktop.ini
 shots/*.png
+shots/*.png.import
 
 .wrangler/
 build/

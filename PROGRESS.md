@@ -25,9 +25,9 @@ Godot: `E:\Tools\Godot\Godot_v4.3-stable_win64.exe` (console build alongside for
       determinism, save round trip, Earth → Moon ice → refine → sell → upgrade loop
 
 ## Not done yet / known gaps
-- Web and Android builds need the Godot 4.3 export templates (~1 GB download, owner to allow). See docs/platforms.md.
-- Crew in the 3D fight are still the Blender sprites; Gemini crew sheets per character not made yet.
-- Enemy ships in 3D are kit hulls; hulls shaped from each race's Gemini art not made yet.
+- Crew in the 3D fight are painted bone-rig fighters now (18 Dec), but only the gold human uniform and six alien races
+  have rigs; other human uniforms and the Pyre still use the Blender sprites.
+- Enemy ships in 3D are kit hulls; the Vaurak hull is painted (art/gemini/hulls), the other seven are to paint, then build.
 
 ## Overnight build, 15–16 Dec 2026 (Fable, working alone — see docs/overnight-plan.md)
 - [x] Title screen (New career / Continue) and painted intro slides (Gemini)
@@ -115,9 +115,201 @@ Godot: `E:\Tools\Godot\Godot_v4.3-stable_win64.exe` (console build alongside for
       - Bone-rig walks for all 18 captain figures (`art/pipeline/build_rig_from_base.py`, `src/render/CutoutRig.gd`)
       - Every `--` flag now uses the test save slot. Time a fight: `-- --practicetime=<contact id>` (headless)
 
-## Milestone 2 — next
-Galaxy map (Orion Spur, Perseus, Sagittarius, Core), charged FTL jumps, wormholes,
-proximity (≤100 km) FTL cutaway combat with Space pause, power routing, crew movement, O2/fire venting.
+## Night of 17–18 Dec 2026 — boarding, fighters, weapon tiers (Claude, cloud session)
+Branch `claude/continue-build`. Plan and details: `docs/boarding-animation-plan.md`.
+- [x] Godot 4.3 runs in the cloud container (`/opt/godot`), with rendering through a virtual screen,
+      so tests, smoke runs, recordings and full career runs can be done there
+- [x] Boarding the Black Flag / X4 way: DEAD IN SPACE at zero hull, boarding plan (strength vs
+      resistance), pods (t = d ÷ v), morale bar, choose a prize, enemy grapple runs you can burn away
+      from (Δv = a × t), our own ship goes dead and makes a last stand (lose: cargo and a quarter of
+      the money). Silent orbit lock removed
+- [x] Painted 2D fighters on bones, HD-2D style in the 3D close-combat ships (`RigSprite3D`):
+      research-based run, punch and kick combos with a real roundhouse, six sword strokes, hit-stop,
+      trails, races move differently. Painted front and back when walking up and down the screen
+- [x] Weapon tiers 1–8 for blade, baton, pistol, arc, rifle, heavy, shield, armour (chemical → gravity);
+      unlock with clues; enemy crews better in later eras
+- [x] Fixes from full career runs: the stunned flagship can be boarded with pods; last stands end
+- [x] Vaurak hull painted by the owner in Gemini (`art/gemini/hulls`); prompts for the other seven on Drive
+- [x] Crew look busy: console work, kneeling to weld, sweeping an extinguisher (sparks and mist)
+- [x] Hit reactions by where the blow lands (Sifu / Arkham): jabs snap the head back, knees fold the
+      body, sweeps take the legs, finishers knock down. Fighters step into range and press forward
+      through a combo, so every blow connects
+- [x] Finisher cam (Black Flag / Sifu): a knockdown pushes the camera in with a moment of slow motion;
+      K turns it off (saved), for players who get motion sick
+- [x] Swing smears on the in-game fighters; fighters in guard stance visibly block (parry spark)
+- [x] Human rigs for all 15 uniforms; footfall sounds on the starport deck
+- [x] Readable gunfights: bolts in tier colours; gunners in guard stance kneel; a beaten crew surrenders
+      (kneel, hands up); weapons look and sound their tier; HD-2D tilt-shift (`--notilt`); crews never
+      move in lockstep; starport officers breathe
+- Checked: 138 tests, smoke run, five Battle Practice fights (all won), and a full career run to the
+  breakthrough ending on day 155 with no script or engine errors (it lost the flagship once first)
+- [x] Owner's choice: a mix of hand-made and CC0 motion capture (Quaternius, via the asset session);
+      `AnimTest -- --mocap` compares them (`docs/anim-test3-mocap.mp4`)
+- [x] Owner feedback: calmer, tactical close fights (real-time pace, slower walking, one or two blows then
+      the other side answers; click a foe to target them; order lines; health bars; holding a door in
+      guard stance) — `docs/tactical-before-after.mp4`. Teleport effect (dissolve, light column, build
+      from the feet up) — `docs/teleport.mp4`
+- [x] Ship handling obeys a = F ÷ m (`ShipState.combat_handling()`): thrusters are forces, so armour, fuel
+      and cargo cost push; turning is torque ÷ (mass × size²) — `docs/handling-compare.mp4`
+- [x] Enemy ships obey F ÷ m too and fit upgrades as the game goes on (`src/sim/FoeFit.gd`): threat 0–5
+      from days and clues (Support −1, Stretch +1). At threat 5 a mid-game kit still beats raiders, Krellid
+      and Pyre cutters but loses to the Vaurak toll cruiser. Battle Practice and the Pyre flagship are not
+      upgraded. `--foelevel=N` forces a level for testing
+- 151 tests pass. Videos: `docs/anim-test2-*.mp4`, `docs/finisher-cam.mp4`, `docs/overnight-highlights.mp4`
 
-## Milestone 3
-7 alien races with hails and ciphers, xenobiology, 4 endgame paths, audio, desktop/Web export.
+## 18 Dec 2026 (evening) — flight, orbit, landing, launch, mining (Claude, branch `claude/flight-landing`)
+Owner feedback: Mars had no gravity; mining, orbit and lander felt slow with no launch animation.
+- [x] Sol flight gravity: a = GM ÷ r² for every world (patched conics: inside a world's faint well ring
+      only it pulls; outside them all, the Sun at its true AU distance). Predicted path curves, pull arrow
+      with its value, a HUD line with the sum. Ships leave in a parking orbit. `docs/gravity-mars-flyby.mp4`
+- [x] Orbit insertion cut-in (`OrbitInsertion.gd`): fall in on a hyperbola, braking burn, e falls until the
+      ellipse closes into a circle, ship circles, then the scan screen. Real v, √(GM ÷ r), Δv, fuel. Skippable.
+      `docs/orbit-insertion-mars.mp4`
+- [x] Descent: time warp ×8 / ×4 / ×2, real time for the last 60 m (Moon 18 s, Mars 30 s, Titan 30 s; was
+      ~50 s). Deorbit-burn cut-in (Δv by vis-viva), plasma glow only where there is air, dust from the
+      engine and touchdown, legs squash on a spring. `docs/landing-mars.mp4`
+- [x] Launch (`LaunchSequence.gd`): countdown, lift-off, guided gravity turn with throttle (reaches
+      v = √(GM ÷ r) with no climb left on every world tested), the curve of the world, docking. Skippable.
+      `docs/launch-to-orbit-mars.mp4`
+- [x] Mining: rate = drill power ÷ energy per tonne (1.5 MW ÷ 0.8 MJ/t = 1.9 t/s rock, 3 t/s ice), arm out
+      in 0.25 s, sparks or grit, lumps arc into the bin, live cargo bar with t/s. `docs/mining-drill-moon.mp4`
+- Demo flags: `--mapdemo --at=mars --flyby`, `--mapdemo --at=mars --orbitdemo`, `--surfdemo --mars --quickland`,
+  `--roverdemo --body=mars --launchdemo`, `--roverdemo --minedemo`
+- Owed checks (owner's PC): feel with keyboard and touch; skipping the cut-ins by touch; escaping Jupiter's
+  well in a heavy ship; frame rate of the launch globe on phones; web and APK builds
+
+## 18 Dec 2026 (evening) — Trade Depot and Ship's Comms made graphical (Claude, branch `claude/depot-comms`)
+Owner feedback: "the depot is just a menu … the same with the message centre".
+- [x] Trade Depot is its own room (`src/scenes/Depot.gd`), three tabs:
+      HOLD & SALES: a card per lot with a periodic-table tile (symbol, Z, relative mass), drawn ore and refined
+      samples, where it was mined (globe via PlanetShade, body and site lat/long, other worlds that have it), density,
+      price, grade, the sale sum (t × purity × price) and the refining sum (t × grade = pure t → × mass fraction),
+      uses in the game and in real life, a fact. REFINERY: hopper → belt → furnace → belt → ingots, animated, with a
+      live assay screen and the chain written out. WORKSHOP: stores on shelves (bars ≈ 0.5 t, m³ from density,
+      element tiles), recipes with ✓/✗ needs, parts fly onto the bench and are welded into the finished part
+- [x] Science data for every ore and product: `src/data/minerals_info.json`; drawing: `src/render/MineralArt.gd`
+- [x] Cargo lots now record `from` (body) and `site` (landing site) in `ShipState.add_cargo`
+- [x] Ship's Comms (`src/scenes/CommsPanel.gd`) is a console: sender portraits on a video feed, glowing unread
+      rows with JOB / PAID / LEAD tags, a reading screen, mission cards (target world via PlanetShade, reward,
+      a progress bar per need, WHERE mini-map of Sol orbits or the galaxy with a pin, COMPLETE stamp) and a main
+      quest card (nine clue lights, latest lead). Inbox / Quests / Archive logic unchanged
+- [x] Demo flags: `-- --door=trade --depotdemo`, `-- --commsdemo`. Clips: `docs/depot-refinery-workshop.mp4`,
+      `docs/ships-comms-console.mp4`. Gemini prompts for painted samples and frames: `docs/depot-comms-art-prompts.md`
+- [x] 19 Dec: painted art in use. Ore and product samples (B1, B2, cut by the planning session); the refinery strip (B3)
+      and workshop wall (B4) are the backdrops, with the belts, furnace glow, smoke, batches, shelf stock and bench
+      parts animated on top; the comms console (B5) frames the comms screen and the video-feed frame (B6) holds
+      every sender portrait. 175 tests pass, smoke run 0 SCRIPT ERROR. Clips re-recorded
+- 151 tests pass, smoke run 0 SCRIPT ERROR. Not checked: web/APK builds, touch input on the new rooms,
+  the planet shader thumbnails inside scroll lists on phones
+
+## 18 Dec 2026 (evening): HD-2D boarding (Claude, cloud session)
+Branch `claude/boarding-hd2d`. Owner feedback: "the FTL mode is a mess, the characters look like cardboard… ship vs ship".
+- [x] Crew are pixel-art sprites with 8 facing directions (idle, walk, shoot/use, hit, down) standing in the lit rooms
+      (`src/render/PixelSprite3D.gd`, `pixel_sprite.gdshader`). Y billboard, nearest pixels, fixed pixel scale,
+      1 px team outline, soft floor shadow. The row is picked from heading against the camera, so turning the view turns them.
+- [x] Placeholders: `tools/pixelcrew/make_crew_sheets.py` → `art/crew_px/` (9 bodies, palette-indexed so every
+      person gets their own skin, hair and post colour). `src/render/PixelCrew.gd` loads the owner's Gemini sheets
+      from `art/crew_sheets/` first. Prompts: `docs/gemini-crew-sprites.md`
+- [x] One diorama: both ships side by side at the same scale on dark plinths (hull models hidden), boarding tube
+      and grapples between them, ours framed teal, the enemy framed red and named. Q / E turn the camera 90°,
+      the wheel zooms at the pointer, middle-drag or arrow keys pan. Warm and cool room lights, tilt-shift, door sills
+      (green open, amber shut, red sealed), one plate per room with its system icon (plates never overlap)
+- [x] One HUD: status strip (ours left, theirs right), then reactor, crew cards and log in their own boxes
+- [x] Myth-style control: drag a box to pick a squad (shift adds), right-click to move or attack, T for line or
+      wedge, move markers, target rings, tracers with muzzle flares, sparks and knock-back. Rules and maths unchanged.
+      The old 2D view is still there with `--2d`
+- [x] Planning-session fixes: the controls line fades after 6 s (T shows it again); room plates sit above the crew;
+      zoomed in, the ship frames fade and C frames the squad's rooms tightly; turned 90° the camera fits one ship;
+      boarders walk to the airlock, run the tube (the same 2 s crossing) and walk from the far airlock to their room
+      (crossings take a little longer in the 3D view; the old 2D view and its teleport are unchanged)
+- [x] Recorded demo `-- --fightdemo --contact=raiders --closedemo --hd2ddemo --nokillcam`; clip `docs/hd2d-boarding.mp4`
+- 157 tests pass (6 new: facing rows, sheets for every race, Gemini grid cutting); smoke run 0 script errors
+- Not tested: touch screens with the new box select (taps still select, and tapping a room or foe still orders),
+  the web build and the APK, frame rate on phones (one viewport now instead of one per fighter, so it should be faster)
+
+## 19 Dec 2026 — geography and fauna (Claude, branch `claude/flight-landing`, plan `docs/geography-fauna-plan.md`)
+- [x] A. Landforms from the height map: plateau, canyon (terraced walls, layer age = depth ÷ rate), delta, lake,
+      dunes (grip × 0.6), glacier/ice cap (grip × 0.55), volcano with caldera. Site temperature from latitude and
+      the 6.5 °C/km lapse rate. `docs/landforms.png`; dev aid `--surfdemo --classtable`
+- [x] B. Biomes from a Whittaker table (mean °C × wetness from the sea and the rain belts): 11 biomes plus wetland;
+      trees in groves block the rover; BIOMES layer on the orbit map. `docs/biomes.png`
+- [x] C. Fauna by biome and landform; numbers follow the 10% rule and Kleiber's law (`src/sim/Ecology.gd`, tested);
+      bodies scale with g (square–cube) and climate (Bergmann, Allen); 7 new species (drawn in code until painted;
+      Gemini prompts sent to the planning session); field guide (G) with the site's energy pyramid, tiered.
+      `docs/fauna.png`
+- [x] D. Contours (500 m, bold every 2 km), longitude labels, Support hover coordinates; FLOW traces water downhill
+      to the sea or a hollow and marks the placer spot (Stretch: guess it first); placer gravel and evaporite salts
+      on the ground; five new side quests (delta below 200 m, plateau above 2 km at 30° N, grassland census,
+      placer, salt flats). `docs/geo-skills.png`
+- Owed: painted art for fauna 9–15; CommsPanel's "BESTIARY (n of 9)" should count life.json; field-guide clicks by
+  touch; frame rate with trees and herds on phones; web and APK builds
+
+## 20 Dec 2026 — colonies and the Federation story (Claude, branch `claude/depot-comms`, plan §6–7)
+- [x] Colonies, first version (`src/sim/Colonies.gd`, saved in `StoryState.colonies`): build a **colony kit** at the
+      workshop (3 t steel, 1.5 t glass, 0.5 t titanium, 0.5 t magnesium), land on and survey a world, then found a colony
+      from Comms → COLONIES while in orbit. Open-air if the world passes the four habitability tests, domed otherwise;
+      not on Earth, gas giants or worlds too hot or cold. Logistic growth (100 settlers, K 20,000 open / 2,000 domed,
+      ×1.5 where plants grow; r 4% / 2% a day). Water worlds make fuel (made − used = spare, 30-day store), dry worlds
+      dig ore; Collect when there. Each colony widens Sol's **sphere of influence** on the star map;
+      `Colonies.influence_value()` is the number for race stances. Maths by tier: rule of 70 (Support), ΔP = rP(1 − P/K)
+      (Core), P(t) with e^(−rt) (Stretch); freighter time t = d ÷ v
+- [x] Story confirmed by the owner: the old Galactic Federation and its fall, in the intro (two new slides),
+      story.json (backstory notes, the Forebears and Kindling clues, the Coalition ending) and four comms messages
+- Screenshots: `docs/colonies-comms.png`, `docs/colonies-starmap.png`, `docs/federation-intro.png`,
+  `docs/federation-comms.png`. Flags: `-- --commsdemo --colonydemo`, `-- --tradedemo --colonymap`, `-- --introdemo`
+- Not yet: colonies supplying parts and crew, freighters that carry supply home, colonies round other stars from the
+  star map without orbiting (found from OrbitalScan's comms for now), race reactions to influence (fight/build chat)
+
+## 19 Dec 2026 (evening): close fight as the strongest part (Claude, cloud session)
+Owner: "the FTL [boarding] with new characters is our weakest point".
+- [x] Action camera: close on the room where the crews meet (about 3.5×, the crew are big pixel figures), cutting to
+      the other ship for big events (missile, breach, fire, a system knocked out; one cut every few seconds at most).
+      O: overview of both ships. Moving the camera yourself pauses the director for 6 s
+- [x] Every hit visible: swing arcs, hit flash, knock-back, outlined damage numbers, health bars; fallen crew stay down.
+      Race attacks: Krellid three-strike flurry, Vaurak heavy blow (long wind-up, big push, camera shake), Sylvari double strike
+- [x] Events with results: hull hits burst and shake; broken systems spit sparks, the plate says KNOCKED OUT and the icon
+      greys; an air bar on every room plate drains through a breach; an idle crew member runs to fix a broken,
+      burning or holed room. Soaked shots flash the shield bubble; misses fly over; neither fills the log any more
+- [x] Pace (rule change): boarders run to and from the airlock (×1.8), the tube takes 1.2 s; clash damage ×1.8 (`CLASH`),
+      so a boarder is in a fight in about 5 s and a 1-on-1 ends in seconds
+- [x] [?] "Who wins a clash?": live numbers of the fighters on screen, Support (sentences) / Core (damage per second
+      and time = health ÷ damage) / Stretch (compare both times, n fighters, stance)
+- [x] Repel (A) now counts boarders still walking in at the room they are heading for
+- [x] Clips: `docs/hd2d-boarding.mp4` (our squad boards the Vaurak skiff), `docs/hd2d-close-combat.mp4` (Krellid boarders
+      on our ship, defended). Demo flags: `-- --fightdemo --contact=<id> --closedemo --hd2ddemo [--defend] --nokillcam`
+- 200 tests, hangar suite 85, smoke 0 script errors
+- Balance note for the owner: a four-crew boarding party beats the Vaurak skiff but loses to Krellid early (claws)
+
+## 20 Dec 2026: RTS boarding and ruin dungeons (Claude, cloud session)
+Owner's new direction: FTL-style room combat is gone (space fights are decided in space). The HD-2D assets are now used for
+**boarding** (an RTS) and **ruins** (dungeons with fog of war). Plan approved: `docs/boarding-ruins-plan.md`; all 8 steps are built.
+- [x] Boarding: ship guns, missiles, shields and the reactor panel removed. The hand-off is `Boarding.start` / `Boarding.finish`,
+      with a result {outcome, prize, crew_hurt, salvage_t}
+- [x] Orders: hold, retreat, queued moves, saved squads, ALL; controller and touch
+- [x] Cover (×0.5 gunfire), flanking (×1.25), doorway chokepoints, race traits in the rules
+- [x] Objectives: capture (hold their bridge 10 s), reactor bonus, defend, rescue, salvage; retreat breaks away
+- [x] Ruins: seeded generator (rooms, corridors, doors), fog of war, map with grid and scale bar, Forebear and Federation styles
+- [x] Traps (plate, timed field, weak floor), hazards (thin air, radiation, flooding), locks opened by a key or a puzzle
+      (reflection, sequences, binary, power bars, moments; 2/3/4 options by tier)
+- [x] One artefact per ruin (designs, XP, licences), the two clue ruins, Federation archives in COMMS (language needed
+      for the full text), ruin state in the save (`StoryState.ruins`, `archives`)
+- Tests: run_tests 237, boarding scene suite 25, ruin scene suite 18, hangar 85, smoke 0 script errors
+- Clips: `docs/boarding-ruins-overview.mp4` (2 min 17 s)
+- Still to wire (other sessions): BOARD button → `Boarding.start`, `Encounter.boarding_done`; "Enter ruins" on the rover
+
+## Next
+- Owner checks the HD-2D look (`docs/hd2d-close-combat.mp4`) and the animation tests (`docs/anim-test2-*.mp4`)
+- Rig for the Pyre (no painted body yet: Drive prompts written); front and back rigs (build plan step 7)
+- The other seven enemy hulls (owner paints with the Drive prompts; Claude builds the 3D hulls)
+- Design questions for the owner: is early money too easy? (test pilots: 16–27k MU by day 35–38, mostly
+  clue bounties; tier-5 gear costs about 64k); can enemy boarders be killed or only knocked out?
+  is the prisoner penalty (cargo + 25% of money) right? how fast should weapon tiers unlock?
+
+## Owed checks (owner's PC)
+- Battle Practice dark panel and return to title
+- 16 of the 17 new rigs on the deck; the orbital-scan globe; shaders in the web build
+- The Vanguard yard row and buy button; system damage on screen
+- New: the boarding plan panel and prize panel on screen; HD-2D fighters in the web build
+  (one small viewport per fighter: check the frame rate on phones); the finisher cam's slow motion
+  on a phone
+- Web and APK builds are behind: nothing after commit 980e373a is live

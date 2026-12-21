@@ -1,0 +1,887 @@
+extends Control
+## The Trade Depot at the Earth Spaceport: the hold (a card for every mined resource with its
+## element, samples, where it was mined, uses, density and price), the refinery (ore hopper →
+## furnace → ingots, with the sums shown as it runs) and the workshop (stores on shelves, parts
+## built on the bench). Opened from the TRADE DEPOT door in StarportDeck; emits `closed`.
+## Every number on screen comes from the ship: nothing here is a quiz.
+
+signal closed
+
+const UI = preload("res://src/scenes/ui_kit.gd")
+const MA = preload("res://src/render/MineralArt.gd")
+const PlanetArt = preload("res://src/render/PlanetArt.gd")
+const Data = preload("res://src/sim/Data.gd")
+
+const W := 640.0
+const H := 334.0
+const OLIVE := Color("#34402a")
+const OLIVE_D := Color("#20291b")
+const OLIVE_L := Color("#4b5a3a")
+const BRASS := Color("#c9a24a")
+const BRASS_D := Color("#7a5f24")
+const SCREEN := Color("#0b1820")
+const SCREEN_L := Color("#12303d")
+const GLOW := Color("#7fd0ff")
+const OK := Color("#7ddc8a")
+const SHELF_ORDER := ["iron", "steel", "titanium", "magnesium", "neodymium", "sulfuric_acid", "glass", "optics", "catalyst"]
+const REFINE_TIME := 4.2
+const BUILD_TIME := 3.0
+
+var tab := "hold"
+var sel := 0
+var bench_sel := 0
+var t := 0.0
+var ui: Control
+var globe: Sprite2D = null
+var refine_fx := {}
+var xp_fx := {}         # a "+N XP Crafting" that rises from where it was earned
+var build_fx := {}
+var _sol := {}
+
+func _ready() -> void:
+	position = Vector2.ZERO
+	size = Vector2(W, H)
+	mouse_filter = Control.MOUSE_FILTER_STOP
+	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	for b in Data.load_json("res://src/data/sol_bodies.json"):
+		_sol[b["id"]] = b
+	for arg in OS.get_cmdline_user_args():       # recordings and checks: open on a tab (--depottab=refinery|workshop)
+		if arg.begins_with("--depottab="):
+			tab = arg.substr(11)
+	_build()
+
+func _process(delta: float) -> void:
+	t += delta
+	if "--depotdemo" in OS.get_cmdline_user_args():
+		_demo()
+	var busy := (not refine_fx.is_empty() and t - float(refine_fx["t0"]) < REFINE_TIME) or (not build_fx.is_empty() and t - float(build_fx["t0"]) < BUILD_TIME)
+	if _was_busy and not busy:
+		_build()
+	_was_busy = busy
+	queue_redraw()
+	if ui:
+		for c in _animated:
+			if is_instance_valid(c):
+				c.queue_redraw()
+
+# --- building the buttons for a tab ---------------------------------------------------
+
+var _animated: Array = []
+var _was_busy := false
+
+func _build() -> void:
+	if ui:
+		ui.queue_free()
+	if globe:
+		globe.queue_free()
+		globe = null
+	_animated.clear()
+	ui = Control.new()
+	ui.size = Vector2(W, H)
+	ui.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(ui)
+	var s = GameState.ship
+	# header: tabs and the way out
+	var x := 150.0
+	for tb in [["hold", "HOLD & SALES"], ["refinery", "REFINERY"], ["workshop", "WORKSHOP"]]:
+		var id: String = tb[0]
+		var b := _btn(tb[1], func(): tab = id; _build(), Vector2(x, 3), 88)
+		if tab == id:
+			b.add_theme_stylebox_override("normal", UI.key(true))
+			b.add_theme_color_override("font_color", UI.INK)
+		x += 92.0
+	_btn("Back to the deck", func(): closed.emit(), Vector2(436, 3), 100)
+	# fuel strip
+	_btn("Buy 5 t", func():
+		s.buy_fuel(5.0)
+		_changed(), Vector2(330, 30), 0)
+	_btn("Fill tank", func():
+		s.buy_fuel(999.0)
+		_changed(), Vector2(386, 30), 0)
+	_btn("Refine ice → fuel", func():
+		var xp0 := _craft_xp()
+		var made: float = s.refine_ice()
+		GameState.say(("Refined %.1f t of propellant." % made + _xp_gained(xp0, Vector2(500, 60))) if made > 0.0 else "No ice to refine, or the tank is full.")
+		_changed(), Vector2(450, 30), 0)
+	var hb := UI.help(func(): TelemetryExplain.show_card("electrolysis", {"water_t": _water_in_hold()}))
+	_place(hb, Vector2(560, 30))
+	match tab:
+		"hold": _build_hold()
+		"refinery": _build_refinery()
+		"workshop": _build_workshop()
+
+func _btn(text: String, cb: Callable, at: Vector2, w: float) -> Button:
+	var b := UI.button(text, cb, w)
+	b.add_theme_font_size_override("font_size", 8)
+	_place(b, at)
+	return b
+
+func _place(c: Control, at: Vector2) -> void:
+	c.position = at
+	ui.add_child(c)
+
+func _changed() -> void:
+	GameState.notify()
+	_build()
+
+func _water_in_hold() -> float:
+	var w := 0.0
+	for lot in GameState.ship.cargo:
+		if lot["id"] == "water_ice":
+			w += float(lot["tonnes"]) * float(lot["purity"])
+	return w
+
+# --- facts about a lot ---------------------------------------------------------------------
+
+static func sub(f: String) -> String:
+	var out := ""
+	for ch in f:
+		out += "₀₁₂₃₄₅₆₇₈₉"[int(ch)] if ch >= "0" and ch <= "9" else ch
+	return out
+
+func _md(id: String) -> Dictionary:
+	return GameState.ship.mineral_table.get(id, {})
+
+func _to_name(to: String) -> String:
+	if to == "FUEL":
+		return "propellant"
+	return String(GameState.ship.craft_data()["materials"].get(to, to))
+
+func _body_name(id: String) -> String:
+	if _sol.has(id):
+		return String(_sol[id]["name"])
+	var b: Dictionary = GameState.galaxy.body(id) if GameState.galaxy != null else {}
+	return String(b.get("name", id.capitalize()))
+
+static func site_text(site) -> String:
+	if not site is Array or site.size() < 2:
+		return ""
+	var lat := (0.5 - float(site[1])) * 180.0
+	var lon := (float(site[0]) - 0.5) * 360.0
+	return "site %d°%s %d°%s" % [absi(roundi(lat)), "N" if lat >= 0.0 else "S", absi(roundi(lon)), "E" if lon >= 0.0 else "W"]
+
+func _found_on(id: String, but: String) -> Array:
+	var out := []
+	for bid in _sol:
+		if bid != but and _sol[bid].get("minerals", {}).has(id):
+			out.append(String(_sol[bid]["name"]).replace("The ", ""))
+	return out
+
+func _game_use(id: String) -> String:
+	var cd: Dictionary = GameState.ship.craft_data()
+	var r: Dictionary = cd["refine"].get(id, {})
+	if r.is_empty():
+		return "Sold whole: the Depot has no process for it yet."
+	if r["to"] == "FUEL":
+		return "Refined straight into the fuel tank as propellant."
+	var uses := []
+	for b in cd["build"]:
+		if b["needs"].has(r["to"]):
+			uses.append(String(b["name"]).get_slice(" (", 0))
+	return "Refines to %s for %s." % [_to_name(r["to"]).to_lower(), ", ".join(uses) if not uses.is_empty() else "the stores"]
+
+# --- drawing: frame, header, fuel ------------------------------------------------------------
+
+func _draw() -> void:
+	var font := get_theme_default_font()
+	draw_rect(Rect2(0, 0, W, H), OLIVE_D)
+	# riveted olive wall panels
+	for i in 8:
+		var px := i * 80.0
+		draw_rect(Rect2(px + 1, 24, 78, H - 26), OLIVE if i % 2 == 0 else OLIVE.darkened(0.06))
+		for yy in [30.0, H - 8.0]:
+			draw_circle(Vector2(px + 6, yy), 1.3, BRASS_D)
+			draw_circle(Vector2(px + 74, yy), 1.3, BRASS_D)
+	# header bar with brass trim
+	draw_rect(Rect2(0, 0, W, 24), Color("#1a2216"))
+	draw_line(Vector2(0, 24), Vector2(W, 24), BRASS, 1.5)
+	draw_line(Vector2(0, 1), Vector2(W, 1), BRASS_D, 1.0)
+	draw_string(font, Vector2(10, 16), "TRADE DEPOT", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, UI.GOLD)
+	draw_string(font, Vector2(98, 16), "· LEO", HORIZONTAL_ALIGNMENT_LEFT, -1, 8, Color(UI.GOLD, 0.6))
+	_draw_fuel(font)
+	match tab:
+		"hold": _draw_hold(font)
+		"refinery": _draw_refinery(font)
+		"workshop": _draw_workshop(font)
+	_draw_xp_fx(font)
+
+func _draw_fuel(font: Font) -> void:
+	var s = GameState.ship
+	var r := Rect2(8, 28, 316, 26)
+	_panel(r, Color("#152019"))
+	draw_string(font, Vector2(14, 44), "FUEL", HORIZONTAL_ALIGNMENT_LEFT, -1, 8, UI.GOLD)
+	# a tank on its side, filled to the level
+	var tank := Rect2(44, 34, 120, 14)
+	var f := clampf(s.fuel_t / maxf(1.0, s.fuel_cap_t()), 0.0, 1.0)
+	draw_rect(tank, Color("#0a1014"))
+	draw_rect(Rect2(tank.position, Vector2(tank.size.x * f, tank.size.y)), Color("#3f8fd0"))
+	draw_rect(Rect2(tank.position, Vector2(tank.size.x * f, 4)), Color("#7fc8ff"))
+	for k in range(1, 4):
+		draw_line(tank.position + Vector2(tank.size.x * k / 4.0, 0), tank.position + Vector2(tank.size.x * k / 4.0, 3), Color(1, 1, 1, 0.35), 1.0)
+	draw_rect(tank, BRASS, false, 1.0)
+	draw_string(font, Vector2(170, 40), "%.1f / %d t" % [s.fuel_t, int(s.fuel_cap_t())], HORIZONTAL_ALIGNMENT_LEFT, -1, 8, UI.CREAM)
+	draw_string(font, Vector2(170, 50), "%s per t" % TelemetryExplain.mu(s.FUEL_PRICE), HORIZONTAL_ALIGNMENT_LEFT, -1, 7, UI.PALE)
+	var need: float = s.fuel_cap_t() - s.fuel_t
+	draw_string(font, Vector2(232, 40), "to fill:", HORIZONTAL_ALIGNMENT_LEFT, -1, 7, UI.PALE)
+	draw_string(font, Vector2(232, 50), "%.1f t × %d = %s" % [need, int(s.FUEL_PRICE), TelemetryExplain.mu(need * s.FUEL_PRICE)], HORIZONTAL_ALIGNMENT_LEFT, -1, 7, UI.GOLD if need > 0.05 else UI.PALE)
+
+func _panel(r: Rect2, bg: Color, lit := false) -> void:
+	draw_rect(r.grow(1.5), Color(0, 0, 0, 0.4))
+	draw_rect(r, bg)
+	draw_rect(r, BRASS if lit else BRASS_D, false, 1.0)
+	for c in [r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y)]:
+		draw_rect(Rect2(c - Vector2(2, 2), Vector2(4, 4)), BRASS)
+
+func _screen(r: Rect2) -> void:
+	_panel(r, SCREEN)
+	draw_rect(Rect2(r.position + Vector2(1, 1), Vector2(r.size.x - 2, r.size.y * 0.3)), Color(SCREEN_L, 0.35))
+	var y := r.position.y + 2.0
+	while y < r.end.y:
+		draw_line(Vector2(r.position.x + 1, y), Vector2(r.end.x - 1, y), Color(GLOW, 0.025), 1.0)
+		y += 3.0
+
+# --- HOLD: cargo chips and the element card ------------------------------------------------------
+
+func _build_hold() -> void:
+	var s = GameState.ship
+	if s.cargo.is_empty():
+		return
+	sel = clampi(sel, 0, s.cargo.size() - 1)
+	var sc := ScrollContainer.new()
+	sc.position = Vector2(8, 60)
+	sc.size = Vector2(172, 266)
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 3)
+	sc.add_child(v)
+	ui.add_child(sc)
+	for i in s.cargo.size():
+		var lot: Dictionary = s.cargo[i]
+		var c := Control.new()
+		c.custom_minimum_size = Vector2(162, 36)
+		c.mouse_filter = Control.MOUSE_FILTER_STOP
+		c.draw.connect(_draw_chip.bind(c, i, lot))
+		c.gui_input.connect(func(ev):
+			if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
+				sel = i
+				_build())
+		v.add_child(c)
+		_animated.append(c)
+	var cur: Dictionary = s.cargo[sel]
+	var md := _md(cur["id"])
+	_btn("Sell %s" % TelemetryExplain.mu(s.lot_value(cur)), func():
+		s.sell_lot(sel)
+		sel = maxi(0, sel - 1)
+		_changed(), Vector2(196, 304), 92)
+	var p: Dictionary = s.refine_preview(cur)
+	if not p.is_empty():
+		var i0 := sel
+		_btn("Refine → %s" % _to_name(p["to"]), func():
+			tab = "refinery"
+			_refine(i0), Vector2(294, 304), 0)
+	var hb := UI.help(func(): TelemetryExplain.show_card("trade", {"name": md["name"], "tonnes": float(cur["tonnes"]), "purity": float(cur["purity"]), "price": float(md["price"])}))
+	_place(hb, Vector2(596, 304))
+	# where it was mined: the body, drawn with the planet shader
+	var from: String = cur.get("from", "")
+	if from != "":
+		var b: Dictionary = GameState.galaxy.body(from) if GameState.galaxy != null else {}
+		if b.is_empty() and _sol.has(from):
+			b = _sol[from]
+		if not b.is_empty():
+			globe = PlanetShade.sprite(self, PlanetArt.globe(b), PlanetArt.tex_key(b), Vector2(-0.8, -0.55), b)
+			globe.show_behind_parent = false
+			PlanetShade.place(globe, Rect2(440, 84, 44, 44))
+
+func _draw_chip(c: Control, i: int, lot: Dictionary) -> void:
+	var font := get_theme_default_font()
+	var md := _md(lot["id"])
+	var r := Rect2(Vector2.ZERO, c.size)
+	var on := i == sel
+	c.draw_rect(r, Color("#1b2618") if not on else Color("#26361f"))
+	c.draw_rect(r, BRASS if on else BRASS_D, false, 1.5 if on else 1.0)
+	if on:
+		c.draw_rect(Rect2(0, 0, 3, r.size.y), UI.GOLD)
+	MA.draw_ore(c, Rect2(4, 2, 34, 32), lot["id"], Color(String(md.get("colour", "#888888"))), t)
+	c.draw_string(font, Vector2(42, 12), String(md.get("name", lot["id"])), HORIZONTAL_ALIGNMENT_LEFT, 118, 8, UI.GOLD if on else UI.CREAM)
+	c.draw_string(font, Vector2(42, 22), "%.1f t · %s" % [float(lot["tonnes"]), sub(String(md.get("formula", "")))], HORIZONTAL_ALIGNMENT_LEFT, 118, 7, UI.PALE)
+	var pu := float(lot["purity"])
+	c.draw_rect(Rect2(42, 26, 80, 4), Color("#0a1010"))
+	c.draw_rect(Rect2(42, 26, 80 * pu, 4), Color("#3da24b").lerp(Color("#e0b23e"), 1.0 - pu))
+	c.draw_string(font, Vector2(126, 31), "%d%%" % int(pu * 100.0), HORIZONTAL_ALIGNMENT_LEFT, -1, 6, UI.PALE)
+
+func _draw_hold(font: Font) -> void:
+	var s = GameState.ship
+	if s.cargo.is_empty():
+		_screen(Rect2(8, 60, 624, 266))
+		_draw_empty_hold(font)
+		return
+	_panel(Rect2(6, 58, 176, 270), Color("#141c12"))
+	var lot: Dictionary = s.cargo[clampi(sel, 0, s.cargo.size() - 1)]
+	var id: String = lot["id"]
+	var md := _md(id)
+	var oi := MA.ore(id)
+	var col := Color(String(md.get("colour", "#888888")))
+	var card := Rect2(188, 60, 444, 266)
+	_screen(card)
+	var tonnes := float(lot["tonnes"])
+	var pu := float(lot["purity"])
+	var price := float(md.get("price", 0.0))
+	draw_string(font, Vector2(196, 74), "%s  ·  %s" % [String(md.get("name", id)).to_upper(), sub(String(md.get("formula", "")))], HORIZONTAL_ALIGNMENT_LEFT, 300, 11, UI.GOLD)
+	# periodic tile of the element it is mined for
+	if not oi.is_empty():
+		MA.tile(self, font, Rect2(196, 82, 50, 58), oi["el"], int(oi["z"]), float(oi["ar"]), oi["el_name"], oi["family"])
+		draw_string(font, Vector2(196, 150), "mined for %s" % String(oi["el_name"]).to_lower(), HORIZONTAL_ALIGNMENT_LEFT, 60, 6, UI.PALE)
+	# ore sample → refined sample
+	var p: Dictionary = s.refine_preview(lot)
+	_sample_box(Rect2(254, 82, 66, 58), "ORE SAMPLE")
+	MA.draw_ore(self, Rect2(258, 84, 58, 50), id, col, t)
+	if not p.is_empty():
+		draw_string(font, Vector2(320, 106), "→", HORIZONTAL_ALIGNMENT_CENTER, 24, 12, UI.GOLD)
+		draw_string(font, Vector2(318, 118), "×%s" % _pct(float(p["yield"])), HORIZONTAL_ALIGNMENT_CENTER, 28, 6, UI.PALE)
+		_sample_box(Rect2(344, 82, 66, 58), _to_name(p["to"]).to_upper())
+		MA.draw_product(self, Rect2(348, 86, 58, 48), p["to"], t, 3)
+	else:
+		draw_string(font, Vector2(318, 110), "sold whole", HORIZONTAL_ALIGNMENT_LEFT, 90, 7, UI.PALE)
+	# where it was mined
+	var from: String = lot.get("from", "")
+	draw_string(font, Vector2(420, 78), "WHERE IT WAS MINED", HORIZONTAL_ALIGNMENT_LEFT, -1, 6, GLOW)
+	if from != "":
+		draw_circle(Vector2(462, 106), 24, Color(GLOW, 0.06 + 0.03 * sin(t * 2.0)))
+		draw_string(font, Vector2(490, 98), _body_name(from), HORIZONTAL_ALIGNMENT_LEFT, 140, 9, UI.CREAM)
+		var st := site_text(lot.get("site", null))
+		draw_string(font, Vector2(490, 110), st if st != "" else "in orbit / salvage", HORIZONTAL_ALIGNMENT_LEFT, 140, 7, UI.PALE)
+		# pin
+		draw_circle(Vector2(470, 98), 2.5, UI.DANGER)
+		draw_line(Vector2(470, 98), Vector2(470, 104), UI.DANGER, 1.0)
+	else:
+		draw_string(font, Vector2(420, 100), "Not logged (older cargo or salvage).", HORIZONTAL_ALIGNMENT_LEFT, 210, 7, UI.PALE)
+	var others := _found_on(id, from)
+	if not others.is_empty():
+		draw_string(font, Vector2(420, 140), "Also found on: " + ", ".join(others.slice(0, 4)), HORIZONTAL_ALIGNMENT_LEFT, 210, 7, UI.PALE)
+	# three numbers: density, price, grade
+	_stat(font, Rect2(196, 158, 140, 34), "DENSITY", "%.2f t/m³" % float(oi.get("density", 0.0)),
+		"1 m³ crate = %.1f t (water: 1.0 t)" % float(oi.get("density", 0.0)))
+	_stat(font, Rect2(342, 158, 140, 34), "PRICE", "%s per t" % TelemetryExplain.mu(price), "pure ore, at the Depot")
+	_stat(font, Rect2(488, 158, 136, 34), "GRADE", "%d%% pure" % int(pu * 100.0), "the rest is rock and dust")
+	draw_rect(Rect2(546, 168, 70, 4), Color("#0a1010"))
+	draw_rect(Rect2(546, 168, 70 * pu, 4), OK)
+	# the sums, shown not tested
+	var y := 206.0
+	draw_string(font, Vector2(196, y), "Sale value", HORIZONTAL_ALIGNMENT_LEFT, -1, 7, GLOW)
+	draw_string(font, Vector2(252, y), "%.1f t × %d%% pure × %s per t = %s" % [tonnes, int(pu * 100.0), TelemetryExplain.mu(price), TelemetryExplain.mu(s.lot_value(lot))], HORIZONTAL_ALIGNMENT_LEFT, 370, 8, UI.CREAM)
+	if not p.is_empty():
+		draw_string(font, Vector2(196, y + 12), "Refined", HORIZONTAL_ALIGNMENT_LEFT, -1, 7, GLOW)
+		draw_string(font, Vector2(252, y + 12), "%.1f t × %d%% = %.2f t pure → × %s = %.2f t %s" % [tonnes, int(pu * 100.0), float(p["pure"]), _pct(float(p["yield"])), float(p["t"]), _to_name(p["to"])], HORIZONTAL_ALIGNMENT_LEFT, 370, 8, UI.CREAM)
+	y += 28.0
+	draw_string(font, Vector2(196, y), "IN THE GAME", HORIZONTAL_ALIGNMENT_LEFT, -1, 6, UI.GOLD)
+	draw_multiline_string(font, Vector2(252, y), _game_use(id), HORIZONTAL_ALIGNMENT_LEFT, 372, 7, 2, UI.CREAM)
+	draw_string(font, Vector2(196, y + 20), "IN REAL LIFE", HORIZONTAL_ALIGNMENT_LEFT, -1, 6, UI.GOLD)
+	draw_multiline_string(font, Vector2(252, y + 20), String(oi.get("real", "")), HORIZONTAL_ALIGNMENT_LEFT, 372, 7, 2, UI.CREAM)
+	draw_string(font, Vector2(196, y + 40), "DID YOU KNOW", HORIZONTAL_ALIGNMENT_LEFT, -1, 6, UI.GOLD)
+	draw_multiline_string(font, Vector2(252, y + 40), String(oi.get("fact", "")), HORIZONTAL_ALIGNMENT_LEFT, 372, 7, 2, UI.PALE)
+
+func _pct(f: float) -> String:
+	return "%d%%" % roundi(f * 100.0) if f <= 1.0 else "%.2f" % f
+
+func _sample_box(r: Rect2, cap: String) -> void:
+	draw_rect(r, Color("#08121a"))
+	draw_rect(r, Color(GLOW, 0.35), false, 1.0)
+	draw_string(get_theme_default_font(), Vector2(r.position.x, r.end.y + 8), cap, HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 6, GLOW)
+
+func _stat(font: Font, r: Rect2, head: String, big: String, small: String) -> void:
+	draw_rect(r, Color("#0e222c"))
+	draw_rect(r, Color(GLOW, 0.25), false, 1.0)
+	draw_string(font, r.position + Vector2(5, 9), head, HORIZONTAL_ALIGNMENT_LEFT, -1, 6, GLOW)
+	draw_string(font, r.position + Vector2(5, 21), big, HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 8, 9, UI.CREAM)
+	draw_string(font, r.position + Vector2(5, 30), small, HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 8, 6, UI.PALE)
+
+func _draw_empty_hold(font: Font) -> void:
+	# an empty hold: bare racks, each with a ghost of what a nearby world offers
+	var hints := [["moon", "water_ice"], ["mars", "iron_oxide"], ["moon", "ilmenite"], ["ceres", "nickel_iron"], ["europa", "water_ice"]]
+	for i in 5:
+		var x := 60.0 + i * 110.0
+		draw_rect(Rect2(x, 150, 80, 50), Color(GLOW, 0.05))
+		var id: String = hints[i][1]
+		MA.draw_ore(self, Rect2(x + 16, 154, 48, 40), id, Color(String(_md(id).get("colour", "#888888"))), t)
+		draw_rect(Rect2(x, 150, 80, 50), Color(SCREEN, 0.6))
+		draw_rect(Rect2(x, 150, 80, 50), Color(GLOW, 0.2), false, 1.0)
+		draw_line(Vector2(x, 200), Vector2(x + 80, 200), BRASS_D, 2.0)
+		draw_string(font, Vector2(x, 211), _body_name(hints[i][0]).replace("The ", ""), HORIZONTAL_ALIGNMENT_CENTER, 80, 7, UI.PALE)
+		draw_string(font, Vector2(x, 220), String(_md(id).get("name", id)).to_lower(), HORIZONTAL_ALIGNMENT_CENTER, 80, 6, Color(UI.PALE, 0.6))
+	draw_string(font, Vector2(8, 120), "THE HOLD IS EMPTY", HORIZONTAL_ALIGNMENT_CENTER, 624, 12, UI.GOLD)
+	draw_string(font, Vector2(8, 248), "Land on the Moon, Mars, Ceres or Europa and use the rover to mine.", HORIZONTAL_ALIGNMENT_CENTER, 624, 9, UI.CREAM)
+	draw_string(font, Vector2(8, 264), "Every sample you bring back gets a card here: its element, where you found it and what it is for.", HORIZONTAL_ALIGNMENT_CENTER, 624, 7, UI.PALE)
+
+# --- REFINERY: hopper → furnace → ingots ------------------------------------------------------------
+
+# --- Crafting experience (ShipState tracks: tiers 0 / 150 / 450 XP) --------------------------------
+
+func _craft_xp() -> float:
+	return float(GameState.ship.track_xp.get("craft", 0.0))
+
+## after an action: float "+N XP Crafting" up from `at`, and return the words for the toast
+func _xp_gained(before: float, at: Vector2) -> String:
+	var n := _craft_xp() - before
+	if n <= 0.05:
+		return ""
+	xp_fx = {"t0": t, "n": n, "at": at}
+	return " +%d XP Crafting." % roundi(n)
+
+func _draw_xp_fx(font: Font) -> void:
+	if xp_fx.is_empty():
+		return
+	var k := (t - float(xp_fx["t0"])) / 2.2
+	if k < 0.0 or k > 1.0:
+		return
+	var at: Vector2 = xp_fx["at"] - Vector2(0, 26.0 * k)
+	var txt := "+%d XP Crafting" % roundi(float(xp_fx["n"]))
+	var w := font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 9).x + 10.0
+	var a := 1.0 - maxf(0.0, k - 0.6) / 0.4
+	draw_rect(Rect2(at.x - w * 0.5, at.y - 10, w, 13), Color(0.03, 0.08, 0.04, 0.75 * a))
+	draw_rect(Rect2(at.x - w * 0.5, at.y - 10, w, 13), Color(OK, 0.8 * a), false, 1.0)
+	draw_string(font, Vector2(at.x - w * 0.5, at.y), txt, HORIZONTAL_ALIGNMENT_CENTER, w, 9, Color(OK, a))
+
+## the Crafting badge: tier name, a bar to the next tier, and the Shipwright's licence
+func _xp_badge(font: Font, r: Rect2) -> void:
+	var s = GameState.ship
+	var tier: int = s.track_tier("craft")
+	var xp := _craft_xp()
+	var nxt: float = s.xp_to_next("craft")
+	draw_rect(r, Color(0.03, 0.06, 0.04, 0.82))
+	draw_rect(r, BRASS_D, false, 1.0)
+	for k in 3:
+		draw_circle(r.position + Vector2(7 + k * 7, 9), 2.5, UI.GOLD if k < tier else Color(1, 1, 1, 0.15))
+	draw_string(font, r.position + Vector2(30, 11), "CRAFTING · %s" % s.tier_name("craft"), HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 32, 7, UI.GOLD)
+	var lo: float = s.TIER_XP[tier - 1]
+	var hi: float = s.TIER_XP[tier] if tier < s.TIER_XP.size() else lo
+	var f := 1.0 if nxt < 0.0 else clampf((xp - lo) / maxf(1.0, hi - lo), 0.0, 1.0)
+	var bar := Rect2(r.position.x + 5, r.position.y + 15, r.size.x - 10, 4)
+	draw_rect(bar, Color("#061010"))
+	draw_rect(Rect2(bar.position, Vector2(bar.size.x * f, bar.size.y)), OK)
+	var line := "%d XP · %d to %s" % [int(xp), int(ceilf(nxt)), s.TRACKS["craft"]["tiers"][tier]] if nxt >= 0.0 else "%d XP · top tier" % int(xp)
+	draw_string(font, r.position + Vector2(5, 27), line, HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 8, 6, UI.CREAM)
+	var lic: String = ("✓ Shipwright's licence" if "craft" in s.licences else "Licence: " + s.licence_progress("craft"))
+	draw_string(font, r.position + Vector2(5, 35), lic, HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 8, 5, OK if "craft" in s.licences else UI.PALE)
+
+func _refine(i: int) -> void:
+	var s = GameState.ship
+	if i < 0 or i >= s.cargo.size():
+		_build()
+		return
+	var lot: Dictionary = s.cargo[i].duplicate()
+	var md := _md(lot["id"])
+	var xp0 := _craft_xp()
+	var r: Dictionary = s.refine_lot(i)
+	if r.is_empty():
+		GameState.say("Nothing refined (is the fuel tank full?).")
+		_build()
+		return
+	refine_fx = {"t0": t, "id": lot["id"], "tonnes": float(lot["tonnes"]), "purity": float(lot["purity"]), "pure": float(r["pure"]),
+		"yield": float(r["yield"]), "out": float(r["t"]), "to": String(r["to"]), "name": String(md.get("name", lot["id"])),
+		"formula": String(md.get("formula", "")), "why": String(r["why"]), "colour": String(md.get("colour", "#888888"))}
+	GameState.say("Refined into %.2f t of %s.%s" % [float(r["t"]), _to_name(r["to"]), _xp_gained(xp0, Vector2(524, 120))])
+	sel = 0
+	_changed()
+
+func _build_refinery() -> void:
+	var s = GameState.ship
+	var sc := ScrollContainer.new()
+	sc.position = Vector2(8, 260)
+	sc.size = Vector2(624, 68)
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 2)
+	sc.add_child(v)
+	ui.add_child(sc)
+	var any := false
+	for i in s.cargo.size():
+		var lot: Dictionary = s.cargo[i]
+		var p: Dictionary = s.refine_preview(lot)
+		if p.is_empty():
+			continue
+		any = true
+		var md := _md(lot["id"])
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 6)
+		var ic := Control.new()
+		ic.custom_minimum_size = Vector2(470, 22)
+		ic.draw.connect(func():
+			var f := get_theme_default_font()
+			MA.draw_ore(ic, Rect2(0, 0, 24, 22), lot["id"], Color(String(md.get("colour", "#888888"))), t)
+			ic.draw_string(f, Vector2(28, 14), "%.1f t %s (%d%% pure)  →  %.2f t %s" % [float(lot["tonnes"]), md["name"], int(float(lot["purity"]) * 100.0), float(p["t"]), _to_name(p["to"])], HORIZONTAL_ALIGNMENT_LEFT, 440, 8, UI.CREAM))
+		row.add_child(ic)
+		var b := UI.button("Refine", func(): _refine(i), 60)
+		b.add_theme_font_size_override("font_size", 8)
+		b.disabled = not refine_fx.is_empty() and t - float(refine_fx["t0"]) < REFINE_TIME
+		row.add_child(b)
+		row.add_child(UI.help(func(): TelemetryExplain.show_custom("Refining %s" % md["name"], "product = pure ore × mass fraction",
+			["Ore: %.1f t at %d%% purity = %.2f t of pure %s (%s)." % [float(lot["tonnes"]), int(float(lot["purity"]) * 100.0), float(p["pure"]), md["name"], md["formula"]],
+			p["why"], "%.2f t × %s = %.2f t of %s." % [float(p["pure"]), str(p["yield"]), float(p["t"]), _to_name(p["to"])],
+			"Mass is never lost in a reaction: atoms are only rearranged. What is not product leaves as other substances."])))
+		v.add_child(row)
+	if not any:
+		v.add_child(UI.label("No ore to refine. Mine on the rover and bring it here.", UI.PALE, 8))
+
+## painted backdrops (Gemini B3, B4 in assets/depot), loaded once
+var _arts := {}
+
+func _art(name: String) -> Texture2D:
+	if not _arts.has(name):
+		var p := "res://assets/depot/%s.png" % name
+		_arts[name] = load(p) if ResourceLoader.exists(p) else null
+	return _arts[name]
+
+## an oval, for glows on the painted furnace mouth
+func _oval(c: Vector2, rx: float, ry: float, col: Color) -> void:
+	var pts := PackedVector2Array()
+	for i in 20:
+		var a := TAU * i / 20.0
+		pts.append(c + Vector2(cos(a) * rx, sin(a) * ry))
+	draw_colored_polygon(pts, col)
+
+func _plate(font: Font, r: Rect2, text: String, col: Color = UI.GOLD, fs := 7) -> void:
+	draw_rect(r, Color(0.04, 0.06, 0.04, 0.78))
+	draw_rect(r, BRASS_D, false, 1.0)
+	draw_string(font, Vector2(r.position.x, r.position.y + r.size.y * 0.5 + fs * 0.38), text, HORIZONTAL_ALIGNMENT_CENTER, r.size.x, fs, col)
+
+## the refinery strip is painted 2048 × 512 and drawn into STAGE; places below are on that painting
+const STAGE := Rect2(8, 58, 624, 156)
+const BELT1 := [130.0, 300.0, 157.0]     # from the hopper chute into the furnace mouth (x0, x1, y of the top)
+const BELT2 := [340.0, 466.0, 156.0]     # from the furnace to the output table
+const MOUTH := Vector2(319.5, 154.0)
+const CHIMNEY := Vector2(320.0, 86.0)
+const TABLE := Rect2(492, 128, 64, 30)
+
+func _draw_refinery(font: Font) -> void:
+	var s = GameState.ship
+	var strip := _art("refinery_strip")
+	if strip:
+		draw_rect(STAGE.grow(1.5), Color(0, 0, 0, 0.5))
+		draw_texture_rect(strip, STAGE, false)
+		draw_rect(STAGE, BRASS_D, false, 1.0)
+	else:
+		_panel(STAGE, Color("#1a2116"))
+	var fx := refine_fx
+	var k := -1.0
+	if not fx.is_empty():
+		k = (t - float(fx["t0"])) / REFINE_TIME
+	var running := k >= 0.0 and k < 1.0
+	var to: String = fx.get("to", "")
+	var ore_col := Color(String(fx.get("colour", "#888888")))
+	# the furnace: banked low when idle, roaring while it smelts
+	var heat := 0.25
+	if running:
+		heat = clampf(sin(clampf((k - 0.2) / 0.6, 0.0, 1.0) * PI), 0.0, 1.0) * 0.75 + 0.25
+	var flick := 0.08 * sin(t * 23.0) + 0.06 * sin(t * 13.0)
+	_oval(MOUTH, 19, 12, Color(0.05, 0.02, 0.0, clampf((0.75 - heat) * 0.8, 0.0, 0.6)))
+	_oval(MOUTH, 40.0 * heat, 26.0 * heat, Color(1.0, 0.5, 0.12, 0.10 * heat))
+	_oval(MOUTH, 17, 10, Color(1.0, 0.6, 0.2, clampf(heat - 0.3, 0.0, 1.0) * 0.4 + flick))
+	_oval(MOUTH + Vector2(0, 2), 9, 5, Color(1.0, 0.92, 0.6, clampf(heat - 0.4, 0.0, 1.0) * 0.6 + flick))
+	for j in 4:
+		var ph := fmod(t * 0.35 + j * 0.25, 1.0)
+		draw_circle(CHIMNEY + Vector2(ph * 26.0, -ph * 24.0), 3.0 + ph * 8.0, Color(0.65, 0.65, 0.65, (0.18 + heat * 0.25) * (1.0 - ph)))
+	# belts move only while there is something on them
+	_belt_marks(BELT1, running and k < 0.45)
+	_belt_marks(BELT2, running and k > 0.55)
+	if running and k < 0.45:
+		# chunks drop from the chute and ride into the fire
+		for j in 6:
+			var ph := fmod(k / 0.45 * 1.8 + j / 6.0, 1.0)
+			var x := lerpf(BELT1[0] + 14.0, BELT1[1], ph)
+			var y: float = BELT1[2] - 5.0
+			if ph < 0.08:
+				y -= (0.08 - ph) * 120.0
+			MA.draw_ore(self, Rect2(x - 7, y - 6, 14, 12), fx["id"], ore_col, t)
+	if running and k > 0.55 and to != "":
+		for j in 3:
+			var ph := fmod((k - 0.55) / 0.45 * 1.4 + j / 3.0, 1.0)
+			MA.draw_product(self, Rect2(lerpf(BELT2[0], BELT2[1], ph) - 9, BELT2[2] - 14, 18, 14), to, t, 1)
+	# the new batch on the output table
+	if to != "":
+		var shown := clampf((k - 0.6) / 0.35, 0.0, 1.0) if running else 1.0
+		if shown > 0.0:
+			_oval(TABLE.get_center(), 36, 18, Color(OK, 0.12 * shown + 0.04 * sin(t * 3.0)))
+			MA.draw_product(self, TABLE.grow(4), to, t, maxi(1, roundi(clampf(float(fx["out"]) / 0.5, 1.0, 6.0) * shown)))
+	# name plates on the floor and the assay screen hung in the roof
+	_plate(font, Rect2(56, 198, 92, 12), "ORE HOPPER")
+	_plate(font, Rect2(276, 198, 88, 12), "FURNACE  %d °C" % int(300.0 + heat * 1300.0 + flick * 100.0), Color(1, 0.75 + 0.25 * (1.0 - heat), 0.35))
+	_plate(font, Rect2(484, 198, 82, 12), "OUTPUT")
+	_xp_badge(font, Rect2(14, 62, 150, 39))
+	var ro := Rect2(452, 62, 176, 40)
+	_screen(ro)
+	draw_string(font, ro.position + Vector2(5, 10), "ASSAY", HORIZONTAL_ALIGNMENT_LEFT, -1, 6, GLOW)
+	if not fx.is_empty():
+		var a := clampf(k / 0.35, 0.0, 1.0) if running else 1.0
+		var b := clampf((k - 0.45) / 0.4, 0.0, 1.0) if running else 1.0
+		draw_string(font, ro.position + Vector2(5, 21), "ore %.1f t · grade %d%%" % [float(fx["tonnes"]), int(float(fx["purity"]) * 100.0)], HORIZONTAL_ALIGNMENT_LEFT, -1, 7, UI.CREAM)
+		draw_string(font, ro.position + Vector2(5, 33), "pure %.2f t × %s" % [float(fx["pure"]) * a, _pct(float(fx["yield"]))], HORIZONTAL_ALIGNMENT_LEFT, -1, 7, UI.GOLD)
+		draw_string(font, ro.position + Vector2(104, 33), "= %.2f t" % (float(fx["out"]) * b), HORIZONTAL_ALIGNMENT_LEFT, -1, 9, OK)
+		draw_string(font, ro.position + Vector2(104, 21), _to_name(to), HORIZONTAL_ALIGNMENT_LEFT, 70, 7, OK)
+	else:
+		draw_string(font, ro.position + Vector2(5, 27), "idle: choose a lot below", HORIZONTAL_ALIGNMENT_LEFT, -1, 7, UI.PALE)
+	# the chain written out underneath
+	var eq := Rect2(8, 218, 624, 38)
+	_screen(eq)
+	if not fx.is_empty():
+		var l1 := "%.1f t %s × %d%% grade = %.2f t pure %s" % [float(fx["tonnes"]), fx["name"], int(float(fx["purity"]) * 100.0), float(fx["pure"]), sub(String(fx["formula"]))]
+		var l2 := "  →  %.2f t × %s = %.2f t %s" % [float(fx["pure"]), _pct(float(fx["yield"])), float(fx["out"]), _to_name(to)]
+		var a2 := 1.0 if not running else clampf((k - 0.1) / 0.2, 0.0, 1.0)
+		var b2 := 1.0 if not running else clampf((k - 0.55) / 0.2, 0.0, 1.0)
+		draw_string(font, Vector2(16, 231), l1, HORIZONTAL_ALIGNMENT_LEFT, -1, 8, Color(UI.CREAM, a2))
+		draw_string(font, Vector2(16 + font.get_string_size(l1, HORIZONTAL_ALIGNMENT_LEFT, -1, 8).x, 231), l2, HORIZONTAL_ALIGNMENT_LEFT, -1, 8, Color(OK, b2))
+		draw_string(font, Vector2(16, 247), String(fx["why"]), HORIZONTAL_ALIGNMENT_LEFT, 608, 7, Color(UI.PALE, b2))
+	else:
+		draw_string(font, Vector2(16, 233), "Choose a lot below. The hopper feeds the furnace; the ore's metal comes out by its mass fraction.", HORIZONTAL_ALIGNMENT_LEFT, 608, 8, UI.PALE)
+		draw_string(font, Vector2(16, 247), "pure ore = ore × grade      product = pure ore × mass fraction", HORIZONTAL_ALIGNMENT_LEFT, 608, 8, GLOW)
+
+## moving tread marks on a painted belt
+func _belt_marks(belt: Array, moving: bool) -> void:
+	if not moving:
+		return
+	var off := fmod(t * 40.0, 10.0)
+	var x: float = belt[0] + off
+	while x < belt[1]:
+		draw_line(Vector2(x, belt[2] + 1), Vector2(x + 3, belt[2] + 1), Color(0, 0, 0, 0.45), 1.0)
+		x += 10.0
+
+# --- WORKSHOP: shelves of stores and the build bench -------------------------------------------------
+
+func _build_workshop() -> void:
+	var s = GameState.ship
+	var cd: Dictionary = s.craft_data()
+	bench_sel = clampi(bench_sel, 0, cd["build"].size() - 1)
+	var sc := ScrollContainer.new()
+	sc.position = Vector2(12, 217)
+	sc.size = Vector2(346, 108)
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 2)
+	sc.add_child(v)
+	ui.add_child(sc)
+	var busy: bool = not build_fx.is_empty() and t - float(build_fx["t0"]) < BUILD_TIME
+	for i in cd["build"].size():
+		var r: Dictionary = cd["build"][i]
+		var lock := _lock_of(r)
+		var ok: bool = s.can_build(r, GameState.story.artefacts) and lock == ""
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 4)
+		var c := Control.new()
+		c.custom_minimum_size = Vector2(266, 26 if lock == "" else 42)
+		c.tooltip_text = ("Locked: " + lock) if lock != "" else ""
+		c.mouse_filter = Control.MOUSE_FILTER_STOP
+		c.draw.connect(_draw_recipe.bind(c, i, r, ok, lock))
+		c.gui_input.connect(func(ev):
+			if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
+				bench_sel = i
+				_build())
+		row.add_child(c)
+		var bb := UI.button("Build" if lock == "" else "Locked", func():
+			bench_sel = i
+			var xp0 := _craft_xp()
+			if s.build(r, GameState.story.artefacts):
+				GameState.say("Built: %s. %s%s" % [r["name"], r["text"], _xp_gained(xp0, Vector2(470, 196))])
+				GameState.story.note("crafted")
+				build_fx = {"t0": t, "r": r}
+			elif _lock_of(r) != "":
+				GameState.say(_lock_of(r))
+			_changed(), 50)
+		bb.add_theme_font_size_override("font_size", 8)
+		bb.tooltip_text = c.tooltip_text
+		bb.disabled = not ok or busy
+		row.add_child(bb)
+		v.add_child(row)
+
+## why the yard would not let this part be built yet ("" if it may be); repairs and reloads are never locked
+func _lock_of(r: Dictionary) -> String:
+	var s = GameState.ship
+	var g := String(r["gives"])
+	return s.lock_reason(g) if s.module_table.has(g) else ""
+
+func _need_text(k: String, amt) -> String:
+	if k.begins_with("artefact:"):
+		return "the " + String(load("res://src/scenes/SurfaceLife.gd").artefact_info(k.substr(9)).get("name", k))
+	return "%s t %s" % [str(amt), String(GameState.ship.craft_data()["materials"].get(k, k)).to_lower()]
+
+func _draw_recipe(c: Control, i: int, r: Dictionary, ok: bool, lock := "") -> void:
+	var font := get_theme_default_font()
+	var s = GameState.ship
+	var on := i == bench_sel
+	c.draw_rect(Rect2(Vector2.ZERO, c.size), Color("#26361f") if on else Color("#1b2618"))
+	if lock != "":
+		c.draw_rect(Rect2(Vector2.ZERO, c.size), Color(0, 0, 0, 0.35))
+	c.draw_rect(Rect2(Vector2.ZERO, c.size), BRASS if on else BRASS_D, false, 1.0)
+	var cls: int = int(s.module_table.get(String(r["gives"]), {}).get("class", 0))
+	var title := String(r["name"]) + ("  · class %d" % cls if cls > 0 else "")
+	c.draw_string(font, Vector2(5, 10), title, HORIZONTAL_ALIGNMENT_LEFT, 258, 8, UI.GOLD if ok else (Color(UI.PALE, 0.6) if lock != "" else UI.CREAM))
+	if lock != "":
+		c.draw_multiline_string(font, Vector2(5, 31), "Locked: " + lock, HORIZONTAL_ALIGNMENT_LEFT, 258, 5, 2, Color("#e0b070"))
+	var x := 5.0
+	for k in r["needs"]:
+		var have := true
+		if String(k).begins_with("artefact:"):
+			have = String(k).substr(9) in GameState.story.artefacts
+		else:
+			have = float(s.materials.get(k, 0.0)) >= float(r["needs"][k]) - 0.0001
+		var txt := _need_text(String(k), r["needs"][k])
+		c.draw_string(font, Vector2(x, 21), ("✓ " if have else "✗ ") + txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 6, OK if have else Color("#e08a7a"))
+		x += font.get_string_size(("✓ " if have else "✗ ") + txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 6).x + 8.0
+
+## the workshop wall is painted 2048 × 1024; the part from y 40 to 913 is drawn into the stage below
+const WALL := Rect2(8, 60, 624, 266)
+const WALL_SRC := Rect2(0, 40, 2048, 873)
+const BOARDS := [102.6, 139.2, 175.8, 211.1]     # shelf boards on the painting (stage y)
+const SHELF_X := [32.4, 451.6]
+const BENCH_Y := 258.0                            # the bench top
+const BENCH_X := [366.0, 616.0]
+
+func _draw_workshop(font: Font) -> void:
+	var s = GameState.ship
+	var cd: Dictionary = s.craft_data()
+	var wall := _art("workshop_wall")
+	if wall:
+		draw_rect(WALL.grow(1.5), Color(0, 0, 0, 0.5))
+		draw_texture_rect_region(wall, WALL, WALL_SRC)
+		draw_rect(WALL, BRASS_D, false, 1.0)
+	else:
+		_panel(WALL, Color("#1d2418"))
+	_plate(font, Rect2(32, 64, 236, 13), "STORES  ·  refined materials on the shelves", UI.GOLD, 7)
+	_xp_badge(font, Rect2(300, 61, 148, 39))
+	# stock on the painted shelves: three bays on each of three shelves
+	var bw: float = (SHELF_X[1] - SHELF_X[0]) / 3.0
+	for i in SHELF_ORDER.size():
+		var m: String = SHELF_ORDER[i]
+		var col := i % 3
+		var row := i / 3
+		var x0: float = SHELF_X[0] + col * bw
+		var top: float = BOARDS[row]
+		var bottom: float = BOARDS[row + 1]
+		var tonnes := float(s.materials.get(m, 0.0))
+		var n := clampi(ceili(tonnes / 1.0), 1, 3) if tonnes > 0.0 else 0
+		for j in n:
+			MA.draw_product(self, Rect2(x0 + 6 + j * 13, bottom - 31, 40, 32), m, t, 2)
+		var p := MA.product(m)
+		var lab := Rect2(x0 + 58, top + 4, 58, 29)
+		draw_rect(lab, Color(0, 0, 0, 0.5 if n > 0 else 0.3))
+		draw_string(font, lab.position + Vector2(3, 9), String(cd["materials"].get(m, m)), HORIZONTAL_ALIGNMENT_LEFT, 56, 7, UI.CREAM if n > 0 else Color(UI.PALE, 0.55))
+		draw_string(font, lab.position + Vector2(3, 19), "%.2f t" % tonnes, HORIZONTAL_ALIGNMENT_LEFT, -1, 7, UI.GOLD if n > 0 else Color(UI.PALE, 0.45))
+		if tonnes > 0.0 and not p.is_empty():
+			draw_string(font, lab.position + Vector2(3, 27), "= %.2f m³" % (tonnes / float(p["density"])), HORIZONTAL_ALIGNMENT_LEFT, -1, 5, UI.PALE)
+		if not p.is_empty():
+			MA.tile(self, font, Rect2(x0 + bw - 21, top + 5, 17, 22), p["el"], int(p["z"]), float(p["ar"]), "", MA.family_of(p["el"]))
+	# recipes sit on a dark board under the shelves
+	draw_rect(Rect2(8, 214, 352, 112), Color(0.03, 0.05, 0.03, 0.72))
+	# the bench: the plate on the wall says what is being built
+	var r: Dictionary = cd["build"][clampi(bench_sel, 0, cd["build"].size() - 1)]
+	var fx := build_fx
+	var k := 2.0
+	if not fx.is_empty() and fx["r"]["id"] == r["id"]:
+		k = (t - float(fx["t0"])) / BUILD_TIME
+	var plate := Rect2(456, 62, 172, 40)
+	draw_rect(plate, Color(0.04, 0.06, 0.04, 0.82))
+	draw_rect(plate, BRASS_D, false, 1.0)
+	draw_string(font, plate.position + Vector2(5, 10), "BENCH · " + String(r["name"]), HORIZONTAL_ALIGNMENT_LEFT, 164, 7, UI.GOLD)
+	var lock_r := _lock_of(r)
+	if lock_r != "":
+		draw_multiline_string(font, plate.position + Vector2(5, 20), "Locked: " + lock_r, HORIZONTAL_ALIGNMENT_LEFT, 164, 6, 3, Color("#e0b070"))
+	else:
+		draw_multiline_string(font, plate.position + Vector2(5, 20), String(r["text"]), HORIZONTAL_ALIGNMENT_LEFT, 164, 6, 3, UI.PALE)
+	# the parts laid out on the bench top (they drop in during a build)
+	var needs: Array = r["needs"].keys()
+	var centre := Vector2(470, BENCH_Y - 12)
+	for j in needs.size():
+		var key: String = needs[j]
+		var home := Vector2(BENCH_X[0] + 18 + j * 46, BENCH_Y - 12)
+		var appear := clampf((k - j * 0.15) / 0.2, 0.0, 1.0) if k < 1.0 else 1.0
+		var pos := home
+		if k < 1.0:
+			pos = Vector2(home.x, 150).lerp(home, appear)
+			if k > 0.55:
+				pos = home.lerp(centre, clampf((k - 0.55) / 0.15, 0.0, 1.0))
+		if k < 1.0 and k > 0.7:
+			continue
+		if key.begins_with("artefact:"):
+			draw_circle(pos, 9, Color(0.6, 0.4, 1.0, 0.6 * appear + 0.2))
+			draw_circle(pos, 4, Color(1, 1, 1, appear))
+		else:
+			MA.draw_product(self, Rect2(pos - Vector2(18, 16), Vector2(36, 30)), key, t, 2)
+		if k >= 1.0 or k < 0.55:
+			var nt := _need_text(key, r["needs"][key])
+			var w := font.get_string_size(nt, HORIZONTAL_ALIGNMENT_LEFT, -1, 5).x + 6.0
+			draw_rect(Rect2(home.x - w * 0.5, BENCH_Y + 4, w, 8), Color(0, 0, 0, 0.6))
+			draw_string(font, Vector2(home.x - w * 0.5, BENCH_Y + 10), nt, HORIZONTAL_ALIGNMENT_CENTER, w, 5, UI.PALE)
+	if k < 1.0 and k > 0.55:
+		# welding sparks where the parts meet
+		for j in 10:
+			var a := float(j) * 0.63 + t * 9.0
+			var d := fmod(t * 60.0 + j * 7.0, 18.0)
+			draw_line(centre + Vector2(cos(a), sin(a)) * d, centre + Vector2(cos(a), sin(a)) * (d + 3.0), Color(1, 0.9, 0.4, 1.0 - d / 18.0), 1.0)
+		draw_circle(centre, 5.0 + 2.0 * sin(t * 30.0), Color(0.8, 0.9, 1.0, 0.8))
+	if k >= 0.7 and k < 2.0:
+		var a := clampf((k - 0.7) / 0.3, 0.0, 1.0)
+		_draw_part(String(r["gives"]), centre - Vector2(0, 4), a)
+		if k < 1.6:
+			_plate(font, Rect2(centre.x - 30, 196, 60, 13), "BUILT ✓", Color(OK, a), 8)
+
+## a finished part on the bench, drawn by what it is
+func _draw_part(gives: String, c: Vector2, a: float) -> void:
+	var col := Color(0.75, 0.8, 0.88, a)
+	var dark := Color(0.3, 0.34, 0.4, a)
+	draw_circle(c, 34.0, Color(1, 0.9, 0.5, 0.12 * a))
+	if gives.begins_with("tank"):
+		draw_rect(Rect2(c.x - 30, c.y - 12, 60, 24), col)
+		draw_circle(Vector2(c.x - 30, c.y), 12, dark)
+		draw_circle(Vector2(c.x + 30, c.y), 12, col.lightened(0.2))
+	elif gives.begins_with("cargo"):
+		draw_rect(Rect2(c.x - 26, c.y - 18, 52, 36), col.darkened(0.2))
+		draw_rect(Rect2(c.x - 26, c.y - 18, 52, 36), dark, false, 2.0)
+		draw_line(Vector2(c.x - 26, c.y), Vector2(c.x + 26, c.y), dark, 2.0)
+	elif gives.begins_with("armour") or gives == "repair":
+		for j in 3:
+			draw_rect(Rect2(c.x - 28 + j * 4, c.y - 16 + j * 8, 50, 10), col.darkened(j * 0.12))
+	elif gives.begins_with("drill"):
+		draw_colored_polygon(PackedVector2Array([c + Vector2(-10, -20), c + Vector2(10, -20), c + Vector2(0, 22)]), col)
+		for j in 4:
+			draw_line(c + Vector2(-9 + j * 2, -16 + j * 9), c + Vector2(9 - j * 2, -12 + j * 9), dark, 1.5)
+	elif gives.begins_with("laser"):
+		draw_rect(Rect2(c.x - 26, c.y - 8, 40, 16), col)
+		draw_circle(Vector2(c.x + 16, c.y), 8, Color(0.6, 0.9, 1.0, a))
+		draw_line(Vector2(c.x + 20, c.y), Vector2(c.x + 40, c.y), Color(1, 0.3, 0.3, a), 2.0)
+	elif gives == "missiles":
+		for j in 2:
+			var y := c.y - 8 + j * 14
+			draw_rect(Rect2(c.x - 24, y - 4, 40, 8), col)
+			draw_colored_polygon(PackedVector2Array([Vector2(c.x + 16, y - 4), Vector2(c.x + 26, y), Vector2(c.x + 16, y + 4)]), Color(0.85, 0.3, 0.25, a))
+	else:
+		draw_arc(c, 20, 0, TAU, 24, col, 4.0)
+		draw_arc(c, 12, 0, TAU, 24, Color(0.6, 0.5, 1.0, a), 3.0)
+		draw_circle(c, 5, col)
+
+# --- scripted tour for the recorded clip (-- --door=trade --depotdemo) ------------------------------------
+
+var _demo_step := -1
+
+func _demo() -> void:
+	var steps := [0.5, 2.6, 4.7, 6.8, 7.4, 12.6, 13.2, 18.2, 19.0, 20.0, 23.5]
+	var n := 0
+	for st in steps:
+		if t >= st:
+			n += 1
+	if n - 1 <= _demo_step:
+		return
+	_demo_step = n - 1
+	match _demo_step:
+		0: sel = 0; _build()
+		1: sel = 1; _build()
+		2: sel = 2; _build()
+		3: tab = "refinery"; _build()
+		4: _refine(0)
+		6: _refine(0)
+		7: tab = "workshop"; bench_sel = 2; _build()
+		8:
+			var r: Dictionary = GameState.ship.craft_data()["build"][2]
+			var xp0 := _craft_xp()
+			if GameState.ship.build(r, GameState.story.artefacts):
+				build_fx = {"t0": t, "r": r}
+				GameState.say("Built: %s.%s" % [r["name"], _xp_gained(xp0, Vector2(470, 196))])
+			_changed()
+		10: tab = "hold"; sel = 0; _build()

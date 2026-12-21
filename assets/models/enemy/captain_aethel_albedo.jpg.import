@@ -1,0 +1,37 @@
+[remap]
+
+importer="texture"
+type="CompressedTexture2D"
+uid="uid://bqq5d2icvc8x5"
+path="res://.godot/imported/captain_aethel_albedo.jpg-a71522acd19aee12e40797bb11d3f588.ctex"
+metadata={
+"vram_texture": false
+}
+generator_parameters={
+"md5": "65a586a13cd302a6f93ac4c9868e266e"
+}
+
+[deps]
+
+source_file="res://assets/models/enemy/captain_aethel_albedo.jpg"
+dest_files=["res://.godot/imported/captain_aethel_albedo.jpg-a71522acd19aee12e40797bb11d3f588.ctex"]
+
+[params]
+
+compress/mode=0
+compress/high_quality=false
+compress/lossy_quality=0.7
+compress/hdr_compression=1
+compress/normal_map=0
+compress/channel_pack=0
+mipmaps/generate=true
+mipmaps/limit=-1
+roughness/mode=0
+roughness/src_normal=""
+process/fix_alpha_border=true
+process/premult_alpha=false
+process/normal_map_invert_y=false
+process/hdr_as_srgb=false
+process/hdr_clamp_exposure=false
+process/size_limit=0
+detect_3d/compress_to=1
