@@ -29,39 +29,90 @@ const RACE_ROOMS := {
 }
 const DEPTH := {"HANGAR": 9, "AIRLOCK": 3, "POD": 3}
 
+## Each race builds to its own plan (general principles only, no particular ship copied):
+##   terran   a naval spine cut into numbered sections by extra bulkheads
+##   vaurak   a battleship citadel: the brig joins the armoury and reactor in the armoured core, and
+##            the citadel's bulkheads are twice as strong
+##   oort     long and narrow, submarine-like: a shallow lower band and a row of sealed sections
+##   krellid  hive cells (small rooms) round a central brood chamber
+##   sylvari  a ring corridor round the garden
+##   aethel   symmetrical, the sanctum at the centre
+##   pyre     the forge at the heart, with heat vents in the corridor round it
+## Common to all: one deck, the bridge at the bow, engines aft behind a bulkhead, the hangar a hub
+## (it opens onto the spine twice and onto the room beside it), the core amidships.
+const PLAN := {
+	"terran": {"spine": 3, "extra_hatches": 2},
+	"vaurak": {"spine": 3, "core_extra": ["BRIG"], "citadel": true},
+	"oort": {"spine": 3, "low_band": 3, "extra_hatches": 4},
+	"krellid": {"spine": 7, "centre": "HATCHERY", "cells": 3},
+	"sylvari": {"spine": 7, "centre": "GARDEN"},
+	"aethel": {"spine": 7, "centre": "SANCTUM", "symmetric": true},
+	"pyre": {"spine": 7, "centre": "FORGE", "vents": true},
+}
+
 static func generate(seed_text: String, race: String = "terran") -> Dictionary:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash("ship|" + seed_text)
 	if not RACE_ROOMS.has(race):
 		race = "terran"
+	var plan: Dictionary = PLAN.get(race, PLAN["terran"])
+	var S: int = int(plan.get("spine", SPINE))
+	var hs := S / 2                                   # spine rows: mid - hs .. mid + hs
+	var centre: String = String(plan.get("centre", ""))
+	var core_list: Array = CORE + (plan.get("core_extra", []) as Array)
 	var up: Array = COMMON_UP.duplicate()
 	var down: Array = COMMON_DOWN.duplicate()
 	up.append_array(RACE_ROOMS[race][0])
 	down.append_array(RACE_ROOMS[race][1])
+	up.erase(centre)
+	down.erase(centre)
+	for k in int(plan.get("cells", 0)):              # hive cells: small rooms, both bands
+		(up if k % 2 == 0 else down).append("CELL %s" % "ABCDEF"[k])
 	# each band: the light-built bow end, the armoured core in the middle, the light stern end. The
 	# hangar leads the upper band (forward); the pods and the airlock are aft, far from the bridge, so
 	# the easy way in is the long way round and the short way is to cut into the core.
-	up = _band(up, ["HANGAR"], ["POD"], rng)
-	down = _band(down, [], ["AIRLOCK"], rng)
+	if bool(plan.get("symmetric", false)):
+		# as many rooms on each side, so the two bands can mirror each other
+		while up.size() < down.size():
+			var mv: String = down.filter(func(r): return not r in core_list and r != "AIRLOCK")[0]
+			down.erase(mv)
+			up.append(mv)
+		while down.size() < up.size():
+			var mv2: String = up.filter(func(r): return not r in core_list and not r in ["HANGAR", "POD"])[0]
+			up.erase(mv2)
+			down.append(mv2)
+	up = _band(up, ["HANGAR"], ["POD"], rng, core_list)
+	down = _band(down, [], ["AIRLOCK"], rng, core_list)
+	var band_h := HANGAR.y                            # rows in each side band
+	var low_h: int = int(plan.get("low_band", band_h))
 	var widths := {}
+	var depths := {}
 	for r in up + down:
-		widths[r] = HANGAR.x if r == "HANGAR" else (3 if r in ["AIRLOCK", "POD"] else rng.randi_range(4, 6))
+		var cell: bool = String(r).begins_with("CELL") or (race == "krellid" and not r in ["HANGAR", "AIRLOCK", "POD"])
+		widths[r] = HANGAR.x if r == "HANGAR" else (3 if r in ["AIRLOCK", "POD"] else (rng.randi_range(3, 4) if cell else rng.randi_range(4, 6)))
+		var deep: int = band_h if r in up else low_h
+		depths[r] = mini(int(DEPTH.get(r, rng.randi_range(4, 5) if cell else rng.randi_range(5, band_h))), deep)
+	if bool(plan.get("symmetric", false)):
+		# the lower band mirrors the upper, room for room (the hangar's twin is as big as the hangar)
+		for k in mini(up.size(), down.size()):
+			widths[down[k]] = widths[up[k]]
+			depths[down[k]] = mini(int(depths[up[k]]), low_h)
 	var len_up := 0
 	for r in up:
 		len_up += int(widths[r])
 	var len_down := 0
 	for r in down:
 		len_down += int(widths[r])
-	var band := maxi(len_up, len_down)
-	var band_h := HANGAR.y               # rows in each side band
-	var H := 1 + band_h + SPINE + band_h + 1
-	var bow := 7                         # bridge length
-	var stern := 8                       # engineering length
+	var cw := 9 if centre != "" else 0                # the central chamber's length
+	var band := maxi(maxi(len_up, len_down), cw + 12)
+	var H := 1 + band_h + S + low_h + 1
+	var bow := 7                                      # bridge length
+	var stern := 8                                    # engineering length
 	var W := 1 + bow + band + stern + 1
-	var mid := 1 + band_h + 1            # the spine's middle row
+	var mid := 1 + band_h + hs                        # the spine's middle row
 	var L := {"W": W, "H": H, "T": 16.0, "o": Vector2.ZERO, "rooms": {}, "halls": [], "walk": {}, "adj": {}, "doors": [],
 		"nb": {}, "console": {}, "cdir": {}, "tiles": {}, "kind": "ship", "names": {}, "seed": seed_text,
-		"theme": "ship", "race": race, "roles": {}, "gantry": {}, "drops": {}, "mid": 1 + HANGAR.y + 1}
+		"theme": "ship", "race": race, "roles": {}, "gantry": {}, "drops": {}, "mid": mid, "spine": S, "plan": plan, "core_list": core_list}
 	var put_room := func(name: String, r: Rect2i) -> void:
 		var id := "R1" if name == "AIRLOCK" else name    # the airlock is the entrance (R1), as in the ruins
 		L["rooms"][id] = r
@@ -76,14 +127,28 @@ static func generate(seed_text: String, race: String = "terran") -> Dictionary:
 	# the spine
 	var x0 := 1 + bow
 	var x1 := x0 + band
-	for y in range(mid - 1, mid + 2):
+	for y in range(mid - hs, mid + hs + 1):
 		for x in range(x0, x1):
 			L["walk"][Vector2i(x, y)] = "HALL"
+	# the central chamber sits on the spine amidships; the spine's outer rows run round it as a ring
+	if centre != "":
+		var c0 := x0 + (band - cw) / 2
+		put_room.call(centre, Rect2i(c0, mid - hs + 1, cw, S - 2))
+		L["doors"].append([Vector2i(c0 - 1, mid), Vector2i(c0, mid)])
+		L["doors"].append([Vector2i(c0 + cw, mid), Vector2i(c0 + cw - 1, mid)])
+		L["doors"].append([Vector2i(c0 + cw / 2, mid - hs), Vector2i(c0 + cw / 2, mid - hs + 1)])
+		L["doors"].append([Vector2i(c0 + cw / 2, mid + hs), Vector2i(c0 + cw / 2, mid + hs - 1)])
+		if bool(plan.get("vents", false)):
+			L["vents"] = []
+			for x in range(c0 - 1, c0 + cw + 1, 2):  # heat vents along the ring, every other frame
+				L["vents"].append(Vector2i(x, mid - hs))
+				L["vents"].append(Vector2i(x, mid + hs))
 	# bow: the bridge; stern: engineering
 	put_room.call("BRIDGE", Rect2i(1, mid - 3, bow, 7))
 	L["doors"].append([Vector2i(x0 - 1, mid), Vector2i(x0, mid)])
 	put_room.call("ENGINES", Rect2i(x1, mid - 4, stern, 9))
-	L["doors"].append([Vector2i(x1 - 1, mid), Vector2i(x1, mid)])
+	L["engines_door"] = [Vector2i(x1 - 1, mid), Vector2i(x1, mid)]
+	L["doors"].append(L["engines_door"])
 	# the side bands: rooms along the spine, each door in the middle of its spine side
 	for side in [-1, 1]:
 		var list: Array = up if side < 0 else down
@@ -95,27 +160,31 @@ static func generate(seed_text: String, race: String = "terran") -> Dictionary:
 		for k in list.size():
 			var id: String = list[k]
 			var w: int = widths[id]
-			var d: int = DEPTH.get(id, rng.randi_range(5, band_h))
+			var d: int = depths[id]
 			var rect: Rect2i
 			if side < 0:
-				rect = Rect2i(x, mid - 2 - d + 1, w, d)
+				rect = Rect2i(x, mid - hs - d, w, d)
 			else:
-				rect = Rect2i(x, mid + 2, w, d)
+				rect = Rect2i(x, mid + hs + 1, w, d)
 			put_room.call(id, rect)
 			var dx := x + w / 2
 			if side < 0:
-				L["doors"].append([Vector2i(dx, mid - 2), Vector2i(dx, mid - 1)])
+				L["doors"].append([Vector2i(dx, mid - hs - 1), Vector2i(dx, mid - hs)])
 				if id == "HANGAR":
-					L["doors"].append([Vector2i(dx - 3, mid - 2), Vector2i(dx - 3, mid - 1)])   # a second, wide way in
+					L["doors"].append([Vector2i(dx - 3, mid - hs - 1), Vector2i(dx - 3, mid - hs)])   # a second, wide way in
 			else:
-				L["doors"].append([Vector2i(dx, mid + 2), Vector2i(dx, mid + 1)])
+				L["doors"].append([Vector2i(dx, mid + hs + 1), Vector2i(dx, mid + hs)])
 			x += w
+			if id == "HANGAR" and k + 1 < list.size():
+				# the hangar is a hub: the next room is built against it, with a door between
+				L["doors"].append([Vector2i(x - 1, mid - hs - 1), Vector2i(x, mid - hs - 1)])
+				continue
 			if spare > 0 and k < list.size() - 1:
 				var gap := spare / (list.size() - 1 - k)
 				x += gap
 				spare -= gap
 	L["roles"] = {"R1": "airlock", "BRIDGE": "captain", "POD": "pod", "HANGAR": "hangar"}
-	L["core"] = CORE.filter(func(r): return L["rooms"].has(r))
+	L["core"] = core_list.filter(func(r): return L["rooms"].has(r))
 	L["heavy"] = {}                                   # door key -> true: the core's heavy doors
 	for d in L["doors"]:
 		for e in d:
@@ -138,9 +207,9 @@ static func dkey(a: Vector2i, b: Vector2i) -> String:
 	return "%d,%d|%d,%d" % [a.x, a.y, b.x, b.y]
 
 ## a band in order: first rooms, then half the rest (shuffled), the core rooms, the other half, last rooms
-static func _band(rooms: Array, first: Array, last: Array, rng: RandomNumberGenerator) -> Array:
-	var core := rooms.filter(func(r): return r in CORE)
-	var rest := rooms.filter(func(r): return not r in CORE and not r in first and not r in last)
+static func _band(rooms: Array, first: Array, last: Array, rng: RandomNumberGenerator, core_list: Array = CORE) -> Array:
+	var core := rooms.filter(func(r): return r in core_list)
+	var rest := rooms.filter(func(r): return not r in core_list and not r in first and not r in last)
 	_shuffle(rest, rng)
 	_shuffle(core, rng)
 	var h := rest.size() / 2
@@ -198,6 +267,10 @@ static func mirrored(L: Dictionary) -> Dictionary:
 			M["heavy"][dkey(d[0], d[1])] = true
 	if L.has("breach_core"):
 		M["breach_core"] = fx.call(L["breach_core"])
+	if L.has("engines_door"):
+		M["engines_door"] = [fx.call(L["engines_door"][0]), fx.call(L["engines_door"][1])]
+	if L.has("vents"):
+		M["vents"] = (L["vents"] as Array).map(fx)
 	M["locks"] = {}
 	for d in M["doors"]:
 		var lk: Dictionary = L.get("locks", {}).get(dkey(fx.call(d[0]), fx.call(d[1])), {})
@@ -264,6 +337,7 @@ static func hatches(L: Dictionary) -> void:
 	L["hatch_of"] = {}
 	if not L.has("core") or (L["core"] as Array).is_empty():
 		return
+	var plan: Dictionary = L.get("plan", {})
 	var x0 := 1 << 20
 	var x1 := -1
 	for rn in L["core"]:
@@ -271,19 +345,43 @@ static func hatches(L: Dictionary) -> void:
 		x0 = mini(x0, r.position.x)
 		x1 = maxi(x1, r.end.x)
 	var mid: int = int(L.get("mid", int(L["H"]) / 2))
-	var xs := [x0, x1]
+	var hs: int = int(L.get("spine", SPINE)) / 2
+	# the spine's ends (between the bridge door and the engines door)
+	var sx0 := 1 << 20
+	var sx1 := -1
+	for tl in L["walk"]:
+		if L["walk"][tl] == "HALL" and tl.y == mid:
+			sx0 = mini(sx0, tl.x)
+			sx1 = maxi(sx1, tl.x + 1)
+	var xs: Array = [[x0, bool(plan.get("citadel", false))], [x1, bool(plan.get("citadel", false))]]
+	var extra: int = int(plan.get("extra_hatches", 0))
+	for k in extra:                                  # numbered sections: more bulkheads, half fore and half aft of the core
+		var fore := k % 2 == 0
+		var n := (extra + 1) / 2 if fore else extra / 2
+		var j := k / 2 + 1
+		var x := (sx0 + (x0 - sx0) * j / (n + 1)) if fore else (x1 + (sx1 - x1) * j / (n + 1))
+		xs.append([x, false])
+	xs.sort_custom(func(a, b): return a[0] < b[0])
 	if bool(L.get("mirrored", false)):
-		xs = [x1, x0]                                # bow first
-	for x in xs:
+		xs.reverse()                                 # bow first
+	for xe in xs:
+		var x: int = xe[0]
 		var edges: Array = []
-		for y in range(mid - 1, mid + 2):
+		for y in range(mid - hs, mid + hs + 1):
 			var a := Vector2i(x - 1, y)
 			var b := Vector2i(x, y)
 			if L["walk"].get(a, "") == "HALL" and L["walk"].get(b, "") == "HALL":
 				edges.append([a, b])
-				L["hatch_of"][dkey(a, b)] = (L["hatches"] as Array).size()
-		if not edges.is_empty():
-			L["hatches"].append({"x": x, "frame": mini(frame_at(L, x - 1), frame_at(L, x)) + 1, "edges": edges})
+		if edges.is_empty():
+			continue
+		for e in edges:
+			L["hatch_of"][dkey(e[0], e[1])] = (L["hatches"] as Array).size()
+		L["hatches"].append({"x": x, "frame": mini(frame_at(L, x - 1), frame_at(L, x)) + 1, "edges": edges, "strength": 2.0 if xe[1] else 1.0})
+	# the engines sit behind their own bulkhead door
+	if L.has("engines_door"):
+		var ed: Array = L["engines_door"]
+		L["hatch_of"][dkey(ed[0], ed[1])] = (L["hatches"] as Array).size()
+		L["hatches"].append({"x": maxi(ed[0].x, ed[1].x), "frame": maxi(frame_at(L, ed[0].x), frame_at(L, ed[1].x)), "edges": [ed], "strength": 1.0, "engines": true})
 
 # --- locks -------------------------------------------------------------------------------------------
 ## Locked doors, three card colours (clearance) and a code lock. The bridge door takes the GOLD card,
@@ -299,25 +397,29 @@ const NO_LOCK := ["R1", "POD", "BRIDGE"]
 static func locks(L: Dictionary, rng: RandomNumberGenerator) -> void:
 	L["locks"] = {}                 # door key -> {kind: card|code, colour | ref, room}
 	L["card_room"] = {}             # colour -> room whose crewman carries it ("POD" for the captain's drop)
-	var door_of := {}               # room -> its door key on the spine side (the first)
+	var door_of := {}               # room -> its one door (rooms with two ways in are not locked)
+	var n_doors := {}
 	for d in L["doors"]:
 		for e in [0, 1]:
 			var rn: String = L["walk"].get(d[e], "")
-			if L["rooms"].has(rn) and not door_of.has(rn):
-				door_of[rn] = dkey(d[0], d[1])
+			if L["rooms"].has(rn):
+				n_doors[rn] = int(n_doors.get(rn, 0)) + 1
+				if not door_of.has(rn):
+					door_of[rn] = dkey(d[0], d[1])
+	for rn in n_doors:
+		if int(n_doors[rn]) > 1:
+			door_of.erase(rn)
 	if door_of.has("BRIDGE"):
 		L["locks"][door_of["BRIDGE"]] = {"kind": "card", "colour": "GOLD", "room": "BRIDGE"}
 		L["card_room"]["GOLD"] = "POD"
 	var pool: Array = []
 	for rn in L["rooms"]:
-		if not rn in NO_LOCK and door_of.has(rn) and not rn in ["HANGAR", "ENGINES"]:
+		# the core is armoured already (heavy doors): locks go on the light-built rooms
+		if not rn in NO_LOCK and door_of.has(rn) and not rn in ["HANGAR", "ENGINES"] and not rn in L.get("core_list", CORE):
 			pool.append(rn)
 	pool.sort()
 	_shuffle(pool, rng)
 	var picks: Array = []
-	if pool.has("ARMOURY"):
-		picks.append("ARMOURY")                      # the armoury always wants a card
-		pool.erase("ARMOURY")
 	while picks.size() < 3 and not pool.is_empty():
 		picks.append(pool.pop_back())
 	# RED and BLUE on the first two, the code lock on the third

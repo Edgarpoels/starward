@@ -563,6 +563,40 @@ func _frame_arrow(font: Font) -> void:
 	cv.draw_string(font, at + Vector2(-22, 29), "frames rise", HORIZONTAL_ALIGNMENT_LEFT, -1, 7, UI.GOLD)
 	cv.draw_string(font, at - d * 17.0 + Vector2(-6, 3), "BOW", HORIZONTAL_ALIGNMENT_LEFT, -1, 5, UI.CREAM)
 
+## one cutter at a time on any door, lock or hatch (so the sum on screen is the time it takes): the
+## first to reach it this frame cuts, the rest wait behind
+var _cutting := {}
+func _may_cut(key: String) -> bool:
+	var f := Engine.get_process_frames()
+	if int(_cutting.get(key, -1)) == f:
+		return false
+	_cutting[key] = f
+	return true
+
+# --- heat vents (Pyre ships): every VENT_CYCLE s the vents round the forge flare for VENT_BURN s ------
+const VENT_CYCLE := 6.0
+const VENT_BURN := 1.5
+const VENT_DPS := 12.0
+func vent_phase() -> float:
+	return fmod(t, VENT_CYCLE)
+
+func vents_hot() -> bool:
+	return vent_phase() >= VENT_CYCLE - VENT_BURN
+
+func _vents_step(delta: float) -> void:
+	for side in 2:
+		var vs: Array = lay[side].get("vents", [])
+		if vs.is_empty() or (one_ship >= 0 and one_ship != side):
+			continue
+		if not vents_hot():
+			continue
+		for m in crew:
+			if int(m["ship"]) == side and float(m["hp"]) > 0.0 and float(m["fly"]) <= 0.0 \
+					and Vector2i(roundi(float(m["pos"].x)), roundi(float(m["pos"].y))) in vs and int(m["team"]) != side:
+				m["hp"] = float(m["hp"]) - VENT_DPS * delta
+				_hint("vents", "Heat vents flare every %d s for %.1f s; the floor between them stays cool. Vent to vent is 4 m: 4 ÷ 3.5 m/s = %.1f s, well inside the %.1f s of cool. Cross between bursts." % [int(VENT_CYCLE), VENT_BURN,
+					4.0 / 3.5, VENT_CYCLE - VENT_BURN])
+
 # --- keycards and locks (ShipLayout.locks): three card colours and a code lock on their ship ---------
 var cards := {}                  # colour -> true: the cards our party holds
 var card_drops: Array = []       # {colour, side, tile}: cards on the floor, picked up by walking over them
@@ -656,7 +690,8 @@ func _locked_for(m: Dictionary, a: Vector2i, b: Vector2i, delta: float) -> bool:
 		st["told"] = true
 		var need := ("a %s card" % lk["colour"]) if String(lk["kind"]) == "card" else ("the %s's compartment code (on its door)" % String(lay[side].get("names", {}).get(lk["ref"], lk["ref"])).to_lower())
 		_say("%s is locked: it wants %s. Cutting it instead: %d ÷ %d a second = %d s." % [where, need, int(LOCK_CUT), int(rate), int(LOCK_CUT / rate)])
-	st["cut"] = maxf(0.0, float(st["cut"]) - delta * rate)
+	if _may_cut("lock|%d|%s" % [side, dk]):
+		st["cut"] = maxf(0.0, float(st["cut"]) - delta * rate)
 	if float(st["cut"]) <= 0.0:
 		st["open"] = true
 		_say("%s's lock is cut through." % where)
@@ -679,16 +714,17 @@ func seal_hatches(side: int) -> int:
 		return 0
 	var n := 0
 	for k in hs.size():
-		if int(hs[k]["frame"]) <= near and float(sides[side]["hatch"][k]) <= 0.0:
-			sides[side]["hatch"][k] = HATCH
+		if int(hs[k]["frame"]) <= near and float(sides[side]["hatch"][k]) <= 0.0 and not bool(hs[k].get("engines", false)):
+			sides[side]["hatch"][k] = HATCH * float(hs[k].get("strength", 1.0))     # a citadel's bulkheads are twice as strong
 			n += 1
 	if n > 0:
 		var fr: Array = []
 		for k in hs.size():
 			if float(sides[side]["hatch"][k]) > 0.0:
 				fr.append(str(int(hs[k]["frame"])))
+		var hst2 := HATCH * float(hs[0].get("strength", 1.0))
 		_say("%s the bulkhead%s at frame %s: %d each to cut, %d ÷ 1 a second = %d s." % ["They seal" if side == 1 else "We seal", "s" if fr.size() > 1 else "",
-			" and ".join(fr), int(HATCH), int(HATCH), int(HATCH)])
+			" and ".join(fr), int(hst2), int(hst2), int(hst2)])
 	return n
 
 ## noise in the core (a heavy door being cut, a hull cut): up to three of the ship's own crew who are
@@ -2310,6 +2346,7 @@ func _process(delta: float) -> void:
 	_casualties(delta)
 	_captain_step()
 	_cards_step()
+	_vents_step(delta)
 	_damage_pops(delta)
 	_reactor_restart(delta)
 	ai_t -= delta
@@ -2496,16 +2533,19 @@ func _walk(m: Dictionary, delta: float) -> void:
 			# a sealed bulkhead: its own crew cycle it and it seals behind them; boarders have to cut it
 			var own := false
 			var hr := 2.0 if bool(m["st"]["cuts"]) else 1.0
-			sides[m["ship"]]["hatch"][hk] = maxf(0.0, float(sides[m["ship"]]["hatch"][hk]) - delta * hr)
+			if _may_cut("hatch|%d|%d" % [int(m["ship"]), hk]):
+				sides[m["ship"]]["hatch"][hk] = maxf(0.0, float(sides[m["ship"]]["hatch"][hk]) - delta * hr)
 			if not own and not (sides[m["ship"]]["hatch_heard"] as Dictionary).has(hk):
 				sides[m["ship"]]["hatch_heard"][hk] = true
-				_say("%s cuts at the sealed bulkhead at frame %d: %d ÷ %d a second = %d s." % [m["name"], int(lay[m["ship"]]["hatches"][hk]["frame"]), int(HATCH), int(hr), int(HATCH / hr)])
+				var hst: float = HATCH * float(lay[m["ship"]]["hatches"][hk].get("strength", 1.0))
+				_say("%s cuts at the sealed bulkhead at frame %d: %d ÷ %d a second = %d s." % [m["name"], int(lay[m["ship"]]["hatches"][hk]["frame"]), int(hst), int(hr), int(hst / hr)])
 			if float(sides[m["ship"]]["hatch"][hk]) <= 0.0:
 				_say("The bulkhead at frame %d is open." % int(lay[m["ship"]]["hatches"][hk]["frame"]))
 			break
 		if into != here_rn and float(rd.get("heavy", 0.0)) > 0.0 and int(m["team"]) != int(m["ship"]):
 			var rate := 2.0 if bool(m["st"]["cuts"]) else 1.0
-			rd["heavy"] = maxf(0.0, float(rd["heavy"]) - delta * rate)
+			if _may_cut("heavy|%d|%s" % [int(m["ship"]), into]):
+				rd["heavy"] = maxf(0.0, float(rd["heavy"]) - delta * rate)
 			if not bool(rd.get("heard", false)):
 				rd["heard"] = true
 				_say("%s starts cutting the heavy door of %s: %d ÷ %d a second = %d s, and they can hear it." % [m["name"], _where(int(m["ship"]), into, into),

@@ -42,6 +42,46 @@ func _init() -> void:
 							first = "seed %d: %d of %d rooms" % [k, (v["rooms"] as Dictionary).size(), (LL["rooms"] as Dictionary).size()]
 		check("%s: every seed has 3 card locks (GOLD on the bridge, its card at the pod bay) and a code lock" % race, shape_ok)
 		check("%s: 300 seeds × 2 ways round × 2 ways in: every key before its door, every room and the bridge reached" % race, bad == 0, first)
+	# each race to its own plan
+	var P := {}
+	for race in SL.RACE_ROOMS:
+		P[race] = SL.generate("plan", race)
+	for race in P:
+		var L: Dictionary = P[race]
+		var hub := 0
+		for d in L["doors"]:
+			if L["walk"].get(d[0], "") == "HANGAR" or L["walk"].get(d[1], "") == "HANGAR":
+				hub += 1
+		check("%s: the hangar is a hub (three ways in)" % race, hub >= 3, "%d" % hub)
+		check("%s: the engines are aft behind their own bulkhead" % race, bool((L["hatches"] as Array)[-1].get("engines", false)))
+	check("vaurak: a citadel, the brig in the armoured core and its bulkheads twice as strong", "BRIG" in P["vaurak"]["core"] and float(P["vaurak"]["hatches"][0]["strength"]) == 2.0)
+	check("terran: a naval spine in numbered sections (more bulkheads)", (P["terran"]["hatches"] as Array).size() >= 5)
+	check("oort: long and narrow, a row of sealed sections", float(P["oort"]["H"]) * 2.0 <= 36.0 and (P["oort"]["hatches"] as Array).size() >= 6)
+	for pair in [["krellid", "HATCHERY"], ["sylvari", "GARDEN"], ["aethel", "SANCTUM"], ["pyre", "FORGE"]]:
+		var L: Dictionary = P[pair[0]]
+		var r: Rect2i = L["rooms"].get(pair[1], Rect2i())
+		var ring: bool = r.size.x > 0 and L["walk"].get(Vector2i(r.get_center().x, r.position.y - 1), "") == "HALL" and L["walk"].get(Vector2i(r.get_center().x, r.end.y), "") == "HALL"
+		check("%s: the %s at the centre with a corridor right round it" % pair, ring)
+	var cells := 0
+	for rn in P["krellid"]["rooms"]:
+		if String(rn).begins_with("CELL"):
+			cells += 1
+	check("krellid: hive cells", cells >= 3)
+	check("pyre: heat vents round the forge", (P["pyre"].get("vents", []) as Array).size() >= 8)
+	var A: Dictionary = P["aethel"]
+	var upper := 0
+	var twins := 0
+	for rn in A["rooms"]:
+		var r2: Rect2i = A["rooms"][rn]
+		if r2.end.y > int(A["mid"]) - 3:
+			continue
+		upper += 1
+		for rn2 in A["rooms"]:
+			var q: Rect2i = A["rooms"][rn2]
+			if q.size == r2.size and q.position.y > int(A["mid"]) and absi(q.position.x - r2.position.x) <= 2:
+				twins += 1
+				break
+	check("aethel: symmetrical (most upper rooms have a twin across the spine)", upper > 0 and float(twins) / float(upper) >= 0.6, "%d of %d" % [twins, upper])
 	# verify catches the mistakes it is there for
 	var L2: Dictionary = SL.generate("negative", "terran")
 	var red_room := ""

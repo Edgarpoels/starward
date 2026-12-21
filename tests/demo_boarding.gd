@@ -11,6 +11,9 @@ var leg := -1
 
 func _ready() -> void:
 	GameState.ctx = {"contact": "vaurak_early"}
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--contact="):
+			GameState.ctx = {"contact": a.substr(10)}      # another race's ship (its own deck plan)
 	enc = load("res://src/scenes/Encounter.tscn").instantiate()
 	add_child(enc)
 	await get_tree().process_frame

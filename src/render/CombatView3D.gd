@@ -173,6 +173,7 @@ func setup(combat, view_rect: Rect2, _unused: Rect2 = Rect2()) -> void:
 			_mood()
 	_door_marks()
 	_hatch_marks()
+	_vent_marks()
 	fill = RuinStone.fill_light(vp)
 	cam = Camera3D.new()
 	cam.fov = 30.0
@@ -534,7 +535,30 @@ func _hatch_marks() -> void:
 			vp.add_child(lb)
 			hatch_marks.append({"side": side, "k": k, "mat": mat, "label": lb, "at": Vector2i(int(hs[k]["x"]), int(mid))})
 
+var vent_mats: Array = []
+func _vent_marks() -> void:
+	for side in 2:
+		for v in cc.lay[side].get("vents", []):
+			var mi := MeshInstance3D.new()
+			var cm := CylinderMesh.new()
+			cm.top_radius = 0.55
+			cm.bottom_radius = 0.55
+			cm.height = 0.04
+			mi.mesh = cm
+			var mat := _glow_mat(Color(1.0, 0.35, 0.05), 0.3)
+			mi.material_override = mat
+			mi.position = w3(side, Vector2(v)) + Vector3(0, 0.05, 0)
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			vp.add_child(mi)
+			vent_mats.append(mat)
+
 func _step_doors() -> void:
+	if not vent_mats.is_empty():
+		# the vents warm up through the last second before a burst, then glare while they burn
+		var ph: float = cc.vent_phase()
+		var hot: float = 1.0 if cc.vents_hot() else clampf((ph - (cc.VENT_CYCLE - cc.VENT_BURN - 1.0)), 0.0, 1.0) * 0.5
+		for vm in vent_mats:
+			(vm as StandardMaterial3D).albedo_color = Color(1.0, 0.35, 0.05) * (0.25 + 1.6 * hot)     # unshaded: the colour is the glow
 	for h in hatch_marks:
 		var hs: int = h["side"]
 		var sealed_h: bool = float(cc.sides[hs]["hatch"][int(h["k"])]) > 0.0
