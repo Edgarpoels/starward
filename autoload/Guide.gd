@@ -245,6 +245,8 @@ func _draw_hi() -> void:
 # --- helpers used by the script ----------------------------------------------------------
 
 static func _door(sc: Node, id: String) -> Rect2:
+	if sc.has_method("door_rect"):
+		return sc.door_rect(id)                      # the round station: the door's place on screen
 	var cam: float = float(sc.get("cam")) if sc.get("cam") != null else 0.0
 	for d in sc.get_script().get_script_constant_map()["DOORS"]:
 		if d["id"] == id:

@@ -8,6 +8,20 @@ const PAD := 34.0
 var root: Node2D
 var shown := true
 var toggle: TouchScreenButton
+var esc_key: TouchScreenButton
+var dpad_on := true
+
+## a scene that walks by tapping (the station ring) hides the pad: only ESC stays
+func set_dpad(on: bool) -> void:
+	dpad_on = on
+	if root == null:
+		return
+	for c in root.get_children():
+		if c != esc_key:
+			(c as CanvasItem).visible = on
+	if toggle:
+		toggle.visible = on
+	root.visible = true if not on else shown
 
 func _ready() -> void:
 	layer = 90
@@ -31,7 +45,7 @@ func _ready() -> void:
 	_key(root, "SPACE", KEY_SPACE, Vector2(rx, cy + 14.0), 1.3)
 	_key(root, "E", KEY_E, Vector2(rx - PAD * 1.3, cy + 14.0))
 	_key(root, "X", KEY_X, Vector2(rx - PAD * 1.3, cy + 14.0 - PAD))
-	_key(root, "ESC", KEY_ESCAPE, Vector2(rx, cy + 14.0 - PAD * 1.3))
+	esc_key = _key(root, "ESC", KEY_ESCAPE, Vector2(rx, cy + 14.0 - PAD * 1.3))
 	# a thin row of extra keys along the right edge
 	var y := 70.0
 	for k in [["V", KEY_V], ["M", KEY_M], ["G", KEY_G], ["F", KEY_F], ["D", KEY_D], ["Z", KEY_Z], ["⇧", KEY_SHIFT]]:

@@ -145,7 +145,7 @@ func _ready() -> void:
 			if arg.begins_with("--body="):
 				GameState.ship.location = arg.substr(7)
 		_goto("OrbitalScan")
-	if "--portdemo" in OS.get_cmdline_user_args():
+	if "--portdemo" in OS.get_cmdline_user_args() or "--stationdemo" in OS.get_cmdline_user_args():   # --stationdemo: the round station tour
 		var ps = GameState.ship
 		if ps.cap.is_empty():   # a sample crew so the recording shows bodies on the deck
 			var humans := "--humans" in OS.get_cmdline_user_args()
