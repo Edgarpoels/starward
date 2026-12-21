@@ -187,6 +187,18 @@ func _ready() -> void:
 	tp._rebuild()
 	check("hidden again, the scene's own layout is back", tp.buttons.size() == 8, str(tp.buttons.size()))
 
+	# the station's old call: set_dpad(false, owner) leaves only BACK; a stale scene cannot undo a newer one
+	var st_new := Node.new()
+	var st_old := Node.new()
+	tp.set_dpad(false, st_new)
+	check("set_dpad(false) leaves only BACK", tp.buttons.size() == 1 and tp.buttons[0]["key"] == KEY_ESCAPE and tp.stick_mode == "")
+	tp.set_dpad(true, st_old)
+	check("an old scene leaving does not bring the pad back", not tp.dpad_on)
+	tp.set_dpad(true, st_new)
+	check("the owner leaving brings it back", tp.dpad_on and tp.buttons.size() == 8)
+	st_new.free()
+	st_old.free()
+
 	# Off: nothing drawn, Godot's own touch-to-mouse is back
 	tp.mode = "off"
 	tp._apply_mode()

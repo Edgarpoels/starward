@@ -160,9 +160,14 @@ func on_scene(node: Node, name: String) -> void:
 
 ## Kept for scenes written for the old pad (the round station): off = tap to walk, only BACK (Esc).
 ## New scenes should declare func touch_controls() -> Dictionary instead.
+## The owner is the scene asking: a scene rebuilt before the old one leaves cannot be undone by the old one.
 var dpad_on := true
-func set_dpad(on: bool) -> void:
+var dpad_owner: Object = null
+func set_dpad(on: bool, owner: Object = null) -> void:
+	if on and owner != null and dpad_owner != null and is_instance_valid(dpad_owner) and owner != dpad_owner:
+		return
 	dpad_on = on
+	dpad_owner = null if on else owner
 	_rebuild()
 
 func _find_layout() -> Array:
