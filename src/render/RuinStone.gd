@@ -411,9 +411,9 @@ static func low_kit(info: Dictionary, cap: float) -> void:
 		var mmi := n as MultiMeshInstance3D
 		if mmi == null:
 			continue
-		if String(mmi.name) in ["pipe_run", "cable_bundle"]:
+		if _piece(mmi) in ["pipe_run", "cable_bundle"]:
 			mmi.visible = false
-		elif String(mmi.name) in ["wall_corner", "doorway"]:
+		elif _piece(mmi) in ["wall_corner", "doorway"]:
 			var mm := mmi.multimesh
 			for k in mm.instance_count:
 				var tf := mm.get_instance_transform(k)
@@ -431,9 +431,9 @@ static func low_kit(info: Dictionary, cap: float) -> void:
 static func clean_floor(info: Dictionary) -> void:
 	for n in info.get("nodes", []):
 		var mmi := n as MultiMeshInstance3D
-		if mmi == null or not String(mmi.name) in ["floor", "floor_grate"]:
+		if mmi == null or not _piece(mmi) in ["floor", "floor_grate"]:
 			continue
-		var m := _old_piece("floor_plate" if String(mmi.name) == "floor" else "floor_grate")
+		var m := _old_piece("floor_plate" if _piece(mmi) == "floor" else "floor_grate")
 		if m:
 			mmi.multimesh.mesh = m
 
@@ -451,3 +451,63 @@ static func _old_piece(item: String) -> Mesh:
 		r.free()
 	_old_pieces[item] = out
 	return out
+
+static func _piece(mmi: MultiMeshInstance3D) -> String:
+	return String(mmi.get_meta("piece", String(mmi.name)))
+
+## Split each of the kit's deck-wide MultiMeshes into blocks of cell × cell metres. The compatibility
+## renderer draws an object once more for every light that touches it, and one MultiMesh over the whole
+## deck is touched by every lamp: the whole deck redrawn per lamp. In blocks, a lamp redraws only the
+## blocks it reaches. The cutaway's wall list follows the instances to their new blocks.
+static func chunk_kit(info: Dictionary, cell: float = 12.0) -> void:
+	if info.is_empty():
+		return
+	var nodes: Array = []
+	var remap := {}                                   # old MultiMesh -> {old index: [new MultiMesh, new index]}
+	for n in info.get("nodes", []):
+		var mmi := n as MultiMeshInstance3D
+		if mmi == null or mmi.multimesh == null:
+			nodes.append(n)
+			continue
+		var mm := mmi.multimesh
+		var groups := {}
+		for k in mm.instance_count:
+			var o := mm.get_instance_transform(k).origin
+			var c := Vector2i(floori(o.x / cell), floori(o.z / cell))
+			if not groups.has(c):
+				groups[c] = []
+			(groups[c] as Array).append(k)
+		if groups.size() <= 1:
+			nodes.append(mmi)
+			continue
+		var parent := mmi.get_parent()
+		var piece := _piece(mmi)
+		var rm := {}
+		for c in groups:
+			var idxs: Array = groups[c]
+			var m2 := MultiMesh.new()
+			m2.transform_format = MultiMesh.TRANSFORM_3D
+			m2.mesh = mm.mesh
+			m2.instance_count = idxs.size()
+			for j in idxs.size():
+				m2.set_instance_transform(j, mm.get_instance_transform(int(idxs[j])))
+				rm[int(idxs[j])] = [m2, j]
+			var n2 := MultiMeshInstance3D.new()
+			n2.multimesh = m2
+			n2.name = piece
+			n2.set_meta("piece", piece)
+			n2.transform = mmi.transform
+			n2.cast_shadow = mmi.cast_shadow
+			n2.visible = mmi.visible
+			n2.material_override = mmi.material_override
+			parent.add_child(n2)
+			nodes.append(n2)
+		remap[mm] = rm
+		parent.remove_child(mmi)
+		mmi.queue_free()
+	for w in info.get("walls", []):
+		if remap.has(w["mm"]):
+			var e: Array = remap[w["mm"]][int(w["i"])]
+			w["mm"] = e[0]
+			w["i"] = e[1]
+	info["nodes"] = nodes

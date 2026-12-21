@@ -11,6 +11,9 @@ var leg := -1
 
 func _ready() -> void:
 	GameState.ctx = {"contact": "vaurak_early"}
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--contact="):
+			GameState.ctx = {"contact": a.substr(10)}      # another race's ship (its own deck plan)
 	enc = load("res://src/scenes/Encounter.tscn").instantiate()
 	add_child(enc)
 	await get_tree().process_frame
@@ -33,6 +36,12 @@ func _ready() -> void:
 	if "--perf" in OS.get_cmdline_user_args():
 		_perf_setup()
 		return
+	if "--locks" in OS.get_cmdline_user_args():
+		_locks_setup()
+		return
+	if "--forgeshot" in OS.get_cmdline_user_args():
+		_forge_setup()
+		return
 	# their rooms by walking distance from the airlock, then the bridge last
 	var side: int = cc.one_ship
 	var al: Vector2i = cc._airlock(side)
@@ -43,8 +52,12 @@ func _ready() -> void:
 		var r: Rect2i = cc.lay[side]["rooms"][rn]
 		rooms.append([Vector2(r.get_center()).distance_to(Vector2(al)), rn])
 	rooms.sort()
-	for k in mini(2, rooms.size()):
-		route.append(rooms[k][1])
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--via=") and cc.lay[side]["rooms"].has(a.substr(6)):
+			route.append(a.substr(6))                # a room to pass on the way (e.g. the Pyre forge)
+	if not "--corebreach" in OS.get_cmdline_user_args() and route.is_empty():
+		for k in mini(2, rooms.size()):
+			route.append(rooms[k][1])
 	route.append("BRIDGE")
 
 var seen_lines := 0
@@ -56,19 +69,30 @@ func _process(delta: float) -> void:
 	if not is_instance_valid(cc):
 		return
 	if cc.briefing != null and t > 2.5:
-		cc._begin()
-	var due := 3.5 + 7.0 * (leg + 1)
+		if "--corebreach" in OS.get_cmdline_user_args():
+			cc._breach_core()                        # the loud way in: cut through the hull at their reactor
+		elif "--hangar" in OS.get_cmdline_user_args():
+			cc._land_hangar()                        # our lander sets down in their hangar
+		else:
+			cc._begin()
+	var via := false
+	for a in OS.get_cmdline_user_args():
+		via = via or String(a).begins_with("--via=")
+	var due := 3.5 + (20.0 if via else 7.0) * (leg + 1)          # a full-size deck: give a stop on the way time to be reached
 	if t > due and leg + 1 < route.size() and cc.one_ship == 1:
 		leg += 1
 		for i in cc._my_crew():
 			if int(cc.crew[i]["ship"]) == 1 and float(cc.crew[i]["hp"]) > 0.0:
 				cc._move(i, 1, route[leg])
-		cc._say("Squad: on to their %s." % route[leg])
+		cc._say("Squad: on to their %s." % String(cc.NAMES.get(route[leg], route[leg])))
 	if "--siege" in OS.get_cmdline_user_args():
 		_siege(delta)
 		return
 	if "--perf" in OS.get_cmdline_user_args():
 		_perf(delta)
+		return
+	if "--locks" in OS.get_cmdline_user_args():
+		_locks(delta)
 		return
 	# --casualty: in the first real fight one of ours goes down, and the nearest squadmate runs to them
 	if "--casualty" in OS.get_cmdline_user_args() and cc.one_ship == 1:
@@ -333,4 +357,82 @@ func _perf(delta: float) -> void:
 		for i in cc.crew.size():
 			if cc.v3.crew_spr.has(i) and (cc.v3.crew_spr[i] as Node3D).visible:
 				figs += 1
-		print("PERF figures %d · triangles/frame %d · draw calls %d · process %.1f ms/frame · fps %d" % [figs, int(perf_tris / perf_n), int(perf_calls / perf_n), perf_ms / perf_n, int(Performance.get_monitor(Performance.TIME_FPS))])
+		print("PERF figures %d · triangles/frame %d · draw calls %d · process %.1f ms/frame · fps %d · nodes %d · their deck %d × %d m" % [figs, int(perf_tris / perf_n), int(perf_calls / perf_n), perf_ms / perf_n, int(Performance.get_monitor(Performance.TIME_FPS)),
+			int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT)), int(cc.lay[1]["W"]) * 2, int(cc.lay[1]["H"]) * 2])
+
+## --locks: the squad waits in a room near a RED-locked door with the RED card's carrier; he is beaten,
+## drops the card, one of ours picks it up, the squad swipes into the RED room, then goes for the
+## bridge, whose GOLD door they have no card for: they cut it
+var lk_room := ""
+var lk_step := 0
+func _locks_setup() -> void:
+	var side := 1
+	var L: Dictionary = cc.lay[side]
+	var red_dk := ""
+	for dk in L["locks"]:
+		if String(L["locks"][dk].get("colour", "")) == "RED":
+			red_dk = dk
+	lk_room = L["locks"][red_dk]["room"]
+	var rr: Rect2i = L["rooms"][lk_room]
+	var stage := ""
+	var bd := INF
+	for rn in L["rooms"]:
+		if rn in ["BRIDGE", lk_room, "ENGINES", "HANGAR"] or cc.lay[side]["locks"].values().any(func(v): return String(v["room"]) == rn):
+			continue
+		var d := Vector2(Rect2i(L["rooms"][rn]).get_center()).distance_to(Vector2(rr.get_center()))
+		if d < bd:
+			bd = d
+			stage = rn
+	var tl: Array = L["tiles"][stage]
+	var k := 0
+	for i in cc._my_crew():
+		if int(cc.crew[i]["ship"]) == side:
+			_put(i, side, stage, tl[k % tl.size()])
+			k += 1
+	var park: Vector2i = L["console"]["ENGINES"]
+	for i in cc.crew.size():
+		var m: Dictionary = cc.crew[i]
+		if int(m["team"]) != 1 or i == cc.captain_i:
+			continue
+		if String(m.get("card", "")) == "RED":
+			_put(i, side, stage, tl[(k + 2) % tl.size()])
+			m["hp"] = 25.0
+		else:
+			_put(i, side, "ENGINES", park)
+			m["stun"] = 1e9
+	cc.ai_t = 1e9
+	cc._say("Squad: in %s. Their RED card is on that man." % cc._where(side, stage, stage))
+func _locks(_delta: float) -> void:
+	var side := 1
+	if lk_step == 0 and not cc.card_drops.is_empty():
+		var cd: Dictionary = cc.card_drops[0]
+		var i: int = cc._my_crew()[0]
+		cc._move_tile(i, side, String(cc.lay[side]["walk"].get(cd["tile"], cc.crew[i]["room"])), Vector2i(cd["tile"]))
+		lk_step = 1
+	elif lk_step == 1 and cc.cards.has("RED"):
+		cc._formation_move(cc._my_crew(), side, cc.lay[side]["console"][lk_room])
+		cc._say("Squad: into %s with the RED card." % cc._where(side, lk_room, lk_room))
+		lk_step = 2
+	elif lk_step == 2 and t > 24.0:
+		cc._formation_move(cc._my_crew(), side, cc.lay[side]["console"]["BRIDGE"])
+		cc._say("Squad: on to %s." % cc._where(side, "BRIDGE", "the bridge"))
+		lk_step = 3
+
+## --forgeshot: the squad stands in the Pyre forge (start with --contact=pyre_early --focus=FORGE),
+## their crew held at the stern, so the forge and the vents round it can be seen and scored
+func _forge_setup() -> void:
+	var side := 1
+	var L: Dictionary = cc.lay[side]
+	if not L["rooms"].has("FORGE"):
+		return
+	var tl: Array = L["tiles"]["FORGE"]
+	var k := 0
+	for i in cc._my_crew():
+		if int(cc.crew[i]["ship"]) == side:
+			_put(i, side, "FORGE", tl[(k * 3) % tl.size()])
+			k += 1
+	for i in cc.crew.size():
+		if int(cc.crew[i]["team"]) == 1:
+			_put(i, side, "ENGINES", L["console"]["ENGINES"])
+			cc.crew[i]["stun"] = 1e9
+	cc.ai_t = 1e9

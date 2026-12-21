@@ -13,6 +13,7 @@ const FighterSprites = preload("res://src/render/FighterSprites.gd")
 const Locomotion = preload("res://src/sim/Locomotion.gd")
 const Fog = preload("res://src/sim/Fog.gd")
 const SpaceMood = preload("res://src/render/SpaceMood.gd")
+const ShipLayout = preload("res://src/sim/ShipLayout.gd")
 const RuinStone = preload("res://src/render/RuinStone.gd")
 
 const SS := 2                     # render at twice the 640×360 screen for crisp pixels
@@ -130,8 +131,9 @@ func setup(combat, view_rect: Rect2, _unused: Rect2 = Rect2()) -> void:
 		vp.add_child(ship)
 		if side == 1:
 			ship.race = String(cc.c.get("race", ""))          # a hull built from that race's painting, if there is one
+		var ek := _envkit_style(side)
+		ship.shell = ek == ""                             # the env kit lays its own floors and walls
 		ship.build(cc.lay[side], _deck_key(side), side)
-		var ek := _envkit_style(side)                     # the env kit's deck for this race (--oldkit: the old ship kit)
 		if ek != "":
 			RuinStone.calm_kit(ek)
 			kit_info[side] = EnvKit.dress_deck(ship, cc.lay[side], ek)
@@ -140,6 +142,7 @@ func setup(combat, view_rect: Rect2, _unused: Rect2 = Rect2()) -> void:
 			RuinStone.low_kit(kit_info[side], 0.6 if int(cc.one_ship) == side else 0.5)
 			if not "--kitfloor" in OS.get_cmdline_user_args():
 				RuinStone.clean_floor(kit_info[side])     # the old kit's plain steel floor behind the figures
+			RuinStone.chunk_kit(kit_info[side])            # lights redraw only the blocks they reach
 			if (cc.lay[side].get("drops", {}) as Dictionary).size() > 0:
 				EnvKit.pit(ship, ek, cc.lay[side]["drops"])
 		ships.append(ship)
@@ -169,6 +172,8 @@ func setup(combat, view_rect: Rect2, _unused: Rect2 = Rect2()) -> void:
 		if not "--brightdeck" in OS.get_cmdline_user_args():
 			_mood()
 	_door_marks()
+	_hatch_marks()
+	_vent_marks()
 	fill = RuinStone.fill_light(vp)
 	cam = Camera3D.new()
 	cam.fov = 30.0
@@ -284,6 +289,8 @@ func room_seen(rn: String) -> bool:
 	return false
 
 func _deck_key(side: int) -> String:
+	if cc.lay[side].get("kind", "") == "ship":
+		return "ship"                                 # a full-size deck: none of the small decks' painted rooms
 	if side == 0:
 		return "S"
 	return String(cc.RACE_DECK.get(String(cc.c["race"]), "A"))
@@ -386,6 +393,13 @@ func _tube() -> void:
 	var x0 := float(L0["W"]) * Ship3D.TILE - 0.2
 	var x1 := (ships[1] as Node3D).position.x + 0.2
 	var z := float(L0["H"]) * Ship3D.TILE * 0.5
+	if L0.get("kind", "") == "ship" and L1.get("kind", "") == "ship":
+		# full-size decks: the tube runs between the two airlocks, along the outer row past the bows
+		var a0: Vector2i = cc._airlock(0)
+		var a1: Vector2i = cc._airlock(1)
+		x0 = (float(a0.x) + 1.0) * Ship3D.TILE
+		x1 = (ships[1] as Node3D).position.x + float(a1.x) * Ship3D.TILE
+		z = (float(a0.y) + 0.5) * Ship3D.TILE
 	var y := 0.9
 	tube_a = Vector3(x0 - 0.6, 0.0, z)
 	tube_b = Vector3(x1 + 0.6, 0.0, z)
@@ -443,17 +457,189 @@ func _door_marks() -> void:
 			var half := Vector3(0, 0, 0.55) if along_z else Vector3(0.55, 0, 0)
 			var mat := _glow_mat(Color(1.0, 0.75, 0.25), 1.2)
 			_bar(vp, mid - half + Vector3(0, 0.07, 0), mid + half + Vector3(0, 0.07, 0), 0.16, mat)
-			door_marks.append({"side": side, "a": a, "b": b, "mat": mat})
+			door_marks.append({"side": side, "a": a, "b": b, "mat": mat, "signs": _door_signs(side, a, b, mid)})
+
+## full-size decks: a plate over each door with the code of the room it opens into, on the side you
+## read it from before going in (Label3D, facing the camera, shown once that spot has been seen)
+func _door_signs(side: int, a: Vector2i, b: Vector2i, mid: Vector3) -> Array:
+	var out: Array = []
+	var L: Dictionary = cc.lay[side]
+	if L.get("kind", "") != "ship":
+		return out
+	for pair in [[a, b], [b, a]]:
+		var inside: Vector2i = pair[0]
+		var outside: Vector2i = pair[1]
+		var rn: String = L["walk"].get(inside, "")
+		if not L["rooms"].has(rn):
+			continue
+		var lb := Label3D.new()
+		lb.text = ShipLayout.code(L, rn)
+		lb.font_size = 44
+		lb.pixel_size = 0.0085
+		lb.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		lb.modulate = Color(1.0, 0.82, 0.4)
+		lb.outline_size = 12
+		lb.outline_modulate = Color(0.02, 0.02, 0.03, 0.95)
+		lb.position = mid + Vector3(float(outside.x - inside.x), 0.0, float(outside.y - inside.y)) * 0.45 + Vector3(0, 1.95, 0)
+		lb.visible = false
+		vp.add_child(lb)
+		out.append({"label": lb, "at": outside, "dk": ShipLayout.dkey(a, b), "room": rn, "code": lb.text})
+	return out
+
+## our lander, set down in the middle of their hangar (the hangar entry): the same model the Hangar shows
+func show_lander(side: int) -> void:
+	var L: Dictionary = cc.lay[side]
+	if not L["rooms"].has("HANGAR"):
+		return
+	var root := Node3D.new()
+	vp.add_child(root)
+	var HM = load("res://src/render/HangarModels.gd")
+	var s = GameState.ship
+	if HM and s:
+		HM.new().build_lander(root, s.modules, s.module_table)
+	var aabb := AABB()
+	for mi in root.find_children("*", "MeshInstance3D", true, false):
+		aabb = aabb.merge((mi as MeshInstance3D).get_aabb()) if aabb.size != Vector3.ZERO else (mi as MeshInstance3D).get_aabb()
+	var r: Rect2i = L["rooms"]["HANGAR"]
+	var span := maxf(maxf(aabb.size.x, aabb.size.z), aabb.size.y * 1.4)
+	if span > 0.01:
+		root.scale = Vector3.ONE * minf(1.0, 5.5 / span)      # 5.5 m across and lower than the walls' view line: the whole pod in frame
+	root.position = w3(side, Rect2(r).get_center() - Vector2(0.5, 0.5))
+	lander_node = root
+var lander_node: Node3D
+
+## keycards on the floor: a small glowing card in its colour, turning slowly
+var card_nodes: Array = []
+func _step_cards() -> void:
+	while card_nodes.size() < cc.card_drops.size():
+		var mi := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = Vector3(0.34, 0.03, 0.22)
+		mi.mesh = bm
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		vp.add_child(mi)
+		card_nodes.append(mi)
+	for k in card_nodes.size():
+		var mi: MeshInstance3D = card_nodes[k]
+		mi.visible = k < cc.card_drops.size()
+		if not mi.visible:
+			continue
+		var cd: Dictionary = cc.card_drops[k]
+		mi.visible = only < 0 or (int(cd["side"]) == only and fog != null and fog.seen.has(Vector2i(cd["tile"])))
+		mi.position = w3(int(cd["side"]), Vector2(cd["tile"])) + Vector3(0, 0.25 + 0.05 * sin(t * 3.0), 0)
+		mi.rotation.y = t * 1.5
+		mi.material_override = _glow_mat(ShipLayout.CARD_COL[cd["colour"]], 2.0) if mi.get_meta("col", "") != cd["colour"] else mi.material_override
+		mi.set_meta("col", cd["colour"])
+
+## the spine's bulkheads (full-size decks): a strip across the corridor at each hatch, amber open,
+## red sealed, with the frame number over it
+var hatch_marks: Array = []
+func _hatch_marks() -> void:
+	for side in 2:
+		var L: Dictionary = cc.lay[side]
+		var hs: Array = L.get("hatches", [])
+		for k in hs.size():
+			var x := float(hs[k]["x"]) * Ship3D.TILE
+			var mid := float(L.get("mid", int(L["H"]) / 2))
+			var off: Vector3 = (ships[side] as Node3D).position
+			var mat := _glow_mat(Color(1.0, 0.72, 0.22), 1.2)
+			for e in hs[k]["edges"]:                 # one strip per corridor tile it crosses (a ring deck: round the chamber, not through it)
+				var ex := float(maxi(e[0].x, e[1].x)) * Ship3D.TILE if e[0].y == e[1].y else (float(e[0].x) + 0.5) * Ship3D.TILE
+				var ey := float(e[0].y) if e[0].y == e[1].y else float(maxi(e[0].y, e[1].y))
+				if e[0].y == e[1].y:
+					_bar(vp, off + Vector3(ex, 0.08, ey * Ship3D.TILE + 0.1), off + Vector3(ex, 0.08, (ey + 1.0) * Ship3D.TILE - 0.1), 0.22, mat)
+				else:
+					_bar(vp, off + Vector3(ex - Ship3D.TILE * 0.5 + 0.1, 0.08, ey * Ship3D.TILE), off + Vector3(ex + Ship3D.TILE * 0.5 - 0.1, 0.08, ey * Ship3D.TILE), 0.22, mat)
+			var lb := Label3D.new()
+			lb.text = "BULKHEAD %d" % int(hs[k]["frame"])
+			lb.font_size = 40
+			lb.pixel_size = 0.0085
+			lb.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+			lb.modulate = Color(1.0, 0.82, 0.4)
+			lb.outline_size = 12
+			lb.outline_modulate = Color(0.02, 0.02, 0.03, 0.95)
+			lb.position = off + Vector3(x, 2.1, (float(hs[k]["edges"][0][0].y) + 0.5) * Ship3D.TILE)     # over the first corridor it crosses
+			lb.visible = false
+			vp.add_child(lb)
+			hatch_marks.append({"side": side, "k": k, "mat": mat, "label": lb, "at": Vector2i(int(hs[k]["x"]), int(mid))})
+
+var vent_mats: Array = []
+var forge_light: OmniLight3D
+func _vent_marks() -> void:
+	for side in 2:
+		for v in cc.lay[side].get("vents", []):
+			var mi := MeshInstance3D.new()
+			var cm := CylinderMesh.new()
+			cm.top_radius = 0.55
+			cm.bottom_radius = 0.55
+			cm.height = 0.04
+			mi.mesh = cm
+			var mat := _glow_mat(Color(1.0, 0.35, 0.05), 0.3)
+			mi.material_override = mat
+			mi.position = w3(side, Vector2(v)) + Vector3(0, 0.05, 0)
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			vp.add_child(mi)
+			vent_mats.append(mat)
+		# the forge at the heart: its own warm light, so the ring round it reads even at the edge of the view
+		var L: Dictionary = cc.lay[side]
+		if not (L.get("vents", []) as Array).is_empty() and L["rooms"].has("FORGE"):
+			var fr: Rect2i = L["rooms"]["FORGE"]
+			var fl := OmniLight3D.new()
+			fl.light_color = Color(1.0, 0.5, 0.18)
+			fl.light_energy = 2.6
+			fl.omni_range = float(fr.size.x) * Ship3D.TILE * 0.9
+			fl.omni_attenuation = 1.2
+			fl.shadow_enabled = false
+			fl.position = w3(side, Rect2(fr).get_center() - Vector2(0.5, 0.5)) + Vector3(0, 2.4, 0)
+			vp.add_child(fl)
+			forge_light = fl
 
 func _step_doors() -> void:
+	if not vent_mats.is_empty():
+		# the vents warm up through the last second before a burst, then glare while they burn
+		var ph: float = cc.vent_phase()
+		var hot: float = 1.0 if cc.vents_hot() else clampf((ph - (cc.VENT_CYCLE - cc.VENT_BURN - 1.0)), 0.0, 1.0) * 0.5
+		for vm in vent_mats:
+			(vm as StandardMaterial3D).albedo_color = Color(1.0, 0.35, 0.05) * (0.6 + 1.4 * hot)     # unshaded: the colour is the glow; always lit, brighter as it heats
+		if forge_light:
+			forge_light.light_energy = 2.6 + 2.0 * hot                # the forge breathes with the vents
+	for h in hatch_marks:
+		var hs: int = h["side"]
+		var sealed_h: bool = float(cc.sides[hs]["hatch"][int(h["k"])]) > 0.0
+		var hc := Color(1.0, 0.2, 0.15) if sealed_h else Color(1.0, 0.72, 0.22)
+		(h["mat"] as StandardMaterial3D).albedo_color = hc
+		(h["mat"] as StandardMaterial3D).emission = hc
+		(h["label"] as Label3D).visible = only == hs and fog != null and fog.seen.has(h["at"])
+		(h["label"] as Label3D).modulate = Color(1.0, 0.45, 0.35) if sealed_h else Color(1.0, 0.82, 0.4)
+		(h["label"] as Label3D).text = ("SEALED · %d" if sealed_h else "BULKHEAD %d") % int(cc.lay[hs]["hatches"][int(h["k"])]["frame"])
 	for d in door_marks:
 		var side: int = d["side"]
+		var lock_col := Color(0, 0, 0, 0)
+		for sg in d.get("signs", []):
+			(sg["label"] as Label3D).visible = only == side and fog != null and fog.seen.has(sg["at"])
+			var lk: Dictionary = cc.lay[side].get("locks", {}).get(sg["dk"], {})
+			var lst: Dictionary = cc.sides[side].get("locks", {}).get(sg["dk"], {})
+			if not lk.is_empty() and String(lk["room"]) == String(sg["room"]) and not bool(lst.get("open", false)):
+				var is_card := String(lk["kind"]) == "card"
+				lock_col = ShipLayout.CARD_COL[lk["colour"]] if is_card else Color(0.75, 0.45, 1.0)
+				(sg["label"] as Label3D).text = "%s · %s" % [sg["code"], ("%s CARD" % lk["colour"]) if is_card else "CODE: %s No." % String(cc.lay[side].get("names", {}).get(lk["ref"], lk["ref"]))]
+				(sg["label"] as Label3D).modulate = lock_col.lightened(0.25)
+			else:
+				(sg["label"] as Label3D).text = sg["code"]
+				(sg["label"] as Label3D).modulate = Color(1.0, 0.82, 0.4)
 		var sealed := false
 		for tl in [d["a"], d["b"]]:
 			var rn: String = cc.lay[side]["walk"].get(tl, "")
 			if cc.sides[side]["rooms"].has(rn) and float(cc.sides[side]["rooms"][rn].get("seal", 0.0)) > 0.0:
 				sealed = true
-		var col := Color(1.0, 0.2, 0.15) if sealed else (Color(0.35, 1.0, 0.55) if cc._door_open(side, d["a"], d["b"]) else Color(1.0, 0.72, 0.22))
+		var heavy := false                         # a core door not yet cut: steel blue
+		for tl in [d["a"], d["b"]]:
+			var hn: String = cc.lay[side]["walk"].get(tl, "")
+			if cc.sides[side]["rooms"].has(hn) and float(cc.sides[side]["rooms"][hn].get("heavy", 0.0)) > 0.0:
+				heavy = true
+		var col := Color(1.0, 0.2, 0.15) if sealed else (Color(0.35, 1.0, 0.55) if cc._door_open(side, d["a"], d["b"]) else (Color(0.45, 0.62, 1.0) if heavy else Color(1.0, 0.72, 0.22)))
+		if lock_col.a > 0.0 and not sealed:
+			col = lock_col                           # locked: the card's colour (violet for a code lock)
 		var m: StandardMaterial3D = d["mat"]
 		m.albedo_color = col
 		m.emission = col
@@ -635,9 +821,10 @@ func _place_cam(delta: float) -> void:
 	pan = pan.lerp(pan_to, k)
 	var c := _centre()
 	var both := _fit_box(c)
-	if focus_room != "" and cc.lay[0]["rooms"].has(focus_room):
-		var fr: Rect2i = cc.lay[0]["rooms"][focus_room]
-		c = w3(0, Vector2(fr.position) + Vector2(fr.size) * 0.5 - Vector2(0.5, 0.5))
+	var fs := only if only >= 0 else 0
+	if focus_room != "" and cc.lay[fs]["rooms"].has(focus_room):
+		var fr: Rect2i = cc.lay[fs]["rooms"][focus_room]
+		c = w3(fs, Vector2(fr.position) + Vector2(fr.size) * 0.5 - Vector2(0.5, 0.5))
 	var yr := deg_to_rad(yaw)
 	var pr := deg_to_rad(PITCH)
 	var dist := _dist_for(both, yaw) / zoom
@@ -1176,6 +1363,7 @@ func refresh(delta: float) -> void:
 	if only >= 0:
 		_look()
 	_step_doors()
+	_step_cards()
 	_step_fx(delta)
 	_step_crates()
 	_update_crew(delta)
