@@ -85,7 +85,7 @@ writes `<name>_normal`, `_rough`, `_ao` (PIL + numpy only; every filter wraps, s
 gives tileable maps; `--tileable` first makes a non-tiling picture tile and writes `<name>_tile`).
 
 EnvMaterials looks for, in order: `assets/env/tex/<STYLE>-<SURF>.png|jpg|webp` (also
-`<STYLE>-DECK-<SURF>`, lower case, and a `_tile` twin) → the ruins' stone for the temple →
+`<STYLE>-DECK-<SURF>`, `RUIN-<STYLE>-<SURF>`, lower case, and a `_tile` twin; an ALIAS style then falls back to its base style's files) → the ruins' stone for the temple →
 `assets/env/tex/placeholder/<style>_<surf>.jpg`. Surfaces: FLOOR, WALL, TRIM (and WOOD for mine;
 HAZARD shared). Maps are found beside the colour file or in `assets/env/tex/derived/`. A colour
 file with no maps still works (normal made at load with `Image.bump_map_to_normal_map`, roughness
@@ -96,6 +96,19 @@ from the style, AO from the vertex colour); a file imported without mipmaps gets
 2. `/opt/bl/bin/python -I tools/env/derive_maps.py assets/env/tex/*.png` (add `--tileable` if a picture does not tile)
 3. `godot --headless --path . --import`, then `/opt/bl/bin/python -I tools/env/fix_imports.py`, then `--import` again (VRAM compression + mipmaps)
 4. if a texture shows more or less than 2 m of surface, set `uv` for that style in `EnvMaterials.LOOK`
+
+**Round 7 drop (done):** `docs/envtex-round7.png` (each texture tiled 2×2), `docs/envtex-round7-deck.png`
+(vaurak deck before/after, `--close`). `tools/env/prep_gemini.py` squares and sizes the Drive pictures
+(floors 1024, walls/trims 512 JPG; the 4:1 TRIM strips are stacked four high so they keep their
+shape), and takes out the step across any edge that did not wrap; maps were derived at 512 (floors)
+and 256 (walls/trims) into `derived/` (`--size`). Slots: MINE/BRIG/DERELICT/STATION -FLOOR/-WALL/-TRIM;
+DECK-<RACE> → `<RACE>-DECK-FLOOR` (race walls and trims stay placeholders: no art yet).
+Styles without a kit of their own (`EnvMaterials.ALIAS`): **scavenger** (derelict meshes,
+`SCAVENGER-DECK-FLOOR`; used by `--envkit=scavenger` or a ship whose race is "scavenger") and **fed**
+(the Federation ruins, chosen by RuinExplore for a federation floor with the derelict theme: derelict
+meshes, `RUIN-FED-FLOOR` / `RUIN-FED-WALL`, derelict trim). Not used: RUIN-FED-RUBBLE (a rubble-strewn
+floor; the kit has one floor texture per style, no variant slot) and the four PROPS sheets (separate
+isometric objects on magenta; the kit has no prop sprites, and decals do nothing on gl_compatibility).
 
 Placeholders: `tools/env/make_placeholders.py` (numpy noise: plates, tread, rivets, rust, chipped
 paint, grime blotches and drip streaks, Voronoi rock and basalt with lava veins, hex resin, scales,
