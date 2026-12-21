@@ -219,6 +219,11 @@ func _find_button(n: Node, prefix: String) -> Button:
 
 func _place(r: Rect2) -> void:
 	var ph := panel.size.y
+	if active() and step_i() < steps.size() and String(steps[step_i()].get("dock", "")) == "low_right":
+		# (audit P5) on Personnel the card sits just above the bottom buttons, over the race notes
+		# and skill bars, never over the race buttons, the faces or the crew slots
+		panel.position = Vector2(W - PANEL_W - 8.0, 316.0 - ph)
+		return
 	var y := 20.0
 	if r.size != Vector2.ZERO and r.get_center().y < 150.0:
 		y = H - ph - 26.0
@@ -278,13 +283,13 @@ func _script() -> Array:
 	var TOP := Rect2(0, 0, 640, 16)
 	return [
 		# Personnel: making the crew
-		{"scene": "CrewCreate", "wait": "next", "title": "Welcome, Captain",
+		{"scene": "CrewCreate", "wait": "next", "dock": "low_right", "title": "Welcome, Captain",
 		"text": "I'm Chief Ines Marlow, Port Control. On this first voyage I'll walk you through everything, one step at a time: what is happening, what we do next, and which button does it. Press Next (Space, Enter, or A on a controller) when you have read each card. You can skip me at any time."},
-		{"scene": "CrewCreate", "wait": "next", "title": "Your crew",
+		{"scene": "CrewCreate", "wait": "next", "dock": "low_right", "title": "Your crew",
 		"text": "This is Personnel. The first card is you, the captain. The others are your officers: Navigation, Engineering, Science, Medicine and Communications. Each job wears its own uniform colour, so you can tell them apart on the deck."},
-		{"scene": "CrewCreate", "wait": "next", "title": "Faces and names", "target": "Random crew",
+		{"scene": "CrewCreate", "wait": "next", "dock": "low_right", "title": "Faces and names", "target": "Random crew",
 		"text": "Click a portrait to change it, and type in the box to change a name. 'Random crew' rolls a whole new crew. Take your time — this is your crew for the whole game."},
-		{"scene": "CrewCreate", "wait": "scene:StarportDeck", "title": "Ready to start", "target": "LAUNCH CAREER",
+		{"scene": "CrewCreate", "wait": "scene:StarportDeck", "dock": "low_right", "title": "Ready to start", "target": "LAUNCH CAREER",
 		"text": "When you are happy with your crew, press LAUNCH CAREER."},
 		# the spaceport deck
 		{"scene": "StarportDeck", "wait": "next", "title": "Earth Orbital Spaceport",

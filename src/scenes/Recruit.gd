@@ -77,9 +77,9 @@ func _build() -> void:
 				_build())
 		ui.add_child(card)
 		var why: String = s.hire_block(k)
-		var swap := why != "" and s.crew.size() >= s.bunks() and s.swap_block(k) == ""
+		var swap: bool = why != "" and s.crew.size() >= s.bunks() and s.swap_block(k) == ""
 		var w: int = s.weakest_fighter()
-		var label := "Hire" if why == "" else ("Swap for %s" % String(s.crew[w]["name"]).get_slice(" ", 0) if swap else "Can't hire")
+		var label: String = "Hire" if why == "" else ("Swap for %s" % String(s.crew[w]["name"]).get_slice(" ", 0) if swap else "Can't hire")
 		var hb := UI.button(label, func(): _swap(k) if swap else _hire(k), CARD_W - 8)
 		hb.add_theme_font_size_override("font_size", 8)
 		hb.position = Vector2(x + 4, 229)
