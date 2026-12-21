@@ -229,6 +229,9 @@ func _ready() -> void:
 			"human" if race in ["sol", "terran"] else race)
 		_set_gear(crew[crew.size() - 1], Gear.foe_gear(race, int(GameState.story.d("foe_gear")) > 0, Gear.era_tiers(String(c.get("id", "")))))
 		_tint(crew[crew.size() - 1], 0, CK.SEXES[i % 3])
+		# their job, for their outfit (Fig3D.enemy_path): guards on the guns and the reactor are heavies,
+		# the engine and air techs are scouts, the bridge and shields crew wear the race's base kit
+		crew[crew.size() - 1]["kit_role"] = {"WEAPONS": "heavy", "REACTOR": "heavy", "ENGINES": "scout", "O2": "scout"}.get(posts[i], "")
 	_make_captain()
 	_give_cards()
 	foe_charges = int(Gear.foe_extra(race, "charges"))

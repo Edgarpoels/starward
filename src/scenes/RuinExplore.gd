@@ -1784,7 +1784,7 @@ func _make_foes() -> void:
 		var guardian := String(fd["kind"]) == "guardian"
 		var race := String(fd["race"])
 		var g: Dictionary = Gear.foe_gear("pyre" if guardian else race, bool(fd["elite"]))
-		var m := {"name": ("Warden" if guardian else race.capitalize()) + " %d" % (k + 1), "team": 1, "race": "construct" if guardian else race,
+		var m := {"name": ("Warden" if guardian else race.capitalize()) + " %d" % (k + 1), "team": 1, "race": "construct" if guardian else race, "kind": String(fd["kind"]), "kit_role": ["", "heavy", "", "scout"][k % 4],
 			"sex": "x", "role": "boarder", "hp": 120.0 if guardian else 100.0, "col": Color(0.4, 0.9, 1.0) if guardian else Color(0.85, 0.4, 0.3),
 			"face": Vector2(-1, 0), "path": [], "act": "", "stun": 0.0, "stance": "attack", "ship": 0, "move": 0.0, "gear": g}
 		m["st"] = Gear.stats(g, "terran" if guardian else race)

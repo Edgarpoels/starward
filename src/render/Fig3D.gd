@@ -50,9 +50,26 @@ static func enemy_path(m: Dictionary) -> String:
 	var r := String(m.get("race", "human"))
 	if r in ["terran", "sol"]:
 		r = "human"
+	if String(m.get("kind", "")) == "scavenger":
+		r = "scavenger"                              # ruin scavengers wear their own outfits, whatever their race
 	if bool(m.get("captain", false)) and ResourceLoader.exists(ENEMY_DIR % ("captain_" + r)):
 		return ENEMY_DIR % ("captain_" + r)
+	var role := String(m.get("kit_role", kit_role(m)))
+	if role != "" and ResourceLoader.exists(ENEMY_DIR % (r + "_" + role)):
+		return ENEMY_DIR % (r + "_" + role)
 	return ENEMY_DIR % r if ResourceLoader.exists(ENEMY_DIR % r) else ""
+
+## an enemy's job from their kit: well armoured = heavy, a long gun and light armour = scout,
+## anyone else (warrior, trooper, raider) wears the race's base outfit
+static func kit_role(m: Dictionary) -> String:
+	var st: Dictionary = m.get("st", {})
+	if st.is_empty():
+		return ""
+	if float(st.get("armour", 0.0)) >= 0.4:
+		return "heavy"
+	if String(st.get("gun", "")) != "" and float(st.get("range", 0.0)) >= 4.0 and float(st.get("armour", 0.0)) < 0.2:
+		return "scout"
+	return ""
 
 static func model_key(m: Dictionary) -> String:
 	var k := String(m.get("model", ""))
@@ -100,13 +117,16 @@ func setup(m: Dictionary, colours: Dictionary) -> void:
 	if team != 0 and fig.model != null and own_outfit == "":
 		_faction_look()
 	if fig.model != null:
-		_rim(Color(1.0, 0.85, 0.6) if team == 0 else FACTION.get(race if race != "terran" else "human", FACTION["human"]).lightened(0.3))
+		# theirs in their own painted outfits: a stronger glow of the faction colour, so a brown Vaurak
+		# never sinks into a bronze Vaurak deck
+		var fc: Color = FACTION.get(race if race != "terran" else "human", FACTION["human"])
+		_rim(Color(1.0, 0.85, 0.6) if team == 0 else (fc.lightened(0.55) if own_outfit != "" else fc.lightened(0.3)), 0.18 if (team != 0 and own_outfit != "") else 0.07)
 	_contact_shadow()
 	atk_t = 0.4 + float(absi(String(m["name"]).hash()) % 10) * 0.12
 
 ## fighters above the local noise (Rain Hollow): a restrained rim of light on every edge, warm for
 ## ours and in the faction colour for theirs, so faces and silhouettes read on a dark deck
-func _rim(col: Color) -> void:
+func _rim(col: Color, glow: float = 0.07) -> void:
 	for n in fig.model.find_children("*", "MeshInstance3D", true, false):
 		var mi := n as MeshInstance3D
 		if mi.mesh == null:
@@ -120,7 +140,7 @@ func _rim(col: Color) -> void:
 				mat.rim_tint = 0.6
 				mat.emission_enabled = true               # and a whisper of the colour, so the silhouette never sinks
 				mat.emission = col
-				mat.emission_energy_multiplier = 0.07
+				mat.emission_energy_multiplier = glow
 				mi.set_surface_override_material(i, mat)
 
 ## a small soft shadow right under the feet, so they stand on the deck rather than float over it

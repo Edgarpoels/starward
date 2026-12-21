@@ -42,6 +42,9 @@ func _ready() -> void:
 	if "--forgeshot" in OS.get_cmdline_user_args():
 		_forge_setup()
 		return
+	if "--bridgeshot" in OS.get_cmdline_user_args():
+		_bridge_setup()
+		return
 	# their rooms by walking distance from the airlock, then the bridge last
 	var side: int = cc.one_ship
 	var al: Vector2i = cc._airlock(side)
@@ -436,3 +439,34 @@ func _forge_setup() -> void:
 			_put(i, side, "ENGINES", L["console"]["ENGINES"])
 			cc.crew[i]["stun"] = 1e9
 	cc.ai_t = 1e9
+
+## --bridgeshot (with --focus=BRIDGE): the fixed bridge view, four of ours against their captain and
+## two of his crew in their bridge; everyone else held at the stern
+func _bridge_setup() -> void:
+	var side := 1
+	var L: Dictionary = cc.lay[side]
+	var r: Rect2i = L["rooms"]["BRIDGE"]
+	var k := 0
+	for i in cc._my_crew():
+		if int(cc.crew[i]["ship"]) != side:
+			continue
+		if k < 4:
+			_put(i, side, "BRIDGE", Vector2i(r.end.x - 2, r.position.y + 1 + k))
+		else:
+			_put(i, side, "ENGINES", L["console"]["ENGINES"])
+			cc.crew[i]["stun"] = 1e9
+		k += 1
+	var n := 0
+	for i in cc.crew.size():
+		var m: Dictionary = cc.crew[i]
+		if int(m["team"]) != 1:
+			continue
+		if i == cc.captain_i or n < 2:
+			_put(i, side, "BRIDGE", Vector2i(r.position.x + 1 + (n % 2), r.position.y + 2 + n))
+			if i != cc.captain_i:
+				n += 1
+		else:
+			_put(i, side, "ENGINES", L["console"]["ENGINES"])
+			m["stun"] = 1e9
+	cc.ai_t = 1e9
+	cc.offered = true

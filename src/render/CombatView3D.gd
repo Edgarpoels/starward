@@ -1186,7 +1186,11 @@ func _update_crew(delta: float) -> void:
 		ps.step(m, delta, p, cam)
 		ps.visible = crew_shown(i) and not bool(m.get("fled", false))
 		ring.position = p + Vector3(0, 0.05, 0)
-		ring.visible = ps.visible and fly <= 0.0 and float(m["hp"]) > 0.0 and (ps.selected or (int(m["team"]) == 1 and cc.is_target(i)))
+		ring.visible = ps.visible and fly <= 0.0 and float(m["hp"]) > 0.0 and (ps.selected or int(m["team"]) == 1)    # theirs always ringed (faint), so they read on any deck
+		if int(m["team"]) == 1 and ring.mesh is TorusMesh:
+			var rmat := (ring.mesh as TorusMesh).material as StandardMaterial3D
+			if rmat:
+				rmat.albedo_color = Color(1.0, 0.25, 0.2) if cc.is_target(i) else Color(0.6, 0.14, 0.1)     # a picked target burns brighter
 		if ring.visible:
 			ring.scale = Vector3(1.0 + 0.06 * sin(t * 6.0), 0.25, 1.0 + 0.06 * sin(t * 6.0))
 		# turn-taking: the foe answers only after this exchange has played out
