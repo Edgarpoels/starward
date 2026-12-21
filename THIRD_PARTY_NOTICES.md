@@ -49,3 +49,30 @@ skeleton and animation clips of the Universal Animation Library and Universal An
 Quaternius (https://quaternius.com), released under CC0 1.0 Universal (public domain dedication).
 No attribution is required; we credit Quaternius with thanks. Source files: `art/ref/anim/quaternius/`
 on branch `claude/assets-cc0`.
+
+## ZzFX (MIT)
+
+`tools/sfx/zzfx.py` is a Python port of the sound generator in ZzFX by Frank Force,
+https://github.com/KilledByAPixel/ZzFX, used under the MIT licence:
+
+MIT License
+
+Copyright (c) 2019 Frank Force
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
