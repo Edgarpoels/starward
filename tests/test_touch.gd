@@ -1,0 +1,202 @@
+extends Node
+## Touch controls (autoload TouchPad): layouts per scene, sizes in dp, no double hits,
+## the floating stick, taps passed to the scene, and the Auto / On / Off setting.
+##   godot --path . res://tests/test_touch.tscn -- --touchdpi=2.625
+## Touches go in through Input.parse_input_event, as a phone's would.
+
+var passes := 0
+var fails := 0
+var under_fire := 0
+var free_button := 0
+var tile_clicks := 0
+
+func check(label: String, ok: bool, detail: String = "") -> void:
+	if ok:
+		passes += 1
+	else:
+		fails += 1
+		print("FAIL ", label, "  ", detail)
+
+func _touch(idx: int, at: Vector2, down: bool) -> void:
+	var ev := InputEventScreenTouch.new()
+	ev.index = idx
+	ev.pressed = down
+	ev.position = get_viewport().get_final_transform() * at
+	Input.parse_input_event(ev)
+
+func _drag(idx: int, at: Vector2) -> void:
+	var ev := InputEventScreenDrag.new()
+	ev.index = idx
+	ev.position = get_viewport().get_final_transform() * at
+	Input.parse_input_event(ev)
+
+func _frames(n: int = 3) -> void:
+	for i in n:
+		await get_tree().process_frame
+
+func _ready() -> void:
+	var tp = TouchPad
+	var old_mode: String = tp.mode
+	tp.dpi_override = 2.625
+	tp.mode = "on"
+	tp._apply_mode()
+	check("On turns the pad on", tp.active)
+	check("the pad makes its own mouse copy of touches", not Input.emulate_mouse_from_touch)
+
+	# menus get no pad at all
+	for name in ["Title", "CrewCreate", "Intro", "StarMap", "Ending", "OrbitalScan"]:
+		var n := Control.new()
+		tp.on_scene(n, name)
+		check(name + ": no pad", tp.buttons.is_empty() and tp.stick_mode == "", str(tp.buttons.size()))
+		n.free()
+
+	# the space fight
+	var stage := Control.new()
+	stage.size = Vector2(640, 360)
+	add_child(stage)
+	tp.on_scene(stage, "Encounter")
+	var labels := []
+	for b in tp.buttons:
+		labels.append(b["label"])
+	for want in ["FIRE", "FIRE 2", "SHIELDS", "WARP", "POWER", "PAUSE", "SHIP", "BRAKE"]:
+		check("Encounter has " + want, want in labels, str(labels))
+	check("Encounter has the stick", tp.stick_mode == "all")
+	var warp: Dictionary = tp.buttons[labels.find("WARP")]
+	check("WARP is a 3 s hold with a ring", is_equal_approx(warp["hold"], 3.0))
+	check("no more than five buttons under the right thumb", tp.buttons.filter(func(b): return b["centre"].y > 180.0 and b["centre"].x > 320.0).size() <= 5)
+	# sizes are dp from the real screen, not canvas pixels
+	var stretch := get_viewport().get_final_transform().x.x
+	var fire: Dictionary = tp.buttons[labels.find("FIRE")]
+	var fire_dp: float = fire["r"] * 2.0 * stretch / 2.625
+	check("FIRE is 72 dp across", absf(fire["r"] * 2.0 - tp.px(72.0)) < 0.01, "%.1f dp" % fire_dp)
+	check("a dp is 0.6 to 1.5 canvas pixels", tp.px(48.0) >= 28.79 and tp.px(48.0) <= 72.01, str(tp.px(48.0)))
+	var smallest := 999.0
+	for b in tp.buttons:
+		smallest = minf(smallest, b["r"] * 2.0)
+	check("every pad button is at least 48 dp", smallest >= tp.px(48.0) - 0.01, "%.1f px vs %.1f" % [smallest, tp.px(48.0)])
+	var vr := get_viewport().get_visible_rect()
+	var inside := true
+	var apart := true
+	for i in tp.buttons.size():
+		var a: Dictionary = tp.buttons[i]
+		if not vr.grow(-1.0).encloses(Rect2(a["centre"] - Vector2.ONE * a["r"], Vector2.ONE * a["r"] * 2.0)):
+			inside = false
+		for j in range(i + 1, tp.buttons.size()):
+			var b: Dictionary = tp.buttons[j]
+			if a["centre"].distance_to(b["centre"]) < a["r"] + b["r"]:
+				apart = false
+	check("every pad button is on screen", inside)
+	check("no two pad buttons overlap", apart)
+
+	# a scene button right under FIRE, and one in the clear
+	var under := Button.new()
+	under.position = fire["centre"] - Vector2(20, 10)
+	under.size = Vector2(40, 20)
+	under.pressed.connect(func(): under_fire += 1)
+	stage.add_child(under)
+	var clear := Button.new()
+	clear.position = Vector2(300, 150)
+	clear.size = Vector2(60, 30)
+	clear.pressed.connect(func(): free_button += 1)
+	stage.add_child(clear)
+	var tile := Control.new()          # a plain clickable area in the stick zone, like a door or a tile
+	tile.position = Vector2(60, 250)
+	tile.size = Vector2(60, 40)
+	tile.gui_input.connect(func(e):
+		if e is InputEventMouseButton and e.pressed:
+			tile_clicks += 1)
+	stage.add_child(tile)
+	await _frames()
+	tp.sent.clear()
+
+	_touch(0, fire["centre"], true)
+	await _frames()
+	check("a finger on FIRE holds Space", Input.is_key_pressed(KEY_SPACE))
+	_touch(0, fire["centre"], false)
+	await _frames()
+	check("lifting it lets Space go", not Input.is_key_pressed(KEY_SPACE))
+	check("the scene button under FIRE was not pressed too", under_fire == 0, str(under_fire))
+
+	_touch(0, Vector2(330, 165), true)
+	await _frames()
+	_touch(0, Vector2(330, 165), false)
+	await _frames()
+	check("a tap on a scene button in the clear still presses it", free_button == 1, str(free_button))
+
+	# two fingers: steer with the stick and fire at once
+	var R: float = tp.px(tp.STICK_DP)
+	_touch(1, Vector2(90, 270), true)
+	await _frames()
+	_drag(1, Vector2(90 + R * 0.8, 270))
+	await _frames()
+	check("pushing the stick right holds Right", Input.is_key_pressed(KEY_RIGHT))
+	check("and not Left", not Input.is_key_pressed(KEY_LEFT))
+	_touch(0, fire["centre"], true)
+	await _frames()
+	check("steer and fire together", Input.is_key_pressed(KEY_RIGHT) and Input.is_key_pressed(KEY_SPACE))
+	_drag(1, Vector2(90, 270 - R * 0.8))
+	await _frames()
+	check("pushing up swaps Right for Up", Input.is_key_pressed(KEY_UP) and not Input.is_key_pressed(KEY_RIGHT))
+	_touch(0, fire["centre"], false)
+	_touch(1, Vector2(90, 270 - R * 0.8), false)
+	await _frames()
+	check("letting go lets every key go", not Input.is_key_pressed(KEY_UP) and not Input.is_key_pressed(KEY_SPACE))
+	check("the stick did not click the tile under it", tile_clicks == 0, str(tile_clicks))
+
+	# a quick tap in the stick zone is a click for the scene
+	_touch(2, Vector2(90, 270), true)
+	await _frames(1)
+	_touch(2, Vector2(90, 270), false)
+	await _frames()
+	check("a quick tap in the stick zone reaches the scene", tile_clicks == 1, str(tile_clicks))
+
+	# sliding off a button lets it go
+	_touch(0, fire["centre"], true)
+	await _frames()
+	_drag(0, Vector2(320, 100))
+	await _frames()
+	check("sliding off FIRE lets Space go", not Input.is_key_pressed(KEY_SPACE))
+	_touch(0, Vector2(320, 100), false)
+	await _frames()
+
+	# the rover gets labelled FIRE, SCAN and WEAPON
+	tp.on_scene(stage, "RoverSurface")
+	labels = tp.buttons.map(func(b): return b["label"])
+	for want in [["FIRE", KEY_F], ["SCAN", KEY_Q], ["WEAPON", KEY_R], ["JETS", KEY_SPACE]]:
+		var i: int = labels.find(want[0])
+		check("Rover has " + want[0], i >= 0 and tp.buttons[i]["key"] == want[1], str(labels))
+	# the ruin has no X (leave) and no G (throw at the finger)
+	tp.on_scene(stage, "RuinExplore")
+	var keys: Array = tp.buttons.map(func(b): return b["key"])
+	check("Ruin: no X and no G on the pad", not KEY_X in keys and not KEY_G in keys and tp.stick_mode == "", str(keys))
+	# boarding: no arrows, so the camera never pans by surprise
+	tp.on_scene(stage, "CloseCombat")
+	check("Boarding: no stick", tp.stick_mode == "")
+
+	# an overlay with its own layout wins while it is shown
+	var ov := Control.new()
+	var sc := GDScript.new()
+	sc.source_code = "extends Control\nfunc touch_controls() -> Dictionary:\n\treturn {\"primary\": [\"GO\", KEY_ENTER]}\n"
+	sc.reload()
+	ov.set_script(sc)
+	stage.add_child(ov)
+	tp.on_scene(stage, "Encounter")
+	check("a shown overlay's touch_controls() wins", tp.buttons.size() == 1 and tp.buttons[0]["label"] == "GO", str(tp.buttons.map(func(b): return b["label"])))
+	ov.visible = false
+	tp.last_sig = ""
+	tp._rebuild()
+	check("hidden again, the scene's own layout is back", tp.buttons.size() == 8, str(tp.buttons.size()))
+
+	# Off: nothing drawn, Godot's own touch-to-mouse is back
+	tp.mode = "off"
+	tp._apply_mode()
+	check("Off hides the pad", not tp.active and tp.buttons.is_empty())
+	check("Off gives Godot its mouse copy back", Input.emulate_mouse_from_touch)
+	check("the portrait card stays off on a desktop", not tp.portrait.visible)
+	check("the setting reads as a label", tp.mode_label() == "TOUCH OFF")
+	tp.mode = old_mode
+	tp.dpi_override = 0.0
+	tp._apply_mode()
+
+	print("RESULT passes=%d fails=%d" % [passes, fails])
+	get_tree().quit(0 if fails == 0 else 1)
