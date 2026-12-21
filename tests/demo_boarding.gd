@@ -43,8 +43,9 @@ func _ready() -> void:
 		var r: Rect2i = cc.lay[side]["rooms"][rn]
 		rooms.append([Vector2(r.get_center()).distance_to(Vector2(al)), rn])
 	rooms.sort()
-	for k in mini(2, rooms.size()):
-		route.append(rooms[k][1])
+	if not "--corebreach" in OS.get_cmdline_user_args():
+		for k in mini(2, rooms.size()):
+			route.append(rooms[k][1])
 	route.append("BRIDGE")
 
 var seen_lines := 0
@@ -56,7 +57,10 @@ func _process(delta: float) -> void:
 	if not is_instance_valid(cc):
 		return
 	if cc.briefing != null and t > 2.5:
-		cc._begin()
+		if "--corebreach" in OS.get_cmdline_user_args():
+			cc._breach_core()                        # the loud way in: cut through the hull at their reactor
+		else:
+			cc._begin()
 	var due := 3.5 + 7.0 * (leg + 1)
 	if t > due and leg + 1 < route.size() and cc.one_ship == 1:
 		leg += 1

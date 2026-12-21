@@ -14,16 +14,18 @@ const HANGAR := Vector2i(10, 9)      # 20 × 18 m
 const LANDER_M := 14.0
 
 ## the rooms each race fits besides the common ones (upper band, lower band)
-const COMMON_UP := ["HANGAR", "WEAPONS", "SHIELDS"]
-const COMMON_DOWN := ["AIRLOCK", "MEDBAY", "O2", "REACTOR", "POD"]
+const COMMON_UP := ["HANGAR", "WEAPONS", "SHIELDS", "POD"]
+const COMMON_DOWN := ["AIRLOCK", "MEDBAY", "O2", "REACTOR", "ARMOURY"]
+## the armoured core amidships: these sit in the middle of their bands, behind heavy doors
+const CORE := ["REACTOR", "SHIELDS", "ARMOURY"]
 const RACE_ROOMS := {
 	"terran": [["LAB", "QUARTERS"], ["CARGO"]],
-	"vaurak": [["BRIG", "MESS"], ["CARGO", "ARMOURY"]],
+	"vaurak": [["BRIG", "MESS"], ["CARGO"]],
 	"krellid": [["HATCHERY"], ["RESIN STORE", "QUARTERS"]],
 	"sylvari": [["GARDEN"], ["QUARTERS", "SEED VAULT"]],
 	"aethel": [["SANCTUM"], ["CRYSTAL VAULT"]],
 	"oort": [["ICE HOLD"], ["QUARTERS", "CARGO"]],
-	"pyre": [["FORGE"], ["ARMOURY", "CARGO"]],
+	"pyre": [["FORGE"], ["CARGO"]],
 }
 const DEPTH := {"HANGAR": 9, "AIRLOCK": 3, "POD": 3}
 
@@ -36,13 +38,11 @@ static func generate(seed_text: String, race: String = "terran") -> Dictionary:
 	var down: Array = COMMON_DOWN.duplicate()
 	up.append_array(RACE_ROOMS[race][0])
 	down.append_array(RACE_ROOMS[race][1])
-	# shuffle within each band, but keep the hangar first (forward, near the airlock) and the pods aft
-	var up_rest := up.slice(1)
-	_shuffle(up_rest, rng)
-	up = [up[0]] + up_rest
-	var down_mid := down.filter(func(r): return r != "AIRLOCK" and r != "POD")
-	_shuffle(down_mid, rng)
-	down = ["AIRLOCK"] + down_mid + ["POD"]
+	# each band: the light-built bow end, the armoured core in the middle, the light stern end. The
+	# hangar leads the upper band (forward); the pods and the airlock are aft, far from the bridge, so
+	# the easy way in is the long way round and the short way is to cut into the core.
+	up = _band(up, ["HANGAR"], ["POD"], rng)
+	down = _band(down, [], ["AIRLOCK"], rng)
 	var widths := {}
 	for r in up + down:
 		widths[r] = HANGAR.x if r == "HANGAR" else (3 if r in ["AIRLOCK", "POD"] else rng.randi_range(4, 6))
@@ -115,9 +115,34 @@ static func generate(seed_text: String, race: String = "terran") -> Dictionary:
 				x += gap
 				spare -= gap
 	L["roles"] = {"R1": "airlock", "BRIDGE": "captain", "POD": "pod", "HANGAR": "hangar"}
+	L["core"] = CORE.filter(func(r): return L["rooms"].has(r))
+	L["heavy"] = {}                                   # door key -> true: the core's heavy doors
+	for d in L["doors"]:
+		for e in d:
+			if String(L["walk"].get(e, "")) in L["core"]:
+				L["heavy"][dkey(d[0], d[1])] = true
+	# where a party can cut in through the hull: the outer row of the reactor, at its middle
+	var rr: Rect2i = L["rooms"]["REACTOR"]
+	L["breach_core"] = Vector2i(rr.position.x + rr.size.x / 2, rr.end.y - 1)
 	_finish(L)
 	codes(L)
 	return L
+
+static func dkey(a: Vector2i, b: Vector2i) -> String:
+	if a.x > b.x or (a.x == b.x and a.y > b.y):
+		var t := a
+		a = b
+		b = t
+	return "%d,%d|%d,%d" % [a.x, a.y, b.x, b.y]
+
+## a band in order: first rooms, then half the rest (shuffled), the core rooms, the other half, last rooms
+static func _band(rooms: Array, first: Array, last: Array, rng: RandomNumberGenerator) -> Array:
+	var core := rooms.filter(func(r): return r in CORE)
+	var rest := rooms.filter(func(r): return not r in CORE and not r in first and not r in last)
+	_shuffle(rest, rng)
+	_shuffle(core, rng)
+	var h := rest.size() / 2
+	return first + rest.slice(0, h) + core + rest.slice(h) + last
 
 static func _shuffle(a: Array, rng: RandomNumberGenerator) -> void:
 	for i in range(a.size() - 1, 0, -1):
@@ -165,6 +190,12 @@ static func mirrored(L: Dictionary) -> Dictionary:
 		M["walk"][fx.call(tl)] = L["walk"][tl]
 	for d in L["doors"]:
 		M["doors"].append([fx.call(d[0]), fx.call(d[1])])
+	M["heavy"] = {}
+	for d in M["doors"]:
+		if L.get("heavy", {}).has(dkey(fx.call(d[0]), fx.call(d[1]))):
+			M["heavy"][dkey(d[0], d[1])] = true
+	if L.has("breach_core"):
+		M["breach_core"] = fx.call(L["breach_core"])
 	M["mirrored"] = not bool(L.get("mirrored", false))
 	_finish(M)
 	codes(M)

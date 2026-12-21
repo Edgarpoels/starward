@@ -494,7 +494,12 @@ func _step_doors() -> void:
 			var rn: String = cc.lay[side]["walk"].get(tl, "")
 			if cc.sides[side]["rooms"].has(rn) and float(cc.sides[side]["rooms"][rn].get("seal", 0.0)) > 0.0:
 				sealed = true
-		var col := Color(1.0, 0.2, 0.15) if sealed else (Color(0.35, 1.0, 0.55) if cc._door_open(side, d["a"], d["b"]) else Color(1.0, 0.72, 0.22))
+		var heavy := false                         # a core door not yet cut: steel blue
+		for tl in [d["a"], d["b"]]:
+			var hn: String = cc.lay[side]["walk"].get(tl, "")
+			if cc.sides[side]["rooms"].has(hn) and float(cc.sides[side]["rooms"][hn].get("heavy", 0.0)) > 0.0:
+				heavy = true
+		var col := Color(1.0, 0.2, 0.15) if sealed else (Color(0.35, 1.0, 0.55) if cc._door_open(side, d["a"], d["b"]) else (Color(0.45, 0.62, 1.0) if heavy else Color(1.0, 0.72, 0.22)))
 		var m: StandardMaterial3D = d["mat"]
 		m.albedo_color = col
 		m.emission = col

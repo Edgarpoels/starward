@@ -49,6 +49,8 @@ func _ready() -> void:
 	cc = load("res://src/scenes/Boarding.gd").start(enc, {"side": "attack", "objective": "capture", "diorama": true})
 	enc.cc = cc
 	cc.rng.seed = rng_seed                     # the same rolls every run
+	if cc.captain_i >= 0:
+		cc.crew[cc.captain_i]["stun"] = 1e9        # the order tests walk a full-size deck: their captain must not run off and end it
 	await _frames(2)
 	_ship_decks()
 	await _orders()
@@ -101,6 +103,24 @@ func _ship_decks() -> void:
 	var cl: String = SL.clue(cc.lay[1], "BRIDGE", "stretch")
 	check("Stretch: a relative clue (frames from the reactor, which side)", cl.contains("frames") and cl.contains("reactor") and cl.contains(SL.code(cc.lay[1], "REACTOR")), cl)
 	check("Support: the code and which way frames run", SL.clue(cc.lay[1], "BRIDGE", "support").contains("bow"))
+	# the armoured core amidships behind heavy doors; the airlock and the pods aft, far from the bridge
+	var L1: Dictionary = cc.lay[1]
+	var W1 := float(L1["W"])
+	var mid_ok := true
+	for rn in ["REACTOR", "SHIELDS", "ARMOURY"]:
+		var cx := Rect2(Rect2i(L1["rooms"][rn])).get_center().x
+		if cx < W1 * 0.25 or cx > W1 * 0.75:
+			mid_ok = false
+	check("the core rooms sit amidships", mid_ok)
+	check("the core's doors are heavy", (L1["heavy"] as Dictionary).size() >= 3 and float(cc.sides[1]["rooms"]["REACTOR"].get("heavy", 0.0)) == cc.HEAVY_DOOR)
+	check("the airlock and the pods are aft, far from the bridge", int(SL.code(L1, "R1").split("-")[1]) > int(W1 / 2) and int(SL.code(L1, "POD").split("-")[1]) > int(W1 / 2))
+	check("a hull breach point at the core", L1.has("breach_core") and String(L1["walk"].get(L1["breach_core"], "")) == "REACTOR")
+	cc._alarm(1, "REACTOR")
+	var came := 0
+	for o in cc.crew:
+		if int(o["team"]) == 1 and String(o.get("to_room", "")) == "REACTOR":
+			came += 1
+	check("noise in the core brings defenders running", came >= 1, "%d" % came)
 	check("their captain's pod is in the POD room", String(cc.lay[1]["walk"].get(cc._pod(), "")) == "POD")
 	var again: Dictionary = cc._ship_deck(1)
 	check("the same ship gives the same deck", again["rooms"] == cc.lay[1]["rooms"] and again["doors"] == cc.lay[1]["doors"])
@@ -130,22 +150,30 @@ func _orders() -> void:
 		if String(cc.crew[i]["room"]) == "ENGINES" and float(cc.crew[i]["move"]) <= 0.0:
 			at += 1
 	check("a squad move order reaches the room's tiles", at == sq.size(), "%d of %d" % [at, sq.size()])
-	# queued: ENGINES -> then MEDBAY
-	cc.queue_move(sq, 0, cc.lay[0]["console"]["O2"])
-	cc.queue_move(sq, 0, cc.lay[0]["console"]["MEDBAY"])
-	await _until(func(): return sq.all(func(i): return String(cc.crew[i]["room"]) == "MEDBAY" and float(cc.crew[i]["move"]) <= 0.0), 2000)
+	# queued: ENGINES -> then the two rooms nearest it (on a full-size deck the far rooms are a long walk,
+	# and the ship fight outside ends before anyone gets there)
+	var near: Array = []
+	for rn in cc.lay[0]["rooms"]:
+		if rn != "ENGINES" and cc.sides[0]["rooms"].has(rn):
+			near.append([Vector2(cc.lay[0]["console"][rn]).distance_to(Vector2(tgt)), rn])
+	near.sort()
+	var wp1: String = near[0][1]
+	var wp2: String = near[1][1]
+	cc.queue_move(sq, 0, cc.lay[0]["console"][wp1])
+	cc.queue_move(sq, 0, cc.lay[0]["console"][wp2])
+	await _until(func(): return sq.all(func(i): return String(cc.crew[i]["room"]) == wp2 and float(cc.crew[i]["move"]) <= 0.0), 4000)
 	var med := 0
 	for i in sq:
-		if String(cc.crew[i]["room"]) == "MEDBAY":
+		if String(cc.crew[i]["room"]) == wp2:
 			med += 1
-	check("queued waypoints are walked in order to the last", med == sq.size(), "%d in MEDBAY" % med)
+	check("queued waypoints are walked in order to the last", med == sq.size(), "%d in %s" % [med, wp2])
 	# hold: guard stance, not sent to repairs or repel
 	cc.order_hold(sq)
 	check("hold sets guard stance and a hold flag", bool(cc.crew[sq[0]]["hold"]) and String(cc.crew[sq[0]]["stance"]) == "guard")
 	var r: Dictionary = cc.sides[0]["rooms"]["ENGINES"]
 	r["hp"] = 1
 	cc._auto_repair()
-	check("a holding unit is not sent to repairs", String(cc.crew[sq[0]]["to_room"]) == "MEDBAY" and String(cc.crew[sq[1]]["to_room"]) == "MEDBAY")
+	check("a holding unit is not sent to repairs", String(cc.crew[sq[0]]["to_room"]) == wp2 and String(cc.crew[sq[1]]["to_room"]) == wp2)
 	r["hp"] = cc.ROOM_HP
 	# a new move ends the hold
 	cc._move(sq[0], 0, "O2")
@@ -170,19 +198,25 @@ func _orders() -> void:
 	check("retreat brings the party back to our ship", back == party.size(), "%d of %d" % [back, party.size()])
 	# touch: a tap on the floor with a squad picked gives a move (taps arrive as left clicks)
 	cc._set_squad([party[0]])
-	cc.cam_auto = false                        # the overview, so every room is on screen
-	cc.v3.cut_to(cc.v3.ship_box(0).merge(cc.v3.ship_box(1)).get_center(), 1.0)
-	cc.v3.pan = Vector3.ZERO
-	cc.v3.pan_to = Vector3.ZERO
-	await _frames(3)
+	cc.cam_auto = false                        # look at their SHIELDS room (a full-size pair of decks is wider than the view)
 	var taken: Dictionary = cc._taken(0, -1)
 	var tile: Vector2i = cc.lay[0]["console"]["SHIELDS"]
-	for tl in cc.lay[0]["tiles"]["SHIELDS"]:
-		if not taken.has(tl):
-			tile = tl
+	cc.paused = false
+	cc.v3.cut_to(cc.v3.w3(0, Rect2(Rect2i(cc.lay[0]["rooms"]["SHIELDS"])).get_center()), 0.8)
+	cc.v3.pan = Vector3.ZERO
+	cc.v3.pan_to = Vector3.ZERO
+	await _frames(90)                          # the camera eases over: on a full-size deck it has far to come
 	var scr: Vector2 = cc.v3.world_to_screen(0, cc.v3.w3(0, Vector2(tile)))
+	for tl in cc.lay[0]["tiles"]["SHIELDS"]:           # a free spot with no figure over it on screen (a tap on a figure picks them)
+		var sp: Vector2 = cc.v3.world_to_screen(0, cc.v3.w3(0, Vector2(tl)))
+		if not taken.has(tl) and cc._unit_at(sp, 0) < 0 and cc._unit_at(sp, 1) < 0:
+			tile = tl
+			scr = sp
+			break
+	var why := "u0 %d u1 %d at %s rect %s sq %s fly %s downed %s done %s" % [cc._unit_at(scr, 0), cc._unit_at(scr, 1), cc._to_world(scr), cc.sides[0]["rooms"]["SHIELDS"]["rect"], cc._squad(),
+		cc.crew[party[0]]["fly"], cc.crew[party[0]].get("downed", false), cc.done]
 	cc._left_click(scr, false)
-	check("a tap on a room with a squad picked orders a move there", String(cc.crew[party[0]]["to_room"]) == "SHIELDS", String(cc.crew[party[0]]["to_room"]))
+	check("a tap on a room with a squad picked orders a move there", String(cc.crew[party[0]]["to_room"]) == "SHIELDS", String(cc.crew[party[0]]["to_room"]) + " " + why)
 
 ## step 3: cover halves gunfire, a flank adds 25% and ignores cover, a Vaurak blow shoves a holder
 ## out of a doorway, a Krellid flurry is weaker against armour, a doorway lets only one attacker in
