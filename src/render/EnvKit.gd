@@ -32,7 +32,7 @@ const DIRS := [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]
 static var _meshes := {}
 
 static func available(style: String) -> bool:
-	return ResourceLoader.exists(KIT % style)
+	return ResourceLoader.exists(KIT % EnvMaterials.base_style(style))
 
 ## every piece of a style as a mesh with the style's materials in it (cached)
 static func meshes(style: String) -> Dictionary:
@@ -40,7 +40,7 @@ static func meshes(style: String) -> Dictionary:
 		return _meshes[style]
 	var out := {}
 	if available(style):
-		var root: Node = (load(KIT % style) as PackedScene).instantiate()
+		var root: Node = (load(KIT % EnvMaterials.base_style(style)) as PackedScene).instantiate()
 		for mi in root.find_children("*", "MeshInstance3D", true, false):
 			var nm := String(mi.name)
 			var key := nm if nm in PIECES else String(mi.get_parent().name)
@@ -338,7 +338,7 @@ static func pit(parent: Node3D, style: String, drops: Dictionary, depth := 7.0) 
 	parent.add_child(root)
 	if drops.is_empty():
 		return root
-	var col: Color = PIT_GLOW.get(style, Color(0.3, 0.3, 0.4))
+	var col: Color = PIT_GLOW.get(style, PIT_GLOW.get(EnvMaterials.base_style(style), Color(0.3, 0.3, 0.4)))
 	var tls: Array = drops.keys()
 	# the far floor of the drop, tile by tile, faintly lit by its own glow
 	var far := StandardMaterial3D.new()

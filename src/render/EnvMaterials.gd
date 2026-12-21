@@ -8,6 +8,7 @@ extends RefCounted
 ##   1. res://assets/env/tex/<STYLE>-<SURF>.png|jpg|webp  (MINE-FLOOR.png, BRIG-WALL.png, DERELICT-TRIM.png)
 ##      also <STYLE>-DECK-<SURF> (VAURAK-DECK-FLOOR.png) and lower case; a "<name>_tile" twin made by
 ##      tools/env/derive_maps.py --tileable is preferred when it exists
+##      also RUIN-<STYLE>-<SURF> (RUIN-FED-FLOOR.png, the Federation ruins' "fed" style)
 ##   2. the temple's stone: the ruins' own Gemini art (assets/ruins/tex)
 ##   3. res://assets/env/tex/placeholder/<style>_<surf>.jpg  (tools/env/make_placeholders.py)
 ## Its maps: <name>_normal / _rough / _ao beside it or in assets/env/tex/derived/ (derive_maps.py).
@@ -20,6 +21,10 @@ const STYLES := ["mine", "brig", "derelict", "station", "temple",
 	"terran", "vaurak", "krellid", "sylvari", "aethel", "oort", "pyre"]
 const RACES := ["terran", "vaurak", "krellid", "sylvari", "aethel", "oort", "pyre"]
 const SURFACES := ["floor", "wall", "trim", "wood"]
+## styles with no kit of their own: they use the base style's meshes, and their own Gemini textures
+## where there are some (else the base style's). scavenger: a scavenger ship's deck (boarding);
+## fed: the Federation ruins (RuinExplore), white and blue where the derelict wrecks are rust
+const ALIAS := {"scavenger": "derelict", "fed": "derelict"}
 const TEX_DIR := "res://assets/env/tex/"
 const PH_DIR := "res://assets/env/tex/placeholder/"
 const DERIVED_DIR := "res://assets/env/tex/derived/"
@@ -42,17 +47,22 @@ const LOOK := {
 	"aethel": {"glow": Color(0.8, 0.55, 1.0), "glow_e": 0.9, "metal": {"trim": 0.4}, "rough": 0.35},
 	"oort": {"glow": Color(1.0, 0.55, 0.2), "metal": {"floor": 0.4, "wall": 0.35, "trim": 0.55}, "rough": 0.7},
 	"pyre": {"glow": Color(1.0, 0.4, 0.08), "glow_e": 0.7, "metal": {"trim": 0.5}, "rough": 0.8},
+	"fed": {"glow": Color(0.45, 0.75, 1.0), "metal": {"floor": 0.4, "wall": 0.2, "trim": 0.55}, "rough": 0.6},
 }
 
 static var _mats := {}
 static var _tex := {}
 static var tex_dir := TEX_DIR          # where Gemini textures are looked for (tests point it at a fixture folder)
 
+## the style whose kit (meshes) a style uses: itself, or its ALIAS base
+static func base_style(style: String) -> String:
+	return String(ALIAS.get(style, style))
+
 ## the colour texture a style's surface uses, and where it came from: [path, "gemini"|"ruins"|"placeholder"|""]
 static func albedo_source(style: String, surf: String) -> Array:
 	var S := style.to_upper()
 	var F := surf.to_upper()
-	for stem in ["%s-%s" % [S, F], "%s-DECK-%s" % [S, F], "%s_%s" % [S, F], ("%s-%s" % [S, F]).to_lower(), ("%s-deck-%s" % [S, F]).to_lower()]:
+	for stem in ["%s-%s" % [S, F], "%s-DECK-%s" % [S, F], "RUIN-%s-%s" % [S, F], "%s_%s" % [S, F], ("%s-%s" % [S, F]).to_lower(), ("%s-deck-%s" % [S, F]).to_lower()]:
 		for ext in EXTS:
 			var tiled: String = tex_dir + stem + "_tile." + ext
 			if ResourceLoader.exists(tiled):
@@ -60,6 +70,8 @@ static func albedo_source(style: String, surf: String) -> Array:
 			var p: String = tex_dir + stem + "." + ext
 			if ResourceLoader.exists(p):
 				return [p, "gemini"]
+	if ALIAS.has(style):
+		return albedo_source(ALIAS[style], surf)
 	if style == "temple" and TEMPLE_SRC.has(surf) and ResourceLoader.exists(TEMPLE_SRC[surf]):
 		return [TEMPLE_SRC[surf], "ruins"]
 	var ph := PH_DIR + "%s_%s.jpg" % [style, surf]
@@ -73,7 +85,7 @@ static func map_for(albedo: String, kind: String) -> String:
 		return ""
 	var dir := albedo.get_base_dir() + "/"
 	var stem := albedo.get_file().get_basename().trim_suffix("_tile")
-	for d in [dir, DERIVED_DIR]:
+	for d in [dir, tex_dir + "derived/"]:          # (tex_dir + derived/ is DERIVED_DIR unless a test moved tex_dir)
 		for ext in EXTS:
 			var p: String = d + stem + "_" + kind + "." + ext
 			if ResourceLoader.exists(p):
@@ -114,7 +126,7 @@ static func normal_from(albedo: Texture2D, strength: float) -> Texture2D:
 	return t
 
 static func look(style: String) -> Dictionary:
-	return LOOK.get(style, LOOK["derelict"])
+	return LOOK.get(style, LOOK.get(base_style(style), LOOK["derelict"]))
 
 static func accent(style: String) -> Color:
 	return look(style)["glow"]

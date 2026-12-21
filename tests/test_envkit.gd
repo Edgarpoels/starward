@@ -23,6 +23,7 @@ func check(label: String, ok: bool, detail: String = "") -> void:
 func _initialize() -> void:
 	_styles()
 	_materials()
+	_aliases()
 	_tileable()
 	_grid()
 	print("RESULT passes=%d fails=%d" % [passes, fails])
@@ -144,6 +145,25 @@ func _wrap_ratio(img: Image) -> float:
 		inner += absf(img.get_pixel(x, h / 2).get_luminance() - img.get_pixel(x, h / 2 + 1).get_luminance()) * 3.0
 		n += 1
 	return (wrap / float(n)) / maxf(inner / float(n) / 3.0, 1e-4)
+
+## styles with no kit of their own (EnvMaterials.ALIAS): the base kit's meshes, their own textures
+func _aliases() -> void:
+	EnvMaterials.clear_cache()
+	EnvMaterials.tex_dir = EnvMaterials.TEX_DIR
+	for st in EnvMaterials.ALIAS:
+		var base: String = EnvMaterials.ALIAS[st]
+		check("%s uses the %s kit" % [st, base], EnvKit.available(st) and EnvKit.meshes(st).size() == EnvKit.PIECES.size())
+		for surf in ["floor", "wall", "trim"]:
+			var src := EnvMaterials.albedo_source(st, surf)
+			check("%s/%s resolves" % [st, surf], String(src[0]) != "", str(src))
+	# the round-7 Gemini drop: SCAVENGER-DECK-FLOOR and RUIN-FED-FLOOR / -WALL are their own; the rest is the base's
+	if ResourceLoader.exists(EnvMaterials.TEX_DIR + "SCAVENGER-DECK-FLOOR.jpg"):
+		check("scavenger deck floor is its own", String(EnvMaterials.albedo_source("scavenger", "floor")[0]).ends_with("SCAVENGER-DECK-FLOOR.jpg"))
+		check("scavenger walls fall back to derelict", EnvMaterials.albedo_source("scavenger", "wall") == EnvMaterials.albedo_source("derelict", "wall"))
+	if ResourceLoader.exists(EnvMaterials.TEX_DIR + "RUIN-FED-WALL.jpg"):
+		check("fed wall is RUIN-FED-WALL", String(EnvMaterials.albedo_source("fed", "wall")[0]).ends_with("RUIN-FED-WALL.jpg"))
+	EnvMaterials.clear_cache()
+	EnvKit.clear_cache()
 
 func _tileable() -> void:
 	for st in ["mine", "derelict", "krellid", "pyre"]:

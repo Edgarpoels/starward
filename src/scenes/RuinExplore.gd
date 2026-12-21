@@ -261,6 +261,8 @@ func _envkit_style() -> String:
 	var th := String(L.get("theme", "temple" if kind == "forebear" else "derelict"))
 	if th == "ship":
 		th = String(L.get("race", "terran"))
+	elif th == "derelict" and kind == "federation":
+		th = "fed"                                    # the derelict kit in the Federation ruins' own textures
 	return th if EnvKit.available(th) else ""
 
 func _glow(col: Color, e: float) -> StandardMaterial3D:
