@@ -33,7 +33,16 @@ func _ready() -> void:
 	snd.add_child(mb)
 	snd.add_child(sb)
 	col.add_child(snd)
-	col.add_child(UI.button("FULL SCREEN (F11)", func(): Pad.toggle_fullscreen(), 150))
+	var row := HBoxContainer.new()
+	row.add_child(UI.button("FULL SCREEN" if TouchPad.active else "FULL SCREEN (F11)", func(): Pad.toggle_fullscreen(), 72))
+	# on-screen touch controls: Auto (on for touch screens), On or Off
+	var tb := UI.button(TouchPad.mode_label(), func(): pass, 72)
+	tb.tooltip_text = "On-screen touch controls. Auto shows them on touch screens."
+	tb.pressed.connect(func():
+		TouchPad.next_mode()
+		tb.text = TouchPad.mode_label())
+	row.add_child(tb)
+	col.add_child(row)
 	add_child(col)
 	Sound.music("title")
 

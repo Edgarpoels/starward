@@ -102,7 +102,8 @@ func _ready() -> void:
 	Sound.music("station_hub")                      # no error either way
 	check("the station hub's music slot falls back to the port's mood while there is no track", Sound.resolve("station_hub") == ("station_hub" if ResourceLoader.exists("res://assets/music/station_hub.ogg") else "port"), Sound.resolve("station_hub"))
 	check("the starport scene asks for the station hub slot", Sound.MUSIC.get("StarportDeck", "") == "station_hub")
-	check("the touch pad hides its D-pad on the station (only ESC)", not TouchPad.dpad_on)
+	var tc: Dictionary = sd.touch_controls()
+	check("the station's touch layout is one BACK button, no stick", not tc.has("stick") and (tc.get("context", []) as Array).size() == 1)
 	# every officer's model: 6 races × 3 sexes × 6 posts resolve to a crew GLB that exists (or the mannequin)
 	var F = load("res://src/render/Fig3D.gd")
 	var missing := 0

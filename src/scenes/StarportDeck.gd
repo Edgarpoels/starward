@@ -62,8 +62,6 @@ func _ready() -> void:
 	add_child(ring)
 	ring.setup(DOORS, Rect2(0, 0, 640, 304))
 	px = ring.px
-	if TouchPad.has_method("set_dpad"):
-		TouchPad.set_dpad(false, self)                 # tap to walk here: only ESC stays on the pad
 	panel = PanelContainer.new()
 	panel.position = Vector2(70, 12)
 	panel.custom_minimum_size = Vector2(500, 0)
@@ -81,9 +79,10 @@ func _ready() -> void:
 	GameState.save_game(1)
 	GameState.notify()
 
-func _exit_tree() -> void:
-	if TouchPad.has_method("set_dpad"):
-		TouchPad.set_dpad(true, self)
+## touch: tap the floor or a door to walk (taps reach _unhandled_input as mouse clicks);
+## the pad shows only one BACK button
+func touch_controls() -> Dictionary:
+	return {"context": [["BACK", KEY_ESCAPE]]}
 
 func _process(delta: float) -> void:
 	t += delta
@@ -328,13 +327,18 @@ func _draw() -> void:
 
 func _finish_draw(font: Font) -> void:
 	UI.strip().draw(get_canvas_item(), Rect2(0, 304, 640, 30))
-	draw_string(font, Vector2(14, 323), "A/D to walk round the ring (Shift to run)  ·  E at a door  ·  or tap the floor or a door", HORIZONTAL_ALIGNMENT_LEFT, -1, 9, UI.PALE)
+	var touch: bool = TouchPad.active
+	var help := "Tap the floor to walk  ·  tap a door to go in" if touch else "A/D to walk round the ring (Shift to run)  ·  E at a door  ·  or tap the floor or a door"
+	draw_string(font, Vector2(14, 323), help, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, UI.PALE)
 	if ring and open_door == "":
 		for o in ring.officers:
 			if (o["fig"] as Node3D).position.distance_to(ring.captain.position) < 4.0:
 				draw_string(font, Vector2(14, 296), "%s · %s" % [o["name"], o["role"]], HORIZONTAL_ALIGNMENT_LEFT, -1, 9, UI.GOLD)
 	if _near_door() != "" and open_door == "":
-		draw_string(font, Vector2(420, 323), "Press E to enter", HORIZONTAL_ALIGNMENT_RIGHT, 206, 10, UI.GOLD)
+		if touch:     # the BACK button sits bottom right: keep clear of it
+			draw_string(font, Vector2(300, 323), "Tap the door to enter", HORIZONTAL_ALIGNMENT_RIGHT, 260 - TouchPad.px(56), 10, UI.GOLD)
+		else:
+			draw_string(font, Vector2(420, 323), "Press E to enter", HORIZONTAL_ALIGNMENT_RIGHT, 206, 10, UI.GOLD)
 
 # --- Door panels -------------------------------------------------------------
 
