@@ -108,13 +108,10 @@ func _build() -> void:
 	add_child(buttons)
 	var st = GameState.story
 	if not cipher.is_empty() and not cipher_done:
-		var row: Array = [UI.label("Answer:", UI.GOLD, 8)]
-		for o in cipher["opts"]:
-			var v: int = o
-			var b := UI.button(str(v), func(): _answer(v), 40)
-			b.add_theme_font_size_override("font_size", 8)
-			row.append(b)
-		buttons.add_child(UI.row(row))
+		# (audit P3) not a quiz: tune the signal on an instrument until it matches theirs
+		var tb := UI.button("TUNE THE SIGNAL", _open_signal, 180)
+		tb.add_theme_font_size_override("font_size", 8)
+		buttons.add_child(tb)
 	var shown := 0
 	for tp in d.get("topics", []):
 		var topic: Dictionary = tp
@@ -189,6 +186,28 @@ func _ask(topic: Dictionary) -> void:
 	st.stand(race, float(topic.get("stand", 2.0)) if got else 0.5)
 	enc.trust += 4.0
 	_build()
+
+const LockPanelS = preload("res://src/scenes/LockPanel.gd")
+var signal_box: Control
+func _open_signal() -> void:
+	if signal_box or cipher.is_empty() or not cipher.has("data"):
+		return
+	var lp = LockPanelS.new()
+	var tier: String = String(GameState.story.difficulty) if GameState.story else "core"
+	lp.setup(cipher, tier)
+	lp.solved.connect(func():
+		await get_tree().create_timer(0.8).timeout
+		_close_signal()
+		_answer(int(cipher["a"])))
+	lp.closed.connect(_close_signal)
+	lp.position = Vector2(BOX.position.x + 90, BOX.position.y + 10)
+	add_child(lp)
+	signal_box = lp
+
+func _close_signal() -> void:
+	if signal_box:
+		signal_box.queue_free()
+		signal_box = null
 
 func _answer(v: int) -> void:
 	var st = GameState.story

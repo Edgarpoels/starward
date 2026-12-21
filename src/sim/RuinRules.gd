@@ -314,19 +314,25 @@ static func all_reachable_when_open(L: Dictionary) -> bool:
 # --- puzzles: maths in the scene, by tier ------------------------------------------------------
 ## {kind, q (the question), options (Array of strings), answer (index), hint, working}
 static func make_puzzle(kind: String, rng: RandomNumberGenerator) -> Dictionary:
+	# (audit P3) every lock is an instrument in the scene (LockPanel.gd): `data` holds what it draws and
+	# the setting that opens it. `options`/`answer` stay for older paths and tests.
 	var pool := ["beam", "sequence", "lever"] if kind == "forebear" else ["power", "binary", "lever"]
 	var p: String = pool[rng.randi() % pool.size()]
 	match p:
 		"beam":
 			var inc: int = [20, 30, 35, 40, 50, 55, 65][rng.randi() % 7]
-			return _pz("beam", "Light strikes the crystal mirror at %d° to its face. At what angle does it leave, to reach the far crystal?" % inc,
+			var pz := _pz("beam", "Light strikes the crystal mirror at %d° to its face. Turn the mirror's exit vane until the beam reaches the far crystal." % inc,
 				inc, [inc, 90 - inc, inc * 2, 180 - inc], "°", "Angle out = angle in (the law of reflection).", "%d° in, so %d° out." % [inc, inc])
+			pz["data"] = {"inc": inc, "target": inc, "min": 5, "max": 85, "step": 5, "start": 85 if inc < 45 else 10}
+			return pz
 		"sequence":
 			var a0 := rng.randi_range(2, 5)
 			var r := rng.randi_range(2, 3)
 			var seq := [a0, a0 * r, a0 * r * r, a0 * r * r * r]
-			return _pz("sequence", "The Krellid lock shows %d, %d, %d, %d … What comes next?" % seq, seq[3] * r,
+			var pz2 := _pz("sequence", "The Krellid lock shows glyph bars %d, %d, %d, %d. Raise the fifth bar so it carries the pattern on." % seq, seq[3] * r,
 				[seq[3] * r, seq[3] + (seq[3] - seq[2]), seq[3] * r + r, seq[3] * 2 if r == 3 else seq[3] * 3], "", "Each number is %d times the one before." % r, "%d × %d = %d." % [seq[3], r, seq[3] * r])
+			pz2["data"] = {"seq": seq, "r": r, "target": seq[3] * r, "min": 0, "max": seq[3] * r * 2, "step": 1, "start": seq[3]}
+			return pz2
 		"binary":
 			var v := rng.randi_range(5, 30)
 			var bits := ""
@@ -334,12 +340,16 @@ static func make_puzzle(kind: String, rng: RandomNumberGenerator) -> Dictionary:
 			while x > 0:
 				bits = str(x % 2) + bits
 				x /= 2
-			return _pz("binary", "The Aethel panel reads %s in binary. Which number opens it?" % bits, v, [v, v + 1, v - 2, v * 2], "",
-				"Each place is worth double the one to its right: 1, 2, 4, 8, 16.", "%s = %d." % [bits, v])
+			var pz3 := _pz("binary", "The Aethel panel wants the number %d on its five light lines. Light the right lines." % v, v, [v, v + 1, v - 2, v * 2], "",
+				"Each line is worth double the one to its right: 1, 2, 4, 8, 16. Add the lit ones.", "%d = %s in binary." % [v, bits])
+			pz3["data"] = {"target": v}
+			return pz3
 		"power":
 			var mw: int = [10, 15, 20, 25, 30][rng.randi() % 5]
-			return _pz("power", "Each reactor bar gives 5 MW. The bulkhead motor needs %d MW. How many bars must you route to it?" % mw, mw / 5,
-				[mw / 5, mw / 5 + 1, mw / 5 - 1, mw], " bars", "bars = power needed ÷ power per bar.", "%d ÷ 5 = %d." % [mw, mw / 5])
+			var pz4 := _pz("power", "The bulkhead motor needs %d MW. Route reactor bars to it: each gives 5 MW." % mw, mw / 5,
+				[mw / 5, mw / 5 + 1, mw / 5 - 1, mw], " bars", "bars = power needed ÷ power per bar.", "%d ÷ 5 = %d bars." % [mw, mw / 5])
+			pz4["data"] = {"target": mw, "per": 5, "bars": 8}
+			return pz4
 	# lever: balance the beam, F × d on both sides (moments)
 	var m1: int = [20, 30, 40, 60][rng.randi() % 4]
 	var d1: int = [2, 3, 4][rng.randi() % 3]
@@ -348,8 +358,10 @@ static func make_puzzle(kind: String, rng: RandomNumberGenerator) -> Dictionary:
 		m2 = m1 * 2
 	var ans := float(m1 * d1) / float(m2)
 	var shown := snappedf(ans, 0.5)
-	return _pz("lever", "A %d kg block sits %d m left of the pivot. Where must the %d kg block go on the right to balance the door beam?" % [m1, d1, m2],
+	var pz5 := _pz("lever", "A %d kg block sits %d m left of the pivot. Slide the %d kg block along the right arm until the door beam balances." % [m1, d1, m2],
 		shown, [shown, float(d1), snappedf(ans * 2.0, 0.5), snappedf(ans + 1.0, 0.5)], " m", "Balanced when mass × distance is the same both sides.", "%d × %d = %d × d, so d = %s m." % [m1, d1, m2, str(shown)])
+	pz5["data"] = {"m1": m1, "d1": d1, "m2": m2, "target": shown, "min": 0.5, "max": 8.0, "step": 0.5, "start": 8.0 if shown < 4.0 else 0.5}
+	return pz5
 
 static func _pz(kind: String, q: String, ans, opts: Array, unit: String, hint: String, working: String) -> Dictionary:
 	# options without repeats, the answer among them; shuffled by the value so the order is stable

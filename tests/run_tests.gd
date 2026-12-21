@@ -25,6 +25,7 @@ func _init() -> void:
 	_fauna_art()
 	_colonies()
 	_station_prices()
+	_lock_instruments()
 	_squad()
 	_ruins()
 	_ruin_rules()
@@ -283,6 +284,7 @@ func _story() -> void:
 		for k in 5:
 			var c := StoryScript.cipher(kind, rng)
 			check("cipher %s has answer" % kind, int(c["a"]) in c["opts"], str(c))
+			check("cipher %s is an instrument to tune, not a choice (audit P3)" % kind, c.has("data") and c.has("kind") and not String(c["q"]).ends_with("?"), String(c["q"]))
 	# the chart: Pythagoras, the wave reaches Sol on day 900, Core flared before day 0
 	var ch := ChartScript.new()
 	var d := ch.dist_ly("sol", "alpha_cen")
@@ -1081,6 +1083,36 @@ func _ruin_rules() -> void:
 	# hazards: air left = start − rate × t; dose = rate × t
 	check("suit air: 60 s − 2 × 10 s = 40 s", is_equal_approx(RR.air_left(60.0, 10.0), 40.0) and RR.air_left(60.0, 40.0) == 0.0)
 	check("radiation dose = 4 mSv/s × 25 s = 100 mSv", is_equal_approx(RR.dose(25.0), 100.0))
+
+## (audit P3) every lock is an instrument: it starts wrong, and reads right at exactly its setting
+func _lock_instruments() -> void:
+	var RR2 = load("res://src/sim/RuinRules.gd")
+	var LP = load("res://src/scenes/LockPanel.gd")
+	var seen := {}
+	for k in 120:
+		var rg := RandomNumberGenerator.new()
+		rg.seed = k
+		var pz: Dictionary = RR2.make_puzzle("forebear" if k % 2 == 0 else "federation", rg)
+		var kd := String(pz["kind"])
+		seen[kd] = true
+		var lp = LP.new()
+		lp.setup(pz, "core")
+		var start_ok: bool = not lp.is_right()
+		var d: Dictionary = pz["data"]
+		match kd:
+			"binary":
+				var v := int(d["target"])
+				for i in 5:
+					lp.bits[i] = (v >> (4 - i)) & 1 == 1
+			"power":
+				for i in int(d["target"]) / int(d["per"]):
+					lp.bits[i] = true
+			_:
+				lp.value = float(d["target"])
+		if not (start_ok and lp.is_right() and not String(pz["q"]).ends_with("?")):
+			check("lock instrument %s (seed %d)" % [kd, k], false, str(d))
+		lp.free()
+	check("locks: beam, number, balance, power and binary are all instruments that start wrong and open at their setting", seen.size() == 5, str(seen.keys()))
 
 func _station_prices() -> void:
 	# alien stations: base price × Diplomacy.price_factor (allied 0.85 … aggressive 1.2); selling ÷ the factor

@@ -7,6 +7,7 @@ extends Control
 ## or -- --ruindemo [--ruinkind=federation] [--ruinworld=<id>].
 ## Steps 6–7 add traps, hazards, puzzles, artefacts and archives on top of this.
 
+const LockPanelS = preload("res://src/scenes/LockPanel.gd")
 const RuinGen = preload("res://src/sim/RuinGen.gd")
 const RuinRules = preload("res://src/sim/RuinRules.gd")
 const SurfaceLifeData = preload("res://src/scenes/SurfaceLife.gd")
@@ -822,28 +823,26 @@ func _open_puzzle(lk: Dictionary) -> void:
 	if puzzle_box:
 		puzzle_box.queue_free()
 	var pz: Dictionary = lk["puzzle"]
-	var tier := _tier()
-	var v := VBoxContainer.new()
-	v.add_child(UI.label("LOCKED DOOR — %s" % {"beam": "the light lock", "sequence": "the number lock", "lever": "the balance beam", "power": "the power lock", "binary": "the binary lock"}.get(pz["kind"], "puzzle"), UI.GOLD, 10))
-	var q := UI.label(String(pz["q"]), UI.CREAM, 9)
-	q.autowrap_mode = TextServer.AUTOWRAP_WORD
-	q.custom_minimum_size = Vector2(380, 0)
-	v.add_child(q)
-	if tier != "stretch":
-		var h := UI.label("Hint: " + String(pz["hint"]), UI.PALE, 8)
-		h.autowrap_mode = TextServer.AUTOWRAP_WORD
-		h.custom_minimum_size = Vector2(380, 0)
-		v.add_child(h)
-	var row := HBoxContainer.new()
-	for i in RuinRules.options_for(pz, tier):
-		var idx: int = i
-		row.add_child(UI.button(String(pz["options"][idx]), func(): answer(idx), 80))
-	v.add_child(row)
-	var pc := PanelContainer.new()
-	pc.add_child(v)
-	pc.position = Vector2(110, 80)
-	add_child(pc)
-	puzzle_box = pc
+	if not pz.has("data"):
+		pz = RuinRules.make_puzzle(kind, RandomNumberGenerator.new())     # an old save's lock: make it an instrument
+		lk["puzzle"] = pz
+	# (audit P3) the lock is an instrument: turn, slide or switch it until it works; no answer buttons
+	var lp = LockPanelS.new()
+	var shown := pz.duplicate()
+	shown["title"] = "LOCKED DOOR — %s" % {"beam": "the light lock", "sequence": "the number lock", "lever": "the balance beam", "power": "the power lock", "binary": "the binary lock"}.get(pz["kind"], "puzzle")
+	lp.setup(shown, _tier())
+	lp.solved.connect(func():
+		await get_tree().create_timer(0.8).timeout
+		answer(int(pz["answer"])))
+	lp.closed.connect(func():
+		puzzle_lock = {}
+		puzzle_wait = 3.0                     # step away; it comes up again when you return
+		if puzzle_box:
+			puzzle_box.queue_free()
+			puzzle_box = null)
+	lp.position = Vector2(110, 40)
+	add_child(lp)
+	puzzle_box = lp
 
 ## an answer: right opens the door (and shows the working), wrong resets the lock for a moment
 func answer(choice: int) -> void:
