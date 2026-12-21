@@ -58,9 +58,9 @@ func _ready() -> void:
 	var labels := []
 	for b in tp.buttons:
 		labels.append(b["label"])
-	for want in ["FIRE", "FIRE 2", "SHIELDS", "WARP", "POWER", "PAUSE", "SHIP", "BRAKE"]:
+	for want in ["FIRE", "THRUST", "FIRE 2", "SHIELDS", "WARP", "POWER", "PAUSE", "SHIP", "BRAKE"]:
 		check("Encounter has " + want, want in labels, str(labels))
-	check("Encounter has the stick", tp.stick_mode == "all")
+	check("Encounter has the analog stick", tp.stick_mode == "analog")
 	var warp: Dictionary = tp.buttons[labels.find("WARP")]
 	check("WARP is a 3 s hold with a ring", is_equal_approx(warp["hold"], 3.0))
 	check("no more than five buttons under the right thumb", tp.buttons.filter(func(b): return b["centre"].y > 180.0 and b["centre"].x > 320.0).size() <= 5)
@@ -129,18 +129,27 @@ func _ready() -> void:
 	await _frames()
 	_drag(1, Vector2(90 + R * 0.8, 270))
 	await _frames()
-	check("pushing the stick right holds Right", Input.is_key_pressed(KEY_RIGHT))
-	check("and not Left", not Input.is_key_pressed(KEY_LEFT))
+	var sv: Vector2 = tp.stick_vector()
+	check("the analog stick reads right, part way", sv.x > 0.6 and sv.x < 0.95 and absf(sv.y) < 0.01, str(sv))
+	check("the analog stick sends no arrow keys", not Input.is_key_pressed(KEY_RIGHT) and not Input.is_key_pressed(KEY_LEFT))
 	_touch(0, fire["centre"], true)
 	await _frames()
-	check("steer and fire together", Input.is_key_pressed(KEY_RIGHT) and Input.is_key_pressed(KEY_SPACE))
-	_drag(1, Vector2(90, 270 - R * 0.8))
+	check("steer and fire together", tp.stick_vector().x > 0.5 and Input.is_key_pressed(KEY_SPACE))
+	_drag(1, Vector2(90, 270 - R * 1.5))
 	await _frames()
-	check("pushing up swaps Right for Up", Input.is_key_pressed(KEY_UP) and not Input.is_key_pressed(KEY_RIGHT))
+	sv = tp.stick_vector()
+	check("pushed past the rim it reads full, straight up", absf(sv.length() - 1.0) < 0.01 and sv.y < -0.99, str(sv))
 	_touch(0, fire["centre"], false)
 	_touch(1, Vector2(90, 270 - R * 0.8), false)
 	await _frames()
-	check("letting go lets every key go", not Input.is_key_pressed(KEY_UP) and not Input.is_key_pressed(KEY_SPACE))
+	check("letting go lets every key go", not Input.is_key_pressed(KEY_UP) and not Input.is_key_pressed(KEY_SPACE) and tp.stick_vector() == Vector2.ZERO)
+	var thr: Dictionary = tp.buttons[labels.find("THRUST")]
+	_touch(3, thr["centre"], true)
+	await _frames()
+	check("THRUST is held by name, with no key", tp.held("thrust") and not Input.is_key_pressed(KEY_UP))
+	_touch(3, thr["centre"], false)
+	await _frames()
+	check("and lets go", not tp.held("thrust"))
 	check("the stick did not click the tile under it", tile_clicks == 0, str(tile_clicks))
 
 	# a quick tap in the stick zone is a click for the scene
@@ -160,6 +169,10 @@ func _ready() -> void:
 	await _frames()
 
 	# the rover gets labelled FIRE, SCAN and WEAPON
+	# space flight: the analog stick and THRUST too
+	tp.on_scene(stage, "SpaceFlight")
+	labels = tp.buttons.map(func(b): return b["label"])
+	check("SpaceFlight: analog stick, THRUST, BRAKE, ORBIT", tp.stick_mode == "analog" and "THRUST" in labels and "BRAKE" in labels and "ORBIT" in labels, str(labels))
 	tp.on_scene(stage, "RoverSurface")
 	labels = tp.buttons.map(func(b): return b["label"])
 	for want in [["FIRE", KEY_F], ["SCAN", KEY_Q], ["WEAPON", KEY_R], ["JETS", KEY_SPACE]]:
@@ -185,7 +198,7 @@ func _ready() -> void:
 	ov.visible = false
 	tp.last_sig = ""
 	tp._rebuild()
-	check("hidden again, the scene's own layout is back", tp.buttons.size() == 8, str(tp.buttons.size()))
+	check("hidden again, the scene's own layout is back", tp.buttons.size() == 9, str(tp.buttons.size()))
 
 	# the station's old call: set_dpad(false, owner) leaves only BACK; a stale scene cannot undo a newer one
 	var st_new := Node.new()
@@ -195,9 +208,28 @@ func _ready() -> void:
 	tp.set_dpad(true, st_old)
 	check("an old scene leaving does not bring the pad back", not tp.dpad_on)
 	tp.set_dpad(true, st_new)
-	check("the owner leaving brings it back", tp.dpad_on and tp.buttons.size() == 8)
+	check("the owner leaving brings it back", tp.dpad_on and tp.buttons.size() == 9)
 	st_new.free()
 	st_old.free()
+
+	# a real fight: the ship turns to where the stick points and burns along its nose
+	stage.queue_free()
+	load("res://src/scenes/Title.gd").practice_setup("raiders", "", false)
+	var enc = load("res://src/scenes/Encounter.tscn").instantiate()
+	add_child(enc)
+	await _frames(2)
+	tp.on_scene(enc, "Encounter")
+	enc.set_process(false)
+	enc.me["head"] = 0.0
+	enc.me["v"] = Vector2.ZERO
+	tp.stick = {"idx": 5, "origin": Vector2(90, 270), "pos": Vector2(90, 270 + R), "engaged": true, "t": 1.0, "keys": []}
+	for i in 90:
+		enc._process(1.0 / 30.0)
+	var hd: float = wrapf(float(enc.me["head"]), -PI, PI)
+	check("in the fight the nose turns to the stick (down)", absf(hd - PI / 2.0) < 0.1, "%.2f rad" % hd)
+	check("and the ship burns that way", (enc.me["v"] as Vector2).y > 1.0, str(enc.me["v"]))
+	tp.stick = {}
+	enc.queue_free()
 
 	# Off: nothing drawn, Godot's own touch-to-mouse is back
 	tp.mode = "off"
