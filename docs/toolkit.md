@@ -18,6 +18,21 @@ Owner rules that decide what goes in: **free only** (no paid AI, no Tripo, no Mi
 | Gemini (owner's own account) | Owner generates art from our prompt docs. | Drive folder "Starward Gemini art". No API key is used here. |
 | PIL / numpy in Blender's Python | Cutting and keying Gemini sheets. | `/opt/bl/bin/python -I` |
 
+## How the boarding characters and environments are made
+
+The boarding and ruin fights follow Meng To's Rain Hollow (MengTo/Skills, MIT,
+https://github.com/MengTo/Skills/tree/main/agent-skills/game-development). The skills we used, and what replaced the paid steps:
+
+| Part | Source skill (MengTo/Skills) | Starward version |
+|---|---|---|
+| Dungeon and deck layout, with a checker so no map is broken | `procedural-dungeons` (floor.mjs, verify.mjs) | `src/sim/SpaceDungeon.gd` (ruins), `src/sim/ShipLayout.gd` (ship decks, keycards, `verify()`) |
+| Fight timing: wind-up, aim lock, dodge, max attackers, captain flees | `game-bosses` (encounter.mjs) | `src/sim/StrikeClock.gd`, used through `Strikes.gd` |
+| Character pipeline: turnaround sheet → 3D model → rig → animations | `character-turnaround-sheet`, `image-to-rigged-character`, `character-rig`, `video-to-animations` | Gemini turnaround (owner) → Blender script on the free Quaternius skeleton and clips (`tools/blender/crew3d/`, `src/render/Fighter3D.gd`). **Tripo and Mixamo were skipped: paid.** |
+| Dark interiors and the scoring loop (fixed view, score /10, fix one thing at a time) | `build-ultra-realistic-game-interiors`, `aaa-realism-persistence` | Env kit: `tools/env/env_kit.py`, `src/render/EnvKit.gd`, `EnvMaterials.gd`; textures from Gemini round 7 |
+
+Other skills in the same repo worth checking for later work: `author-game-foley` and `build-game-audio-feedback` (sound),
+`create-game-vfx` / `game-vfx` (effects), `design-game-encounters`, `tune-enemy-ai`, `build-wayfinder-hud`.
+
 ## Reference games (look and ideas only, never copied)
 
 - Space Crew: Legendary Edition, ship upgrade screen: https://store.steampowered.com/app/1176710/Space_Crew_Legendary_Edition/
@@ -107,7 +122,14 @@ Verdict: web and video tools, not for the Godot game. Manim or Motion Canvas cou
 FTL (slow, tactical ship fights), Starflight (landing and launch), Myth II: Soulblighter, Diablo 2 and Aliens: Colonial Marines (ruins and boarding),
 X-COM (squad hurt or dead, recruit pool). For other DNEP games: Capitalism II (business sim), Overcooked (Antiques Trader order bar).
 
-## How to add to this file
+## How to add to this file (when the owner posts a list)
 
-One row per tool: name, link, and a verdict (in use / useful / maybe later / not for us) with the reason.
-Keep the owner's rules in mind: free, asked-before-installing, UK English.
+Screen every item first; don't paste whole lists in.
+1. Check it: what it does, its licence, whether it runs in or alongside Godot 4.3 (gl_compatibility, phone and web), whether it costs money, and whether it needs a GPU or the owner's PC.
+2. Add a row only if the verdict is **in use**, **useful** or **maybe later**, with the reason and the link.
+3. Everything else goes on one line under "Checked, not for us" with the date, so nobody checks it twice.
+4. No licence shown = can't ship anything from it. Paid = refused (owner's rule). Install nothing without asking.
+
+## Checked, not for us
+
+- 21 Dec 2026: Codex CLI, Bevy, Phaser, PixiJS, Three.js, React Three Fiber, Drei, Babylon.js, Rapier, Matter.js, Colyseus, Zustand, Howler.js (other engines or web-only); prisma-render (no licence, offline renderer).
