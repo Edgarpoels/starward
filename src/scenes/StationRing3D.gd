@@ -675,8 +675,8 @@ func _place_cam(delta: float) -> void:
 	cam_fwd = fwd if cam_fwd == Vector3.ZERO else cam_fwd.slerp(fwd, k).normalized()
 	var f := cam_fwd.rotated(Vector3.UP, drag_yaw)
 	var focus := captain.position + f * 2.5 + Vector3(0, 0.9, 0)
-	var dist := 22.0
-	var pr := deg_to_rad(48.0)
+	var dist := 19.0
+	var pr := deg_to_rad(46.0)
 	var want := focus - f * dist * cos(pr) + Vector3(0, dist * sin(pr), 0)
 	if delta < 1.0:
 		intro_t += delta
