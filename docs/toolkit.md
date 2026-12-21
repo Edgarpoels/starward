@@ -47,7 +47,65 @@ Verdict for Starward (Godot 4.3, gl_compatibility, phone and web):
 | 16 | Pixelorama, github.com/Orama-Interactive/Pixelorama | **Useful for the owner:** free pixel-art editor made in Godot, for touching up sprites and icons. |
 | 17 | Tiled, github.com/mapeditor/tiled | Low: our decks and dungeons are generated (`ShipLayout.gd`, `SpaceDungeon.gd`). |
 | 18 | Howler.js | Not for us (Godot has its own audio). |
-| 19 | ZzFX, github.com/KilledByAPixel/ZzFX | **Worth a look:** tiny sound-effect generator (MIT). Its maths could be ported to GDScript to make jump, hit, cut and alarm sounds with no audio files. Ask the owner first. |
+| 19 | ZzFX, github.com/KilledByAPixel/ZzFX | **In use (samples):** ported to `tools/sfx/zzfx.py` on branch `claude/sfx` (checked identical to the original); 20 sample sounds in `docs/sfx-samples/`, waiting for the owner's pick. MIT notice added. |
+
+## Owner-shared links found in other chats (search of 21 Dec 2026)
+
+Links ending in "…" were shortened in the owner's own post; the full address was not given.
+
+### Voice and audio
+
+| Tool | Link | Verdict |
+|---|---|---|
+| VoiceStudio (runs OmniVoice by default) | https://github.com/debpalash/VoiceStudio (Docker: ghcr.io/debpalash/voicestudio:stable) | **Useful for character voices.** Tested in the Antiques Trader chat as a free local stand-in for ElevenLabs. Runs on the owner's PC. Owner: "always share useful stuff with other makers". |
+| OmniVoice | VoiceStudio's default speech model | **Usable because the game is free:** licence CC-BY-NC (non-commercial, credit needed). Owner accepted ("Game is free"). For anything paid, Apache-2.0 models such as CosyVoice3 or Qwen3-TTS instead. |
+| "SoundLab" | no link | Named in the Legions chat ("Now we have soundlab for the voices"); probably means VoiceStudio. Ask the owner if unsure. |
+
+### Agent skills and animation
+
+| Tool | Link | Verdict |
+|---|---|---|
+| MengTo/Skills, Alderford game skills | https://github.com/MengTo/Skills#alderford-game-skills | Saved for a future game (owner, Legions chat). |
+| Awesome Gamedev Agent Skills | https://gamedev-skills.github.io/awesome-gamedev-agent-skills/ | Reference list; owner asked about walking animation. Check a skill's licence before copying. |
+| nightglass-kestrel | https://github.com/kevintngo/nightglass-kestrel | MIT, Three.js weapon attacks that export GLB. Useful reference for fight animation timing. |
+| Game-Anything | local tool on the owner's PC | Style packs and genre templates; only on the owner's machine. |
+
+### 3D, Blender and rigging (owner's "12 GitHub projects" post, 20 Dec)
+
+| Tool | Link | Verdict |
+|---|---|---|
+| Blender MCP | https://github.com/ahujasid/blender-mcp | See row 10 above. |
+| Blender Skills (EL4CTEO) | github.com/EL4CTEO/blende… | Blender workflows as Claude Code skills; maybe useful, check licence. |
+| TRELLIS.2 (Microsoft) | github.com/microsoft/TREL… | Image → textured 3D model. Free alternative to Tripo, but needs a strong GPU (owner's PC, not here). |
+| PartCrafter | github.com/wgsxm/PartCraf… | Image → model in separate parts. Needs a GPU. |
+| Hunyuan3D-Part (Tencent) | github.com/Tencent-Hunyua… | Splits a model into parts. Needs a GPU; check Tencent's licence terms. |
+| text-to-cad | github.com/earthtojake/te… | Describe a part, get a CAD file. Overlaps with our OpenSCAD use. |
+| gears (OpenSCAD) | https://github.com/chrisspen/gears | OpenSCAD gear library; handy for machine props. |
+| SkinTokens | github.com/VAST-AI-Resear… | Auto skeleton + skin weights. Needs a GPU; we already rig on the Quaternius skeleton. |
+| mink | https://github.com/kevinzakka/mink | Python inverse kinematics for robot arms; not needed (Godot has IK). |
+| Closed Chain IK | github.com/gkjohnson/clos… | Same for Three.js; not for us. |
+| MuJoCo (DeepMind) | github.com/google-deepmin… | Robot physics simulator; not for us. |
+| Tripo | (paid) | **Refused by the owner:** "I don't want to use money for this". |
+
+### Motion design (owner's "20 repos for motion designers" post, 20 Dec; all links shortened)
+
+HyperFrames (heygen-com/hyp…), Remotion skills (remotion-dev/s…), GSAP (greensock/gsap…), LottieFiles (LottieFiles/mo…),
+NiazMorshed200…, doorlessai/exp…, Jakubantalik/t…, CloudAI-X/thre…, scottstts/Thre…, gokayfem/shade…, wheresryan22/a…,
+Motion (motiondivision…), anime.js (juliangarnier/…), Manim (ManimCommunity…), Motion Canvas (motion-canvas/…), Spark (sparkjsdev/spa…).
+Verdict: web and video tools, not for the Godot game. Manim or Motion Canvas could make maths explainer videos for DNEP lessons.
+
+### Shaders and effects
+
+| Tool | Link | Verdict |
+|---|---|---|
+| glsl-studies | https://github.com/gokayfem/glsl-studies | Shader examples; ideas can be rewritten as Godot shaders (check licence before copying code). |
+| Pixel lake water shader + Cozywater (Civax) | github.com/dominonotesexp… (MIT), lab at dominonotesexpert.github.io/pixel-summer-h… | MIT pixel water with wake and buoyancy; useful for 2.5D water. |
+| Prisma Engine (Mdx2025/prisma-render) | https://github.com/Mdx2025/prisma-render | **No.** Experimental offline C++ renderer, not a game engine, can't run in Godot; Blender covers stills. No licence shown, so nothing from it can ship. |
+
+### More reference games (look and ideas only)
+
+FTL (slow, tactical ship fights), Starflight (landing and launch), Myth II: Soulblighter, Diablo 2 and Aliens: Colonial Marines (ruins and boarding),
+X-COM (squad hurt or dead, recruit pool). For other DNEP games: Capitalism II (business sim), Overcooked (Antiques Trader order bar).
 
 ## How to add to this file
 
