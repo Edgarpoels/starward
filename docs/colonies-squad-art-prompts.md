@@ -1,12 +1,12 @@
 # Gemini prompts: Federation intro, colonies, recruitment and the squad (set C)
 
-For the work done on 20 Dec (Federation story, colonies, the X-COM squad). Every screen works today with
+For the work done on 20 Dec (Federation story, colonies, the crew squad). Every screen works today with
 drawn stand-ins or borrowed paintings; these replace them. Put the results on Google Drive; Claude cuts the
 sheets and wires them in (file names below).
 
 **Shared style line (add to every prompt):**
-> Painted game art in the style of a modern HD-2D space game, like a SNES-era sci-fi game repainted in high
-> resolution. Soft painterly shading, crisp silhouettes, light from the top left, gentle rim light. Olive-green
+> Original painted concept art for a family-friendly science-fiction game: a richly detailed, hand-painted
+> digital illustration with a slightly retro, storybook feel. Soft painterly shading, crisp silhouettes, light from the top left, gentle rim light. Olive-green
 > painted metal, brass trim and blue-lit screens for anything made by humans. No text, no labels, no logos,
 > no watermark.
 
@@ -63,20 +63,20 @@ File: `assets/depot/product_colony_kit.png` (cut to 192 × 192 with clean alpha,
 
 File: `assets/depot/recruit_office.png`
 
-## C6. Fighter (marine) portraits (two sheets, 1568 × 1045, each a 3 × 2 grid of head-and-shoulders portraits)
+## C6. Fighter portraits (the ship's security squad) (two sheets, 1568 × 1045, each a 3 × 2 grid of head-and-shoulders portraits)
 Same framing, lighting and grid as the existing crew portrait sheets (`art/gemini/crew/*.png`), but these are
-marines in combat gear, not officers: armoured collars, a helmet held or pushed back, scuffed olive armour with
+the ship's security crew in protective gear, not officers: armoured collars, a helmet held or pushed back, scuffed olive armour with
 brass edging, a squad number on the shoulder plate, and determined faces.
 
 **Sheet A, humans (fighters_human.png):**
-> Six head-and-shoulders portraits of human space marines on a 3 × 2 grid, each on a plain dark blue-grey
+> Six head-and-shoulders portraits of original characters: the security crew of an exploration starship, on a 3 × 2 grid, each on a plain dark blue-grey
 > background, in this reading order: woman, man, non-binary person, woman, man, non-binary person, of varied skin tones from deep brown to pale, varied hair
-> (shaved, braids, short crop), some with small scars or a medical patch. Olive armour with brass trim, one with a
-> helmet tucked under the arm. Calm, tough, friendly.
+> (shaved, braids, short crop), some with small scars or a medical patch. Olive protective suits with brass trim, one with a
+> helmet tucked under the arm. Calm, capable, friendly.
 
 **Sheet B, aliens (fighters_alien.png):**
-> Six head-and-shoulders portraits of alien marines on a 3 × 2 grid, each on a plain dark blue-grey background,
-> all in the same olive-and-brass Union armour adapted to their bodies: a six-limbed amber Krellid with armour
+> Six head-and-shoulders portraits of original alien characters who serve in an exploration starship's security crew, on a 3 × 2 grid, each on a plain dark blue-grey background,
+> all in the same olive-and-brass protective suits adapted to their bodies: a six-limbed amber Krellid with armour
 > plates fitted over its chitin; a tall bark-skinned Sylvari with a leaf crown under a visor; a Vaurak with a brown-bronze scaled lizard
 > face, slit amber eyes and clan scars; a glowing crystalline Aethel inside a clear armoured shell; an Oort cephalopod in a
 > reinforced round-domed suit; and a second Krellid in a gunner's harness.
@@ -96,6 +96,10 @@ File: `assets/depot/memorial.png`
 folder; results go to its `colonies` folder as fighters_human.png, fighters_alien.png, federation.jpg,
 federation_fall.jpg, recruit_office.png, colonies.png (C3, both panels on one sheet), colony_kit.png, memorial.png.
 The human fighter sheet's order (f, m, x, f, m, x) gives the sex tag of each cut portrait.
+
+**If Gemini refuses a prompt** ("interests of third-party content providers"): it reacts to names of other
+games, studios or franchises. This set avoids "space marine" (a trademark), "HD-2D" and naming any console era;
+describe the look instead of naming a style. Generate one picture per chat if a long prompt still trips it.
 
 **Priority:** C6 (fighters are on screen in every boarding fight and on the recruit cards), then C1 and C2 (the
 first thing a new player sees), then C5, C3, C4 and C7.
