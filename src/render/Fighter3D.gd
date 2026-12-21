@@ -171,10 +171,15 @@ static func _instance(path: String) -> Node3D:
 		return null
 	return doc.generate_scene(state) as Node3D
 
-static var _clip_cache := {}         # clip_path -> [Array of Animation, track prefix]
+static var _clip_cache := {}         # clip_path -> [Array of Animation, track prefix, rest origins]
 
 ## Copy in the clips this model lacks from another GLB on the same skeleton, with the track
-## paths moved over to this model's skeleton.
+## paths moved over to this model's skeleton. Bone turns carry over as they are (same rest turns);
+## bone moves (the hips' bob and drop) are carried over as moves away from the rest position: this
+## skeleton's rest plus the source's offset from its own rest. The Blender-fitted crew and enemy
+## skeletons each have their own hip height and root offset, so the source's absolute positions
+## would float a figure or shift it sideways; the offsets are exactly what Blender exports into a
+## fitted model's own clips (tools/blender/crew3d), so a model built --no-clips plays the same.
 func _borrow_clips(src_path: String) -> void:
 	if not _clip_cache.has(src_path):
 		var src := _instance(src_path)
@@ -190,7 +195,11 @@ func _borrow_clips(src_path: String) -> void:
 		var anims := []
 		for n in ap.get_animation_list():
 			anims.append([n, ap.get_animation(n)])
-		_clip_cache[src_path] = [anims, str(ap.get_node(ap.root_node).get_path_to(ss[0]))]
+		var ssk: Skeleton3D = ss[0]
+		var rests := {}
+		for b in ssk.get_bone_count():
+			rests[_norm(ssk.get_bone_name(b))] = ssk.get_bone_rest(b).origin
+		_clip_cache[src_path] = [anims, str(ap.get_node(ap.root_node).get_path_to(ssk)), rests]
 		src.free()
 	var have := player.get_animation_list()
 	var lib: AnimationLibrary
@@ -200,6 +209,7 @@ func _borrow_clips(src_path: String) -> void:
 		lib = AnimationLibrary.new()
 		player.add_animation_library("", lib)
 	var prefix: String = _clip_cache[src_path][1]
+	var src_rest: Dictionary = _clip_cache[src_path][2]
 	var ours := {}                   # bone names as spelt in this model ("DEF-spine.001" may be "DEF-spine_001")
 	for b in skeleton.get_bone_count():
 		ours[_norm(skeleton.get_bone_name(b))] = skeleton.get_bone_name(b)
@@ -214,6 +224,12 @@ func _borrow_clips(src_path: String) -> void:
 			var bn := tp.substr(prefix.length() + 1)
 			if ours.has(_norm(bn)):
 				a.track_set_path(i, NodePath(_track_prefix + ":" + ours[_norm(bn)]))
+				if a.track_get_type(i) == Animation.TYPE_POSITION_3D and src_rest.has(_norm(bn)):
+					var own_rest := skeleton.get_bone_rest(skeleton.find_bone(ours[_norm(bn)])).origin
+					var sr: Vector3 = src_rest[_norm(bn)]
+					for kk in a.track_get_key_count(i):
+						var v: Vector3 = a.track_get_key_value(i, kk)
+						a.track_set_key_value(i, kk, own_rest + (v - sr))
 			else:
 				a.remove_track(i)            # a bone this model does not have
 		lib.add_animation(pair[0], a)
