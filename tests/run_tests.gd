@@ -1309,6 +1309,9 @@ func _squad() -> void:
 		s.crew.append(s.make_fighter("Extra", "terran", 0, 1))
 	s.refresh_pool(200.0, {}, [])
 	check("squad: no hiring without a free bunk", s.hire_block(0).begins_with("No free bunk"))
+	s.cap = {"race": "terran", "state": "wounded", "hp": 30.0, "hp_max": 100.0}
+	s.crew_tick(s.crew_day + 60.0, "core")
+	check("squad: a wounded captain heals in the medbay too", String(s.cap["state"]) == "ok" and float(s.cap["hp"]) == 100.0)
 	var back = ShipScript.new()
 	back.from_dict(s.to_dict())
 	check("squad: the memorial and the pool are saved", back.memorial.size() == 1 and back.pool.size() == s.pool.size())

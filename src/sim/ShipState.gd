@@ -1113,6 +1113,18 @@ func crew_tick(day: float, tier: String = "core") -> Dictionary:
 				c["state"] = "ok"
 				c["hp"] = float(c["hp_max"])
 				healed.append(String(c["name"]))
+	# the captain is not in crew (no bunk, no wage) but can be hurt in a boarding: the medbay heals them too
+	if not cap.is_empty() and String(cap.get("state", "ok")) == "wounded":
+		var hpm := float(cap.get("hp_max", HP_BASE))
+		var hp := float(cap.get("hp", 1.0))
+		if not cap.has("recover_days"):
+			cap["recover_days"] = (hpm - hp) / heal_rate(tier)
+		cap["recover_days"] = maxf(0.0, float(cap["recover_days"]) - dt)
+		cap["hp"] = minf(hpm, hp + heal_rate(tier) * dt)
+		if float(cap["recover_days"]) <= 0.0:
+			cap["state"] = "ok"
+			cap["hp"] = hpm
+			healed.append(captain)
 	var paid := wages_per_day() * dt
 	credits -= paid
 	crew_day = day
