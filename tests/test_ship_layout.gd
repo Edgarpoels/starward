@@ -82,6 +82,15 @@ func _init() -> void:
 				twins += 1
 				break
 	check("aethel: symmetrical (most upper rooms have a twin across the spine)", upper > 0 and float(twins) / float(upper) >= 0.6, "%d of %d" % [twins, upper])
+	# a maintenance crawlway round every locked door but the bridge's
+	var crawl_ok := true
+	for race in P:
+		var L: Dictionary = P[race]
+		for dk in L["locks"]:
+			var rn: String = L["locks"][dk]["room"]
+			if rn != "BRIDGE" and not (L["crawl"] as Dictionary).values().has(rn):
+				crawl_ok = false
+	check("every locked room but the bridge has a crawlway (the slow way round)", crawl_ok)
 	# verify catches the mistakes it is there for
 	var L2: Dictionary = SL.generate("negative", "terran")
 	var red_room := ""

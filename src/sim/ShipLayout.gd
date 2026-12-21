@@ -194,10 +194,37 @@ static func generate(seed_text: String, race: String = "terran") -> Dictionary:
 	var rr: Rect2i = L["rooms"]["REACTOR"]
 	L["breach_core"] = Vector2i(rr.position.x + rr.size.x / 2, rr.end.y - 1)
 	locks(L, rng)
+	crawlways(L)
 	_finish(L)
 	codes(L)
 	hatches(L)
 	return L
+
+## Every locked room also has a maintenance crawlway: a low hatch from the corridor at the room's far
+## corner, open to anyone but slow to squeeze through (Close combat: CRAWL_S). The slow way round a
+## lock when there is no card, no code and no cutter.
+static func crawlways(L: Dictionary) -> void:
+	L["crawl"] = {}
+	var mid: int = int(L.get("mid", int(L["H"]) / 2))
+	var hs: int = int(L.get("spine", SPINE)) / 2
+	for dk in L.get("locks", {}):
+		var rn: String = L["locks"][dk]["room"]
+		if rn == "BRIDGE":
+			continue                                 # the bridge has no crawlway: its card, or cut
+		var r: Rect2i = L["rooms"][rn]
+		var x := r.position.x                        # the corner away from the main door (middle of the room)
+		var a: Vector2i
+		var b: Vector2i
+		if r.end.y <= mid:
+			a = Vector2i(x, r.end.y - 1)
+			b = Vector2i(x, r.end.y)
+		else:
+			a = Vector2i(x, r.position.y)
+			b = Vector2i(x, r.position.y - 1)
+		if L["walk"].get(b, "") != "HALL":
+			continue
+		L["doors"].append([b, a])
+		L["crawl"][dkey(a, b)] = rn
 
 static func dkey(a: Vector2i, b: Vector2i) -> String:
 	if a.x > b.x or (a.x == b.x and a.y > b.y):
@@ -271,6 +298,10 @@ static func mirrored(L: Dictionary) -> Dictionary:
 		M["engines_door"] = [fx.call(L["engines_door"][0]), fx.call(L["engines_door"][1])]
 	if L.has("vents"):
 		M["vents"] = (L["vents"] as Array).map(fx)
+	M["crawl"] = {}
+	for d in M["doors"]:
+		if L.get("crawl", {}).has(dkey(fx.call(d[0]), fx.call(d[1]))):
+			M["crawl"][dkey(d[0], d[1])] = L["crawl"][dkey(fx.call(d[0]), fx.call(d[1]))]
 	M["locks"] = {}
 	for d in M["doors"]:
 		var lk: Dictionary = L.get("locks", {}).get(dkey(fx.call(d[0]), fx.call(d[1])), {})
@@ -462,6 +493,8 @@ static func verify(L: Dictionary, from: Vector2i) -> Dictionary:
 			for n in L["adj"].get(c, []):
 				if seen.has(n):
 					continue
+				if L.get("crawl", {}).has(dkey(c, n)):
+					continue                         # verify walks without crawling: the keys must do
 				var lk: Dictionary = L.get("locks", {}).get(dkey(c, n), {})
 				if not lk.is_empty() and String(L["walk"].get(n, "")) == String(lk["room"]):     # a lock only stops you going in
 					if String(lk["kind"]) == "card" and not cards.has(String(lk["colour"])):

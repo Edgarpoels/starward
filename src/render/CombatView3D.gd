@@ -486,6 +486,28 @@ func _door_signs(side: int, a: Vector2i, b: Vector2i, mid: Vector3) -> Array:
 		out.append({"label": lb, "at": outside, "dk": ShipLayout.dkey(a, b), "room": rn, "code": lb.text})
 	return out
 
+## our lander, set down in the middle of their hangar (the hangar entry): the same model the Hangar shows
+func show_lander(side: int) -> void:
+	var L: Dictionary = cc.lay[side]
+	if not L["rooms"].has("HANGAR"):
+		return
+	var root := Node3D.new()
+	vp.add_child(root)
+	var HM = load("res://src/render/HangarModels.gd")
+	var s = GameState.ship
+	if HM and s:
+		HM.new().build_lander(root, s.modules, s.module_table)
+	var aabb := AABB()
+	for mi in root.find_children("*", "MeshInstance3D", true, false):
+		aabb = aabb.merge((mi as MeshInstance3D).get_aabb()) if aabb.size != Vector3.ZERO else (mi as MeshInstance3D).get_aabb()
+	var r: Rect2i = L["rooms"]["HANGAR"]
+	var span := maxf(aabb.size.x, aabb.size.z)
+	if span > 0.01:
+		root.scale = Vector3.ONE * minf(1.0, 11.0 / span)     # it fits the 20 × 18 m hangar with room round it
+	root.position = w3(side, Rect2(r).get_center() - Vector2(0.5, 0.5))
+	lander_node = root
+var lander_node: Node3D
+
 ## keycards on the floor: a small glowing card in its colour, turning slowly
 var card_nodes: Array = []
 func _step_cards() -> void:

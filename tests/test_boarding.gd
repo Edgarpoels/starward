@@ -168,6 +168,12 @@ func _ship_decks() -> void:
 	cc._cards_step()
 	check("walking over it picks it up for the party", cc.cards.has("RED"))
 	check("the card swipes the door open", not cc._locked_for(cc.crew[me2], outside, inside, 0.1) and bool(cc.sides[1]["locks"][red_door]["open"]))
+	var ck: String = ""
+	for k2 in L1.get("crawl", {}):
+		if String(L1["crawl"][k2]) == rd_room:
+			ck = k2
+	check("the RED room has a crawlway too", ck != "")
+	check("our ship carries a lander: the hangar is a way in", cc.have_lander() and L1["rooms"].has("HANGAR"))
 	cc.crew[red_i]["hp"] = hp_keep
 	for k in keep2:
 		cc.crew[me2][k] = keep2[k]

@@ -65,6 +65,8 @@ func _process(delta: float) -> void:
 	if cc.briefing != null and t > 2.5:
 		if "--corebreach" in OS.get_cmdline_user_args():
 			cc._breach_core()                        # the loud way in: cut through the hull at their reactor
+		elif "--hangar" in OS.get_cmdline_user_args():
+			cc._land_hangar()                        # our lander sets down in their hangar
 		else:
 			cc._begin()
 	var due := 3.5 + 7.0 * (leg + 1)

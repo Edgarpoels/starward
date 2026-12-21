@@ -21,6 +21,7 @@ const ShipLayout = preload("res://src/sim/ShipLayout.gd")
 const HEAVY_DOOR := 16.0      # a core door's strength: cut at 1 a second (2 with a cutter)
 const CORE_CUT_S := 12.0      # cutting in through the hull at the core
 const LOCK_CUT := 20.0        # a locked door with no card or code: cut it, 20 at 1 a second (2 with a cutter)
+const CRAWL_S := 8.0          # squeezing through a maintenance crawlway round a locked door
 const HATCH := 10.0           # a sealed bulkhead hatch: boarders cut it at 1 a second (2 with a cutter); its own crew pass and it reseals
 const CK = preload("res://src/scenes/crew_kit.gd")
 const STANCES := ["attack", "guard", "grapple"]
@@ -321,6 +322,8 @@ func _brief(force: bool = false) -> void:
 		var row := HBoxContainer.new()
 		row.add_child(UI.button("AIRLOCK %s: QUIET, LONG WAY" % ShipLayout.code(lay[1], "R1"), _begin, 220))
 		row.add_child(UI.button("CUT IN AT %s: %d s, LOUD" % [ShipLayout.code(lay[1], String(lay[1]["walk"].get(lay[1]["breach_core"], "REACTOR"))), int(CORE_CUT_S)], _breach_core, 220))
+		if lay[1]["rooms"].has("HANGAR") and have_lander():
+			row.add_child(UI.button("HANGAR %s: LANDER, NO TUBE" % ShipLayout.code(lay[1], "HANGAR"), _land_hangar, 220))
 		v.add_child(row)
 	else:
 		v.add_child(UI.button("BEGIN", _begin, 90))
@@ -740,6 +743,40 @@ func _alarm(side: int, rn: String) -> void:
 	if n > 0:
 		_say("%d of them come running to %s." % [n, _where(side, rn, rn)])
 
+## our ship carries a lander (the hangar's lander bay) unless it has been lost
+func have_lander() -> bool:
+	return not bool(GameState.ship.get_meta("no_lander", false))
+
+## the third way in (the briefing's choice, only with a lander): it flies across and sets down in their
+## hangar. Forward and quiet, no tube to queue through, but far from anything at the stern.
+func _land_hangar() -> void:
+	var L: Dictionary = lay[one_ship]
+	if not L["rooms"].has("HANGAR"):
+		return
+	var r: Rect2i = L["rooms"]["HANGAR"]
+	var tiles: Array = (L["tiles"]["HANGAR"] as Array).filter(func(tl): return absi(tl.x - r.get_center().x) >= 3 or absi(tl.y - r.get_center().y) >= 3)
+	tiles.sort_custom(func(x, y): return absi(x.y - r.end.y) < absi(y.y - r.end.y) if r.end.y <= int(L.get("mid", 0)) else absi(x.y - r.position.y) < absi(y.y - r.position.y))
+	var n := 0
+	for i in crew.size():
+		var m: Dictionary = crew[i]
+		if int(m["team"]) != 0 or int(m["ship"]) != one_ship or float(m["hp"]) <= 0.0:
+			continue
+		var tl: Vector2i = tiles[n % tiles.size()]
+		m["room"] = "HANGAR"
+		m["to_room"] = "HANGAR"
+		m["tile"] = tl
+		m["pos"] = Vector2(tl)
+		m["dest"] = Vector2(tl)
+		m["path"] = []
+		m["move"] = 0.0
+		n += 1
+	breach = "hangar"
+	log_lines = log_lines.filter(func(l): return not String(l).begins_with("Through their airlock"))     # we did not come that way
+	if v3:
+		v3.show_lander(one_ship)
+	_say("Our lander sets down in their hangar at %s: %d of us out on the deck, no tube to queue through, but the stern is a long way off." % [_where(one_ship, "HANGAR", "HANGAR"), n])
+	_begin()
+
 ## the other way in (the briefing's choice): cut through the hull into the core next to their reactor.
 ## Slow (the party is held while the cutter works) and loud (defenders come), but halfway to the bridge.
 func _breach_core() -> void:
@@ -767,6 +804,7 @@ func _breach_core() -> void:
 		m["cut"] = CORE_CUT_S
 	sides[one_ship]["rooms"][rn]["heavy"] = 0.0
 	breach = "core"
+	log_lines = log_lines.filter(func(l): return not String(l).begins_with("Through their airlock"))     # we did not come that way
 	_say("We cut in through the hull at %s: %d s with the cutter, and the whole core hears it." % [_where(one_ship, rn, rn), int(CORE_CUT_S)])
 	_alarm(one_ship, rn)
 	_begin()
@@ -2497,6 +2535,10 @@ func _walk(m: Dictionary, delta: float) -> void:
 		m["cut"] = maxf(0.0, float(m["cut"]) - delta)
 		Locomotion.stop(m)
 		return
+	if float(m.get("crawl", 0.0)) > 0.0:              # in a maintenance crawlway: slow going
+		m["crawl"] = maxf(0.0, float(m["crawl"]) - delta)
+		Locomotion.stop(m)
+		return
 	# walk 1.4 m/s or run 3.5 m/s (ordered, or under fire), ramped up and down, turning before going (Locomotion)
 	var top := Locomotion.top_ms(m)
 	if float(sides[m["ship"]]["rooms"].get(m["room"], {"o2": 100.0})["o2"]) < 30.0:
@@ -2525,6 +2567,14 @@ func _walk(m: Dictionary, delta: float) -> void:
 			if m["st"]["cuts"]:
 				rd["seal"] = maxf(0.0, float(rd["seal"]) - delta * 2.0)
 				_hint("cut%s" % into, "%s is cutting through the sealed door of %s." % [m["name"], into])
+			break
+		var ck := ShipLayout.dkey(Vector2i(m["tile"]), Vector2i(path[0]))
+		if lay[m["ship"]].get("crawl", {}).has(ck) and String(m.get("crawl_done", "")) != ck:
+			m["crawl_done"] = ck                     # the crawlway: CRAWL_S on hands and knees, then through
+			m["crawl"] = CRAWL_S
+			if int(m["team"]) != int(m["ship"]):
+				_hint("crawl" + ck, "%s squeezes through the maintenance crawlway into %s: %d s on hands and knees." % [m["name"],
+					_where(int(m["ship"]), String(lay[m["ship"]]["crawl"][ck]), String(lay[m["ship"]]["crawl"][ck])), int(CRAWL_S)])
 			break
 		if _locked_for(m, Vector2i(m["tile"]), Vector2i(path[0]), delta):
 			break
