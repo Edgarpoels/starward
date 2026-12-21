@@ -12,7 +12,7 @@ sheets and wires them in (file names below).
 
 **The races** (keep them the same as the existing portraits): Terran humans in dark green uniforms with brass
 pips; Krellid, chitinous six-limbed insect people in amber and brown; Sylvari, tall photosynthetic tree-like
-people with bark skin and leaf crowns; Vaurak, armoured horned reptilian clan warriors; Aethel, glowing
+people with bark skin and leaf crowns; Vaurak, armoured clan warriors with a brown-bronze scaled lizard face, slit amber eyes and a tail (as the 3D model); Aethel, glowing
 crystalline silicon beings that shine with inner light; Oort, gentle cephalopods in round-domed pressure suits.
 
 ---
@@ -70,15 +70,15 @@ brass edging, a squad number on the shoulder plate, and determined faces.
 
 **Sheet A, humans (fighters_human.png):**
 > Six head-and-shoulders portraits of human space marines on a 3 × 2 grid, each on a plain dark blue-grey
-> background: two women, two men, two non-binary people, of varied skin tones from deep brown to pale, varied hair
+> background, in this reading order: woman, man, non-binary person, woman, man, non-binary person, of varied skin tones from deep brown to pale, varied hair
 > (shaved, braids, short crop), some with small scars or a medical patch. Olive armour with brass trim, one with a
 > helmet tucked under the arm. Calm, tough, friendly.
 
 **Sheet B, aliens (fighters_alien.png):**
 > Six head-and-shoulders portraits of alien marines on a 3 × 2 grid, each on a plain dark blue-grey background,
 > all in the same olive-and-brass Union armour adapted to their bodies: a six-limbed amber Krellid with armour
-> plates fitted over its chitin; a tall bark-skinned Sylvari with a leaf crown under a visor; a horned armoured
-> Vaurak with clan scars; a glowing crystalline Aethel inside a clear armoured shell; an Oort cephalopod in a
+> plates fitted over its chitin; a tall bark-skinned Sylvari with a leaf crown under a visor; a Vaurak with a brown-bronze scaled lizard
+> face, slit amber eyes and clan scars; a glowing crystalline Aethel inside a clear armoured shell; an Oort cephalopod in a
 > reinforced round-domed suit; and a second Krellid in a gunner's harness.
 
 Files: cut to `assets/portraits/fighter_human_0.png` … `_5.png` and `fighter_<race>_0.png` (256 × 256).
@@ -91,6 +91,11 @@ Files: cut to `assets/portraits/fighter_human_0.png` … `_5.png` and `fighter_<
 File: `assets/depot/memorial.png`
 
 ---
+
+**On Drive** (coordinator, 21 Dec): Google Doc "Starward Gemini prompts - SET C colonies and squad" in the art
+folder; results go to its `colonies` folder as fighters_human.png, fighters_alien.png, federation.jpg,
+federation_fall.jpg, recruit_office.png, colonies.png (C3, both panels on one sheet), colony_kit.png, memorial.png.
+The human fighter sheet's order (f, m, x, f, m, x) gives the sex tag of each cut portrait.
 
 **Priority:** C6 (fighters are on screen in every boarding fight and on the recruit cards), then C1 and C2 (the
 first thing a new player sees), then C5, C3, C4 and C7.
