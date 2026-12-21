@@ -558,6 +558,7 @@ func _hatch_marks() -> void:
 			hatch_marks.append({"side": side, "k": k, "mat": mat, "label": lb, "at": Vector2i(int(hs[k]["x"]), int(mid))})
 
 var vent_mats: Array = []
+var forge_light: OmniLight3D
 func _vent_marks() -> void:
 	for side in 2:
 		for v in cc.lay[side].get("vents", []):
@@ -573,6 +574,19 @@ func _vent_marks() -> void:
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			vp.add_child(mi)
 			vent_mats.append(mat)
+		# the forge at the heart: its own warm light, so the ring round it reads even at the edge of the view
+		var L: Dictionary = cc.lay[side]
+		if not (L.get("vents", []) as Array).is_empty() and L["rooms"].has("FORGE"):
+			var fr: Rect2i = L["rooms"]["FORGE"]
+			var fl := OmniLight3D.new()
+			fl.light_color = Color(1.0, 0.5, 0.18)
+			fl.light_energy = 2.6
+			fl.omni_range = float(fr.size.x) * Ship3D.TILE * 0.9
+			fl.omni_attenuation = 1.2
+			fl.shadow_enabled = false
+			fl.position = w3(side, Rect2(fr).get_center() - Vector2(0.5, 0.5)) + Vector3(0, 2.4, 0)
+			vp.add_child(fl)
+			forge_light = fl
 
 func _step_doors() -> void:
 	if not vent_mats.is_empty():
@@ -580,7 +594,9 @@ func _step_doors() -> void:
 		var ph: float = cc.vent_phase()
 		var hot: float = 1.0 if cc.vents_hot() else clampf((ph - (cc.VENT_CYCLE - cc.VENT_BURN - 1.0)), 0.0, 1.0) * 0.5
 		for vm in vent_mats:
-			(vm as StandardMaterial3D).albedo_color = Color(1.0, 0.35, 0.05) * (0.25 + 1.6 * hot)     # unshaded: the colour is the glow
+			(vm as StandardMaterial3D).albedo_color = Color(1.0, 0.35, 0.05) * (0.6 + 1.4 * hot)     # unshaded: the colour is the glow; always lit, brighter as it heats
+		if forge_light:
+			forge_light.light_energy = 2.6 + 2.0 * hot                # the forge breathes with the vents
 	for h in hatch_marks:
 		var hs: int = h["side"]
 		var sealed_h: bool = float(cc.sides[hs]["hatch"][int(h["k"])]) > 0.0

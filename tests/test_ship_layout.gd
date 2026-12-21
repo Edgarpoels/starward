@@ -34,14 +34,14 @@ func _init() -> void:
 			if cards != 3 or code_locks != 1 or not gold_on_bridge or String(L["card_room"].get("GOLD", "")) != "POD":
 				shape_ok = false
 			for LL in [L, SL.mirrored(L)]:
-				for from in [LL["console"]["R1"], LL["breach_core"]]:
+				for from in [LL["console"]["R1"], LL["breach_core"], LL["console"]["HANGAR"]]:     # airlock, core cut, lander
 					var v: Dictionary = SL.verify(LL, from)
 					if not bool(v["ok"]):
 						bad += 1
 						if first == "":
 							first = "seed %d: %d of %d rooms" % [k, (v["rooms"] as Dictionary).size(), (LL["rooms"] as Dictionary).size()]
 		check("%s: every seed has 3 card locks (GOLD on the bridge, its card at the pod bay) and a code lock" % race, shape_ok)
-		check("%s: 300 seeds × 2 ways round × 2 ways in: every key before its door, every room and the bridge reached" % race, bad == 0, first)
+		check("%s: 300 seeds × 2 ways round × 3 ways in: every key before its door, every room and the bridge reached" % race, bad == 0, first)
 	# each race to its own plan
 	var P := {}
 	for race in SL.RACE_ROOMS:

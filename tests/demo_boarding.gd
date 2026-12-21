@@ -49,7 +49,10 @@ func _ready() -> void:
 		var r: Rect2i = cc.lay[side]["rooms"][rn]
 		rooms.append([Vector2(r.get_center()).distance_to(Vector2(al)), rn])
 	rooms.sort()
-	if not "--corebreach" in OS.get_cmdline_user_args():
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--via=") and cc.lay[side]["rooms"].has(a.substr(6)):
+			route.append(a.substr(6))                # a room to pass on the way (e.g. the Pyre forge)
+	if not "--corebreach" in OS.get_cmdline_user_args() and route.is_empty():
 		for k in mini(2, rooms.size()):
 			route.append(rooms[k][1])
 	route.append("BRIDGE")
@@ -69,7 +72,10 @@ func _process(delta: float) -> void:
 			cc._land_hangar()                        # our lander sets down in their hangar
 		else:
 			cc._begin()
-	var due := 3.5 + 7.0 * (leg + 1)
+	var via := false
+	for a in OS.get_cmdline_user_args():
+		via = via or String(a).begins_with("--via=")
+	var due := 3.5 + (20.0 if via else 7.0) * (leg + 1)          # a full-size deck: give a stop on the way time to be reached
 	if t > due and leg + 1 < route.size() and cc.one_ship == 1:
 		leg += 1
 		for i in cc._my_crew():
