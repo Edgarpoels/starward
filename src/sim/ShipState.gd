@@ -1013,8 +1013,12 @@ func bunks() -> int:
 
 ## a new career: three marines join the five officers
 func add_starting_fighters() -> void:
-	for f in [["Sam Okafor", "terran", 2, 3], ["Lena Brandt", "terran", 1, 2], ["Kofi Mensah", "terran", 3, 2]]:
-		crew.append(make_fighter(f[0], f[1], f[2], f[3]))
+	# the security crew: painted faces fighter_human_0..5 (sheet order: woman, man, non-binary, woman, man, non-binary)
+	for f in [["Ama Okafor", 0, "f", 3], ["Jonas Brandt", 1, "m", 2], ["Kai Tanaka", 2, "x", 2]]:
+		var m := make_fighter(f[0], "terran", 0, f[3])
+		m["sex"] = f[2]
+		m["face"] = "fighter_human_%d" % f[1]
+		crew.append(m)
 
 func make_fighter(nm: String, race: String, portrait: int, combat_lv: int) -> Dictionary:
 	var o := make_officer(nm, race, portrait, "Fighter")
@@ -1173,6 +1177,9 @@ func refresh_pool(day: float, standing: Dictionary, allied: Array, seed_k: int =
 		else:
 			m = make_fighter(nm, race, rng.randi() % 4, 1)
 		m["sex"] = ["f", "m", "x"][rng.randi() % 3]
+		if not officer_kind and race == "terran":
+			# a painted security-crew face of the same sex: f → 0 or 3, m → 1 or 4, x → 2 or 5
+			m["face"] = "fighter_human_%d" % (["f", "m", "x"].find(m["sex"]) + 3 * (rng.randi() % 2))
 		m["fee"] = 400.0 if officer_kind else 250.0
 		pool.append(m)
 	pool_day = day

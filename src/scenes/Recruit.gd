@@ -153,7 +153,7 @@ func _draw_card(font: Font, k: int, r: Rect2) -> void:
 	var on := k == sel
 	draw_rect(r, SCREEN if not on else Color("#12303d"))
 	draw_rect(r, BRASS if on else BRASS_D, false, 1.5 if on else 1.0)
-	CK.draw_portrait(self, Rect2(r.position + Vector2(20, 6), Vector2(60, 60)), race, int(m.get("portrait", 0)), on)
+	CK.draw_member(self, Rect2(r.position + Vector2(20, 6), Vector2(60, 60)), m, on)
 	draw_string(font, r.position + Vector2(0, 78), String(m["name"]), HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 8, UI.GOLD if on else UI.CREAM)
 	draw_string(font, r.position + Vector2(0, 88), String(CK.race(race).get("short", race)), HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 6, CK.colour(race))
 	var post := String(m.get("offer", ""))
