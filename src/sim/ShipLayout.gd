@@ -124,6 +124,7 @@ static func generate(seed_text: String, race: String = "terran") -> Dictionary:
 	# where a party can cut in through the hull: the outer row of the reactor, at its middle
 	var rr: Rect2i = L["rooms"]["REACTOR"]
 	L["breach_core"] = Vector2i(rr.position.x + rr.size.x / 2, rr.end.y - 1)
+	locks(L, rng)
 	_finish(L)
 	codes(L)
 	hatches(L)
@@ -197,6 +198,11 @@ static func mirrored(L: Dictionary) -> Dictionary:
 			M["heavy"][dkey(d[0], d[1])] = true
 	if L.has("breach_core"):
 		M["breach_core"] = fx.call(L["breach_core"])
+	M["locks"] = {}
+	for d in M["doors"]:
+		var lk: Dictionary = L.get("locks", {}).get(dkey(fx.call(d[0]), fx.call(d[1])), {})
+		if not lk.is_empty():
+			M["locks"][dkey(d[0], d[1])] = lk
 	M["mirrored"] = not bool(L.get("mirrored", false))
 	_finish(M)
 	codes(M)
@@ -278,3 +284,119 @@ static func hatches(L: Dictionary) -> void:
 				L["hatch_of"][dkey(a, b)] = (L["hatches"] as Array).size()
 		if not edges.is_empty():
 			L["hatches"].append({"x": x, "frame": mini(frame_at(L, x - 1), frame_at(L, x)) + 1, "edges": edges})
+
+# --- locks -------------------------------------------------------------------------------------------
+## Locked doors, three card colours (clearance) and a code lock. The bridge door takes the GOLD card,
+## which their captain carries (if he runs for the pod he drops it at the pod bay). RED and BLUE each
+## lock one more room; a crewman posted in another room (chosen by the seed) carries each of those
+## cards and drops it when beaten. One door has a code lock: its code is another room's compartment
+## code, read off that room's door sign. Every lock can also be cut through (slow), so nothing ever
+## softlocks; verify() checks that without cutting, every key is reachable before its door.
+const CARDS := ["RED", "BLUE", "GOLD"]
+const CARD_COL := {"RED": Color(1.0, 0.3, 0.25), "BLUE": Color(0.35, 0.6, 1.0), "GOLD": Color(1.0, 0.8, 0.25)}
+const NO_LOCK := ["R1", "POD", "BRIDGE"]
+
+static func locks(L: Dictionary, rng: RandomNumberGenerator) -> void:
+	L["locks"] = {}                 # door key -> {kind: card|code, colour | ref, room}
+	L["card_room"] = {}             # colour -> room whose crewman carries it ("POD" for the captain's drop)
+	var door_of := {}               # room -> its door key on the spine side (the first)
+	for d in L["doors"]:
+		for e in [0, 1]:
+			var rn: String = L["walk"].get(d[e], "")
+			if L["rooms"].has(rn) and not door_of.has(rn):
+				door_of[rn] = dkey(d[0], d[1])
+	if door_of.has("BRIDGE"):
+		L["locks"][door_of["BRIDGE"]] = {"kind": "card", "colour": "GOLD", "room": "BRIDGE"}
+		L["card_room"]["GOLD"] = "POD"
+	var pool: Array = []
+	for rn in L["rooms"]:
+		if not rn in NO_LOCK and door_of.has(rn) and not rn in ["HANGAR", "ENGINES"]:
+			pool.append(rn)
+	pool.sort()
+	_shuffle(pool, rng)
+	var picks: Array = []
+	if pool.has("ARMOURY"):
+		picks.append("ARMOURY")                      # the armoury always wants a card
+		pool.erase("ARMOURY")
+	while picks.size() < 3 and not pool.is_empty():
+		picks.append(pool.pop_back())
+	# RED and BLUE on the first two, the code lock on the third
+	for k in picks.size():
+		var rn: String = picks[k]
+		if k < 2:
+			L["locks"][door_of[rn]] = {"kind": "card", "colour": CARDS[k], "room": rn}
+		else:
+			var ref := "REACTOR" if rn != "REACTOR" else "SHIELDS"
+			L["locks"][door_of[rn]] = {"kind": "code", "ref": ref, "room": rn}
+	# who carries RED and BLUE: posted in a room that is not locked, not the bridge, not the airlock
+	var posts: Array = []
+	for rn in L["rooms"]:
+		if not rn in picks and not rn in NO_LOCK:
+			posts.append(rn)
+	posts.sort()
+	for k in mini(2, picks.size()):
+		if posts.is_empty():
+			break
+		L["card_room"][CARDS[k]] = posts.pop_at(rng.randi() % posts.size())
+
+## the code a code lock wants: the reference room's compartment code (on its door sign)
+static func lock_code(L: Dictionary, lk: Dictionary) -> String:
+	return code(L, String(lk.get("ref", "")))
+
+## Walk the deck from an entry without cutting anything: doors with a card lock open once that card's
+## room has been reached, a code lock once its reference room's door has been reached. Returns
+## {ok: every room and the bridge reached, rooms: reached, order: keys in the order they were got}.
+static func verify(L: Dictionary, from: Vector2i) -> Dictionary:
+	var cards := {}
+	var codes_seen := {}
+	var seen := {from: true}
+	var order: Array = []
+	var changed := true
+	while changed:
+		changed = false
+		var q: Array = seen.keys()
+		while not q.is_empty():
+			var c: Vector2i = q.pop_back()
+			for n in L["adj"].get(c, []):
+				if seen.has(n):
+					continue
+				var lk: Dictionary = L.get("locks", {}).get(dkey(c, n), {})
+				if not lk.is_empty() and String(L["walk"].get(n, "")) == String(lk["room"]):     # a lock only stops you going in
+					if String(lk["kind"]) == "card" and not cards.has(String(lk["colour"])):
+						continue
+					if String(lk["kind"]) == "code" and not codes_seen.has(String(lk["ref"])):
+						continue
+				seen[n] = true
+				q.append(n)
+				changed = true
+		# what the reached floor gives: cards in reached rooms, codes on reached doors
+		for col in L.get("card_room", {}):
+			var cr: String = L["card_room"][col]
+			if not cards.has(col) and _room_reached(L, cr, seen):
+				cards[col] = true
+				order.append(col)
+				changed = true
+		for rn in L["rooms"]:
+			if codes_seen.has(rn):
+				continue
+			for d in L["doors"]:
+				if (L["walk"].get(d[0], "") == rn and seen.has(d[1])) or (L["walk"].get(d[1], "") == rn and seen.has(d[0])):
+					codes_seen[rn] = true
+					changed = true
+					break
+	var rooms := {}
+	for rn in L["rooms"]:
+		if _room_reached(L, rn, seen):
+			rooms[rn] = true
+	var keys_before := true
+	for dk in L.get("locks", {}):
+		var lk: Dictionary = L["locks"][dk]
+		if String(lk["kind"]) == "card" and String(L.get("card_room", {}).get(lk["colour"], "")) == String(lk["room"]):
+			keys_before = false                     # a card locked behind its own door
+	return {"ok": rooms.size() == (L["rooms"] as Dictionary).size() and rooms.has("BRIDGE") and keys_before, "rooms": rooms, "order": order}
+
+static func _room_reached(L: Dictionary, rn: String, seen: Dictionary) -> bool:
+	for tl in L["tiles"].get(rn, []):
+		if seen.has(tl):
+			return true
+	return false

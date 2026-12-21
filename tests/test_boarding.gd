@@ -135,6 +135,45 @@ func _ship_decks() -> void:
 		cc.crew[me_i][k] = keep[k]
 	for k in hs.size():
 		cc.sides[1]["hatch"][k] = 0.0
+	# keycards: their captain has GOLD, two crewmen RED and BLUE; a beaten carrier drops it; walking over picks it up
+	var held := {}
+	var red_i := -1
+	for i in cc.crew.size():
+		if cc.crew[i].has("card"):
+			held[cc.crew[i]["card"]] = true
+			if String(cc.crew[i]["card"]) == "RED":
+				red_i = i
+	check("their captain carries GOLD, two of his crew RED and BLUE", held.has("GOLD") and held.has("RED") and held.has("BLUE") and String(cc.crew[cc.captain_i].get("card", "")) == "GOLD")
+	var red_door := ""
+	for dk in L1["locks"]:
+		if String(L1["locks"][dk].get("colour", "")) == "RED":
+			red_door = dk
+	var rd_room: String = L1["locks"][red_door]["room"]
+	var outside := Vector2i.ZERO
+	var inside := Vector2i.ZERO
+	for d in L1["doors"]:
+		if SL.dkey(d[0], d[1]) == red_door:
+			inside = d[0] if String(L1["walk"].get(d[0], "")) == rd_room else d[1]
+			outside = d[1] if inside == d[0] else d[0]
+	var me2: int = cc._my_crew()[0]
+	var keep2: Dictionary = cc.crew[me2].duplicate()
+	cc.crew[me2]["ship"] = 1
+	check("a locked door stops a boarder with no card (they start cutting)", cc._locked_for(cc.crew[me2], outside, inside, 0.1))
+	check("...but not going out of the room", not cc._locked_for(cc.crew[me2], inside, outside, 0.1))
+	var hp_keep: float = cc.crew[red_i]["hp"]
+	cc.crew[red_i]["hp"] = 0.0
+	cc._cards_step()
+	check("a beaten carrier drops the card where they fall", cc.card_drops.size() >= 1 and String(cc.card_drops[-1]["colour"]) == "RED")
+	cc.crew[me2]["pos"] = Vector2(cc.card_drops[-1]["tile"])
+	cc._cards_step()
+	check("walking over it picks it up for the party", cc.cards.has("RED"))
+	check("the card swipes the door open", not cc._locked_for(cc.crew[me2], outside, inside, 0.1) and bool(cc.sides[1]["locks"][red_door]["open"]))
+	cc.crew[red_i]["hp"] = hp_keep
+	for k in keep2:
+		cc.crew[me2][k] = keep2[k]
+	cc.cards.clear()
+	cc.sides[1]["locks"][red_door]["open"] = false
+	cc.sides[1]["locks"][red_door]["cut"] = cc.LOCK_CUT
 	check("their captain's pod is in the POD room", String(cc.lay[1]["walk"].get(cc._pod(), "")) == "POD")
 	var again: Dictionary = cc._ship_deck(1)
 	check("the same ship gives the same deck", again["rooms"] == cc.lay[1]["rooms"] and again["doors"] == cc.lay[1]["doors"])

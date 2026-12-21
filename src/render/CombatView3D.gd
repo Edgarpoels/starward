@@ -482,8 +482,31 @@ func _door_signs(side: int, a: Vector2i, b: Vector2i, mid: Vector3) -> Array:
 		lb.position = mid + Vector3(float(outside.x - inside.x), 0.0, float(outside.y - inside.y)) * 0.45 + Vector3(0, 1.95, 0)
 		lb.visible = false
 		vp.add_child(lb)
-		out.append({"label": lb, "at": outside})
+		out.append({"label": lb, "at": outside, "dk": ShipLayout.dkey(a, b), "room": rn, "code": lb.text})
 	return out
+
+## keycards on the floor: a small glowing card in its colour, turning slowly
+var card_nodes: Array = []
+func _step_cards() -> void:
+	while card_nodes.size() < cc.card_drops.size():
+		var mi := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = Vector3(0.34, 0.03, 0.22)
+		mi.mesh = bm
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		vp.add_child(mi)
+		card_nodes.append(mi)
+	for k in card_nodes.size():
+		var mi: MeshInstance3D = card_nodes[k]
+		mi.visible = k < cc.card_drops.size()
+		if not mi.visible:
+			continue
+		var cd: Dictionary = cc.card_drops[k]
+		mi.visible = only < 0 or (int(cd["side"]) == only and fog != null and fog.seen.has(Vector2i(cd["tile"])))
+		mi.position = w3(int(cd["side"]), Vector2(cd["tile"])) + Vector3(0, 0.25 + 0.05 * sin(t * 3.0), 0)
+		mi.rotation.y = t * 1.5
+		mi.material_override = _glow_mat(ShipLayout.CARD_COL[cd["colour"]], 2.0) if mi.get_meta("col", "") != cd["colour"] else mi.material_override
+		mi.set_meta("col", cd["colour"])
 
 ## the spine's bulkheads (full-size decks): a strip across the corridor at each hatch, amber open,
 ## red sealed, with the frame number over it
@@ -523,8 +546,19 @@ func _step_doors() -> void:
 		(h["label"] as Label3D).text = ("SEALED · %d" if sealed_h else "BULKHEAD %d") % int(cc.lay[hs]["hatches"][int(h["k"])]["frame"])
 	for d in door_marks:
 		var side: int = d["side"]
+		var lock_col := Color(0, 0, 0, 0)
 		for sg in d.get("signs", []):
 			(sg["label"] as Label3D).visible = only == side and fog != null and fog.seen.has(sg["at"])
+			var lk: Dictionary = cc.lay[side].get("locks", {}).get(sg["dk"], {})
+			var lst: Dictionary = cc.sides[side].get("locks", {}).get(sg["dk"], {})
+			if not lk.is_empty() and String(lk["room"]) == String(sg["room"]) and not bool(lst.get("open", false)):
+				var is_card := String(lk["kind"]) == "card"
+				lock_col = ShipLayout.CARD_COL[lk["colour"]] if is_card else Color(0.75, 0.45, 1.0)
+				(sg["label"] as Label3D).text = "%s · %s" % [sg["code"], ("%s CARD" % lk["colour"]) if is_card else "CODE: %s No." % String(cc.lay[side].get("names", {}).get(lk["ref"], lk["ref"]))]
+				(sg["label"] as Label3D).modulate = lock_col.lightened(0.25)
+			else:
+				(sg["label"] as Label3D).text = sg["code"]
+				(sg["label"] as Label3D).modulate = Color(1.0, 0.82, 0.4)
 		var sealed := false
 		for tl in [d["a"], d["b"]]:
 			var rn: String = cc.lay[side]["walk"].get(tl, "")
@@ -536,6 +570,8 @@ func _step_doors() -> void:
 			if cc.sides[side]["rooms"].has(hn) and float(cc.sides[side]["rooms"][hn].get("heavy", 0.0)) > 0.0:
 				heavy = true
 		var col := Color(1.0, 0.2, 0.15) if sealed else (Color(0.35, 1.0, 0.55) if cc._door_open(side, d["a"], d["b"]) else (Color(0.45, 0.62, 1.0) if heavy else Color(1.0, 0.72, 0.22)))
+		if lock_col.a > 0.0 and not sealed:
+			col = lock_col                           # locked: the card's colour (violet for a code lock)
 		var m: StandardMaterial3D = d["mat"]
 		m.albedo_color = col
 		m.emission = col
@@ -1258,6 +1294,7 @@ func refresh(delta: float) -> void:
 	if only >= 0:
 		_look()
 	_step_doors()
+	_step_cards()
 	_step_fx(delta)
 	_step_crates()
 	_update_crew(delta)

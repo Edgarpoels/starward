@@ -20,6 +20,7 @@ const Tactics = preload("res://src/sim/Tactics.gd")
 const ShipLayout = preload("res://src/sim/ShipLayout.gd")
 const HEAVY_DOOR := 16.0      # a core door's strength: cut at 1 a second (2 with a cutter)
 const CORE_CUT_S := 12.0      # cutting in through the hull at the core
+const LOCK_CUT := 20.0        # a locked door with no card or code: cut it, 20 at 1 a second (2 with a cutter)
 const HATCH := 10.0           # a sealed bulkhead hatch: boarders cut it at 1 a second (2 with a cutter); its own crew pass and it reseals
 const CK = preload("res://src/scenes/crew_kit.gd")
 const STANCES := ["attack", "guard", "grapple"]
@@ -187,7 +188,10 @@ func _ready() -> void:
 		var hz: Array = []
 		for k in (lay[i].get("hatches", []) as Array).size():
 			hz.append(0.0)
-		sides.append({"rooms": rooms, "power": {}, "bars": 0, "shield": 0.0, "charge": 0.0, "target": "", "hatch": hz, "hatch_heard": {}})
+		var lks := {}
+		for dk in lay[i].get("locks", {}):
+			lks[dk] = {"open": false, "cut": LOCK_CUT, "told": false}
+		sides.append({"rooms": rooms, "power": {}, "bars": 0, "shield": 0.0, "charge": 0.0, "target": "", "hatch": hz, "hatch_heard": {}, "locks": lks})
 	if s.outfit.has("armoury"):                    # the armoury re-arms the crew between fights
 		for k in ["medkit", "patch_kit"]:
 			if int(s.kit.get(k, 0)) < 1:
@@ -225,6 +229,7 @@ func _ready() -> void:
 		_set_gear(crew[crew.size() - 1], Gear.foe_gear(race, int(GameState.story.d("foe_gear")) > 0, Gear.era_tiers(String(c.get("id", "")))))
 		_tint(crew[crew.size() - 1], 0, CK.SEXES[i % 3])
 	_make_captain()
+	_give_cards()
 	foe_charges = int(Gear.foe_extra(race, "charges"))
 	_ai_power()
 	sides[1]["target"] = "WEAPONS"
@@ -557,6 +562,106 @@ func _frame_arrow(font: Font) -> void:
 	cv.draw_colored_polygon(PackedVector2Array([at + d * 16.0, at + d * 8.0 + n * 5.0, at + d * 8.0 - n * 5.0]), UI.GOLD)
 	cv.draw_string(font, at + Vector2(-22, 29), "frames rise", HORIZONTAL_ALIGNMENT_LEFT, -1, 7, UI.GOLD)
 	cv.draw_string(font, at - d * 17.0 + Vector2(-6, 3), "BOW", HORIZONTAL_ALIGNMENT_LEFT, -1, 5, UI.CREAM)
+
+# --- keycards and locks (ShipLayout.locks): three card colours and a code lock on their ship ---------
+var cards := {}                  # colour -> true: the cards our party holds
+var card_drops: Array = []       # {colour, side, tile}: cards on the floor, picked up by walking over them
+
+## who carries which card: GOLD their captain; RED and BLUE a crewman (seeded) posted in that card's room
+func _give_cards() -> void:
+	var L: Dictionary = lay[1]
+	var cr: Dictionary = L.get("card_room", {})
+	if cr.is_empty():
+		return
+	if captain_i >= 0 and cr.has("GOLD"):
+		crew[captain_i]["card"] = "GOLD"
+	for col in ["RED", "BLUE"]:
+		if not cr.has(col):
+			continue
+		var rn: String = cr[col]
+		var who := -1
+		for i in crew.size():
+			if int(crew[i]["team"]) == 1 and not bool(crew[i].get("captain", false)) and not crew[i].has("card"):
+				who = i
+				break
+		if who < 0:
+			card_drops.append({"colour": col, "side": 1, "tile": L["console"][rn]})   # nobody to carry it: on the desk
+			continue
+		var m: Dictionary = crew[who]
+		m["card"] = col
+		var tl: Vector2i = _pick_tile(1, rn, who)
+		m["room"] = rn
+		m["to_room"] = rn
+		m["tile"] = tl
+		m["pos"] = Vector2(tl)
+		m["dest"] = Vector2(tl)
+
+## a beaten carrier drops their card where they fall; a captain who runs drops his at the pod bay;
+## any of ours who walks over a card picks it up for the whole party
+func _cards_step() -> void:
+	for i in crew.size():
+		var m: Dictionary = crew[i]
+		if not m.has("card"):
+			continue
+		var gone: bool = float(m["hp"]) <= 0.0 or bool(m.get("downed", false))
+		var ran: bool = bool(m.get("captain", false)) and captain_state in ["fled", "caught"]
+		if gone or ran:
+			var at: Vector2i = _pod() if (ran and captain_state == "fled") else Vector2i(m["tile"])
+			card_drops.append({"colour": String(m["card"]), "side": int(m["ship"]), "tile": at})
+			_say("%s drops a %s keycard%s." % [m["name"], m["card"], " at the pod bay" if ran else ""])
+			m.erase("card")
+	for k in range(card_drops.size() - 1, -1, -1):
+		var cd: Dictionary = card_drops[k]
+		for o in crew:
+			if int(o["team"]) == 0 and float(o["hp"]) > 0.0 and int(o["ship"]) == int(cd["side"]) and float(o["fly"]) <= 0.0 \
+					and Vector2(o["pos"]).distance_to(Vector2(cd["tile"])) < 0.8:
+				cards[String(cd["colour"])] = true
+				_say("%s picks up the %s keycard: %s doors open for us now." % [o["name"], cd["colour"], cd["colour"]])
+				card_drops.remove_at(k)
+				break
+
+## the code a code lock wants is another room's compartment code, on that room's door sign: once any
+## of ours has seen that sign (the floor in front of it), they know it
+func _code_known(side: int, ref: String) -> bool:
+	if v3 == null or v3.fog == null or one_ship != side:
+		return bool(get_meta("codes_known", {}).get(ref, false))
+	for d in lay[side]["doors"]:
+		for e in [0, 1]:
+			if String(lay[side]["walk"].get(d[e], "")) == ref and v3.fog.seen.has(d[1 - e]):
+				return true
+	return false
+
+## a locked door in the way (going in only): a card swipes it, a known code keys it, anything else is cut
+func _locked_for(m: Dictionary, a: Vector2i, b: Vector2i, delta: float) -> bool:
+	var side: int = int(m["ship"])
+	var dk := ShipLayout.dkey(a, b)
+	var lk: Dictionary = lay[side].get("locks", {}).get(dk, {})
+	if lk.is_empty() or int(m["team"]) == side or String(lay[side]["walk"].get(b, "")) != String(lk["room"]):
+		return false
+	var st: Dictionary = sides[side]["locks"][dk]
+	if bool(st["open"]):
+		return false
+	var where := _where(side, String(lk["room"]), String(lk["room"]))
+	if String(lk["kind"]) == "card" and cards.has(String(lk["colour"])):
+		st["open"] = true
+		_say("%s swipes the %s card: %s opens." % [m["name"], lk["colour"], where])
+		return false
+	if String(lk["kind"]) == "code" and _code_known(side, String(lk["ref"])):
+		st["open"] = true
+		_say("%s keys in %s, the %s's compartment code read off its door: %s opens." % [m["name"], ShipLayout.lock_code(lay[side], lk),
+			String(lay[side].get("names", {}).get(lk["ref"], lk["ref"])).to_lower(), where])
+		return false
+	var rate := 2.0 if bool(m["st"]["cuts"]) else 1.0
+	if not bool(st["told"]):
+		st["told"] = true
+		var need := ("a %s card" % lk["colour"]) if String(lk["kind"]) == "card" else ("the %s's compartment code (on its door)" % String(lay[side].get("names", {}).get(lk["ref"], lk["ref"])).to_lower())
+		_say("%s is locked: it wants %s. Cutting it instead: %d ÷ %d a second = %d s." % [where, need, int(LOCK_CUT), int(rate), int(LOCK_CUT / rate)])
+	st["cut"] = maxf(0.0, float(st["cut"]) - delta * rate)
+	if float(st["cut"]) <= 0.0:
+		st["open"] = true
+		_say("%s's lock is cut through." % where)
+		return false
+	return true
 
 ## Seal the spine's bulkheads between the boarders on this ship and its bridge (frames count from the
 ## bow, where the bridge is): the hatches whose frame lies between the nearest boarder and the bridge.
@@ -1117,7 +1222,7 @@ func objective_text() -> Array:
 	for m in crew:
 		cutting = maxf(cutting, float(m.get("cut", 0.0)))
 	return ["TAKE %s: hold %d s" % [_where(1, "BRIDGE", "their BRIDGE"), int(HOLD_S)], obj_t / HOLD_S, ("%.1f s" % obj_t) + ("   bonus: REACTOR %s" % ("off ✓" if bonus_done else "%.0f / %d s" % [bonus_t, int(REACTOR_S)]))
-		+ ("   CUTTING IN: %.0f s" % cutting if cutting > 0.0 else "")]
+		+ ("   CUTTING IN: %.0f s" % cutting if cutting > 0.0 else "") + ("   cards: " + " ".join(cards.keys()) if not cards.is_empty() else "")]
 
 ## a foe that one of the picked squad is told to fight
 func is_target(i: int) -> bool:
@@ -2204,6 +2309,7 @@ func _process(delta: float) -> void:
 	_crew_step(delta)
 	_casualties(delta)
 	_captain_step()
+	_cards_step()
 	_damage_pops(delta)
 	_reactor_restart(delta)
 	ai_t -= delta
@@ -2382,6 +2488,8 @@ func _walk(m: Dictionary, delta: float) -> void:
 			if m["st"]["cuts"]:
 				rd["seal"] = maxf(0.0, float(rd["seal"]) - delta * 2.0)
 				_hint("cut%s" % into, "%s is cutting through the sealed door of %s." % [m["name"], into])
+			break
+		if _locked_for(m, Vector2i(m["tile"]), Vector2i(path[0]), delta):
 			break
 		var hk: int = int(lay[m["ship"]].get("hatch_of", {}).get(ShipLayout.dkey(Vector2i(m["tile"]), Vector2i(path[0])), -1))
 		if hk >= 0 and float(sides[m["ship"]]["hatch"][hk]) > 0.0 and int(m["team"]) != int(m["ship"]):

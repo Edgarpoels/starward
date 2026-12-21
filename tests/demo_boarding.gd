@@ -33,6 +33,9 @@ func _ready() -> void:
 	if "--perf" in OS.get_cmdline_user_args():
 		_perf_setup()
 		return
+	if "--locks" in OS.get_cmdline_user_args():
+		_locks_setup()
+		return
 	# their rooms by walking distance from the airlock, then the bridge last
 	var side: int = cc.one_ship
 	var al: Vector2i = cc._airlock(side)
@@ -73,6 +76,9 @@ func _process(delta: float) -> void:
 		return
 	if "--perf" in OS.get_cmdline_user_args():
 		_perf(delta)
+		return
+	if "--locks" in OS.get_cmdline_user_args():
+		_locks(delta)
 		return
 	# --casualty: in the first real fight one of ours goes down, and the nearest squadmate runs to them
 	if "--casualty" in OS.get_cmdline_user_args() and cc.one_ship == 1:
@@ -339,3 +345,61 @@ func _perf(delta: float) -> void:
 				figs += 1
 		print("PERF figures %d · triangles/frame %d · draw calls %d · process %.1f ms/frame · fps %d · nodes %d · their deck %d × %d m" % [figs, int(perf_tris / perf_n), int(perf_calls / perf_n), perf_ms / perf_n, int(Performance.get_monitor(Performance.TIME_FPS)),
 			int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT)), int(cc.lay[1]["W"]) * 2, int(cc.lay[1]["H"]) * 2])
+
+## --locks: the squad waits in a room near a RED-locked door with the RED card's carrier; he is beaten,
+## drops the card, one of ours picks it up, the squad swipes into the RED room, then goes for the
+## bridge, whose GOLD door they have no card for: they cut it
+var lk_room := ""
+var lk_step := 0
+func _locks_setup() -> void:
+	var side := 1
+	var L: Dictionary = cc.lay[side]
+	var red_dk := ""
+	for dk in L["locks"]:
+		if String(L["locks"][dk].get("colour", "")) == "RED":
+			red_dk = dk
+	lk_room = L["locks"][red_dk]["room"]
+	var rr: Rect2i = L["rooms"][lk_room]
+	var stage := ""
+	var bd := INF
+	for rn in L["rooms"]:
+		if rn in ["BRIDGE", lk_room, "ENGINES", "HANGAR"] or cc.lay[side]["locks"].values().any(func(v): return String(v["room"]) == rn):
+			continue
+		var d := Vector2(Rect2i(L["rooms"][rn]).get_center()).distance_to(Vector2(rr.get_center()))
+		if d < bd:
+			bd = d
+			stage = rn
+	var tl: Array = L["tiles"][stage]
+	var k := 0
+	for i in cc._my_crew():
+		if int(cc.crew[i]["ship"]) == side:
+			_put(i, side, stage, tl[k % tl.size()])
+			k += 1
+	var park: Vector2i = L["console"]["ENGINES"]
+	for i in cc.crew.size():
+		var m: Dictionary = cc.crew[i]
+		if int(m["team"]) != 1 or i == cc.captain_i:
+			continue
+		if String(m.get("card", "")) == "RED":
+			_put(i, side, stage, tl[(k + 2) % tl.size()])
+			m["hp"] = 25.0
+		else:
+			_put(i, side, "ENGINES", park)
+			m["stun"] = 1e9
+	cc.ai_t = 1e9
+	cc._say("Squad: in %s. Their RED card is on that man." % cc._where(side, stage, stage))
+func _locks(_delta: float) -> void:
+	var side := 1
+	if lk_step == 0 and not cc.card_drops.is_empty():
+		var cd: Dictionary = cc.card_drops[0]
+		var i: int = cc._my_crew()[0]
+		cc._move_tile(i, side, String(cc.lay[side]["walk"].get(cd["tile"], cc.crew[i]["room"])), Vector2i(cd["tile"]))
+		lk_step = 1
+	elif lk_step == 1 and cc.cards.has("RED"):
+		cc._formation_move(cc._my_crew(), side, cc.lay[side]["console"][lk_room])
+		cc._say("Squad: into %s with the RED card." % cc._where(side, lk_room, lk_room))
+		lk_step = 2
+	elif lk_step == 2 and t > 24.0:
+		cc._formation_move(cc._my_crew(), side, cc.lay[side]["console"]["BRIDGE"])
+		cc._say("Squad: on to %s." % cc._where(side, "BRIDGE", "the bridge"))
+		lk_step = 3
