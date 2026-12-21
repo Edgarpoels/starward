@@ -501,9 +501,9 @@ func show_lander(side: int) -> void:
 	for mi in root.find_children("*", "MeshInstance3D", true, false):
 		aabb = aabb.merge((mi as MeshInstance3D).get_aabb()) if aabb.size != Vector3.ZERO else (mi as MeshInstance3D).get_aabb()
 	var r: Rect2i = L["rooms"]["HANGAR"]
-	var span := maxf(aabb.size.x, aabb.size.z)
+	var span := maxf(maxf(aabb.size.x, aabb.size.z), aabb.size.y * 1.4)
 	if span > 0.01:
-		root.scale = Vector3.ONE * minf(1.0, 11.0 / span)     # it fits the 20 × 18 m hangar with room round it
+		root.scale = Vector3.ONE * minf(1.0, 5.5 / span)      # 5.5 m across and lower than the walls' view line: the whole pod in frame
 	root.position = w3(side, Rect2(r).get_center() - Vector2(0.5, 0.5))
 	lander_node = root
 var lander_node: Node3D
@@ -543,7 +543,13 @@ func _hatch_marks() -> void:
 			var mid := float(L.get("mid", int(L["H"]) / 2))
 			var off: Vector3 = (ships[side] as Node3D).position
 			var mat := _glow_mat(Color(1.0, 0.72, 0.22), 1.2)
-			_bar(vp, off + Vector3(x, 0.08, (mid - 1.0) * Ship3D.TILE + 0.1), off + Vector3(x, 0.08, (mid + 2.0) * Ship3D.TILE - 0.1), 0.22, mat)
+			for e in hs[k]["edges"]:                 # one strip per corridor tile it crosses (a ring deck: round the chamber, not through it)
+				var ex := float(maxi(e[0].x, e[1].x)) * Ship3D.TILE if e[0].y == e[1].y else (float(e[0].x) + 0.5) * Ship3D.TILE
+				var ey := float(e[0].y) if e[0].y == e[1].y else float(maxi(e[0].y, e[1].y))
+				if e[0].y == e[1].y:
+					_bar(vp, off + Vector3(ex, 0.08, ey * Ship3D.TILE + 0.1), off + Vector3(ex, 0.08, (ey + 1.0) * Ship3D.TILE - 0.1), 0.22, mat)
+				else:
+					_bar(vp, off + Vector3(ex - Ship3D.TILE * 0.5 + 0.1, 0.08, ey * Ship3D.TILE), off + Vector3(ex + Ship3D.TILE * 0.5 - 0.1, 0.08, ey * Ship3D.TILE), 0.22, mat)
 			var lb := Label3D.new()
 			lb.text = "BULKHEAD %d" % int(hs[k]["frame"])
 			lb.font_size = 40
@@ -552,7 +558,7 @@ func _hatch_marks() -> void:
 			lb.modulate = Color(1.0, 0.82, 0.4)
 			lb.outline_size = 12
 			lb.outline_modulate = Color(0.02, 0.02, 0.03, 0.95)
-			lb.position = off + Vector3(x, 2.1, (mid + 0.5) * Ship3D.TILE)
+			lb.position = off + Vector3(x, 2.1, (float(hs[k]["edges"][0][0].y) + 0.5) * Ship3D.TILE)     # over the first corridor it crosses
 			lb.visible = false
 			vp.add_child(lb)
 			hatch_marks.append({"side": side, "k": k, "mat": mat, "label": lb, "at": Vector2i(int(hs[k]["x"]), int(mid))})
@@ -815,9 +821,10 @@ func _place_cam(delta: float) -> void:
 	pan = pan.lerp(pan_to, k)
 	var c := _centre()
 	var both := _fit_box(c)
-	if focus_room != "" and cc.lay[0]["rooms"].has(focus_room):
-		var fr: Rect2i = cc.lay[0]["rooms"][focus_room]
-		c = w3(0, Vector2(fr.position) + Vector2(fr.size) * 0.5 - Vector2(0.5, 0.5))
+	var fs := only if only >= 0 else 0
+	if focus_room != "" and cc.lay[fs]["rooms"].has(focus_room):
+		var fr: Rect2i = cc.lay[fs]["rooms"][focus_room]
+		c = w3(fs, Vector2(fr.position) + Vector2(fr.size) * 0.5 - Vector2(0.5, 0.5))
 	var yr := deg_to_rad(yaw)
 	var pr := deg_to_rad(PITCH)
 	var dist := _dist_for(both, yaw) / zoom

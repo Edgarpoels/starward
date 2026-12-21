@@ -39,6 +39,9 @@ func _ready() -> void:
 	if "--locks" in OS.get_cmdline_user_args():
 		_locks_setup()
 		return
+	if "--forgeshot" in OS.get_cmdline_user_args():
+		_forge_setup()
+		return
 	# their rooms by walking distance from the airlock, then the bridge last
 	var side: int = cc.one_ship
 	var al: Vector2i = cc._airlock(side)
@@ -414,3 +417,22 @@ func _locks(_delta: float) -> void:
 		cc._formation_move(cc._my_crew(), side, cc.lay[side]["console"]["BRIDGE"])
 		cc._say("Squad: on to %s." % cc._where(side, "BRIDGE", "the bridge"))
 		lk_step = 3
+
+## --forgeshot: the squad stands in the Pyre forge (start with --contact=pyre_early --focus=FORGE),
+## their crew held at the stern, so the forge and the vents round it can be seen and scored
+func _forge_setup() -> void:
+	var side := 1
+	var L: Dictionary = cc.lay[side]
+	if not L["rooms"].has("FORGE"):
+		return
+	var tl: Array = L["tiles"]["FORGE"]
+	var k := 0
+	for i in cc._my_crew():
+		if int(cc.crew[i]["ship"]) == side:
+			_put(i, side, "FORGE", tl[(k * 3) % tl.size()])
+			k += 1
+	for i in cc.crew.size():
+		if int(cc.crew[i]["team"]) == 1:
+			_put(i, side, "ENGINES", L["console"]["ENGINES"])
+			cc.crew[i]["stun"] = 1e9
+	cc.ai_t = 1e9
