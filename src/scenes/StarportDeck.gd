@@ -407,6 +407,11 @@ func _ops() -> void:
 	var s = GameState.ship
 	var st = GameState.story
 	_title("Operations — the flares")
+	var main := get_tree().current_scene
+	if main and main.has_method("_toggle_comms"):     # the ship's comms console: messages, jobs, the history archive
+		panel_box.add_child(UI.button("Comms console: messages, jobs and the archive  (C)", func():
+			_close()
+			main._toggle_comms(), 300))
 	if not st.flag("briefed"):
 		st.set_flag("briefed")
 	_text("Briefing: stars are flaring one after another, in a wave spreading from the Galactic Core. Science says it reaches Sol on day %d — %d days from now. Find out why, and stop it. Every scan, contact and ruin goes in the Captain's Log." % [int(st.wave_days()), int(st.days_left())], UI.CREAM)
@@ -846,17 +851,23 @@ func _hardpoints_section(s) -> void:
 
 ## the Recruitment office is a graphical room too (src/scenes/Recruit.gd)
 ## Crew quarters (new with the round station, for the mood): the bunks, and the memorial wall
+## CREW QUARTERS: the memorial wall. The fallen crew, each with their post and where and when they fell.
+const MEMORIAL_ART := "res://assets/colonies/memorial.png"
 func _quarters() -> void:
 	var s = GameState.ship
-	_title("CREW QUARTERS")
-	_text("Bunks: %d of %d taken. Quiet hours: the lights stay low on the ring." % [s.crew.size(), s.bunks()])
-	for m in s.crew:
-		_text("  %s · %s%s" % [m["name"], m["role"], "" if String(m.get("state", "ok")) == "ok" else " (in the medbay)"], UI.PALE)
-	_title("MEMORIAL WALL")
+	_title("MEMORIAL WALL — in memory")
+	if ResourceLoader.exists(MEMORIAL_ART):
+		var tr := TextureRect.new()
+		tr.texture = load(MEMORIAL_ART)
+		tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		tr.custom_minimum_size = Vector2(460, 120)
+		panel_box.add_child(tr)
 	if s.memorial.is_empty():
-		_text("No names yet. Keep it that way.", UI.PALE)
+		_text("No names on the wall yet. Keep it that way.", UI.PALE)
 	for r in s.memorial:
-		_text("  %s · %s · day %d · %s" % [r["name"], r["role"], int(float(r.get("day", 0.0))), r.get("cause", "")], UI.PALE)
+		_text("%s  ·  %s  ·  day %d  ·  %s" % [r["name"], r["role"], int(float(r.get("day", 0.0))), r.get("cause", "")], UI.CREAM)
+	_text("Bunks: %d of %d taken." % [s.crew.size(), s.bunks()], UI.PALE)
 
 func _recruit() -> void:
 	depot = preload("res://src/scenes/Recruit.gd").new()
