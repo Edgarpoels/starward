@@ -379,6 +379,29 @@ func _ready() -> void:
 	await _goto("RoverSurface")
 	await _frames(40)
 	await _sweep("RoverSurface")
+	# its messages, at phone size: whole, and clear of the pad's buttons, the stick and the scanner
+	TouchPad.dpi_override = 0.875 * get_viewport().get_final_transform().x.x
+	TouchPad._rebuild()
+	await _frames(4)
+	var rover: Node = main.current
+	for text in ["Drive close to scan them.", "Phobos: gravity 0.0056 m/s², so friction μ m g is almost nothing. The downthrusters and an anchor line from the lander press the TV down instead (+42.5 kN). Jump jets only puff: escape speed is 11.2 m/s."]:
+		rover.msg_q.clear()
+		rover.msg_t = 0.0
+		rover._msg(text)
+		await _frames(3)
+		var plate: Rect2 = main.toast_panel.get_global_rect()
+		check("rover: the whole message shows", main.toast_label.text.replace("\n", " ") == text, main.toast_label.text)
+		var under: Array = (TouchPad.pad_rects() + [Rect2(486, 32, 150, 122), Rect2(0, 230, 125, 130)]).filter(func(q): return plate.intersects(q))
+		check("rover: the message is clear of the buttons and the scanner", under.is_empty() and plate.position.x >= 0.0, "%s %s" % [plate, under])
+	# while drilling, the bar over the rover and the bottom line count the same ore
+	rover.mining = 0
+	rover.dug_t = 1.9
+	rover._hud()
+	check("rover: the cargo line counts the ore being drilled", rover.hud.text.contains("Cargo %.1f/" % (GameState.ship.cargo_mass_t() + 1.9)), rover.hud.text)
+	rover.mining = -1
+	rover.dug_t = 0.0
+	TouchPad.dpi_override = 2.625
+	TouchPad._rebuild()
 	GameState.ctx = {}
 	await _goto("RuinExplore")
 	await _frames(40)

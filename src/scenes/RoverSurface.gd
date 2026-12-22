@@ -1053,11 +1053,22 @@ var msg_t := 0.0
 const MSG_W := 620.0
 const MSG_SIZE := 10
 
+## by touch the messages go at the top, between the left-hand buttons and the scanner: at the bottom
+## they lay under FIRE, ACTION and the stick. There they wrap in full, so they are not split up either.
+func toast_area() -> Rect2:
+	if not TouchPad.active:
+		return Rect2()
+	var x0 := 8.0
+	for r in TouchPad.pad_rects():
+		if (r as Rect2).get_center().x < 160.0 and (r as Rect2).position.y < 200.0:
+			x0 = maxf(x0, (r as Rect2).end.x + 6.0)
+	return Rect2(x0, 42.0, 480.0 - x0, 120.0)
+
 func _msg(text: String) -> void:
-	var parts := _split_msg(UI.words(text))
+	var parts := [UI.words(text)] if TouchPad.active else _split_msg(UI.words(text))
 	if msg_t <= 0.0 and msg_q.is_empty():
+		msg_t = _read_s(parts[0])
 		GameState.say(parts.pop_front())
-		msg_t = 3.0
 	msg_q.append_array(parts)
 
 func _split_msg(text: String) -> Array:
@@ -1085,12 +1096,15 @@ func _split_msg(text: String) -> Array:
 	out.append(rest)
 	return out
 
+func _read_s(text: String) -> float:
+	return clampf(text.length() / 18.0, 3.0, 8.0) if TouchPad.active else 3.0
+
 func _tick_msgs(delta: float) -> void:
 	if msg_t > 0.0:
 		msg_t -= delta
 	elif not msg_q.is_empty():
+		msg_t = _read_s(msg_q[0]) * (1.0 if msg_q.size() < 3 else 0.6)     # a backlog moves faster
 		GameState.say(msg_q.pop_front())
-		msg_t = 3.0 if msg_q.size() < 2 else 1.8     # a backlog moves faster
 
 func _say_once(key: String, text: String) -> void:
 	if float(said.get(key, -99.0)) + 12.0 < t:
@@ -1526,7 +1540,7 @@ func _hud() -> void:
 	if micro_g():
 		lift = "puffs %d%%, escape %.1f m/s" % [int(MICRO_JET * 100.0), escape_ms()]
 	hud.text = ("" if TouchPad.active else "W/S A/D drive  Shift boost  Space jets  Q scan  F fire  R weapon  E use   ") + "Hull %d%%  Cargo %.1f/%d t %s\n%s   %.0f m/s   boost %d%%   slope %d°   %s%s" % [
-		int(s.hull), s.cargo_mass_t(), int(s.cargo_cap_t()), " DRILLING…" if mining >= 0 else (" WHEELSPIN" if wheelspin else ""),
+		int(s.hull), s.cargo_mass_t() + (dug_t if mining >= 0 else 0.0), int(s.cargo_cap_t()), " DRILLING…" if mining >= 0 else (" WHEELSPIN" if wheelspin else ""),
 		ev.hud(), vel.length(), int(boost * 100.0), int(rad_to_deg(atan(Terrain.slope_vec(grid, rp).length()))), wpn.to_upper(),
 		("  range v²/g = %d m" % int(pow(_muzzle_v(wpn), 2) / g)) if wpn == "mortar" else ""]
 	if mining >= 0:

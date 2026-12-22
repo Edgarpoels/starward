@@ -392,7 +392,10 @@ func _fit_comms() -> void:
 	comms_btn.position = Vector2(638.0 - comms_btn.size.x, roundf((17.0 - comms_btn.size.y) * 0.5))
 
 func _toast(text: String) -> void:
-	toast_time = 3.0
+	# a scene with buttons where messages usually sit gives them a clear place of its own (canvas px)
+	var area: Rect2 = current.toast_area() if current and is_instance_valid(current) and current.has_method("toast_area") else Rect2()
+	var wide := area.size.x - 24.0 if area.has_area() else 516.0
+	toast_time = clampf(text.length() / 18.0, 3.0, 8.0) if area.has_area() else 3.0
 	toast_panel.visible = text != ""
 	if text == "":
 		toast_label.text = ""
@@ -404,7 +407,7 @@ func _toast(text: String) -> void:
 	var lines: Array = [""]
 	for word in text.split(" "):
 		var trial: String = (lines[-1] + " " + word) if lines[-1] != "" else word
-		if lines[-1] != "" and font.get_string_size(trial, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x > 516.0:
+		if lines[-1] != "" and font.get_string_size(trial, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x > wide:
 			lines.append(word)
 		else:
 			lines[-1] = trial
@@ -415,6 +418,8 @@ func _toast(text: String) -> void:
 	toast_panel.size = Vector2.ZERO
 	toast_panel.reset_size()
 	toast_panel.position = Vector2(roundf((640.0 - toast_panel.size.x) * 0.5), TOAST_BOTTOM - toast_panel.size.y)
+	if area.has_area():
+		toast_panel.position = Vector2(roundf(area.get_center().x - toast_panel.size.x * 0.5), area.position.y)
 
 func _process(delta: float) -> void:
 	if toast_time > 0.0:
