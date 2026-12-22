@@ -598,9 +598,135 @@ func _apply() -> void:
 	_act_w = w
 	tree.set("parameters/mix/blend_amount", w)
 	tree.advance(0.0)
+	_untwist()
+	_life()
+	_hold_weapon()
+	for b in _touched:
+		_touched[b][1] = skeleton.get_bone_pose_rotation(b)
 	_lock_feet()
 	if weapon_socket:
 		weapon_socket.on_skeleton_update()           # follow the hand now, not at the end of the frame
+
+# --- the living layer: what the plain clips lack (owner, 22 Dec: the walk is stiff) -----------------
+
+## Real walking twists: the hips swing round with the leading leg and dip to the free side, the
+## shoulders turn against them, the arms swing from the shoulder and the head stays level. The clips
+## barely do this, so it is added on top, driven by where the feet are in the clip (so it always keeps
+## step). People also lean into a start, back into a stop, into a turn, and breathe standing still.
+@export var living := true
+var _lean := 0.0                    # forward lean from speeding up (rad)
+var _bank := 0.0                    # sideways lean from turning
+var _last_speed := 0.0
+var _last_heading := INF
+var _extra := {}                    # bone name -> index, looked up once (-1 = this skeleton lacks it)
+
+func _x(role: String) -> int:
+	if not _extra.has(role):
+		_extra[role] = _bone_index("DEF-" + role) if rig == "quaternius" else -1
+	return _extra[role]
+
+## turn bone b by `ang` about an axis given in this node's space (+z ahead, +y up, +x to its left)
+func _twist(b: int, axis: Vector3, ang: float) -> void:
+	if b < 0 or absf(ang) < 1e-4:
+		return
+	if not _touched.has(b):
+		_touched[b] = [skeleton.get_bone_pose_rotation(b), Quaternion.IDENTITY]
+	var ax := (_sk_to_local.basis.inverse() * axis).normalized()
+	var par := skeleton.get_bone_parent(b)
+	var pq := skeleton.get_bone_global_pose(par).basis.get_rotation_quaternion() if par >= 0 else Quaternion.IDENTITY
+	skeleton.set_bone_pose_rotation(b, (pq.inverse() * Quaternion(ax, ang) * pq) * skeleton.get_bone_pose_rotation(b))
+
+## Bones the current clips have no track for keep last frame's pose: put back what was there before
+## our twists, or they would add up frame after frame.
+var _touched := {}                  # bone -> [pose before our twists, pose we left]
+func _untwist() -> void:
+	for b in _touched:
+		if skeleton.get_bone_pose_rotation(b).is_equal_approx(_touched[b][1]):
+			skeleton.set_bone_pose_rotation(b, _touched[b][0])
+	_touched.clear()
+
+## bone b's pose this frame before we touched it (and remember it, see _untwist)
+func _base(b: int) -> Quaternion:
+	if not _touched.has(b):
+		_touched[b] = [skeleton.get_bone_pose_rotation(b), Quaternion.IDENTITY]
+	return _touched[b][0]
+
+var _easy := 0.0
+var _hips_was := Vector3.ZERO
+var _hips_set := Vector3.INF
+var _stand: Array = []
+func _stand_bones() -> Array:
+	if _stand.is_empty():
+		_stand = [bone["hips"], bone["thigh_l"], bone["thigh_r"], bone["shin_l"], bone["shin_r"], bone["foot_l"], bone["foot_r"], bone["toe_l"], bone["toe_r"]]
+		for n in ["spine.001", "spine.002"]:
+			if _x(n) >= 0:
+				_stand.append(_x(n))
+	return _stand
+
+func _local_point(b: int) -> Vector3:
+	return _sk_to_local * skeleton.get_bone_global_pose(b).origin
+
+func _life() -> void:
+	if not living or rig != "quaternius":
+		return
+	var k := 1.0 - _act_w
+	if _dt > 0.0:
+		var acc := clampf((speed - _last_speed) / _dt, -8.0, 8.0)
+		_lean = lerpf(_lean, acc * 0.03, 1.0 - exp(-_dt * 7.0))
+		var turn := 0.0 if _last_heading == INF else wrapf(heading - _last_heading, -PI, PI) / _dt
+		_bank = lerpf(_bank, clampf(turn, -4.0, 4.0) * 0.035 * clampf(speed / 1.4, 0.0, 2.0), 1.0 - exp(-_dt * 6.0))
+	_last_speed = speed
+	_last_heading = heading
+	if k < 0.01:
+		return
+	var go := clampf(speed / WALK_SPEED, 0.0, 1.0)
+	_easy = (1.0 - go) * k if _hold_kind == "" else 0.0       # standing at ease (no weapon out)
+	if _easy > 0.01:
+		# the clip's idle is a fighter's stance, side on and crouched. At ease people stand up
+		# straight and square: the legs and hips go back to how the figure was built, standing
+		for b in _stand_bones():
+			skeleton.set_bone_pose_rotation(b, _base(b).slerp(skeleton.get_bone_rest(b).basis.get_rotation_quaternion(), _easy * 0.92))
+		var hb: int = bone["hips"]
+		var hp := skeleton.get_bone_pose_position(hb)
+		if hp.is_equal_approx(_hips_set):
+			hp = _hips_was
+		_hips_was = hp
+		_hips_set = hp.lerp(skeleton.get_bone_rest(hb).origin, _easy * 0.92)
+		skeleton.set_bone_pose_position(hb, _hips_set)
+	var fast := clampf((speed - WALK_SPEED) / (RUN_SPEED - WALK_SPEED), 0.0, 1.0)
+	# where in the step: +1 = left foot right ahead, −1 = right foot ahead
+	var step_len := lerpf(0.62, 0.9, fast)
+	var s := clampf((_local_point(bone["foot_l"]).z - _local_point(bone["foot_r"]).z) / step_len, -1.0, 1.0) * go * k
+	# which foot is lifted: +1 = the left one is in the air
+	var u := clampf((_local_point(bone["foot_l"]).y - _local_point(bone["foot_r"]).y) / 0.12, -1.0, 1.0) * go * k
+	# hips: about 7° of swing either way, and a 3° dip on the side of the lifted foot
+	_twist(bone["hips"], Vector3.UP, -s * 0.12)
+	_twist(bone["hips"], Vector3.BACK, -u * 0.05)
+	# spine: undoes the hips and turns the shoulders the other way; stands taller than the clip's stoop
+	var up := (0.1 * go * (1.0 - fast * 0.6) - _lean - 0.05 * fast) * k 
+	_twist(_x("spine.001"), Vector3.UP, s * 0.12)
+	_twist(_x("spine.001"), Vector3.BACK, u * 0.04 + _bank * k)
+	_twist(_x("spine.002"), Vector3.UP, s * 0.09)
+	_twist(_x("spine.002"), Vector3.RIGHT, -up * 0.6)
+	_twist(_x("spine.003"), Vector3.UP, s * 0.07)
+	_twist(_x("spine.003"), Vector3.RIGHT, -up * 0.4 - 0.012 * sin(clock * 1.9) * (1.0 - go) * k)
+	# the head looks where they are going: the turn and most of the lean are taken out again
+	_twist(bone["head"], Vector3.UP, -s * 0.14)
+	_twist(bone["head"], Vector3.RIGHT, up * 0.8)
+	# standing: the eyes wander, slowly, each figure in its own time
+	var own := float(get_instance_id() % 97)
+	_twist(bone["head"], Vector3.UP, (0.22 * sin(clock * 0.43 + own) * sin(clock * 0.19 + own * 0.7)) * (1.0 - go) * k)
+	# arms swing against the legs from the shoulder, the elbows give a little at the front of the swing
+	var sw := s * lerpf(0.13, 0.24, fast)
+	if _hold_kind == "":
+		_twist(_x("upper_arm.L"), Vector3.RIGHT, sw)
+		_twist(_x("upper_arm.R"), Vector3.RIGHT, -sw)
+		_twist(_x("forearm.L"), Vector3.RIGHT, -maxf(0.0, -s) * 0.22)
+		_twist(_x("forearm.R"), Vector3.RIGHT, -maxf(0.0, s) * 0.22)
+
+var _hold_kind := ""                # how the weapon in use is carried ("" = nothing in hand)
+func _hold_weapon() -> void:
+	pass
 
 # --- foot lock: pin a planted foot and bend the leg to keep it there ------------------------------
 
@@ -618,7 +744,7 @@ func _lock_feet() -> void:
 		if _dt > 0.0 and st["last"] != Vector3.INF:
 			moving = Vector2(toe.x - st["last"].x, toe.z - st["last"].z).length() / _dt
 		st["last"] = toe
-		var down := foot_lock and _act_w < 0.01 and h < (UNLOCK_H if st["locked"] else LOCK_H)
+		var down := foot_lock and _act_w < 0.01 and _easy < 0.6 and h < (UNLOCK_H if st["locked"] else LOCK_H)
 		if down and not st["locked"] and moving > maxf(2.0, speed):
 			down = false                                    # skimming the floor mid-swing
 		if down:

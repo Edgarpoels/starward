@@ -23,7 +23,7 @@ const R_W := 23.0           # how far the wedges reach
 const WEDGE_HALF := 21.0    # degrees either side of a wedge's door
 const DOOR_W := 3.2         # m, the door gap in the ring wall
 const WALL_H := 2.5
-const WALK_MS := 1.4        # m/s, the same walk as the boarding crews
+const WALK_MS := 1.7        # m/s, a brisk walk
 const RUN_MULT := 2.1
 const PX_PER_M := 30.0      # `px` (the tutorial's walk counter) grows 30 a metre
 const PITCH := 52.0
@@ -702,7 +702,9 @@ func _place_captain(delta: float) -> void:
 		return
 	captain.position = ring_xf(ang, R_MID)
 	var tangent := Vector3(-sin(ang), 0, cos(ang)) * heading_dir
-	captain.set("heading", atan2(tangent.x, tangent.z))
+	var want_h := atan2(tangent.x, tangent.z)
+	var now_h: float = captain.get("heading")
+	captain.set("heading", want_h if delta <= 0.0 else now_h + _wrap(want_h - now_h) * (1.0 - exp(-delta * 9.0)))     # turns round, never flips
 	captain.call("set_ground_speed", speed)
 	captain.call("step", delta)
 
