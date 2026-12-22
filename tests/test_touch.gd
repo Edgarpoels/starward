@@ -248,6 +248,92 @@ func _ready() -> void:
 	tp.stick = {}
 	enc.queue_free()
 
+	# stage 2: two fingers pinch and pan; the scene gets Godot's own gesture events
+	var gst := Control.new()
+	gst.position = Vector2(100, 60)
+	gst.size = Vector2(300, 180)
+	var got := {"mag": 1.0, "pan": Vector2.ZERO, "left": 0, "right": 0, "moves": 0}
+	gst.gui_input.connect(func(e):
+		if e is InputEventMagnifyGesture: got["mag"] *= e.factor
+		elif e is InputEventPanGesture: got["pan"] += e.delta
+		elif e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT: got["left"] += 1
+		elif e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_RIGHT: got["right"] += 1
+		elif e is InputEventMouseMotion: got["moves"] += 1)
+	add_child(gst)
+	var gscene := Control.new()
+	add_child(gscene)
+	tp.on_scene(gscene, "OrbitalScan")          # a scene with no pad: the whole screen is the scene's
+	_touch(0, Vector2(200, 150), true)
+	await _frames()
+	_touch(1, Vector2(260, 150), true)
+	await _frames()
+	_drag(1, Vector2(320, 150))
+	await _frames()
+	check("pinch: spreading two fingers to twice the gap zooms by 2", absf(got["mag"] - 2.0) < 0.05, str(got["mag"]))
+	_drag(0, Vector2(230, 170))
+	_drag(1, Vector2(350, 170))
+	await _frames()
+	check("two fingers moving together pan the scene", got["pan"].y > 15.0, str(got["pan"]))
+	_touch(0, Vector2(230, 170), false)
+	_touch(1, Vector2(350, 170), false)
+	await _frames()
+	check("a pinch is not a right-click", got["right"] == 0)
+
+	# long-press in boarding: held still = right-click; a quick tap = left-click; a drag = drag
+	tp.on_scene(gscene, "CloseCombat")
+	got["left"] = 0
+	got["right"] = 0
+	_touch(0, Vector2(300, 150), true)
+	await _frames(3)
+	check("long-press: the tap is held back at first", got["left"] == 0 and got["right"] == 0, str(got))
+	await _frames(20)                          # 0.67 s at 30 fps
+	check("long-press: held still, it is a right-click", got["right"] == 1 and got["left"] == 0, str(got))
+	_touch(0, Vector2(300, 150), false)
+	await _frames()
+	check("long-press: lifting after it does not click too", got["left"] == 0, str(got))
+	_touch(0, Vector2(300, 150), true)
+	await _frames(3)
+	_touch(0, Vector2(300, 150), false)
+	await _frames()
+	check("a quick tap is still a left-click", got["left"] == 1 and got["right"] == 1, str(got))
+	got["moves"] = 0
+	_touch(0, Vector2(300, 150), true)
+	await _frames(2)
+	_drag(0, Vector2(330, 170))
+	await _frames()
+	_drag(0, Vector2(350, 180))
+	await _frames()
+	_touch(0, Vector2(350, 180), false)
+	await _frames()
+	check("a drag starts at once and is a left drag (box select)", got["left"] == 2 and got["moves"] >= 1 and got["right"] == 1, str(got))
+	gst.queue_free()
+	gscene.queue_free()
+
+	# the full-screen offer on the Title (web on Android): once, and NOT NOW closes it
+	tp.fs_force = true
+	tp.fs_asked = false
+	var tscene := Control.new()
+	tp.on_scene(tscene, "Title")
+	tp._update_fs_card()
+	check("Title on Android web offers full screen", tp.fs_card.visible)
+	var no_b: Button = null
+	var stk := [tp.fs_card]
+	while stk:
+		var n = stk.pop_back()
+		stk.append_array(n.get_children())
+		if n is Button and n.text == "NOT NOW":
+			no_b = n
+	await _frames(2)
+	_touch(0, no_b.get_global_rect().get_center(), true)
+	await _frames()
+	_touch(0, no_b.get_global_rect().get_center(), false)
+	await _frames()
+	check("a tap on NOT NOW closes it", not tp.fs_card.visible and tp.fs_asked)
+	tp._update_fs_card()
+	check("and it does not come back this session", not tp.fs_card.visible)
+	tp.fs_force = false
+	tscene.free()
+
 	# Off: nothing drawn, Godot's own touch-to-mouse is back
 	tp.mode = "off"
 	tp._apply_mode()
