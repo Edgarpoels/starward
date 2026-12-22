@@ -234,7 +234,60 @@ func _place(r: Rect2) -> void:
 	var x := W - PANEL_W - 8.0
 	if r.size != Vector2.ZERO and r.get_center().x > W * 0.55 and r.get_center().y < y + ph + 10.0 and r.end.y > y:
 		x = 8.0
-	panel.position = Vector2(x, y)
+	panel.position = _clear_corner(Vector2(x, y), r)
+
+## While the player has something to do, the card must not lie over a button they may need
+## (22 Dec audit: it covered the Trade Depot's Back button, so the tutorial could not go on).
+## Keeps the usual place unless another corner covers fewer buttons. Looked at four times a second.
+var corner_t := -1.0
+var corner := Vector2.ZERO
+var corner_step := -1
+func _clear_corner(usual: Vector2, target: Rect2) -> Vector2:
+	if next_b.visible:
+		return usual                             # reading: the game is paused, nothing else to press
+	if corner_step == step_i() and t < corner_t:
+		return corner
+	corner_step = step_i()
+	corner_t = t + 0.25
+	var rects: Array = []
+	_button_rects(get_tree().root, rects)
+	rects.append_array(TouchPad.pad_rects())
+	var low := H - panel.size.y - 26.0
+	var right := W - PANEL_W - 8.0
+	var best := usual
+	var best_n := 1000.0
+	var tries: Array = [usual]
+	if corner != Vector2.ZERO:
+		tries.append(corner)                     # stay put rather than swap between equal places
+	tries.append_array([Vector2(right, 20.0), Vector2(8.0, 20.0), Vector2(8.0, low), Vector2(right, low)])
+	for c in tries:
+		var card := Rect2(c, panel.size)
+		var n := 0.0
+		for b in rects:
+			if card.intersects(b):
+				n += 1.0
+		if target.size != Vector2.ZERO and card.intersects(target):
+			n += 3.0
+		if n < best_n:
+			best_n = n
+			best = c
+	corner = best
+	return best
+
+func _button_rects(n: Node, out: Array) -> void:
+	if n is CanvasItem and not n.is_visible_in_tree():
+		return
+	if n is BaseButton and not n.disabled and n != skip_b and n != next_b:
+		var r: Rect2 = n.get_global_rect()
+		var sc := n.get_parent()
+		while sc != null and not sc is ScrollContainer:
+			sc = sc.get_parent()
+		if sc != null:
+			r = r.intersection((sc as Control).get_global_rect())     # only the part you can see in a list
+		if r.size.x > 2.0 and r.size.y > 2.0 and r.intersects(Rect2(0, 0, W, H)):
+			out.append(r)
+	for c in n.get_children():
+		_button_rects(c, out)
 
 func _draw_hi() -> void:
 	if hi.size == Vector2.ZERO:
@@ -272,16 +325,26 @@ func _moved(sc: Node, prop: String, dist: float) -> bool:
 		return (p as Vector2).distance_to(memo["start"]) > dist
 	return absf(float(p) - float(memo["start"])) > dist
 
+## the player fired the engine for about a second (the ship already circles Earth at launch,
+## so its speed alone says nothing)
+func _pushed(sc: Node) -> bool:
+	if bool(sc.thrusting):
+		memo["push"] = float(memo.get("push", 0.0)) + get_process_delta_time()
+	return float(memo.get("push", 0.0)) > 0.8
+
 func _braked(sc: Node) -> bool:
 	var v: float = (sc.vel as Vector2).length()
 	memo["top"] = maxf(float(memo.get("top", 0.0)), v)
 	return memo["top"] > 0.6 and v < float(memo["top"]) * 0.35
 
+## ore left the hold (not "the money went up": refuel first and it never does)
 func _sold(_sc: Node) -> bool:
-	var s = GameState.ship
-	if not memo.has("mu"):
-		memo["mu"] = s.credits
-	return s.credits > float(memo["mu"]) + 1.0
+	var tonnes := 0.0
+	for c in GameState.ship.cargo:
+		tonnes += float(c.get("tonnes", 0.0))
+	var most: float = maxf(float(memo.get("ore", 0.0)), tonnes)
+	memo["ore"] = most
+	return most <= 0.0 or tonnes < most - 0.01        # nothing to sell: do not wait for it
 
 # --- the script --------------------------------------------------------------------------
 
@@ -331,7 +394,7 @@ func _script() -> Array:
 		# flying in Sol
 		{"scene": "SpaceFlight", "wait": "next", "title": "The Sol system",
 		"text": "This is your ship, just above Earth. The planets are where they really are around the Sun, only scaled down. The Moon is the small world right next to Earth."},
-		{"scene": "SpaceFlight", "wait": func(sc): return (sc.vel as Vector2).length() > 0.5, "title": "Engines",
+		{"scene": "SpaceFlight", "wait": func(sc): return _pushed(sc), "title": "Engines",
 		"text": "Push the way you want to go with WASD or the arrows (any direction with the stick): the ship turns to face it and fires. The flame shows the power, and the fuel number falls. Prefer steering? Press V (or CONTROLS) for steer-and-thrust: left/right turn, up forwards, down backwards. Give it a push now."},
 		{"scene": "SpaceFlight", "wait": func(sc): return _braked(sc), "title": "Braking",
 		"text": "In space nothing slows you down — there is no air. Hold X (or Shift; X on a controller) to brake. Speed up a little, then brake."},
