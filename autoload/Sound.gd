@@ -4,7 +4,7 @@ extends Node
 ## M+S keys are taken by the game, so volume lives here: Sound.music_on / sfx_on.
 
 const MUSIC := {"Title": "title", "Intro": "title", "CrewCreate": "title", "StarMap": "space", "SpaceFlight": "space",
-	"OrbitalScan": "space", "StarportDeck": "port", "RoverSurface": "surface", "Encounter": "combat", "Ending": "ending"}
+	"OrbitalScan": "space", "StarportDeck": "station_hub", "RoverSurface": "surface", "Encounter": "combat", "Ending": "ending"}
 var music_on := true
 var sfx_on := true
 var player: AudioStreamPlayer
@@ -52,12 +52,48 @@ var pulse_t := 0.0
 var last_pad := ""
 var rng := RandomNumberGenerator.new()
 
+## a slot for a composed track (res://assets/music/<name>.ogg): until the file is there, the slot
+## falls back to a generative mood (the station hub plays the port's)
+const FALLBACK := {"station_hub": "port"}
+var track: AudioStreamPlayer
+var track_name := ""
+
+## what a music slot plays now: its track if the file is there, else its generative mood, else its fallback
+func resolve(name: String) -> String:
+	if MOODS.has(name) or ResourceLoader.exists("res://assets/music/%s.ogg" % name):
+		return name
+	return String(FALLBACK.get(name, ""))
+
 func music(name: String) -> void:
+	var file := "res://assets/music/%s.ogg" % name
+	if name != "" and not MOODS.has(name) and ResourceLoader.exists(file):
+		_play_track(name, file)
+		return
+	if name != "" and not MOODS.has(name):
+		name = String(FALLBACK.get(name, ""))
+	if track and track.playing and name != "":
+		track.stop()
+		track_name = ""
 	if quiet or name == "" or name == now or not MOODS.has(name):
 		return
 	now = name
 	pad_t = 0.0
 	bell_t = rng.randf_range(2.0, 4.0)
+
+func _play_track(name: String, file: String) -> void:
+	if quiet or track_name == name:
+		return
+	if track == null:
+		track = AudioStreamPlayer.new()
+		track.volume_db = -8.0
+		add_child(track)
+	var st = load(file)
+	if st is AudioStreamOggVorbis:
+		(st as AudioStreamOggVorbis).loop = true
+	track.stream = st
+	track.play()
+	track_name = name
+	now = ""                                          # the generative moods rest while a track plays
 
 func _process(delta: float) -> void:
 	if quiet or not music_on or now == "":

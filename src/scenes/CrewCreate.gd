@@ -25,7 +25,7 @@ func _ready() -> void:
 	rng.seed = Time.get_ticks_usec()
 	var s = GameState.ship
 	deck = load("res://assets/port/deck.jpg") if ResourceLoader.exists("res://assets/port/deck.jpg") else null
-	var capn: String = s.captain if s.captain != "Captain" else "Captain Rowe"
+	var capn: String = s.captain if s.captain != "Captain" else "Ada Rowe"     # a name, not a title: "Captain Ada Rowe" elsewhere
 	officers.append({"name": capn, "race": String(s.cap.get("race", "terran")), "portrait": int(s.cap.get("portrait", CK.human_face("f", 2))),
 		"role": "Captain", "sex": String(s.cap.get("sex", "f"))})
 	for i in CK.ROLES.size():
@@ -174,7 +174,10 @@ func _gui_input(event: InputEvent) -> void:
 func _launch() -> void:
 	var s = GameState.ship
 	var c0: Dictionary = officers[0]
-	s.captain = String(c0["name"]).strip_edges() if String(c0["name"]).strip_edges() != "" else "Captain"
+	var nm := String(c0["name"]).strip_edges()
+	if nm.to_lower().begins_with("captain "):
+		nm = nm.substr(8).strip_edges()             # the title is added where it is shown ("Captain %s")
+	s.captain = nm if nm != "" and nm.to_lower() != "captain" else "Ada Rowe"
 	s.cap = {"race": c0["race"], "portrait": int(c0["portrait"]), "sex": c0["sex"]}
 	var crew: Array = []
 	for o in officers.slice(1):
