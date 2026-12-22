@@ -43,6 +43,7 @@ const GAP_DP := 8.0
 const DEAD := 0.35              # stick dead zone, as a share of the radius
 const TAP_S := 0.3              # a quick tap in the stick zone is passed to the scene as a click
 const TAP_MOVE_DP := 10.0
+const RIM := 0.95               # the analog stick pushed this far out (of 1) is a full burn, like THRUST
 const LONG_S := 0.5             # hold still this long for a long-press (a right-click)
 
 const CREAM := Color(0.94, 0.93, 0.89)
@@ -52,7 +53,7 @@ const FILL_DOWN := Color(0.3, 0.6, 0.45, 0.7)
 
 ## Each button: [label, key, hold seconds (0 = none)].
 const LAYOUTS := {
-	# modern controls in space: push the stick the way you want to go, THRUST burns along the nose
+	# modern controls in space: push the stick the way you want to go, THRUST (or the stick at its rim) burns along the nose
 	"Encounter": {"stick": "analog",
 		"primary": ["FIRE", KEY_SPACE], "secondary": ["THRUST", "thrust"],
 		"context": [["SHIELDS", KEY_F], ["WARP", KEY_G, 3.0], ["FIRE 2", KEY_E]],
@@ -324,7 +325,7 @@ func _demo_thumb(delta: float) -> void:
 	var R := px(STICK_DP)
 	var home := Vector2(px(EDGE_DP) + R, get_viewport().get_visible_rect().size.y - px(EDGE_DP) - R)
 	var a := -0.6 + (demo_t - 1.0) * 0.55
-	var reach := 0.55 + 0.4 * (0.5 + 0.5 * sin(demo_t * 0.9))
+	var reach := 0.55 + 0.5 * (0.5 + 0.5 * sin(demo_t * 0.9))     # now and then right out to the rim
 	stick = {"idx": 90, "origin": home, "pos": home + Vector2.from_angle(a) * R * reach, "engaged": true, "t": 1.0, "keys": []}
 	for i in buttons.size():
 		var b: Dictionary = buttons[i]
@@ -476,8 +477,14 @@ func stick_vector() -> Vector2:
 		return Vector2.ZERO
 	return v.normalized() * clampf((l - DEAD * 0.6) / (1.0 - DEAD * 0.6), 0.0, 1.0)
 
-## Is a named pad button (such as "thrust") held down?
+## The analog stick pushed right out to its rim: a full burn along the nose (owner, 22 Dec).
+func at_rim() -> bool:
+	return stick_mode == "analog" and stick_vector().length() >= RIM
+
+## Is a named pad button (such as "thrust") held down? The stick at its rim counts as THRUST.
 func held(id: String) -> bool:
+	if id == "thrust" and at_rim():
+		return true
 	for b in buttons:
 		if b["key"] is String and b["key"] == id and b["down_by"] != -1:
 			return true
@@ -667,7 +674,12 @@ func _draw_pad() -> void:
 	var o: Vector2 = stick["origin"]
 	var p: Vector2 = stick["pos"]
 	draw_node.draw_circle(o, R, Color(FILL, 0.3))
-	draw_node.draw_arc(o, R, 0, TAU, 48, GOLD, 1.5, true)
+	var rim := at_rim()
+	draw_node.draw_arc(o, R, 0, TAU, 48, CREAM if rim else GOLD, 3.0 if rim else 1.5, true)
+	if rim:
+		# at the rim: a full burn, and the ring says so
+		var fw := font.get_string_size("FULL BURN", HORIZONTAL_ALIGNMENT_LEFT, -1, 8).x
+		draw_node.draw_string(font, o + Vector2(-fw * 0.5, -R - 4.0), "FULL BURN", HORIZONTAL_ALIGNMENT_LEFT, -1, 8, CREAM)
 	var k2: Vector2 = o + (p - o).limit_length(R)
 	draw_node.draw_circle(k2, R * 0.4, FILL_DOWN)
 
