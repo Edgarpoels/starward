@@ -193,12 +193,26 @@ var back_off := Vector2.ZERO
 var rocks: Array = []           # {p, v, r, spin, a, pts}
 var warp_t := 0.0
 var bump_cd := 0.0
-var thrust_k := 0.0             # 0..1 how hard the engine is pushing (drawn as the flame)
+var thrust_k := 0.0             # 0..1 how hard the engines push the ship along
+# twin engines either side of the tail (TwinEngine.gd): each flares by its own throttle, and an
+# uneven push turns the ship. eng_me / eng_them: {w (rad/s), L, R (0..1), alpha, push}
+const TwinEngine = preload("res://src/sim/TwinEngine.gd")
+var eng_me: Dictionary = TwinEngine.new_state()
+var eng_them: Dictionary = TwinEngine.new_state()
+var retro_on := false
+var pods_me := Vector2(0.42, 0.42)        # right-hand main engine pod, fractions of the sprite from its centre
+var pods_them := Vector2(0.25, 0.45)
+var side_me := Vector2(0.44, 0.0)         # right-hand side thruster (the round pod at mid-height)
+var side_them := Vector2(0.3, 0.0)
 
 func _ready() -> void:
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	backdrop = load("res://assets/map/backdrop.jpg")
 	ship_tex = load(GameState.ship.sprite_path())
+	var pods_tab: Dictionary = Data.load_json("res://src/data/engine_pods.json")   # tools/combat/engine_pods.py
+	var pm: Dictionary = pods_tab.get(GameState.ship.sprite_path(), {"main": [0.42, 0.42], "side": [0.44, 0.0]})
+	pods_me = Vector2(float(pm["main"][0]), float(pm["main"][1]))
+	side_me = Vector2(float(pm["side"][0]), float(pm["side"][1]))
 	var gt := GradientTexture2D.new()
 	gt.fill = GradientTexture2D.FILL_RADIAL
 	gt.fill_from = Vector2(0.5, 0.5); gt.fill_to = Vector2(1.0, 0.5)
@@ -219,6 +233,10 @@ func _ready() -> void:
 	c = FoeFit.fit(c, foe_lv)
 	foe_level = foe_lv
 	them_tex = load(StarChartS.contact_sprite(c))
+	var pods_tab2: Dictionary = Data.load_json("res://src/data/engine_pods.json")
+	var pt: Dictionary = pods_tab2.get(StarChartS.contact_sprite(c), {"main": [0.25, 0.45], "side": [0.3, 0.0]})
+	pods_them = Vector2(float(pt["main"][0]), float(pt["main"][1]))
+	side_them = Vector2(float(pt["side"][0]), float(pt["side"][1]))
 	spm = SpecialMovesS.new()
 	spm.setup(self)
 	_openfx_setup()
@@ -400,6 +418,7 @@ func _keys() -> void:
 			"WEAPONS: the laser's capacitors refill sooner, so more MJ a second lands on the target.",
 			"Now: %s — shields refill at %.1f MW, laser fires every %.2f s." % [String(POWER[power]["name"]).to_lower(), s.shield_mw() * float(POWER[power]["shd"]), LASER_CD * s.laser_cd_x() * float(POWER[power]["cd"])],
 		])),
+		UI.help(func(): _engines_card()),
 	])
 	# nine cards do not fit in one row: two rows of small named keys, so none is hidden
 	if String(c.get("special", "")) in TRICKS:
@@ -408,7 +427,7 @@ func _keys() -> void:
 				TelemetryExplain.show_custom("Their special trick", "scan first", ["You do not know this ship yet.", "Press SCAN: Science will tell you what to watch for."])
 			else:
 				TelemetryExplain.show_custom("Their special trick", String(c["special"]).replace("_", " "), TRICK_CARDS[String(c["special"])])))
-	var names := ["LASER", "SHIELD", "MISSILE", "F = ma", "TALK", "TURN", "BOLT", "BOARD", "POWER", "TRICK"]
+	var names := ["LASER", "SHIELD", "MISSILE", "F = ma", "TALK", "TURN", "BOLT", "BOARD", "POWER", "ENGINES", "TRICK"]
 	var grid := GridContainer.new()
 	grid.columns = 5
 	grid.add_theme_constant_override("h_separation", 2)
@@ -1294,6 +1313,80 @@ func _my_turn() -> float:
 	# a skilled Navigator times the thruster pulses better: 6°/s per level above 1
 	return float(GameState.ship.combat_handling()["turn"]) * _grav_x()
 
+func _tier() -> String:
+	var d := String(GameState.story.difficulty)
+	return d if d in ["support", "core", "stretch"] else "core"
+
+func _my_rcs() -> int:
+	# combat thrusters are the RCS: small side jets that damp a spin
+	return GameState.ship.fitted_class("thruster")
+
+func _my_steer(want_w: float, throttle: float, delta: float, along := Vector2.ZERO) -> void:
+	# the two engines: the flight computer splits them to reach the wanted spin rate.
+	# along: push only as much as the nose (once turned) points that way, times throttle
+	TwinEngine.step(eng_me, want_w, throttle, deg_to_rad(_my_turn()), _my_rcs(), _tier(), delta)
+	me["head"] = float(me["head"]) + float(eng_me["w"]) * delta
+	var fwd := Vector2.from_angle(float(me["head"]))
+	if along != Vector2.ZERO:
+		var k := maxf(0.0, fwd.dot(along.normalized())) * throttle
+		eng_me["push"] = k + TwinEngine.DRIFT_K * maxf(0.0, (float(eng_me["L"]) + float(eng_me["R"])) * 0.5 - k)
+	thrust_k = float(eng_me["push"])
+	me["v"] += fwd * _my_acc() * thrust_k * delta
+	# the side thrusters ease off a sideways slide, and puff as she turns
+	var right := fwd.rotated(PI / 2.0)
+	me["v"] += right * TwinEngine.side_pods(eng_me, Vector2(me["v"]).dot(right), _my_acc(), _tier(), delta)
+
+func _my_face(dir_angle: float) -> float:
+	# the spin rate that turns the nose to dir_angle and stops there
+	return TwinEngine.want_rate(wrapf(dir_angle - float(me["head"]), -PI, PI), deg_to_rad(_my_turn()), _tier())
+
+func _their_steer(face: float, rate_dps: float, throttle: float, delta: float) -> void:
+	# the enemy flies by the same rule: two engines, a flight computer, its crew's RCS
+	var wm := deg_to_rad(rate_dps)
+	# their crews fly by the AI's tuned turn rate: the heading follows the wanted face exactly
+	# at that rate, and the same twin-engine rule decides which engine and side pod burn for it
+	var before := float(them["head"])
+	them["head"] = _turn_to(before, face, wm * delta)
+	TwinEngine.step(eng_them, wrapf(float(them["head"]) - before, -PI, PI) / maxf(delta, 0.001), throttle, wm, 1, "core", delta)
+	TwinEngine.side_pods(eng_them, 0.0, 1.0, "core", delta)        # their side pods puff as they turn
+
+func _engine_r_m() -> float:
+	# how far each engine sits from the centre line (m): the pod's place on the sprite times the ship's width
+	var h_m := 48.0 * float(GameState.ship.hull_spec()["size"])        # Sizes.SHIP_M
+	return pods_me.x * h_m * ship_tex.get_width() / ship_tex.get_height()
+
+func _engines_card() -> void:
+	# the twin engines, worked by tier with this moment's numbers
+	var s = GameState.ship
+	var tier := _tier()
+	var wm := deg_to_rad(_my_turn())
+	var n := TwinEngine.numbers(eng_me, float(s.combat_handling()["force_kn"]), _engine_r_m(), wm, tier)
+	var lines := [
+		"Your two main engines sit either side of the tail, %d m from the middle." % int(round(n["r"])),
+		"Both at full: the pushes match and the ship goes straight ahead.",
+		"Turn left: the right engine pushes harder. It pushes the tail left, so the nose swings left.",
+		"Turn right: the left engine pushes harder, and the nose swings right.",
+		"Let go: the other engine fires for a moment to stop the spin.",
+		"The round side thrusters stop the spin and stop you sliding sideways: the right thruster pushes us left.",
+	]
+	var eq := "the stronger engine swings the nose away from it"
+	if tier != "support":
+		eq = "τ = (F_L − F_R) × r      α = τ ÷ I"
+		lines = [
+			"Two engines, each %d m from the centre line (r). Torque τ = (F_L − F_R) × r." % int(round(n["r"])),
+			"Now: F_L = %d kN, F_R = %d kN → τ = (%d − %d) × %.1f = %d kN·m." % [int(n["fl"]), int(n["fr"]), int(n["fl"]), int(n["fr"]), n["r"], int(n["tau"])],
+			"Moment of inertia I ≈ %d t·m²: grows with mass × size², so a heavy, long ship turns slowly." % int(n["I"]),
+			"α = τ ÷ I = %d ÷ %d = %.2f rad/s² (%d °/s²). Spinning at %d °/s now." % [int(n["tau"]), int(n["I"]), n["alpha"], int(rad_to_deg(n["alpha"])), int(rad_to_deg(n["w"]))],
+			"(+ is a turn to the right: the left engine pushing harder.)",
+			"Side thrusters: a = F ÷ m = %d kN ÷ %d t = %.1f m/s² sideways. They supply the damping: they ease off a slide and stop a spin." % [int(TwinEngine.side_acc(_my_acc()) * s.total_mass_t()), int(s.total_mass_t()), TwinEngine.side_acc(_my_acc())],
+		]
+	if tier == "stretch":
+		var d := TwinEngine.damping(_my_rcs(), tier)
+		lines.append("Spin-down: with no uneven push the spin decays as dω/dt = −%.1f × ω (RCS class %d). Without RCS the other engine must stop it." % [d, _my_rcs()])
+		lines.append("Momentum: sideways speed stays until a side thruster cancels it; they take %d%% of it off each second, at most %.1f m/s²." % [int(float(TwinEngine.SIDE_K[tier]) * 100.0), TwinEngine.side_acc(_my_acc())])
+		lines.append("Drift: a hard turn from rest also pushes along the nose at %d%% of a full burn, so hard turns carry you forward." % int(TwinEngine.DRIFT_K * 50.0))
+	TelemetryExplain.show_custom("Twin engines", eq, lines)
+
 func _my_full_m() -> float:
 	# a skilled Science officer keeps the beam on one spot: 12 m more full-power range per level above 1
 	return LASER_FULL_M + GameState.ship.laser_full_bonus_m() + 12.0 * (GameState.ship.skill("Science") - 1)
@@ -1565,6 +1658,10 @@ func _process(delta: float) -> void:
 	elif autopilot:
 		_auto(delta)
 	thrust_k = 0.0
+	eng_me["L"] = 0.0                       # the engines show nothing unless steering lights them
+	eng_me["R"] = 0.0
+	eng_me["SL"] = 0.0
+	eng_me["SR"] = 0.0
 	var fwd := Vector2.from_angle(float(me["head"]))
 	if my_dead_t > 0.0 and outcome == "":
 		my_dead_t -= delta                     # reactor down: no engines, no guns
@@ -1574,30 +1671,34 @@ func _process(delta: float) -> void:
 		# (a dodge, a crash sidestep or a close fight wins over the planet: up close it is the other ship that matters)
 		if autopilot and has_planet and t - pilot_evade_t > 0.2 and _rel(me["p"], them["p"]).length() > 400.0:
 			dir = _round_planet(Vector2(me["p"]), dir, _rel(me["p"], them["p"]))
-		me["head"] = _turn_to(float(me["head"]), dir.angle(), deg_to_rad(_my_turn()) * delta)
+		_my_steer(_my_face(dir.angle()), demo_throttle, delta, dir)
 		fwd = Vector2.from_angle(float(me["head"]))
-		thrust_k = maxf(0.0, fwd.dot(dir)) * demo_throttle
-		me["v"] += fwd * _my_acc() * thrust_k * delta
 	elif outcome == "":
 		# Star Control controls: left/right turn the ship, up pushes along the nose
+		# left/right ask the flight computer for a spin; it splits the two engines to get it
 		var turn := 0.0
 		if Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT): turn -= 1.0
 		if Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT): turn += 1.0
-		me["head"] = float(me["head"]) + turn * deg_to_rad(_my_turn()) * delta
-		# modern touch controls: push the stick the way you want to go; the ship turns at its
-		# own turn rate and burns harder the further you push, but only once the nose is round
+		var want_w := turn * deg_to_rad(_my_turn())
+		var throttle := 0.0
+		var along := Vector2.ZERO
+		# modern touch controls: push the stick the way you want to go; the engines split to
+		# turn the nose there and burn harder the further you push, once the nose is round
 		var ts: Vector2 = TouchPad.stick_vector()
 		if ts != Vector2.ZERO:
-			me["head"] = _turn_to(float(me["head"]), ts.angle(), deg_to_rad(_my_turn()) * delta)
-		fwd = Vector2.from_angle(float(me["head"]))
-		if ts != Vector2.ZERO and not TouchPad.held("thrust"):
-			thrust_k = maxf(0.0, fwd.dot(ts.normalized())) * ts.length()
-			me["v"] += fwd * _my_acc() * thrust_k * delta
+			want_w = _my_face(ts.angle())
+			if not TouchPad.held("thrust"):
+				throttle = ts.length()
+				along = ts
 		if Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP) or TouchPad.held("thrust"):
-			thrust_k = 1.0
-			me["v"] += fwd * _my_acc() * delta
-		elif Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN):
-			thrust_k = 0.4                                   # reverse thrusters: weaker
+			throttle = 1.0
+			along = Vector2.ZERO
+		_my_steer(want_w, throttle, delta, along)
+		fwd = Vector2.from_angle(float(me["head"]))
+		retro_on = false
+		if throttle <= 0.0 and (Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN)):
+			retro_on = true                                  # reverse thrusters in the nose: weaker
+			thrust_k = maxf(thrust_k, 0.4)
 			me["v"] -= fwd * _my_acc() * 0.4 * delta
 		if Input.is_key_pressed(KEY_X) and me["v"].length() > 1.0:
 			me["v"] -= me["v"].normalized() * minf(me["v"].length(), _my_acc() * 0.6 * delta)
@@ -1622,7 +1723,10 @@ func _process(delta: float) -> void:
 			warp_t = 0.0
 			_say("Warp cancelled.")
 	_grav_step(delta)
-	thrusting = thrust_k > 0.0
+	if "--rangelog" in OS.get_cmdline_user_args() and hostile and outcome == "":
+		var rl: Vector2 = _rel(me["p"], them["p"])
+		print("RL %.0f %.3f %.0f %.2f" % [rl.length(), absf(angle_difference(float(me["head"]), rl.angle())), Vector2(me["v"]).length(), thrust_k])
+	thrusting = thrust_k > 0.0           # pushing along the nose (a steering burn alone does not count)
 	# the world in the middle pulls on everything; above top speed only after a slingshot
 	me["v"] += _gravity(me["p"]) * delta
 	var sp: float = me["v"].length()
@@ -1722,6 +1826,7 @@ func _player_drift(delta: float) -> void:
 		if v.dot(side) < 0.0:
 			side = -side                               # carry on the way you already drift
 		me["v"] = v + side * DRIFT_ACC * delta
+		TwinEngine.kick(eng_me, side.dot(Vector2.from_angle(float(me["head"])).rotated(PI / 2.0)) * 0.8)
 
 ## Near the world, drop the part of a course that points into it and go round instead
 ## (the side that heads towards `to`).
@@ -2217,7 +2322,7 @@ func _ram_ai(delta: float, to: Vector2, r: float) -> bool:
 			var aimp: Vector2 = to + Vector2(me["v"]) * eta
 			if ram_t > 1.0:
 				ram_dir = aimp.normalized()
-			them["head"] = _turn_to(float(them["head"]), ram_dir.angle(), deg_to_rad(float(c["turn_dps"]) * ENEMY_TURN_K * 1.5) * delta)
+			_their_steer(ram_dir.angle(), float(c["turn_dps"]) * ENEMY_TURN_K * 1.5, 0.3, delta)
 			# it creeps forward down its own charge line while the prow charges (no dead stop, and the line stays true)
 			var creep: float = float(c["top_speed"]) * ENEMY_K * CRUISE_K * 0.6
 			them["v"] = Vector2(them["v"]).lerp(ram_dir * creep, minf(1.0, 1.5 * delta))
@@ -2232,6 +2337,7 @@ func _ram_ai(delta: float, to: Vector2, r: float) -> bool:
 		"dash":
 			ram_t -= delta
 			them["v"] = ram_dir * Ram.DASH_SPEED          # committed: no turning now
+			eng_them["L"] = 1.0; eng_them["R"] = 1.0; eng_them["w"] = 0.0     # both engines flat out
 			them["p"] = _wrap(Vector2(them["p"]) + Vector2(them["v"]) * delta)
 			if ram_t <= 0.0 or (to.dot(ram_dir) < -60.0):
 				ram_state = "recover"
@@ -2248,7 +2354,7 @@ func _ram_ai(delta: float, to: Vector2, r: float) -> bool:
 			if rv.length() < drift_min:
 				rv = (rv if rv.length() > 1.0 else ram_dir) .normalized() * drift_min
 			them["v"] = rv
-			them["head"] = _turn_to(float(them["head"]), to.angle(), deg_to_rad(float(c["turn_dps"]) * ENEMY_TURN_K * 0.5) * delta)
+			_their_steer(to.angle(), float(c["turn_dps"]) * ENEMY_TURN_K * 0.5, 0.0, delta)
 			them["p"] = _wrap(Vector2(them["p"]) + Vector2(them["v"]) * delta)
 			if ram_t <= 0.0:
 				ram_state = ""
@@ -2404,11 +2510,14 @@ func _their_ai(delta: float) -> void:
 		face = aim                       # point the guns
 	if slow and dv.length() > 4.0:
 		face = dv.angle()                # too slow: get moving first; the guns fire as the nose crosses
-	them["head"] = _turn_to(float(them["head"]), face, deg_to_rad(float(c["turn_dps"]) * ENEMY_TURN_K) * delta)
+	var fwd0 := Vector2.from_angle(float(them["head"]))
+	_their_steer(face, float(c["turn_dps"]) * ENEMY_TURN_K, maxf(0.0, fwd0.dot(dv.normalized())) if dv.length() > 0.5 else 0.0, delta)
 	var fwd := Vector2.from_angle(float(them["head"]))
 	var main := maxf(0.0, fwd.dot(dv.normalized())) if dv.length() > 0.5 else 0.0
 	# side thrusters: stronger while they are below cruise, so a ship that keeps its guns on you still slides
 	them["v"] += fwd * minf(acc * main * delta, dv.length()) + dv.limit_length(acc * (0.6 if slow else 0.25) * delta)
+	if dv.length() > 4.0:                # a sideways dodge shows on their side pods
+		TwinEngine.kick(eng_them, dv.normalized().dot(fwd.rotated(PI / 2.0)))
 	var tsp: float = (them["v"] as Vector2).length()
 	if has_planet and (them["p"] as Vector2).length() < PLANET_R * 4.0:
 		pass                             # near the planet its pull may take them past top speed (a slingshot)
@@ -2547,7 +2656,7 @@ func _readout(r: float) -> String:
 		lines.append("Their push %.1f m/s²  turn %d°/s" % [float(c["accel"]), int(c["turn_dps"])])
 	lines.append("")
 	lines.append("YOUR SHIP  %.0f t   push %.0f m/s²" % [s.total_mass_t(), _my_acc()])
-	lines.append("Engine %d%%   " % int(thrust_k * 100.0) + ("warp %d%%" % int(warp_t / WARP_S * 100.0) if warp_t > 0.0 else ""))
+	lines.append("Engines L %d%% R %d%%   " % [int(float(eng_me["L"]) * 100.0), int(float(eng_me["R"]) * 100.0)] + ("warp %d%%" % int(warp_t / WARP_S * 100.0) if warp_t > 0.0 else ""))
 	lines.append("Turn %d°/s   speed %d m/s" % [int(_my_turn()), int(me["v"].length())])
 	if s.grav_store_mj() > 0.0:
 		lines.append("Antigravity %d / %d MJ  (hold Shift)%s" % [int(maxf(0.0, grav_mj)), int(s.grav_store_mj()), ("  ON ×%.2f" % _grav_x()) if grav_on else ""])
@@ -2659,7 +2768,11 @@ func _draw() -> void:
 	var their_px := maxf(15.0, them_h / PX_PER_M * zoom)
 	if outcome != "won":
 		var tp := _w2s(them["p"], cam)
+		if not dead:
+			_draw_twin_flames(tp, float(them["head"]), their_px, them_tex, pods_them, eng_them, Color(1.0, 0.72, 0.45))
 		_draw_ship(them_tex, tp, float(them["head"]), Color(0.45, 0.42, 0.5) if dead else Color.WHITE, them["up"], their_px)
+		if not dead:
+			_draw_side_puffs(tp, float(them["head"]), their_px, them_tex, side_them, eng_them)
 		if hostile:
 			_bars(tp + Vector2(0, their_px * 0.62 + 5.0), float(them["hull"]) / maxf(1.0, float(c["hull_mj"])), float(them["shield"]) / maxf(1.0, float(c["shield_mj"])), them["up"])
 		if spm:
@@ -2701,12 +2814,19 @@ func _draw() -> void:
 		draw_circle(bq, 1.5, Color(1, 1, 0.9))
 	if outcome != "lost":
 		var my_px := maxf(16.0, 30.0 / PX_PER_M * zoom) * float(GameState.ship.hull_spec()["size"])
-		if thrusting:
-			# the flame grows with the push, so you can see the engine's power
-			var back := -Vector2.from_angle(float(me["head"]))
-			var fl := my_px * (0.25 + 0.5 * thrust_k) * (0.85 + 0.15 * sin(t * 40.0))
-			draw_texture_rect(glow_tex, Rect2(mp + back * (my_px * 0.45 + fl * 0.5) - Vector2(fl, fl) * 0.5, Vector2(fl, fl)), false, Color(0.6, 0.8, 1.0))
+		if "--trackme" in OS.get_cmdline_user_args():     # demo: where our ship is on screen, for a close-up clip
+			print("ME %d %.0f %.0f L %.2f R %.2f SL %.2f SR %.2f" % [Engine.get_frames_drawn(), mp.x, mp.y, float(eng_me["L"]), float(eng_me["R"]), float(eng_me["SL"]), float(eng_me["SR"])])
+		if outcome == "" or thrusting:
+			# a flame at each engine pod, each as big as that engine's own push
+			_draw_twin_flames(mp, float(me["head"]), my_px, ship_tex, pods_me, eng_me, Color(0.6, 0.8, 1.0))
+			if retro_on:                 # the weak reverse thrusters glow in the nose
+				var nose := Vector2.from_angle(float(me["head"]))
+				for sd in [-1.0, 1.0]:
+					var q: Vector2 = mp + nose * my_px * 0.48 + nose.orthogonal() * sd * my_px * 0.12
+					draw_texture_rect(glow_tex, Rect2(q - Vector2(4, 4), Vector2(8, 8)), false, Color(0.6, 0.8, 1.0, 0.8))
 		_draw_ship(ship_tex, mp, float(me["head"]), Color.WHITE, me["up"], my_px)
+		if outcome == "":
+			_draw_side_puffs(mp, float(me["head"]), my_px, ship_tex, side_me, eng_me)
 		if hostile:
 			_bars(mp + Vector2(0, my_px * 0.62 + 5.0), GameState.ship.hull / 100.0, float(me["shield"]) / maxf(1.0, GameState.ship.shield_mj()), me["up"])
 		if grav_on:                       # the antigravity hold: a violet shimmer round the hull
@@ -2944,6 +3064,41 @@ func _bars(p: Vector2, hull_k: float, shield_k: float, shield_up: bool) -> void:
 	if shield_up:
 		var sr := Rect2(r.position - Vector2(0, 4.0), Vector2(w * clampf(shield_k, 0.0, 1.0), 2.0))
 		draw_rect(sr, Color(0.5, 0.8, 1.0, 0.9))
+
+func _draw_twin_flames(p: Vector2, head: float, h: float, tex: Texture2D, pod: Vector2, eng: Dictionary, col: Color) -> void:
+	# pod: the right-hand main engine as fractions of the sprite (nose up); the left one is its
+	# mirror. Each main engine: a cone of exhaust behind its pod, longer with its throttle
+	var w := h * tex.get_width() / tex.get_height()
+	var rot := Transform2D(head + PI / 2.0, Vector2.ZERO)
+	var back := -Vector2.from_angle(head)
+	for sd in [[-1.0, "L"], [1.0, "R"]]:
+		var k := float(eng.get(sd[1], 0.0))
+		if k < 0.03:
+			continue
+		var at: Vector2 = p + rot * Vector2(float(sd[0]) * pod.x * w, pod.y * h)
+		_flame(at, back, h * (0.15 + 0.6 * k) * (0.88 + 0.12 * sin(t * 40.0 + float(sd[0]))), h * 0.075, col)
+
+func _draw_side_puffs(p: Vector2, head: float, h: float, tex: Texture2D, side: Vector2, eng: Dictionary) -> void:
+	# the side thrusters, drawn over the hull so a puff is never hidden: each blows outwards
+	var w := h * tex.get_width() / tex.get_height()
+	var rot := Transform2D(head + PI / 2.0, Vector2.ZERO)
+	var right := Vector2.from_angle(head).rotated(PI / 2.0)
+	for sd in [[-1.0, "SL"], [1.0, "SR"]]:
+		var k := float(eng.get(sd[1], 0.0))
+		if k < 0.06:
+			continue
+		var at: Vector2 = p + rot * Vector2(float(sd[0]) * side.x * w, side.y * h)
+		_flame(at, right * float(sd[0]), h * (0.2 + 0.5 * k) * (0.85 + 0.15 * sin(t * 55.0 + float(sd[0]))), h * 0.05, Color(0.9, 0.95, 1.0))
+
+func _flame(at: Vector2, dir: Vector2, length: float, half_w: float, col: Color) -> void:
+	# a cone of exhaust from `at` along `dir`: hot and white at the nozzle, fading to the tip
+	var side := dir.orthogonal() * half_w
+	draw_polygon(PackedVector2Array([at + side, at - side, at + dir * length]),
+		PackedColorArray([Color(col, 0.95), Color(col, 0.95), Color(col, 0.0)]))
+	draw_polygon(PackedVector2Array([at + side * 0.45, at - side * 0.45, at + dir * length * 0.5]),
+		PackedColorArray([Color(1, 1, 1, 0.95), Color(1, 1, 1, 0.95), Color(1, 1, 1, 0.0)]))
+	var g := half_w * 3.2
+	draw_texture_rect(glow_tex, Rect2(at - Vector2(g, g) * 0.5, Vector2(g, g)), false, Color(col, 0.8))
 
 func _draw_ship(tex: Texture2D, p: Vector2, head: float, tint: Color, shield: bool, h: float) -> void:
 	var w := h * tex.get_width() / tex.get_height()
