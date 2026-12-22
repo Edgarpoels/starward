@@ -196,6 +196,9 @@ func set_dpad(on: bool, owner: Object = null) -> void:
 	_rebuild()
 
 func _find_layout() -> Array:
+	# a guide card waiting for Next pauses the game: no pad, or BACK covers Next (22 Dec audit)
+	if Guide.next_b != null and Guide.next_b.is_visible_in_tree():
+		return ["guide", {}]
 	if not dpad_on:
 		return ["no-dpad", {"context": [["BACK", KEY_ESCAPE]]}]
 	# a visible overlay inside the scene wins: boarding, the hangar, a shop, a talk panel

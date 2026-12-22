@@ -78,7 +78,10 @@ func _ready() -> void:
 	ev.pressed = true
 	ring.step(1.0)
 	ev.position = ring.cam.unproject_position(ring.ring_xf(da, ring.R_OUT + 4.0)) * scale
-	sd._unhandled_input(ev)
+	# through the window, as a real click comes: calling the handler hid that no click ever reached it (22 Dec)
+	ev.position = get_viewport().get_final_transform() * (ev.position + sd.global_position)
+	Input.parse_input_event(ev)
+	await _frames(2)
 	for k in 600:
 		if sd.open_door != "":
 			break

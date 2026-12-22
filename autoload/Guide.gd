@@ -159,7 +159,8 @@ func _process(delta: float) -> void:
 	if shown != step_i():
 		shown = step_i()
 		title_l.text = s["title"]
-		body_l.text = s["text"]
+		body_l.text = TOUCH_TEXT.get(s["title"], s["text"]) if TouchPad.active else s["text"]
+		next_b.text = "Next ▶" if TouchPad.active else "Next ▶  (Space / A)"
 		step_l.text = "step %d of %d" % [step_i() + 1, steps.size()]
 		next_b.visible = reading
 		panel.reset_size()
@@ -243,7 +244,60 @@ func _place(r: Rect2) -> void:
 	var x := W - PANEL_W - 8.0
 	if r.size != Vector2.ZERO and r.get_center().x > W * 0.55 and r.get_center().y < y + ph + 10.0 and r.end.y > y:
 		x = 8.0
-	panel.position = Vector2(x, y)
+	panel.position = _clear_corner(Vector2(x, y), r)
+
+## While the player has something to do, the card must not lie over a button they may need
+## (22 Dec audit: it covered the Trade Depot's Back button, so the tutorial could not go on).
+## Keeps the usual place unless another corner covers fewer buttons. Looked at four times a second.
+var corner_t := -1.0
+var corner := Vector2.ZERO
+var corner_step := -1
+func _clear_corner(usual: Vector2, target: Rect2) -> Vector2:
+	if next_b.visible:
+		return usual                             # reading: the game is paused, nothing else to press
+	if corner_step == step_i() and t < corner_t:
+		return corner
+	corner_step = step_i()
+	corner_t = t + 0.25
+	var rects: Array = []
+	_button_rects(get_tree().root, rects)
+	rects.append_array(TouchPad.pad_rects())
+	var low := H - panel.size.y - 26.0
+	var right := W - PANEL_W - 8.0
+	var best := usual
+	var best_n := 1000.0
+	var tries: Array = [usual]
+	if corner != Vector2.ZERO:
+		tries.append(corner)                     # stay put rather than swap between equal places
+	tries.append_array([Vector2(right, 20.0), Vector2(8.0, 20.0), Vector2(8.0, low), Vector2(right, low)])
+	for c in tries:
+		var card := Rect2(c, panel.size)
+		var n := 0.0
+		for b in rects:
+			if card.intersects(b):
+				n += 1.0
+		if target.size != Vector2.ZERO and card.intersects(target):
+			n += 3.0
+		if n < best_n:
+			best_n = n
+			best = c
+	corner = best
+	return best
+
+func _button_rects(n: Node, out: Array) -> void:
+	if n is CanvasItem and not n.is_visible_in_tree():
+		return
+	if n is BaseButton and not n.disabled and n != skip_b and n != next_b:
+		var r: Rect2 = n.get_global_rect()
+		var sc := n.get_parent()
+		while sc != null and not sc is ScrollContainer:
+			sc = sc.get_parent()
+		if sc != null:
+			r = r.intersection((sc as Control).get_global_rect())     # only the part you can see in a list
+		if r.size.x > 2.0 and r.size.y > 2.0 and r.intersects(Rect2(0, 0, W, H)):
+			out.append(r)
+	for c in n.get_children():
+		_button_rects(c, out)
 
 func _draw_hi() -> void:
 	if hi.size == Vector2.ZERO:
@@ -281,16 +335,51 @@ func _moved(sc: Node, prop: String, dist: float) -> bool:
 		return (p as Vector2).distance_to(memo["start"]) > dist
 	return absf(float(p) - float(memo["start"])) > dist
 
+## the player fired the engine for about a second (the ship already circles Earth at launch,
+## so its speed alone says nothing)
+func _pushed(sc: Node) -> bool:
+	if bool(sc.thrusting):
+		memo["push"] = float(memo.get("push", 0.0)) + get_process_delta_time()
+	return float(memo.get("push", 0.0)) > 0.8
+
 func _braked(sc: Node) -> bool:
 	var v: float = (sc.vel as Vector2).length()
 	memo["top"] = maxf(float(memo.get("top", 0.0)), v)
 	return memo["top"] > 0.6 and v < float(memo["top"]) * 0.35
 
+## ore left the hold (not "the money went up": refuel first and it never does)
 func _sold(_sc: Node) -> bool:
-	var s = GameState.ship
-	if not memo.has("mu"):
-		memo["mu"] = s.credits
-	return s.credits > float(memo["mu"]) + 1.0
+	var tonnes := 0.0
+	for c in GameState.ship.cargo:
+		tonnes += float(c.get("tonnes", 0.0))
+	var most: float = maxf(float(memo.get("ore", 0.0)), tonnes)
+	memo["ore"] = most
+	return most <= 0.0 or tonnes < most - 0.01        # nothing to sell: do not wait for it
+
+## The same steps in a phone's words: the pad's buttons, not keys (22 Dec audit).
+const TOUCH_TEXT := {
+	"Welcome, Captain": "I'm Chief Ines Marlow, Port Control. On this first voyage I'll walk you through everything, one step at a time: what is happening, what we do next, and which button does it. Tap Next when you have read each card. You can skip me at any time.",
+	"Faces and names": "Tap a portrait to change it, and type in the box to change a name. 'Random crew' rolls a whole new crew. Take your time — this is your crew for the whole game.",
+	"Walking": "Tap the floor where you want to go and your captain walks there. Try it now.",
+	"Operations": "Tap the OPERATIONS door: your captain walks there and goes in.",
+	"Back to the deck": "Tap BACK to close a room.",
+	"The yard": "Tap 'Back to the deck', then walk round to the SHIP & TV YARD.",
+	"The airlock": "Tap Back to close the hangar, then BACK to leave the yard, and walk round to the AIRLOCK. Time for your first flight.",
+	"Engines": "Push the stick on the left the way you want to go: the ship turns to face it and fires. Push it right to the edge, or hold THRUST, for a full burn. The flame shows the power, and the fuel number falls. Give it a push now.",
+	"Braking": "In space nothing slows you down — there is no air. Hold BRAKE. Speed up a little, then brake.",
+	"To the Moon": "Fly to the Moon. Slow down as you get close, then tap ORBIT.",
+	"Choose a landing site": "Tap the map to choose where to land. Shorelines let you pump fuel, mountains hold richer ore but are steep, valleys hide buried ore. Seas and lava are no good. MINERALS shows where the ore is.",
+	"Touch down gently": "Follow the line at the top: it always says what to do next. In space, push the stick up or down to keep the needle in the green. Then open the parachute or start the engine, and line up with the pad. To land, hold BURN to slow down and push the stick left or right to tilt. COMPUTER can fly you down to the last part.",
+	"Driving": "Push the stick: up drives forwards, down goes back, left and right steer. JETS fires the jets for a hop. Drive about a bit.",
+	"Scanner pulse": "Tap SCAN to send a scanner pulse. Ore deposits glint as the ring passes over them.",
+	"Mining": "Drive onto a glinting deposit and tap ACTION to mine it. The ore goes into the TV's bin — and makes it heavier.",
+	"Tools": "WEAPON changes tool and FIRE uses it: the stun bolt calms creatures, and later the seismic mortar finds buried ore and the net collects specimens.",
+	"Back to the lander": "Drive back to the lander and tap ACTION: the ore goes into the ship's hold. Then launch back to orbit.",
+	"Home to Earth": "Fly back to Earth and tap ORBIT to dock at the spaceport.",
+	"If it ever comes to a fight": "The stick flies the ship. FIRE and FIRE 2 use your weapons, SHIELDS raises shields, BRAKE slows you and PAUSE stops the clock. You never have to fight: hold WARP to leave.",
+	"Carry on": "Finish the conversation, then tap CONTINUE. If they stay near, hold WARP to leave.",
+	"The stars are yours": "In flight, MAP opens the star map. Jumping to other stars costs fuel and days, and the wave keeps coming. That's everything, Captain — from here, you decide. Good luck!",
+}
 
 # --- the script --------------------------------------------------------------------------
 
@@ -340,7 +429,7 @@ func _script() -> Array:
 		# flying in Sol
 		{"scene": "SpaceFlight", "wait": "next", "title": "The Sol system",
 		"text": "This is your ship, just above Earth. The planets are where they really are around the Sun, only scaled down. The Moon is the small world right next to Earth."},
-		{"scene": "SpaceFlight", "wait": func(sc): return (sc.vel as Vector2).length() > 0.5, "title": "Engines",
+		{"scene": "SpaceFlight", "wait": func(sc): return _pushed(sc), "title": "Engines",
 		"text": "Push the way you want to go with WASD or the arrows (any direction with the stick): the ship turns to face it and fires. The flame shows the power, and the fuel number falls. Prefer steering? Press V (or CONTROLS) for steer-and-thrust: left/right turn, up forwards, down backwards. Give it a push now."},
 		{"scene": "SpaceFlight", "wait": func(sc): return _braked(sc), "title": "Braking",
 		"text": "In space nothing slows you down — there is no air. Hold X (or Shift; X on a controller) to brake. Speed up a little, then brake."},
@@ -399,7 +488,7 @@ func _script() -> Array:
 		{"scene": "Encounter", "wait": "next", "title": "If it ever comes to a fight",
 		"text": "W, A and D fly the ship. Space fires the laser, Q a missile, F raises shields, X brakes and P pauses. You never have to fight: you can always fly away instead."},
 		{"scene": "any", "wait": func(sc): return scene_name != "Encounter", "title": "Carry on",
-		"text": "Finish the conversation and leave when you are ready."},
+		"text": "Finish the conversation, then press CONTINUE. If they stay near, hold G to warp out."},
 		{"scene": "any", "wait": "next", "title": "The stars are yours",
 		"text": "In flight, M (Start on a controller) opens the star map. Jumping to other stars costs fuel and days, and the wave keeps coming. That's everything, Captain — from here, you decide. Good luck!"},
 	]

@@ -133,6 +133,7 @@ func site_deposits(id: String, site: Vector2, w: float, h: float) -> Array:
 	rng.seed = hash("%s|%d|%d|%d" % [id, int(site.x * 1000.0), int(site.y * 1000.0), galaxy_seed])
 	var keys: Array = weights.keys()
 	var polar := is_polar(site) and bool(b.get("polar_ice", false))
+	var load_x := float(b.get("rich", 1.0))      # richer worlds have bigger deposits: the hold fills sooner
 	var n_dep := 4 + int(round(richness(id, site) * 10.0))
 	for k in n_dep:
 		var total := 0.0
@@ -149,9 +150,30 @@ func site_deposits(id: String, site: Vector2, w: float, h: float) -> Array:
 		out.append({
 			"id": chosen,
 			"pos": Vector2(rng.randf_range(30.0, w - 30.0), rng.randf_range(30.0, h - 30.0)),
-			"tonnes": snappedf(rng.randf_range(float(md["t_min"]), float(md["t_max"])), 0.1),
+			"tonnes": snappedf(rng.randf_range(float(md["t_min"]), float(md["t_max"])) * load_x, 0.1),
 			"purity": snappedf(rng.randf_range(0.35, 0.95), 0.01),
 			"revealed": false,
 			"buried": rng.randf() < 0.35,   # only ground-penetrating radar sees these
 		})
 	return out
+
+## What an average load from a world is worth, for the prospector's table: {"per_t", "each_t", "best": [ore ids]}
+## per_t = MU a tonne at average purity, each_t = tonnes in an average deposit
+func prospect(id: String) -> Dictionary:
+	var b := body(id)
+	var w: Dictionary = b.get("minerals", {})
+	var mass := 0.0
+	var worth := 0.0
+	var n := 0.0
+	var by := []
+	for m in w:
+		var md: Dictionary = minerals[m]
+		var t := (float(md["t_min"]) + float(md["t_max"])) * 0.5 * float(w[m])
+		mass += t
+		worth += t * float(md["price"])
+		n += float(w[m])
+		by.append([t * float(md["price"]), m])
+	if mass <= 0.0:
+		return {"per_t": 0.0, "each_t": 0.0, "best": []}
+	by.sort_custom(func(p, q): return p[0] > q[0])
+	return {"per_t": worth / mass * 0.65, "each_t": mass / n * float(b.get("rich", 1.0)), "best": by.slice(0, 2).map(func(x): return x[1])}

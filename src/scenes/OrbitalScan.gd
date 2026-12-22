@@ -250,15 +250,18 @@ func _analyse_mode() -> void:
 	var tot := 0.0
 	for k in wts:
 		tot += float(wts[k])
-	if not String(lines.back()).begins_with("!") and not String(lines.back()).begins_with("Radar"):
-		lines.append("")          # the radar line, when there is one, takes the place of the gap
-	lines.append("MINERAL DENSITY (gamma-ray and neutron spectrometer)")
+	# minerals on the left, the gas spectrum on the right (they used to print over each other)
+	var mins := ["MINERAL DENSITY"]
 	if wts.is_empty():
-		lines.append("  no solid surface to read")
+		mins.append("  no solid surface to read")
 	for k in wts:
-		var nm: String = GameState.galaxy.minerals[k]["name"] if sci >= 2 or GameState.ship.scanner_class() >= 2 else "signal %s" % ["A", "B", "C", "D"][wts.keys().find(k) % 4]
-		lines.append("  %-14s %s %d%%" % [nm, "█".repeat(int(round(float(wts[k]) / tot * 12.0))), int(float(wts[k]) / tot * 100.0)])
-	_place(UI.label("\n".join(lines), UI.CREAM, 9), Vector2(190, 16))
+		var nm: String = GameState.galaxy.minerals[k]["name"] if sci >= 2 or GameState.ship.scanner_class() >= 2 else "signal %s" % ["A", "B", "C", "D", "E", "F"][wts.keys().find(k) % 6]
+		mins.append("  %-14s %s %d%%" % [nm, "█".repeat(int(round(float(wts[k]) / tot * 12.0))), int(float(wts[k]) / tot * 100.0)])
+	var top := UI.label("\n".join(lines), UI.CREAM, 9)
+	top.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	top.custom_minimum_size = Vector2(426, 0)
+	_place(top, Vector2(190, 14))
+	_place(UI.label("\n".join(mins), UI.CREAM, 9), Vector2(190, 106))
 	_place(UI.row([UI.label("How it works:", UI.PALE, 9),
 		UI.help(func(): TelemetryExplain.show_card("orbit_minerals", {"rich": 0.5})),
 		UI.help(func(): TelemetryExplain.show_card("spectrum", {"atmosphere": b["atmosphere"]}))]), Vector2(190, 238))
@@ -284,7 +287,7 @@ func _draw_spectrum(r: Rect2) -> void:
 	for nm in [300, 400, 500, 600, 700, 800]:
 		var x: float = r.position.x + (nm - 250.0) / 550.0 * r.size.x
 		draw_string(font, Vector2(x - 8, r.end.y + 9), "%d" % nm, HORIZONTAL_ALIGNMENT_LEFT, -1, 7, UI.PALE)
-	draw_string(font, r.position + Vector2(4, 10), "Spectral analyser: emission lines (nm)" + ("" if not atm.is_empty() else " — no atmosphere"), HORIZONTAL_ALIGNMENT_LEFT, -1, 8, UI.GOLD)
+	draw_string(font, r.position + Vector2(4, 10), "Gas spectrum (nm)" if not atm.is_empty() else "No air, so no gas spectrum", HORIZONTAL_ALIGNMENT_LEFT, -1, 8, UI.GOLD)
 
 # --- Landing map -------------------------------------------------------------
 
@@ -629,11 +632,11 @@ func _assay_line() -> String:
 	for d in deps:
 		tot += float(d["tonnes"])
 		pure += float(d["tonnes"]) * float(d["purity"])
-		if String(d["id"]) in ["platinum", "iridium"]:
+		if String(d["id"]) in ["platinum", "iridium", "rift_crystal"]:
 			rare += 1
 	var out := "Assay: %.1f t ore × %d%% average purity = %.1f t pure" % [tot, int(round(pure / tot * 100.0)), pure]
 	if s.rare_scan():
-		out += "   Rare: %s" % (("%d deposit%s (platinum, iridium)" % [rare, "" if rare == 1 else "s"]) if rare > 0 else "none")
+		out += "   Rare: %s" % (("%d deposit%s" % [rare, "" if rare == 1 else "s"]) if rare > 0 else "none")
 	return out
 
 func _gui_input(event: InputEvent) -> void:
@@ -1421,7 +1424,7 @@ func _draw() -> void:
 		"analyse":
 			_draw_globe()
 			UI.screen().draw(ci, Rect2(176, 4, 458, 268))
-			_draw_spectrum(Rect2(196, 80, 418, 150))
+			_draw_spectrum(Rect2(408, 116, 204, 104))
 			UI.strip().draw(ci, Rect2(0, 284, 640, 50))
 		"scan":
 			_draw_globe(true)
