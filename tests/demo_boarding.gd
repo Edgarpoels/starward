@@ -30,6 +30,9 @@ func _ready() -> void:
 	if "--duel" in OS.get_cmdline_user_args():
 		_duel_setup()
 		return
+	if "--firefight" in OS.get_cmdline_user_args():
+		_firefight_setup()
+		return
 	if "--siege" in OS.get_cmdline_user_args():
 		_siege_setup()
 		return
@@ -204,6 +207,45 @@ func _duel_setup() -> void:
 			m["st"]["gun"] = ""                     # hand to hand only, to show the melee
 		if m.has("gear"):
 			m["gear"]["gun"] = ""
+	cc.ai_t = 1e9
+	route = [duel_room]
+
+## --firefight: five of ours and five of theirs in one room, each with a different weapon in their hands
+func _firefight_setup() -> void:
+	var side := 1
+	var ours: Array = []
+	var theirs: Array = []
+	for i in cc.crew.size():
+		if int(cc.crew[i]["team"]) == 1:
+			theirs.append(i)
+		else:
+			ours.append(i)
+	var off := 1 << 20
+	for rn in cc.lay[side]["rooms"]:                 # an ordinary room, about 20 tiles
+		if cc.sides[side]["rooms"].has(rn) and absi((cc.lay[side]["tiles"][rn] as Array).size() - 20) < off:
+			off = absi((cc.lay[side]["tiles"][rn] as Array).size() - 20)
+			duel_room = rn
+	var tl: Array = (cc.lay[side]["tiles"][duel_room] as Array).duplicate()
+	tl.sort_custom(func(a, b): return a.x * 100 + a.y < b.x * 100 + b.y)
+	var kits := [{"gun": "rifle_t4~3.burn", "armour": "armour_t5", "head": "head_t5", "legs": "legs_t5"}, {"gun": "", "hand": "greatblade_t3~3.leech", "armour": "armour_t7~4.hard", "head": "head_t7", "legs": "legs_t7"},
+		{"gun": "grenadier_t3", "armour": "armour_3", "head": "head_t3"}, {"gun": "marksman_t6", "head": "head", "legs": "legs_t3"}, {"gun": "", "hand": "polearm_t5", "armour": "armour_2", "legs": "legs_t2"}]
+	var park: Vector2i = cc.lay[0]["walk"].keys()[0]
+	for k in ours.size():
+		if k < 5:
+			_put(ours[k], side, duel_room, tl[k * 2 % tl.size()])
+			var g: Dictionary = (cc.crew[ours[k]]["gear"] as Dictionary).duplicate()
+			g.merge(kits[k], true)
+			cc._set_gear(cc.crew[ours[k]], g)
+			cc.crew[ours[k]]["hp"] = 160.0
+			cc.crew[ours[k]]["hp_max"] = 160.0
+		else:
+			_park(ours[k], 0, park)
+	for k in theirs.size():
+		if k < 5:
+			_put(theirs[k], side, duel_room, tl[tl.size() - 1 - k * 2])
+			cc.crew[theirs[k]]["hp"] = 160.0
+		else:
+			_park(theirs[k], 0, park)
 	cc.ai_t = 1e9
 	route = [duel_room]
 

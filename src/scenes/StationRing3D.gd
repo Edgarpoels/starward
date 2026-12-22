@@ -23,11 +23,11 @@ const R_W := 23.0           # how far the wedges reach
 const WEDGE_HALF := 21.0    # degrees either side of a wedge's door
 const DOOR_W := 3.2         # m, the door gap in the ring wall
 const WALL_H := 2.5
-const WALK_MS := 1.4        # m/s, the same walk as the boarding crews
+const WALK_MS := 1.7        # m/s, a brisk walk
 const RUN_MULT := 2.1
 const PX_PER_M := 30.0      # `px` (the tutorial's walk counter) grows 30 a metre
 const PITCH := 52.0
-const STYLE := "station"
+const STYLE := "starport"
 
 var doors: Array = []       # {id, name, ang (deg)} from StarportDeck.DOORS
 var vp: SubViewport
@@ -92,8 +92,8 @@ func _environment() -> void:
 	var env := Environment.new()
 	env.background_mode = Environment.BG_CLEAR_COLOR
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color8(70, 82, 110)
-	env.ambient_light_energy = 0.55
+	env.ambient_light_color = Color(0.9, 0.93, 1.0)     # bright and welcoming (owner, 22 Dec)
+	env.ambient_light_energy = 0.42
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	env.glow_enabled = true
 	env.glow_intensity = 0.55
@@ -103,8 +103,8 @@ func _environment() -> void:
 	world.add_child(we)
 	# a cool, soft key from high over the atrium: no hard shadows, the lamps do the rest
 	var key := DirectionalLight3D.new()
-	key.light_color = Color(0.7, 0.8, 1.0)
-	key.light_energy = 0.4
+	key.light_color = Color(1.0, 0.96, 0.88)
+	key.light_energy = 0.42
 	key.rotation = Vector3(deg_to_rad(-70.0), deg_to_rad(30.0), 0.0)
 	world.add_child(key)
 
@@ -190,7 +190,9 @@ func _door(id: String) -> Dictionary:
 
 func _build() -> void:
 	var floor_m := _mat("floor")
-	var wall_m := _mat("wall")
+	var wall_m: Material = _mat("wall").duplicate()
+	if wall_m is StandardMaterial3D:
+		(wall_m as StandardMaterial3D).uv1_scale = Vector3(1.0, 2.0 / WALL_H, 1.0)     # one picture, floor to ceiling
 	var trim_m := _mat("trim")
 	# the walk ring, in 30° pieces (so each lamp lights only the floor near it: 8 lights per object)
 	for k in 12:
@@ -224,9 +226,10 @@ func _build() -> void:
 		_wedge(d, floor_m, wall_m)
 	# the station's body round the corridors: plated roof at wall height (the walls' own painted
 	# texture), open over each corridor so you see down into it, and a plated outer edge
-	var roof_m: Material = _mat("wall").duplicate()     # a copy: the kit's material is shared
+	var roof_m: Material = _mat("roof").duplicate()     # a copy: the kit's material is shared
 	if roof_m is StandardMaterial3D:
-		(roof_m as StandardMaterial3D).albedo_color = Color(0.6, 0.6, 0.66)
+		(roof_m as StandardMaterial3D).albedo_color = Color(0.72, 0.74, 0.78)     # a step darker than the ring, so the walk reads
+		(roof_m as StandardMaterial3D).uv1_scale = Vector3.ONE * 0.6
 	var spans: Array = []
 	for d in doors:
 		var da := deg_to_rad(float(d["ang"]))
@@ -242,7 +245,8 @@ func _build() -> void:
 	# lamps along the ring between the doors: soft pools, no shadows (the phone budget)
 	for k in doors.size():
 		var a := deg_to_rad(float(doors[k]["ang"]) + 180.0 / doors.size())
-		_lamp(ring_xf(a, R_OUT - 0.6, 2.3), Color(1.0, 0.8, 0.58), 1.9, 8.5)     # warm pools along the ring
+		_lamp(ring_xf(a, R_OUT - 0.6, 2.3), Color(1.0, 0.86, 0.68), 0.9, 8.5)     # warm pools along the ring
+	_furnish()
 	# a soft warm glow on the floor along the atrium rail, and a cool one under the glass edge
 	var under := _glow(Color(1.0, 0.75, 0.5), 0.35)
 	under.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -254,6 +258,64 @@ func _build() -> void:
 	below.albedo_color = Color(0.4, 0.7, 1.0, 0.25)
 	below.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
 	world.add_child(annulus(R_IN - 1.2, R_IN, 0.0, TAU, -0.05, below))
+
+## planters and benches along the ring wall between the doors: life and colour, clear of the walking line
+func _furnish() -> void:
+	var brass := StandardMaterial3D.new()
+	brass.albedo_color = Color(0.74, 0.58, 0.32)
+	brass.metallic = 0.3
+	brass.roughness = 0.45
+	var pot := StandardMaterial3D.new()
+	pot.albedo_color = Color(0.86, 0.83, 0.75)
+	var seat := StandardMaterial3D.new()
+	seat.albedo_color = Color(0.36, 0.5, 0.33)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 77
+	for k in doors.size():
+		var mid := float(doors[k]["ang"]) + 180.0 / doors.size()
+		for off in [-7.5, 7.5]:                      # a planter each side of the lamp
+			var a := deg_to_rad(mid + off)
+			var at := ring_xf(a, R_OUT - 0.45)
+			_piece(_drum(0.34, 0.26, 0.5), at + Vector3(0, 0.25, 0), pot)
+			_piece(_drum(0.36, 0.36, 0.06), at + Vector3(0, 0.5, 0), brass)
+			for j in 7:
+				var sm := SphereMesh.new()
+				sm.radius = rng.randf_range(0.16, 0.26)
+				sm.height = sm.radius * 2.0
+				sm.radial_segments = 10
+				sm.rings = 5
+				var mt := StandardMaterial3D.new()
+				mt.albedo_color = Color(0.2, 0.5, 0.22).lerp(Color(0.5, 0.72, 0.28), rng.randf())
+				mt.roughness = 0.9
+				_piece(sm, at + Vector3(rng.randf_range(-0.24, 0.24), rng.randf_range(0.62, 1.1), rng.randf_range(-0.24, 0.24)), mt)
+		var b := deg_to_rad(mid)                     # a bench under the lamp, its back to the wall
+		var bm := BoxMesh.new()
+		bm.size = Vector3(1.7, 0.1, 0.45)
+		_piece(bm, ring_xf(b, R_OUT - 0.45, 0.46), seat, -b - PI * 0.5)
+		var bk := BoxMesh.new()
+		bk.size = Vector3(1.7, 0.4, 0.07)
+		_piece(bk, ring_xf(b, R_OUT - 0.2, 0.78), seat, -b - PI * 0.5)
+		for sgn in [-1.0, 1.0]:
+			var lg := BoxMesh.new()
+			lg.size = Vector3(0.08, 0.42, 0.4)
+			_piece(lg, ring_xf(b + sgn * 0.7 / R_OUT, R_OUT - 0.45, 0.21), brass, -b - PI * 0.5)
+
+static func _drum(top: float, bot: float, h: float) -> CylinderMesh:
+	var c := CylinderMesh.new()
+	c.top_radius = top
+	c.bottom_radius = bot
+	c.height = h
+	c.radial_segments = 16
+	return c
+
+func _piece(mesh: Mesh, at: Vector3, m: Material, yaw := 0.0) -> void:
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.material_override = m
+	mi.position = at
+	mi.rotation.y = yaw
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	world.add_child(mi)
 
 func _strip_arc(r: float, a0: float, a1: float, y: float, mat: Material) -> MeshInstance3D:
 	var st := SurfaceTool.new()
@@ -283,8 +345,8 @@ func _lamp(at: Vector3, col: Color, e: float, rng: float) -> OmniLight3D:
 	world.add_child(l)
 	var bulb := MeshInstance3D.new()
 	var sm := SphereMesh.new()
-	sm.radius = 0.12
-	sm.height = 0.24
+	sm.radius = 0.07
+	sm.height = 0.14
 	bulb.mesh = sm
 	bulb.material_override = _glow(col, 3.0)
 	bulb.position = at
@@ -318,7 +380,7 @@ func _wedge(d: Dictionary, floor_m: Material, wall_m: Material) -> void:
 		(end_m as StandardMaterial3D).emission = Color(0.5, 0.38, 0.2)
 	world.add_child(wall_arc(r_end, a0, a1, WALL_H, end_m))
 	var col: Color = d.get("col", Color(1.0, 0.82, 0.5))
-	var light := _lamp(ring_xf(da, R_OUT + CORR_L * 0.5, 2.3), col.lerp(Color(1.0, 0.85, 0.65), 0.55), 3.0, 7.5)
+	var light := _lamp(ring_xf(da, R_OUT + CORR_L * 0.5, 2.3), col.lerp(Color(1.0, 0.85, 0.65), 0.55), 1.3, 7.5)
 	# the door: a clean lit arch in the wedge's own colour and one band across the threshold
 	var half := (DOOR_W * 0.5) / R_OUT
 	var fm := _glow(col, 0.4)
@@ -453,6 +515,7 @@ func _fighter(path: String, tint: Color) -> Node3D:
 	f.model_path = path if path != "" and ResourceLoader.exists(path) else "res://assets/models/base/mannequin.glb"
 	f.tint = tint
 	world.add_child(f)
+	Fig3D.contact_shadow(f, 0.5)
 	return f
 
 func _people() -> void:
@@ -639,7 +702,9 @@ func _place_captain(delta: float) -> void:
 		return
 	captain.position = ring_xf(ang, R_MID)
 	var tangent := Vector3(-sin(ang), 0, cos(ang)) * heading_dir
-	captain.set("heading", atan2(tangent.x, tangent.z))
+	var want_h := atan2(tangent.x, tangent.z)
+	var now_h: float = captain.get("heading")
+	captain.set("heading", want_h if delta <= 0.0 else now_h + _wrap(want_h - now_h) * (1.0 - exp(-delta * 9.0)))     # turns round, never flips
 	captain.call("set_ground_speed", speed)
 	captain.call("step", delta)
 

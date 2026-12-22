@@ -314,10 +314,13 @@ func drill_speed() -> float: return 1.0 + _mod_sum("drill_x")
 const TV_BASE_T := 2.4
 func rover_mass_t() -> float: return TV_BASE_T + _mod_sum("rv_t")
 func rover_grip() -> float: return 0.65 + _mod_sum("rv_mu") + diff_grip
-func rover_motor_kn() -> float: return 11.0 + _mod_sum("rv_kn")   # 11 kN on 2.4 t: brisk, until grip (μ m g) runs out
+# owner, 22 Dec: "quick, agile, fun ... a little bit out of reality". The motor is strong, and downthrusters
+# press the TV onto the ground so its tyres grip even where gravity is weak: grip = μ × (m g + D)
+func rover_motor_kn() -> float: return 30.0 + _mod_sum("rv_kn") * 1.5
+func rover_down_kn() -> float: return 40.0 + _mod_sum("rv_kn")
 func rover_jet_kn() -> float: return 6.0 + _mod_sum("rv_jet") + diff_jet
-func rover_tol() -> float: return 4.0 + _mod_sum("rv_tol")
-func rover_vmax() -> float: return 12.0 + _mod_sum("rv_vmax")
+func rover_tol() -> float: return 14.0 + _mod_sum("rv_tol")
+func rover_vmax() -> float: return 30.0 + _mod_sum("rv_vmax")   # m/s (108 km/h); the boost adds half as much again
 func rover_floats() -> bool: return _mod_sum("rv_float") > 0.0
 func rover_weapons() -> Array:
 	var out := ["stun"]
@@ -822,10 +825,12 @@ func survey_value(id: String, b: Dictionary) -> Dictionary:
 
 ## buy an item for one officer; whatever it replaces is sold back at half price
 func buy_gear(i: int, id: String) -> bool:
+	return buy_gear_for(crew[i], id)
+
+func buy_gear_for(c: Dictionary, id: String) -> bool:
 	var it: Dictionary = Gear.item(id)
 	if it.is_empty() or gear_lock_reason(id) != "":
 		return false
-	var c: Dictionary = crew[i]
 	Gear.ensure(c)
 	var slot: String = it["slot"]
 	var cost: float = Gear.price(id)
@@ -843,6 +848,74 @@ func buy_gear(i: int, id: String) -> bool:
 		credits += Gear.price(old) * 0.5
 	c["gear"][slot] = id
 	return true
+
+# --- found gear: the locker (owner, 22 Dec: loot, like the looter games) ------------------------------
+var locker: Array = []               # item ids nobody is wearing (Gear.roll makes them)
+const LOCKER_MAX := 60
+
+## put a find in the locker; when it is full the poorest thing in it is sold to make room
+func add_loot(id: String) -> void:
+	if Gear.item(id).is_empty():
+		return
+	locker.append(id)
+	if locker.size() > LOCKER_MAX:
+		var worst := 0
+		for k in locker.size():
+			if Gear.price(String(locker[k])) < Gear.price(String(locker[worst])):
+				worst = k
+		sell_loot(worst)
+
+## what a find sells for: a little of what the plain item costs new, more for rarer ones
+static func loot_value(id: String) -> float:
+	return maxf(20.0, roundf(Gear.price(Gear.base_id(id)) * 0.06 * (1.0 + 0.5 * Gear.rarity_of(id)) / 10.0) * 10.0)
+
+func sell_loot(k: int) -> float:
+	if k < 0 or k >= locker.size():
+		return 0.0
+	var mu := loot_value(String(locker[k]))
+	credits += mu
+	locker.remove_at(k)
+	return mu
+
+## hand the k-th thing in the locker to someone; what they had goes back in the locker
+func equip_loot(c: Dictionary, k: int) -> bool:
+	if k < 0 or k >= locker.size():
+		return false
+	var id := String(locker[k])
+	Gear.ensure(c)
+	var slot := String(Gear.item(id)["slot"])
+	var old := String(c["gear"].get(slot, ""))
+	locker.remove_at(k)
+	c["gear"][slot] = id
+	if old != "" and old != "stun_baton":           # everyone has a plain baton: no need to keep them
+		locker.append(old)
+	return true
+
+func take_off(c: Dictionary, slot: String) -> void:
+	Gear.ensure(c)
+	var old := String(c["gear"].get(slot, ""))
+	if old == "" or (slot == "hand" and old == "stun_baton"):
+		return
+	locker.append(old)
+	c["gear"][slot] = "stun_baton" if slot == "hand" else ""
+
+## who gains most from an item: [person, score now, score with it], or [] if it helps nobody
+func best_for(id: String) -> Array:
+	var slot := String(Gear.item(id).get("slot", ""))
+	var best: Array = []
+	var gain := 0.01
+	for c in ([cap] if not cap.is_empty() else []) + crew:
+		Gear.ensure(c)
+		var now := Gear.score(String(c["gear"].get(slot, "")))
+		var with := Gear.score(id)
+		if with - now > gain:
+			gain = with - now
+			best = [c, now, with]
+	return best
+
+## how advanced the finds are: 1 at the start, up with Combat tiers and with what the place itself is worth
+func loot_level(extra: int = 0) -> int:
+	return clampi(track_tier("combat") + extra, 1, 8)
 
 func buy_kit(id: String) -> bool:
 	var k: Dictionary = Gear.data()["kit"].get(id, {})
@@ -1063,6 +1136,17 @@ func add_starting_fighters() -> void:
 	# the security crew, with painted faces fighter_human_0..2 (face_for picks them for human fighters)
 	for f in [["Ama Okafor", "f", 3], ["Jonas Brandt", "m", 2], ["Kai Tanaka", "x", 2]]:
 		crew.append(make_fighter(f[0], "terran", 0, f[2], f[1]))
+
+## everyone without a weapon of their own gets a basic one, once (new careers, new hires and older saves)
+func arm_crew() -> void:
+	if not cap.is_empty():
+		cap["role"] = String(cap.get("role", "captain"))
+		Gear.arm_starter(cap, 0)
+	var k := 0
+	for c in crew:
+		Gear.arm_starter(c, k)
+		if String(c.get("role", "")) == "Fighter":
+			k += 1
 
 func make_fighter(nm: String, race: String, portrait: int, combat_lv: int, sex: String = "") -> Dictionary:
 	var o := make_officer(nm, race, portrait, "Fighter", sex)
@@ -1292,6 +1376,7 @@ func hire(k: int, day: float) -> Dictionary:
 	m["role"] = post if post != "" and officer(post) < 0 else "Fighter"
 	crew.append(m)
 	_sync(crew.size() - 1)
+	Gear.arm_starter(m, crew.size())
 	return m
 
 ## posts with nobody in them (after a death with no one to step up)
@@ -1305,7 +1390,7 @@ func empty_posts() -> Array:
 # --- Save -------------------------------------------------------------------
 
 const SAVE_KEYS := ["credits", "fuel_t", "hull", "modules", "cargo", "crew", "location",
-		"logged", "active", "done", "loan", "trips", "missiles", "captain", "cap", "star", "survey", "materials", "kit", "outfit", "hull_id", "impound", "track_xp", "deeds", "licences", "colony_kits", "memorial", "crew_day", "pool", "pool_day"]
+		"logged", "active", "done", "loan", "trips", "missiles", "captain", "cap", "star", "survey", "materials", "kit", "locker", "outfit", "hull_id", "impound", "track_xp", "deeds", "licences", "colony_kits", "memorial", "crew_day", "pool", "pool_day"]
 
 func to_dict() -> Dictionary:
 	var d := {}
@@ -1332,3 +1417,4 @@ func from_dict(d: Dictionary) -> void:
 		for r in ROLES:
 			crew[i]["skills"][r]["level"] = int(crew[i]["skills"][r]["level"])
 		_sync(i)
+	arm_crew()

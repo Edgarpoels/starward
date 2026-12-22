@@ -60,8 +60,8 @@ const LAYOUTS := {
 		"top": [["PAUSE", KEY_P], ["SHIP", KEY_TAB], ["BRAKE", KEY_X], ["POWER", KEY_R]], "top_side": "left"},
 	"RoverSurface": {"stick": "all",
 		"primary": ["FIRE", KEY_F], "secondary": ["JETS", KEY_SPACE],
-		"context": [["SCAN", KEY_Q], ["WEAPON", KEY_R], ["ACTION", KEY_E]],
-		"top": [["GUIDE", KEY_G], ["MAP", KEY_Z]], "top_side": "left"},
+		"context": [["SCAN", KEY_Q], ["BOOST", KEY_SHIFT], ["ACTION", KEY_E]],
+		"top": [["GUIDE", KEY_G], ["MAP", KEY_Z], ["WEAPON", KEY_R]], "top_side": "left"},
 	"SpaceFlight": {"stick": "analog",
 		"primary": ["THRUST", "thrust"], "secondary": ["BRAKE", KEY_X],
 		"context": [["ORBIT", KEY_E], ["VIEW", KEY_V]], "top": [["MAP", KEY_M]]},
@@ -73,11 +73,11 @@ const LAYOUTS := {
 	# long-press = right-click: move or attack with the squad you picked; pinch zooms, two fingers pan
 	"CloseCombat": {"top": [["FLASH", KEY_F], ["SEAL", KEY_D]], "long_press": true},
 	# these have their own buttons or drag controls
-	"OrbitalScan": {}, "Hangar": {}, "Recruit": {}, "Depot": {}, "TalkPanel": {}, "LockPanel": {},
+	"OrbitalScan": {}, "Hangar": {}, "Recruit": {}, "Armoury": {}, "Depot": {}, "TalkPanel": {}, "LockPanel": {},
 	"Title": {}, "CrewCreate": {}, "Intro": {}, "StarMap": {}, "Ending": {},
 }
 ## Overlays found inside the current scene that change the layout while they are shown.
-const OVERLAYS := ["CloseCombat", "Hangar", "Recruit", "Depot", "TalkPanel", "LockPanel"]
+const OVERLAYS := ["CloseCombat", "Hangar", "Recruit", "Armoury", "Depot", "TalkPanel", "LockPanel"]
 
 var mode := "auto"
 var active := false

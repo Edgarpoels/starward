@@ -16,6 +16,7 @@ const Strikes = preload("res://src/sim/Strikes.gd")
 const StrikeClock = preload("res://src/sim/StrikeClock.gd")
 const CombatView3D = preload("res://src/render/CombatView3D.gd")
 const Gear = preload("res://src/sim/Gear.gd")
+const LootCard = preload("res://src/scenes/LootCard.gd")
 const Tactics = preload("res://src/sim/Tactics.gd")
 const ShipLayout = preload("res://src/sim/ShipLayout.gd")
 const HEAVY_DOOR := 16.0      # a core door's strength: cut at 1 a second (2 with a cutter)
@@ -205,6 +206,8 @@ func _ready() -> void:
 	sides[1]["bars"] = int(c["reactor"])
 	sides[1]["power"] = {"SHIELDS": 0, "WEAPONS": 0, "ENGINES": 0, "O2": 0}
 	sides[1]["shield"] = float(enc.them["shield"]) if enc.them["up"] else 0.0
+	if not GameState.test_mode("--boardtest"):
+		s.arm_crew()
 	for m in s.crew:
 		if String(m.get("state", "ok")) != "ok":
 			continue                                   # the wounded are in the medbay, not in the fight
@@ -229,7 +232,7 @@ func _ready() -> void:
 	for i in mini(int(c["crew"]), 8):
 		_add_crew("%s %d" % [race.capitalize(), i + 1], 1, posts[i], RACE_COL.get(race, UI.DANGER),
 			"human" if race in ["sol", "terran"] else race)
-		_set_gear(crew[crew.size() - 1], Gear.foe_gear(race, int(GameState.story.d("foe_gear")) > 0, Gear.era_tiers(String(c.get("id", "")))))
+		_set_gear(crew[crew.size() - 1], Gear.foe_gear(race, int(GameState.story.d("foe_gear")) > 0, Gear.era_tiers(String(c.get("id", ""))), i))
 		_tint(crew[crew.size() - 1], 0, CK.SEXES[i % 3])
 		# their job, for their outfit (Fig3D.enemy_path): guards on the guns and the reactor are heavies,
 		# the engine and air techs are scouts, the bridge and shields crew wear the race's base kit
@@ -456,6 +459,8 @@ func _add_crew(nm: String, team: int, rn: String, col: Color, race: String) -> v
 func _set_gear(m: Dictionary, g: Dictionary) -> void:
 	m["gear"] = g
 	m["st"] = Gear.stats(g, String(m["race"]) if m["race"] != "human" else "terran")
+	if int(m["team"]) != 0:
+		Gear.tame(m["st"], g)
 	m["air"] = float(m["st"]["air"]) * float(GameState.story.d("suit_air"))
 
 ## a room with a wall onto space (a miss there can hole the hull)
@@ -2587,7 +2592,7 @@ func _walk(m: Dictionary, delta: float) -> void:
 	var top := Locomotion.top_ms(m)
 	if float(sides[m["ship"]]["rooms"].get(m["room"], {"o2": 100.0})["o2"]) < 30.0:
 		top *= 0.7                                  # short of breath
-	top *= float(m["st"]["slow"]) if m.has("st") else 1.0
+	top *= Gear.speed_k(m) if m.has("st") else 1.0
 	if m.has("crate"):
 		top *= 0.7                                  # carrying a crate
 	if String(m["race"]) == "sylvari":
@@ -2736,6 +2741,7 @@ func _crew_step(delta: float) -> void:
 		var r: Dictionary = sides[m["ship"]]["rooms"][m["room"]]
 		# stunned, glued, knocked down or pinned: no fighting, no work
 		var held := 0.0
+		Gear.tick(m, delta)
 		for k in ["stun", "glue", "down", "pin", "cut"]:
 			m[k] = maxf(0.0, float(m.get(k, 0.0)) - delta)
 			held = maxf(held, float(m[k]))
@@ -2856,7 +2862,11 @@ func _fight(m: Dictionary, f: Dictionary, foes: Array, r: Dictionary, delta: flo
 	if float(fst["shield"]) > 0.0 and f["stance"] != "grapple":
 		dmg *= 1.0 - float(fst["shield"])
 	if use_gun:
+		dmg *= Gear.hit_k(st, f, true)
 		f["hp"] = float(f["hp"]) - dmg * CLASH * delta
+		Gear.on_hit(m, f, dmg * CLASH * delta, true)
+		for sp in Gear.splash(m, f, foes):                 # a burst, or a chain to a second foe
+			(sp[0] as Dictionary)["hp"] = float((sp[0] as Dictionary)["hp"]) - dmg * float(sp[1]) * CLASH * delta
 		Tactics.melee_reset(m)
 		m["strike"] = null
 	else:
@@ -2871,7 +2881,7 @@ func _fight(m: Dictionary, f: Dictionary, foes: Array, r: Dictionary, delta: flo
 		r["fire"] = 0.0
 		_hint("foam", "Foam! %s is glued to the floor for %d s (and the foam smothers fire)." % [f["name"], int(st["glue"])])
 	if not use_gun and float(st["stun"]) > 0.0 and rng.randf() < 0.25 * delta:
-		f["stun"] = float(st["stun"]) * (0.75 if fst["helmet"] else 1.0)
+		f["stun"] = float(st["stun"]) * (0.75 if fst["helmet"] else 1.0) * float(fst.get("stun_k", 1.0))
 	# a miss can hole the hull
 	if use_gun and float(st["hull"]) > 0.0 and _outer(int(m["ship"]), m["room"]) and not r["breach"] and rng.randf() < float(st["hull"]) * delta:
 		_blow(int(m["ship"]), m["room"], "A stray %s round holed the hull!" % Gear.item(st["gun"]).get("name", "gun"))
@@ -2929,8 +2939,9 @@ func _swing(m: Dictionary, f: Dictionary, rate: float, delta: float) -> void:
 			"lock":
 				Tactics.push_ev(m, {"ev": "lock", "foe": fi})
 			"hit":
-				var dmg := float(ev["dmg"])
+				var dmg := float(ev["dmg"]) * Gear.hit_k(m["st"], f, false, rng.randf())
 				f["hp"] = float(f["hp"]) - dmg
+				Gear.on_hit(m, f, dmg, false)
 				Tactics.push_ev(f, {"ev": "hurt", "dmg": dmg, "from": mi, "mult": ev["mult"], "stagger": ev["stagger"]})
 				var note := "" if float(ev["mult"]) <= 1.0 else (" ×2 from behind" if bool(ev["behind"]) else " ×1.6 staggered")
 				_say("%s hits %s (−%d%s)%s" % [m["name"], f["name"], roundi(dmg), note, " — staggered!" if bool(ev["stagger"]) else ""])
@@ -3185,12 +3196,34 @@ func _finish(how: String) -> void:
 	var res := result_for(how)
 	if String(res["outcome"]) in ["captured", "disabled", "repelled"]:
 		res["promoted"] = _veterancy()
+		res["loot"] = _loot()
 	res["squad"] = squad_report()
 	_show_report(res["squad"])
 	if enc.has_method("boarding_done"):
 		enc.boarding_done(res)              # the new hand-off (Boarding.finish), once Encounter has it
 	else:
 		enc.close_done(how)
+
+## what the fight leaves behind: one find, and one more for every three foes down (four at most);
+## catching their captain makes the first one rare or better
+func _loot() -> Array:
+	if GameState.ctx.get("practice", false):
+		return []
+	var down := 0
+	for m in crew:
+		if int(m["team"]) == 1 and float(m["hp"]) <= 0.0:
+			down += 1
+	var n := mini(4, 1 + down / 3 + (1 if captain_state == "caught" else 0))
+	var lr := RandomNumberGenerator.new()
+	lr.seed = hash("%s|%s|%d" % [String(c.get("id", "")), str(GameState.story.day), int(t * 10.0)])
+	var out: Array = []
+	for k in n:
+		var id := Gear.roll(lr, GameState.ship.loot_level(Gear.era_tiers(String(c.get("id", "")))), 0.25, 2 if k == 0 and captain_state == "caught" else 0)
+		GameState.ship.add_loot(id)
+		out.append(id)
+	if not GameState.test_mode("--boardtest"):
+		LootCard.show_on(enc if enc is CanvasItem else self, out)
+	return out
 
 ## the squad report panel: it stays over the encounter after the boarding scene closes (CONTINUE shuts it)
 func _show_report(rows: Array) -> void:
@@ -3221,7 +3254,7 @@ func _rank(f: Dictionary, src: Dictionary) -> void:
 	f["src"] = src
 	var rb: Dictionary = Tactics.rank_bonus(int(src.get("missions", 0)))
 	f["rank_dmg"] = float(rb["dmg"])
-	f["hp"] = float(f["hp"]) + float(rb["hp"])
+	f["hp"] = float(f["hp"]) + float(rb["hp"]) + float((f.get("st", {}) as Dictionary).get("hp", 0.0))
 	f["hp_max"] = float(f["hp"])
 
 ## everyone of ours still standing after a fight we won gains a mission; returns who went up a rank
