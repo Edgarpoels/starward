@@ -349,7 +349,31 @@ func _ready() -> void:
 				await _frames(3)
 			check("boarding: a long-press on the deck gives a move order", spot.x >= 0 and str(cc.crew[0]) != before, str(spot))
 			cc.paused = false
+	# the landing on Mars, step by step at phone size: no key may hide under the stick or the big button
+	TouchPad.dpi_override = 0.875 * get_viewport().get_final_transform().x.x
+	GameState.ship.location = "mars"
+	GameState.ship.fuel_t = 25.0
+	GameState.story.flags["seen_lander_guide"] = true
+	await _goto("OrbitalScan")
+	var os: Node = main.current
+	os.site = Vector2(0.4, 0.3)
+	os._entry_mode()
+	os.set_process(false)
+	var hid := covered.size()
+	for st in ["ready", "space", "wait", "chute"]:
+		os.approach.set_process(false)
+		os.approach._go(st)
+		TouchPad._rebuild()
+		await _sweep("Landing/" + st)
+	os.approach.skip_down()
+	os.landed = false
+	await _frames(4)
+	TouchPad._rebuild()
+	await _sweep("Landing/lander")
+	check("landing: no key under the pad", covered.size() == hid, str(covered.slice(hid)))
 	# the rover on the Moon, and a ruin
+	TouchPad.dpi_override = 2.625
+	GameState.ship.fuel_t = 25.0
 	GameState.ship.location = "moon"
 	GameState.ctx = {"site": Vector2(0.42, 0.4)}
 	await _goto("RoverSurface")

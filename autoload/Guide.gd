@@ -149,6 +149,11 @@ func _process(delta: float) -> void:
 		if root.visible:
 			_hide()
 		return
+	if scene.has_method("guide_quiet") and scene.guide_quiet():
+		# the landing says what to do in its own top line; the card would cover the views
+		if root.visible:
+			_hide()
+		return
 	var w = s["wait"]
 	var reading: bool = w is String and w == "next"
 	if shown != step_i():
@@ -223,6 +228,10 @@ func _place(r: Rect2) -> void:
 		# (audit P5) on Personnel the card sits just above the bottom buttons, over the race notes
 		# and skill bars, never over the race buttons, the faces or the crew slots
 		panel.position = Vector2(W - PANEL_W - 8.0, 316.0 - ph)
+		return
+	if active() and step_i() < steps.size() and String(steps[step_i()].get("dock", "")) == "over_begin":
+		# at the start of the landing: clear of the top line, the bottom bar and the pad's BEGIN button
+		panel.position = Vector2(W - PANEL_W - 8.0, (276.0 if TouchPad.active else 316.0) - ph)
 		return
 	if active() and step_i() < steps.size() and String(steps[step_i()].get("dock", "")) == "low_left":
 		# over the hangar's numbers, clear of its bay tabs, Back button and part list
@@ -350,8 +359,8 @@ func _script() -> Array:
 		"text": "Click the map to choose where to land. Hover to read the ground: shorelines let you pump fuel, mountains hold richer ore but are steep, valleys hide buried ore. Seas and lava are no good. MINERALS shows where the ore is."},
 		{"scene": "OrbitalScan", "wait": func(sc): return sc.mode in ["entry", "descent"], "title": "Land", "target": "LAND",
 		"text": "Happy with the site? Press LAND."},
-		{"scene": "OrbitalScan", "wait": "scene:RoverSurface", "title": "Touch down gently",
-		"text": "Hold THRUST (Space, W, or A on a controller) to slow your fall, and turn with A/D to stay upright. Watch 'Down' on the left: land at a few metres a second. If the world has air, the COMPUTER can fly the entry for you."},
+		{"scene": "OrbitalScan", "wait": "scene:RoverSurface", "title": "Touch down gently", "dock": "over_begin",
+		"text": "Follow the line at the top: it always says what to do next. In space keep the needle in the green, then open the parachute or start the engine, line up with the pad, and land. For the landing hold BURN (Space, W, or A on a controller) to slow down and use A/D to tilt. COMPUTER can fly you down to the last part."},
 		# on the surface
 		{"scene": "RoverSurface", "wait": "next", "title": "On the surface",
 		"text": "You've landed. This is your TV, the terrain vehicle. Gravity is weak here, so it bounces further and grips less than on Earth."},
