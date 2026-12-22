@@ -380,7 +380,12 @@ func _build_ui() -> void:
 		x += 82.0
 	credits_lbl = UI.label("", UI.CREAM, 10)
 	add_child(_at(credits_lbl, Vector2(x + 2.0, 5)))
-	add_child(_at(_top_button("Back (Esc)", _leave, 72.0), Vector2(566, 1)))
+	var back := _top_button("Back (Esc)", _leave, 72.0)
+	add_child(_at(back, Vector2(566, 1)))
+	# the bay tabs and Back stay on top of the view and the part panel, which they overlap at
+	# the theme's button height: otherwise those took the clicks and taps (22 Dec sweep)
+	for top in tabs.values() + [back]:
+		(top as CanvasItem).move_to_front.call_deferred()
 	view_tex = TextureRect.new()
 	view_tex.texture = view.get_texture()
 	view_tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
@@ -390,6 +395,9 @@ func _build_ui() -> void:
 	view_tex.mouse_filter = Control.MOUSE_FILTER_STOP
 	view_tex.gui_input.connect(_view_input)
 	add_child(view_tex)
+	# behind everything else: the bay tabs and Back grow to the theme's height and reach down
+	# over the view's top edge, and on top the view took their clicks and taps (22 Dec sweep)
+	move_child(view_tex, 0)
 	add_child(_at(UI.label("Drag to turn · wheel to zoom · Q / E", UI.PALE, 8), Vector2(14, 205)))
 	var sb := ColorRect.new()
 	sb.color = Color(UI.DEEP, 0.85)

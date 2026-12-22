@@ -67,6 +67,8 @@ func _ready() -> void:
 	_make_bodies()
 	flame_tex = _radial(Color(0.65, 0.85, 1.0, 0.95))
 	var from: String = GameState.ship.location
+	if not g.bodies.has(from):
+		from = "earth"                     # (deep space or another star: start beside Earth, never crash)
 	pos = g.map_pos(from) + Vector2(0, -(BODY_PX.get(from, 10) * 0.5 + 16.0))
 	if BODY_PX.has(from) and from != "sun":
 		vel = circular_velocity(pos)      # leave in a parking orbit, circling the world
