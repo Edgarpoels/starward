@@ -22,6 +22,7 @@ func _init() -> void:
 	_pixel_crew()
 	_ecology()
 	_terrain()
+	_twin_engines()
 	_fauna_art()
 	_colonies()
 	_station_prices()
@@ -1551,3 +1552,44 @@ func _strikes() -> void:
 	check("enough heavy blows break poise into a stagger", staggered)
 	var aim := {"strike": {"state": "windup", "tick": 20, "move": {"half_angle": 0.45}, "clock": {"impact": 60}}}
 	check("the dodge sum shows on Core and not on Stretch", S.dodge_text(aim, "core").contains(" m ÷ 3.5 = ") and S.dodge_text(aim, "stretch") == "")
+
+func _twin_engines() -> void:
+	# twin engines in fights (src/sim/TwinEngine.gd): an uneven push turns the ship
+	var TE = load("res://src/sim/TwinEngine.gd")
+	check("forward: both engines full", TE.split(1.0, 0.0) == Vector2(1, 1))
+	var left: Vector2 = TE.split(0.0, -1.0)
+	check("turn left: right engine full, left engine off", left.y == 1.0 and left.x == 0.0, str(left))
+	var right: Vector2 = TE.split(1.0, 0.5)
+	check("turn right under thrust: left full, right cut back", right.x == 1.0 and right.y < 1.0, str(right))
+	var wm := deg_to_rad(180.0)
+	var st: Dictionary = TE.new_state()
+	for k in 30:
+		TE.step(st, wm, 0.0, wm, 0, "core", 1.0 / 30.0)
+	check("asking for a right turn fires the left engine", float(st["L"]) > float(st["R"]))
+	check("the spin builds up to the rated turn rate", absf(float(st["w"]) - wm) < wm * 0.1, str(st["w"]))
+	check("a hard turn from rest drifts forward a little", float(st["push"]) > 0.0 and float(st["push"]) < 0.5, str(st["push"]))
+	# letting go: the computer fires the other engine to stop the spin
+	TE.step(st, 0.0, 0.0, wm, 0, "core", 1.0 / 30.0)
+	check("letting go fires the other engine", float(st["R"]) > float(st["L"]))
+	for k in 30:
+		TE.step(st, 0.0, 0.0, wm, 0, "core", 1.0 / 30.0)
+	check("and the spin stops", absf(float(st["w"])) < 0.05, str(st["w"]))
+	check("RCS damps a spin; more on the Support tier", TE.damping(3, "core") > TE.damping(0, "core") and TE.damping(3, "support") > TE.damping(3, "core"))
+	# facing a direction: never so fast that it cannot stop in time (v² = 2 a s)
+	var a: float = TE.alpha_max(wm, "core") * TE.BRAKE
+	check("the turn slows near the target", absf(TE.want_rate(0.05, wm, "core") - sqrt(2.0 * a * 0.05)) < 1e-4 and TE.want_rate(2.0, wm, "core") == wm)
+	# the card's numbers: τ = (F_L − F_R) × r and α = τ ÷ I
+	var s2 := {"L": 1.0, "R": 0.25, "w": 0.0}
+	var n: Dictionary = TE.numbers(s2, 400.0, 10.0, wm, "core")
+	check("torque τ = (F_L − F_R) × r", near(float(n["tau"]), (200.0 - 50.0) * 10.0, 1e-3), str(n["tau"]))
+	check("α = τ ÷ I", near(float(n["alpha"]), float(n["tau"]) / float(n["I"]), 1e-6))
+	check("full split gives the rated α", near(TE.numbers({"L": 1.0, "R": 0.0}, 400.0, 10.0, wm, "core")["alpha"], TE.alpha_max(wm, "core"), 1e-3))
+	# the engine pods: one pair per ship sprite, the scout's at its back corners
+	var pods: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://src/data/engine_pods.json"))
+	check("engine pods for the scout at its back corners", pods.has("res://assets/map/ship.png") and absf(float(pods["res://assets/map/ship.png"][0]) - 0.42) < 0.01)
+	var all_ok := true
+	for k in pods:
+		var pp: Array = pods[k]
+		if float(pp[0]) < 0.05 or float(pp[0]) > 0.5 or float(pp[1]) < 0.2 or float(pp[1]) > 0.52:
+			all_ok = false
+	check("every ship sprite has its engine pods behind the middle (%d sprites)" % pods.size(), all_ok and pods.size() >= 40)

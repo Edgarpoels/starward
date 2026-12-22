@@ -1,0 +1,162 @@
+{
+ "res://assets/map/ship.png": [
+  0.42,
+  0.42
+ ],
+ "res://assets/map/vanguard.png": [
+  0.27,
+  0.47
+ ],
+ "res://assets/ships/aethel_early.png": [
+  0.128,
+  0.443
+ ],
+ "res://assets/ships/aethel_freighter.png": [
+  0.118,
+  0.495
+ ],
+ "res://assets/ships/aethel_late.png": [
+  0.228,
+  0.499
+ ],
+ "res://assets/ships/aethel_middle.png": [
+  0.341,
+  0.499
+ ],
+ "res://assets/ships/aethel_special.png": [
+  0.122,
+  0.49
+ ],
+ "res://assets/ships/krellid_early.png": [
+  0.152,
+  0.499
+ ],
+ "res://assets/ships/krellid_freighter.png": [
+  0.151,
+  0.494
+ ],
+ "res://assets/ships/krellid_late.png": [
+  0.182,
+  0.499
+ ],
+ "res://assets/ships/krellid_middle.png": [
+  0.315,
+  0.499
+ ],
+ "res://assets/ships/krellid_special.png": [
+  0.207,
+  0.495
+ ],
+ "res://assets/ships/oort_early.png": [
+  0.166,
+  0.472
+ ],
+ "res://assets/ships/oort_freighter.png": [
+  0.202,
+  0.495
+ ],
+ "res://assets/ships/oort_late.png": [
+  0.161,
+  0.491
+ ],
+ "res://assets/ships/oort_middle.png": [
+  0.204,
+  0.486
+ ],
+ "res://assets/ships/oort_special.png": [
+  0.187,
+  0.484
+ ],
+ "res://assets/ships/pyre_cinder.png": [
+  0.175,
+  0.493
+ ],
+ "res://assets/ships/pyre_early.png": [
+  0.08,
+  0.472
+ ],
+ "res://assets/ships/pyre_late.png": [
+  0.13,
+  0.495
+ ],
+ "res://assets/ships/pyre_middle.png": [
+  0.167,
+  0.468
+ ],
+ "res://assets/ships/pyre_mother.png": [
+  0.171,
+  0.495
+ ],
+ "res://assets/ships/sol_drone.png": [
+  0.156,
+  0.499
+ ],
+ "res://assets/ships/sol_raider.png": [
+  0.118,
+  0.499
+ ],
+ "res://assets/ships/sol_surveyor.png": [
+  0.255,
+  0.499
+ ],
+ "res://assets/ships/sylvari_early.png": [
+  0.297,
+  0.496
+ ],
+ "res://assets/ships/sylvari_freighter.png": [
+  0.082,
+  0.498
+ ],
+ "res://assets/ships/sylvari_late.png": [
+  0.229,
+  0.495
+ ],
+ "res://assets/ships/sylvari_middle.png": [
+  0.343,
+  0.499
+ ],
+ "res://assets/ships/sylvari_special.png": [
+  0.08,
+  0.489
+ ],
+ "res://assets/ships/terran_early.png": [
+  0.133,
+  0.499
+ ],
+ "res://assets/ships/terran_freighter.png": [
+  0.248,
+  0.495
+ ],
+ "res://assets/ships/terran_late.png": [
+  0.197,
+  0.499
+ ],
+ "res://assets/ships/terran_middle.png": [
+  0.419,
+  0.487
+ ],
+ "res://assets/ships/terran_special.png": [
+  0.234,
+  0.495
+ ],
+ "res://assets/ships/vaurak_early.png": [
+  0.132,
+  0.497
+ ],
+ "res://assets/ships/vaurak_freighter.png": [
+  0.165,
+  0.495
+ ],
+ "res://assets/ships/vaurak_late.png": [
+  0.133,
+  0.499
+ ],
+ "res://assets/ships/vaurak_middle.png": [
+  0.147,
+  0.499
+ ],
+ "res://assets/ships/vaurak_special.png": [
+  0.16,
+  0.493
+ ]
+}
