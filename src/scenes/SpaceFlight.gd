@@ -20,7 +20,9 @@ const TIME_SCALE := 9000.0     # ship seconds per real second (2.5 h a second: t
 const PX_PER_KMS := 11.0       # map pixels per second for each km/s
 const ORBIT_SPEED_MAX := 8.0   # km/s
 const BODY_PX := {"sun": 120, "earth": 42, "moon": 17, "mars": 30, "ceres": 16, "jupiter": 84, "europa": 18,
-	"mercury": 20, "venus": 38, "io": 18, "ganymede": 24, "callisto": 22, "saturn": 96, "titan": 24, "enceladus": 12, "neptune": 60, "triton": 16, "pluto": 15}
+	"mercury": 20, "venus": 38, "io": 18, "ganymede": 24, "callisto": 22, "saturn": 96, "titan": 24, "enceladus": 12, "neptune": 60, "triton": 16, "pluto": 15,
+	"uranus": 62, "miranda": 10, "ariel": 14, "umbriel": 14, "titania": 16, "oberon": 16,
+	"mimas": 10, "tethys": 14, "dione": 14, "rhea": 16, "iapetus": 14, "phobos": 8, "deimos": 7, "charon": 12}
 const SHIP_PX := 30.0          # ship sprite height on the map
 const GRAV_ZOOM := 3.0         # rocky worlds are drawn 3× bigger than their wells
 const GIANT_ZOOM := 6.0        # gas giants 6× (else Jupiter would swallow its moons' visitors)
@@ -279,7 +281,9 @@ func gravity_at(p: Vector2) -> Dictionary:
 	var best := "sun"
 	var best_soi := INF
 	for id in g.order:
-		if id == "sun" or not BODY_PX.has(id):
+		# a tiny moon (Phobos, Deimos) has no well of its own: its sphere of influence,
+		# r = a (m ÷ M)^(2/5), lies inside its own surface, so its planet pulls right up to it
+		if id == "sun" or not BODY_PX.has(id) or g.body(id).get("no_well", false):
 			continue
 		var soi := soi_px(id)
 		if soi < best_soi and p.distance_to(g.map_pos(id)) < soi:
@@ -490,7 +494,7 @@ func _draw_back() -> void:
 	# gravity wells: a faint ring at the edge of each world's pull, brighter when you are in it,
 	# and fainter rings inside where the pull is 4× and 16× stronger (half and quarter the distance)
 	for id in g.order:
-		if id == "sun" or not BODY_PX.has(id):
+		if id == "sun" or not BODY_PX.has(id) or g.body(id).get("no_well", false):
 			continue
 		var c: Vector2 = g.map_pos(id) - cam
 		var soi := soi_px(id)
