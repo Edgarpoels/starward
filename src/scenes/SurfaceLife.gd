@@ -205,7 +205,7 @@ static func artefact_for(b: Dictionary, found: Array, arng: RandomNumberGenerato
 		pick = forced                         # a quest put it here
 	elif b["id"] == "triton":
 		pick = "first_probe"
-	elif String(b.get("ruin", "")) != "":
+	elif not String(b.get("ruin", "")) in ["", "lost_colony"]:
 		pick = "forebear_core" if not "forebear_core" in found else "star_disc"
 	elif arng.randf() < 0.3:
 		var pool := []

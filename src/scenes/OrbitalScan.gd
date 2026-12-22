@@ -255,7 +255,7 @@ func _analyse_mode() -> void:
 	if wts.is_empty():
 		lines.append("  no solid surface to read")
 	for k in wts:
-		var nm: String = GameState.galaxy.minerals[k]["name"] if sci >= 2 or GameState.ship.scanner_class() >= 2 else "signal %s" % ["A", "B", "C", "D"][wts.keys().find(k) % 4]
+		var nm: String = GameState.galaxy.minerals[k]["name"] if sci >= 2 or GameState.ship.scanner_class() >= 2 else "signal %s" % ["A", "B", "C", "D", "E", "F"][wts.keys().find(k) % 6]
 		lines.append("  %-14s %s %d%%" % [nm, "█".repeat(int(round(float(wts[k]) / tot * 12.0))), int(float(wts[k]) / tot * 100.0)])
 	_place(UI.label("\n".join(lines), UI.CREAM, 9), Vector2(190, 16))
 	_place(UI.row([UI.label("How it works:", UI.PALE, 9),
@@ -628,11 +628,11 @@ func _assay_line() -> String:
 	for d in deps:
 		tot += float(d["tonnes"])
 		pure += float(d["tonnes"]) * float(d["purity"])
-		if String(d["id"]) in ["platinum", "iridium"]:
+		if String(d["id"]) in ["platinum", "iridium", "rift_crystal"]:
 			rare += 1
 	var out := "Assay: %.1f t ore × %d%% average purity = %.1f t pure" % [tot, int(round(pure / tot * 100.0)), pure]
 	if s.rare_scan():
-		out += "   Rare: %s" % (("%d deposit%s (platinum, iridium)" % [rare, "" if rare == 1 else "s"]) if rare > 0 else "none")
+		out += "   Rare: %s" % (("%d deposit%s" % [rare, "" if rare == 1 else "s"]) if rare > 0 else "none")
 	return out
 
 func _gui_input(event: InputEvent) -> void:

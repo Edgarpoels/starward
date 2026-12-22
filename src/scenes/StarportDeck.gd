@@ -410,6 +410,35 @@ func _text(text: String, colour: Color = UI.CREAM) -> Label:
 	panel_box.add_child(l)
 	return l
 
+## Where to mine: what each world's ore is worth, so the player weighs a richer load against a longer trip.
+func _prospects() -> void:
+	var g = GameState.galaxy
+	var s = GameState.ship
+	var cap: float = s.cargo_cap_t()
+	var home: Vector2 = g.map_pos("earth")
+	var rows := []
+	for id in g.order:
+		var p: Dictionary = g.prospect(id)
+		if float(p["per_t"]) > 0.0 and bool(g.body(id).get("landable", false)):
+			rows.append([home.distance_to(g.map_pos(id)), id, p])
+	rows.sort_custom(func(a, b): return a[0] < b[0])
+	_title("Operations — where to mine")
+	_text("Nearest first. Full hold = %d t × the average ore price × its purity. Rich, far worlds pay more, but the trip burns more fuel." % int(cap), UI.PALE)
+	var grid := GridContainer.new()
+	grid.columns = 5
+	grid.add_theme_constant_override("h_separation", 10)
+	for h in ["World", "Best ores", "MU per t", "Stops to fill", "Full hold"]:
+		grid.add_child(UI.label(h, UI.GOLD, 8))
+	for r in rows:
+		var b: Dictionary = g.body(r[1])
+		var p: Dictionary = r[2]
+		var per := roundf(float(p["per_t"]))
+		var ores: Array = (p["best"] as Array).map(func(m): return String(g.minerals[m]["name"]).to_lower())
+		for c in [String(b["name"]) + ("  ◆" if b.has("ruin") else ""), ", ".join(ores), "%d" % int(per), "%d" % int(ceil(cap / float(p["each_t"]))), "%s" % TelemetryExplain.mu(per * cap)]:
+			grid.add_child(UI.label(c, UI.CREAM, 8))
+	panel_box.add_child(grid)
+	_text("◆ = old structures seen from orbit.  Fuel here costs %d MU a tonne." % int(s.FUEL_PRICE), UI.PALE)
+
 func _ops() -> void:
 	var s = GameState.ship
 	var st = GameState.story
@@ -450,6 +479,7 @@ func _ops() -> void:
 				GameState.say("Project Ark needs 250,000 MU. You have %s." % TelemetryExplain.mu(s.credits)), 200)
 		row.append(ab)
 	panel_box.add_child(UI.row(row))
+	_prospects()
 	_title("Operations — contracts")
 	for id in s.contract_table:
 		var c: Dictionary = s.contract_table[id]

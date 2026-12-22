@@ -141,6 +141,35 @@ func _galaxy() -> void:
 		if v < 0.0 or v > 1.0:
 			ok = false
 	check("height map in 0..1", ok)
+	_sol_mining(a)
+
+## Sol's ore (owner, 22 Dec): about four trips inside Sol pay for the first upgrades; a better world pays more, sooner
+func _sol_mining(g) -> void:
+	var info: Dictionary = load("res://src/sim/Data.gd").load_json("res://src/data/minerals_info.json")["ores"]
+	var full := {}
+	var stops := {}
+	for id in g.order:
+		var b: Dictionary = g.body(id)
+		for m in b["minerals"]:
+			check("ore %s on %s has a price and a Depot card" % [m, id], g.minerals.has(m) and info.has(m))
+		if bool(b["landable"]):
+			var p: Dictionary = g.prospect(id)
+			full[id] = float(p["per_t"]) * 20.0
+			stops[id] = 20.0 / float(p["each_t"])
+			var kg := 0.0       # the table's average against the real deposits of 40 sites
+			var mu := 0.0
+			for k in 40:
+				for d in g.site_deposits(id, Vector2(fmod(k * 0.37, 1.0), 0.2 + fmod(k * 0.21, 0.6)), 512.0, 512.0):
+					kg += float(d["tonnes"])
+					mu += float(d["tonnes"]) * float(d["purity"]) * float(g.minerals[d["id"]]["price"])
+			check("%s: the mining table is honest (within 15%%)" % id, absf(mu / kg * 20.0 / float(full[id]) - 1.0) < 0.15, "%.0f real, %.0f shown" % [mu / kg * 20.0, full[id]])
+	check("a full Moon load pays for its fuel twice over", full["moon"] > 2.0 * 455.0, str(full["moon"]))
+	check("Ceres and Mercury beat the Moon", full["ceres"] > 1.5 * full["moon"] and full["mercury"] > 1.5 * full["moon"])
+	check("and their holds fill in fewer stops", stops["ceres"] < stops["moon"] and stops["mercury"] < stops["moon"], str(stops))
+	check("four good trips buy the first four class 2 parts", 4.0 * (full["ceres"] - 455.0) >= 4600.0, str(4.0 * (full["ceres"] - 455.0)))
+	check("Pluto pays best of all", full.keys().all(func(k): return k == "pluto" or full[k] < full["pluto"]))
+	check("Mars has the lost colony, Ganymede a Forebear ruin", g.body("mars")["ruin"] == "lost_colony" and g.body("ganymede")["ruin"] == "forebears")
+	check("Pluto's gravity is 0.06 g", near(float(g.body("pluto")["g"]), 0.063, 0.003), str(g.body("pluto")["g"]))
 
 func _ship() -> void:
 	var s := ShipScript.new()
@@ -214,7 +243,7 @@ func _full_loop() -> void:
 	check("refine ice into fuel", made > 0.0 and s.fuel_t > fuel_before)
 	s.add_cargo("ilmenite", 2.0, 0.7)
 	var sale: float = s.sell_lot(s.cargo.size() - 1)
-	check("sell ilmenite", near(sale, 98.0, 0.01))
+	check("sell ilmenite", near(sale, 168.0, 0.01))
 	check("trip made a profit", s.credits > start_mu, "%.0f vs %.0f" % [s.credits, start_mu])
 	check("upgrade after trip", s.install("fuel_tank"))
 

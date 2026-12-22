@@ -8,7 +8,7 @@ static var _cache := {}
 
 const GROUND_FALLBACK := {
 	"io": "io", "volcanic": "io", "lava": "lava", "titan": "titan", "hazy": "titan",
-	"enceladus": "europa", "geyser": "europa", "triton": "triton", "ganymede": "europa", "ice_shell": "europa",
+	"enceladus": "europa", "geyser": "europa", "triton": "triton", "pluto": "triton", "ganymede": "europa", "ice_shell": "europa",
 	"callisto": "moon", "mercury": "moon", "rock": "moon", "carbon": "ceres", "desert": "mars", "super_earth": "mars",
 	"garden": "garden", "earth": "garden", "iron": "moon", "diamond": "ceres",
 }
@@ -18,7 +18,7 @@ const STYLE := {
 	"diamond": ["#141418", "#4a4a5a"], "io": ["#c9a63a", "#f0e27a"], "titan": ["#b5822e", "#e2b25a"],
 	"venus": ["#d9b26b", "#f2dca0"], "enceladus": ["#d8e8f0", "#ffffff"], "triton": ["#c8a8a0", "#f0dcd4"],
 	"ganymede": ["#7d7468", "#c8bfae"], "callisto": ["#3e3a36", "#8a8070"], "mercury": ["#6e6a66", "#b4aca2"],
-	"neptune": ["#2a4fb0", "#6b9bff"], "saturn": ["#c8a86a", "#f2e2b0"],
+	"pluto": ["#7a4a34", "#ead9c4"], "neptune": ["#2a4fb0", "#6b9bff"], "saturn": ["#c8a86a", "#f2e2b0"],
 }
 
 static func tex_key(b: Dictionary) -> String:
