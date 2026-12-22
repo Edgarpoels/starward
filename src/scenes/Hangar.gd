@@ -395,9 +395,6 @@ func _build_ui() -> void:
 	view_tex.mouse_filter = Control.MOUSE_FILTER_STOP
 	view_tex.gui_input.connect(_view_input)
 	add_child(view_tex)
-	# behind everything else: the bay tabs and Back grow to the theme's height and reach down
-	# over the view's top edge, and on top the view took their clicks and taps (22 Dec sweep)
-	move_child(view_tex, 0)
 	add_child(_at(UI.label("Drag to turn · wheel to zoom · Q / E", UI.PALE, 8), Vector2(14, 205)))
 	var sb := ColorRect.new()
 	sb.color = Color(UI.DEEP, 0.85)
@@ -748,6 +745,11 @@ func _explain() -> void:
 # --- input and motion ---------------------------------------------------------------------
 
 func _view_input(ev: InputEvent) -> void:
+	if ev is InputEventMagnifyGesture:            # touch: pinch to zoom (spread = closer)
+		var zr: Array = BAYS[bay]["zoom"]
+		dist = clampf(dist / ev.factor, zr[0], zr[1])
+		idle_t = 0.0
+		return
 	if ev is InputEventMouseButton:
 		if ev.button_index == MOUSE_BUTTON_LEFT:
 			dragging = ev.pressed
