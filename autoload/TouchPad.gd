@@ -93,6 +93,9 @@ const SYNTH_DEVICE := 77     # marks the mouse events the pad makes, so it never
 
 func _ready() -> void:
 	layer = 90
+	# the pad must hear touches while the game is paused (a guide card, PAUSE in a fight):
+	# it makes the mouse copy of every touch, so without this no tap reaches any button
+	process_mode = Node.PROCESS_MODE_ALWAYS
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--touchdpi="):
 			dpi_override = float(a.get_slice("=", 1))
