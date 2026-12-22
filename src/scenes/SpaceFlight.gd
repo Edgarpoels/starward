@@ -28,13 +28,13 @@ const AU_M := 1.496e11
 const G := 6.674e-11
 const PREDICT_STEPS := 140
 const PREDICT_DT := 0.07       # real seconds per step of the predicted path (≈ 10 s ahead)
-const CREW := ["SCIENCE", "NAVIGATION", "ENGINEERING", "COMMS", "MEDICAL"]
 
 var pos := Vector2.ZERO
 var vel := Vector2.ZERO        # km/s
 var heading := -PI / 2.0
 const TURN_RATE := 3.2         # radians a second
 var mode_btn: Button
+var prompt_label: Label
 var back: Control                # backdrop, orbits and the Sun's halo (drawn behind the worlds)
 var sprites := {}                # body id -> Sprite2D with its shader
 const SUN_SHADER := preload("res://src/render/sun.gdshader")
@@ -97,19 +97,29 @@ func _ready() -> void:
 	grav_label.position = Vector2(8, 4)
 	add_child(grav_label)
 	hud = UI.label("", UI.CREAM, 9)
-	hud.position = Vector2(8, 312)
+	hud.position = Vector2(126 if TouchPad.active else 8, 314)      # on touch, clear of the STEER stick
 	add_child(hud)
-	var bar := UI.row([
-		UI.help(func(): var s = GameState.ship; TelemetryExplain.show_card("rocketry", {"mass_t": s.total_mass_t(), "fuel_t": s.fuel_t, "thrust_kn": s.CRUISE_THRUST_KN, "ve": s.CRUISE_VE})),
-	])
-	bar.position = Vector2(614, 309)
-	add_child(bar)
-	mode_btn = UI.button("", _toggle_mode, 120)
-	mode_btn.position = Vector2(396, 262)
+	# what E would do here floats just above the slim bar
+	prompt_label = UI.label("", UI.GOLD, 9)
+	prompt_label.position = Vector2(hud.position.x, 294)
+	prompt_label.add_theme_color_override("font_outline_color", UI.INK)
+	prompt_label.add_theme_constant_override("outline_size", 4)
+	add_child(prompt_label)
+	# the slim bar (owner, 22 Dec): readout, controls, star map, fuel, [?] in one 25 px row
+	var ky := UI.BAR.position.y + (UI.BAR.size.y - UI.SLIM_H) * 0.5
+	var reach := maxf(0.0, TouchPad.px(48.0) - UI.SLIM_H - 4.0) if TouchPad.active else 0.0
+	var hb := UI.slim("?", func(): var s = GameState.ship; TelemetryExplain.show_card("rocketry", {"mass_t": s.total_mass_t(), "fuel_t": s.fuel_t, "thrust_kn": s.CRUISE_THRUST_KN, "ve": s.CRUISE_VE}), 22, false, reach)
+	hb.tooltip_text = "How this works"
+	hb.position = Vector2(474 if TouchPad.active else 612, ky)
+	add_child(hb)
+	mode_btn = UI.slim("", _toggle_mode, 112)
+	mode_btn.position = Vector2(262, ky)
+	mode_btn.visible = not TouchPad.active          # the touch stick always flies the modern way
 	add_child(mode_btn)
 	_mode_text()
-	var sm := UI.button("STAR MAP (M)", func(): GameState.ship.star = "sol"; GameState.goto("StarMap"), 90)
-	sm.position = Vector2(520, 262)
+	var sm := UI.slim("STAR MAP (M)", func(): GameState.ship.star = "sol"; GameState.goto("StarMap"), 88)
+	sm.position = Vector2(380, ky)
+	sm.visible = not TouchPad.active                # the pad has MAP
 	add_child(sm)
 	out_of_fuel_btn = UI.button("Out of fuel — call a rescue tow (900 MU)", func():
 		GameState.ship.rescue_tow()
@@ -240,9 +250,11 @@ func _process(delta: float) -> void:
 			near_id = id
 	out_of_fuel_btn.visible = s.fuel_t <= 0.001 and near_id == ""
 	grav_label.text = _grav_text()
-	hud.text = "Speed %.1f km/s   Push %.2f m/s²   Δv left %.1f km/s   %s" % [
+	hud.text = "Speed %.1f km/s   Push %.2f m/s²   Δv left %.1f km/s" % [
 		vel.length(), PE.acceleration(s.CRUISE_THRUST_KN * 1000.0, s.total_mass_t() * 1000.0),
-		s.cruise_delta_v_ms() / 1000.0, _prompt()]
+		s.cruise_delta_v_ms() / 1000.0]
+	var pr := _prompt()
+	prompt_label.text = "ORBIT: " + pr.substr(3) if TouchPad.active and pr.begins_with("E: ") else pr
 	if back != null:
 		_place_bodies()
 	queue_redraw()
@@ -589,21 +601,16 @@ func _draw_ship() -> void:
 	_draw_console()
 
 func _draw_console() -> void:
-	# Starflight-style bridge console: crew stations + readout strip
+	# one slim strip: the readout and keys sit on it; the fuel gauge fills the right end
 	var font := get_theme_default_font()
-	UI.strip().draw(get_canvas_item(), Rect2(0, 284, 640, 50))
-	var x := 8.0
-	for i in CREW.size():
-		var on := i == 1     # navigation has the helm on this screen
-		var r := Rect2(x, 290, 98, 19)
-		UI.key(on).draw(get_canvas_item(), r)
-		draw_string(font, Vector2(x, 303), CREW[i], HORIZONTAL_ALIGNMENT_CENTER, 98, 8, UI.INK if on else Color(UI.CREAM, 0.75))
-		x += 100.0
+	UI.strip().draw(get_canvas_item(), UI.BAR)
+	if TouchPad.active:
+		return                                       # the thumb buttons are there; fuel is in the top bar
 	var s = GameState.ship
 	var fr: float = clampf(s.fuel_t / maxf(s.fuel_cap_t(), 0.001), 0.0, 1.0)
-	draw_string(font, Vector2(512, 303), "FUEL", HORIZONTAL_ALIGNMENT_LEFT, -1, 8, Color(UI.CREAM, 0.7))
-	draw_rect(Rect2(538, 295, 94, 7), Color(UI.CREAM, 0.15))
-	draw_rect(Rect2(538, 295, 94 * fr, 7), UI.GOLD)
+	draw_string(font, Vector2(478, 325), "FUEL", HORIZONTAL_ALIGNMENT_LEFT, -1, 8, Color(UI.CREAM, 0.7))
+	draw_rect(Rect2(504, 318, 100, 7), Color(UI.CREAM, 0.15))
+	draw_rect(Rect2(504, 318, 100 * fr, 7), UI.GOLD)
 
 func smoke_test() -> void:
 	vel = Vector2(1, 0)
