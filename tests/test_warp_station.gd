@@ -111,7 +111,7 @@ func _ready() -> void:
 	var wc2: Control = load("res://src/scenes/WarpCore.tscn").instantiate()
 	add_child(wc2)
 	await _frames(3)
-	check("back again: still cracked, still wounded", wc2.boss.phase == 2 and is_equal_approx(float(wc2.st["hp"]), WS.HP_MAX * 0.6))
+	check("back again: still cracked, still wounded", wc2.boss.phase == 2 and float(wc2.st["hp"]) <= WS.HP_MAX * 0.6 and float(wc2.st["hp"]) > WS.HP_MAX * 0.55, str(wc2.st["hp"]))     # a shot may land in the first frames
 	var hold0: float = GameState.ship.cargo_mass_t()
 	wc2.st["hp"] = 0.0
 	await _frames(3)
