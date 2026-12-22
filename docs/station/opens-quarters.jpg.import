@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://cl1vtq3ssgpkj"
-path="res://.godot/imported/room-yard.jpg-8006621295f52f9b3b8862e4048101c9.ctex"
+uid="uid://dvjcnbjbhn5fn"
+path="res://.godot/imported/opens-quarters.jpg-1e4fb02e7f07acb1dbb216d28aac42ed.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://docs/station/room-yard.jpg"
-dest_files=["res://.godot/imported/room-yard.jpg-8006621295f52f9b3b8862e4048101c9.ctex"]
+source_file="res://docs/station/opens-quarters.jpg"
+dest_files=["res://.godot/imported/opens-quarters.jpg-1e4fb02e7f07acb1dbb216d28aac42ed.ctex"]
 
 [params]
 

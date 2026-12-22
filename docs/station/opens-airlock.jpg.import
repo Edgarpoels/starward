@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://cjr6vuujhgxgj"
-path="res://.godot/imported/room-personnel.jpg-242d94f7eb36e43a536df022c63666cd.ctex"
+uid="uid://dd17fm8tctxro"
+path="res://.godot/imported/opens-airlock.jpg-b3bb619e0319d00a1c4c8fb9a62e9619.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://docs/station/room-personnel.jpg"
-dest_files=["res://.godot/imported/room-personnel.jpg-242d94f7eb36e43a536df022c63666cd.ctex"]
+source_file="res://docs/station/opens-airlock.jpg"
+dest_files=["res://.godot/imported/opens-airlock.jpg-b3bb619e0319d00a1c4c8fb9a62e9619.ctex"]
 
 [params]
 

@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://d0qwnnlo8qht7"
-path="res://.godot/imported/room-trade.jpg-0a7c2bfc75449034b3d32cf977e1f52c.ctex"
+uid="uid://bamgtnqs5jyue"
+path="res://.godot/imported/opens-foundry.jpg-2c739ac07b6892fb328a87915cf23b29.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://docs/station/room-trade.jpg"
-dest_files=["res://.godot/imported/room-trade.jpg-0a7c2bfc75449034b3d32cf977e1f52c.ctex"]
+source_file="res://docs/station/opens-foundry.jpg"
+dest_files=["res://.godot/imported/opens-foundry.jpg-2c739ac07b6892fb328a87915cf23b29.ctex"]
 
 [params]
 

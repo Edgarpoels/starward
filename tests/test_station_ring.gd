@@ -29,7 +29,7 @@ func _ready() -> void:
 	var angs := {}
 	for d in sd.DOORS:
 		angs[int(d.get("ang", -1))] = true
-	check("six wedges, each door at its own angle round the ring", sd.DOORS.size() == 6 and angs.size() == 6 and not angs.has(-1))
+	check("seven doors, each at its own angle round the ring", sd.DOORS.size() == 7 and angs.size() == 7 and not angs.has(-1))
 	# door_near finds each door when standing in its doorway, and nothing halfway between two
 	var all_found := true
 	for d in sd.DOORS:
@@ -61,7 +61,7 @@ func _ready() -> void:
 	ring.step(1.0)
 	await _frames(2)
 	var scale: Vector2 = ring.size / Vector2(ring.vp.size)
-	var door_id: String = sd.DOORS[2]["id"]
+	var door_id: String = sd.DOORS[1]["id"]
 	var da: float = ring.door_angle(door_id)
 	var dp: Vector2 = ring.cam.unproject_position(ring.ring_xf(da, ring.R_OUT + 4.0)) * scale
 	var hit: Dictionary = ring.pick(dp)
@@ -88,15 +88,24 @@ func _ready() -> void:
 	check("closing a room: back on the ring", sd.open_door == "")
 	# every room panel still opens (the tutorial and the career read them)
 	var ok := true
+	var where := {}
 	for d in sd.DOORS:
-		sd._open(String(d["id"]))
-		if sd.open_door != String(d["id"]):
+		var id := String(d["id"])
+		sd._open(id)
+		if sd.open_door != id:
 			ok = false
+		where[id] = "hangar" if sd.hangar != null else ("depot:" + String(sd.depot.tab) if sd.depot != null else "panel")
+		if sd.hangar != null:
+			sd.hangar._leave()                     # out of the hangar: back at the yard's counter
+			ok = ok and sd.hangar == null and sd.open_door == "yard"
 		sd._close()
+	check("the doors open the scenes that exist: yard → 3D hangar, trade → depot, foundry → depot refinery",
+		where.get("yard") == "hangar" and String(where.get("trade", "")).begins_with("depot") and where.get("foundry") == "depot:refinery", str(where))
+	check("seven doors, a FOUNDRY among them, and no furnished rooms", sd.DOORS.size() == 7 and sd.DOORS.any(func(d): return d["id"] == "foundry") and not "_dress" in (ring.get_script() as Script).source_code)
 	sd._open("recruit")
 	ok = ok and sd.open_door == "recruit"
 	sd._close()
-	check("every room panel opens and closes (ops, personnel, yard, trade, airlock, quarters, recruit)", ok)
+	check("every door opens and closes (ops, personnel, yard, trade, foundry, airlock, quarters, recruit)", ok)
 	check("the tutorial's door pointer finds a door on screen", sd.door_rect("ops").size.x > 4.0)
 	# music: the station hub slot falls back to the port's generative mood while there is no track
 	Sound.music("station_hub")                      # no error either way

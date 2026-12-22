@@ -19,24 +19,21 @@ const SIGN_Y := 121.0
 const ASTRO_H := 72.0
 const WALK_FRAMES := 6
 const DOORS := [
-	# ang: where the wedge opens off the ring (degrees); x: kept for old readers (the tutorial)
-	{"id": "ops", "name": "OPERATIONS", "x": 0.098 * DECK_W, "ang": 30.0, "col": Color(0.55, 0.8, 1.0),
-		"props": [{"size": Vector3(3.0, 1.0, 0.8), "r": 21.5}, {"size": Vector3(1.2, 1.1, 0.6), "r": 17.0, "da": 9.0}]},
-	{"id": "crew", "name": "PERSONNEL", "x": 0.300 * DECK_W, "ang": 90.0, "col": Color(0.75, 0.9, 0.7),
-		"props": [{"size": Vector3(3.5, 1.05, 0.7), "r": 18.5}]},
-	{"id": "yard", "name": "SHIP & TV YARD", "x": 0.500 * DECK_W, "ang": 150.0, "col": Color(1.0, 0.75, 0.4),
-		"props": [{"size": Vector3(1.4, 1.2, 1.4), "r": 20.5, "da": -8.0}, {"size": Vector3(1.0, 0.8, 1.0), "r": 21.5, "da": 10.0}]},
-	{"id": "trade", "name": "TRADE DEPOT", "x": 0.700 * DECK_W, "ang": 210.0, "col": Color(1.0, 0.85, 0.5),
-		"props": [{"size": Vector3(4.0, 1.0, 0.8), "r": 17.5}, {"size": Vector3(1.2, 1.6, 1.2), "r": 21.5, "da": 9.0}]},
-	{"id": "airlock", "name": "AIRLOCK", "x": 0.900 * DECK_W, "ang": 270.0, "col": Color(0.5, 1.0, 0.85),
-		"props": [{"size": Vector3(2.6, 2.3, 0.3), "r": 22.6}]},
-	{"id": "quarters", "name": "CREW QUARTERS", "x": 1.0 * DECK_W, "ang": 330.0, "col": Color(0.85, 0.75, 1.0),
-		"props": [{"size": Vector3(2.0, 0.6, 0.9), "r": 20.5, "da": -10.0}, {"size": Vector3(2.0, 0.6, 0.9), "r": 20.5, "da": 10.0}, {"size": Vector3(3.0, 2.0, 0.2), "r": 22.7}]},
+	# ang: where the door opens off the ring (degrees); x: kept for old readers (the tutorial).
+	# Each door opens a scene that already exists: no furnished rooms behind them.
+	{"id": "ops", "name": "OPERATIONS", "x": 0.098 * DECK_W, "ang": 30.0, "col": Color(0.55, 0.8, 1.0)},
+	{"id": "crew", "name": "PERSONNEL", "x": 0.300 * DECK_W, "ang": 81.4, "col": Color(0.75, 0.9, 0.7)},
+	{"id": "yard", "name": "SHIP & TV YARD", "x": 0.500 * DECK_W, "ang": 132.9, "col": Color(1.0, 0.75, 0.4)},
+	{"id": "trade", "name": "TRADE DEPOT", "x": 0.700 * DECK_W, "ang": 184.3, "col": Color(1.0, 0.85, 0.5)},
+	{"id": "foundry", "name": "FOUNDRY", "x": 0.800 * DECK_W, "ang": 235.7, "col": Color(1.0, 0.5, 0.3)},
+	{"id": "airlock", "name": "AIRLOCK", "x": 0.900 * DECK_W, "ang": 287.1, "col": Color(0.5, 1.0, 0.85)},
+	{"id": "quarters", "name": "CREW QUARTERS", "x": 1.0 * DECK_W, "ang": 338.6, "col": Color(0.85, 0.75, 1.0)},
 ]
 
 var px := 200.0
 var hangar: Control = null       # the 3D hangar (src/scenes/Hangar.gd), opened from the yard
 var hangar_demo_done := false
+var yard_panel_only := false     # open the yard's counter without going on into the hangar
 var face := 1.0
 var cam := 0.0
 var walk_t := 0.0
@@ -126,6 +123,7 @@ func _process(delta: float) -> void:
 			GameState.ship.install("laser_2")
 			GameState.ship.take_prisoner()
 			GameState.ship.credits = 4000.0
+		yard_panel_only = true
 		_open("yard")
 	if not hangar_demo_done:
 		for a in OS.get_cmdline_user_args():
@@ -140,6 +138,7 @@ func _process(delta: float) -> void:
 					GameState.ship.take_prisoner()
 				if "--vanguard" in OS.get_cmdline_user_args():   # see the Vanguard in the hangar
 					GameState.ship.hull_id = "vanguard"
+				yard_panel_only = true
 				_open("yard")
 				_open_hangar(a.get_slice("=", 1) if "=" in a else "ship")
 				return
@@ -360,13 +359,18 @@ func _open(id: String) -> void:
 	match id:
 		"ops": _ops()
 		"crew": _crew()
-		"yard": _yard()
+		"yard":
+			_yard()                                    # the yard's panel: parts, repairs, ransom, new hulls
+			if not yard_panel_only and hangar == null:
+				_open_hangar("ship")                   # the door itself goes straight into the 3D hangar
+			yard_panel_only = false
 		"trade": _trade()
+		"foundry": _trade("refinery")
 		"recruit": _recruit()
 		"airlock": _airlock()
 		"quarters": _quarters()
 	panel_box.add_child(UI.button("Back to the deck  (Esc)", _close, 160))
-	panel.visible = not id in ["trade", "recruit"]
+	panel.visible = not id in ["trade", "foundry", "recruit"]
 	GameState.notify()
 
 func _refresh() -> void:
@@ -385,6 +389,7 @@ func _open_hangar(b: String) -> void:
 		hangar = null
 		set_process(true)
 		set_process_unhandled_input(true)
+		yard_panel_only = true                     # leaving the hangar: the yard's counter (Esc again: the ring)
 		_open("yard"))
 	add_child(hangar)
 
@@ -859,10 +864,12 @@ func _recruit() -> void:
 	add_child(depot)
 
 ## the Trade Depot is its own graphical room (src/scenes/Depot.gd): hold and sales, refinery, workshop
-func _trade() -> void:
+func _trade(tab: String = "") -> void:
 	if "--depotdemo" in OS.get_cmdline_user_args() and not depot_demo_seeded:
 		_seed_depot_demo()
 	depot = preload("res://src/scenes/Depot.gd").new()
+	if tab != "":
+		depot.tab = tab                          # the FOUNDRY door: the depot's refinery
 	depot.closed.connect(_close)
 	add_child(depot)
 
@@ -959,6 +966,9 @@ func _station_demo(delta: float) -> void:
 	elif open_door == "" and ring.door_near() == id and not ring.walking() and demo_t > 2.2:
 		print("DEMO door %s frame %d" % [id, Engine.get_frames_drawn()])   # standing at the door, looking in
 		_open(id)
+		if hangar != null:                         # the yard's door went into the hangar: look, then come out
+			var h := hangar
+			get_tree().create_timer(3.0).timeout.connect(func(): if is_instance_valid(h): h._leave())
 		demo_t = 0.0
 
 func smoke_test() -> void:
