@@ -123,6 +123,23 @@ func _ready() -> void:
 	await _frames()
 	check("a tap on a scene button in the clear still presses it", free_button == 1, str(free_button))
 
+	# the guide card pauses the game while you read it: taps must still reach its buttons
+	# (live bug, 22 Dec: no tap worked on the first guide card, so a new player was stuck)
+	clear.process_mode = Node.PROCESS_MODE_ALWAYS
+	get_tree().paused = true
+	_touch(0, Vector2(330, 165), true)
+	await _frames()
+	_touch(0, Vector2(330, 165), false)
+	await _frames()
+	check("a tap reaches a button while the game is paused", free_button == 2, str(free_button))
+	_touch(0, fire["centre"], true)
+	await _frames()
+	check("pad buttons work while paused (PAUSE must unpause)", Input.is_key_pressed(KEY_SPACE))
+	_touch(0, fire["centre"], false)
+	await _frames()
+	get_tree().paused = false
+	clear.process_mode = Node.PROCESS_MODE_INHERIT
+
 	# two fingers: steer with the stick and fire at once
 	var R: float = tp.px(tp.STICK_DP)
 	_touch(1, Vector2(90, 270), true)
