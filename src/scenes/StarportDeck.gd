@@ -681,7 +681,7 @@ const YARD_GROUPS := [
 	["engine", "Landing engine", "450 kN"], ["tank", "Fuel tank", "30 t"], ["shield", "Heat shield", "600 kW/m²"],
 	["chute", "Parachute", "none"], ["radar", "Landing radar", "sees 900 m"], ["armour", "Hull armour", "standard"],
 	["cargo", "Cargo hold", "20 t"], ["medbay", "Medbay", "bunks only"], ["scanner", "Rover scanner", "standard"], ["drill", "Rover drill", "steel bit"],
-	["wheels", "TV wheels", "grip 0.65"], ["rv_motor", "TV motor", "6 kN"], ["rv_susp", "TV suspension", "lands from 4 m/s"],
+	["wheels", "TV wheels", "grip 0.65"], ["rv_motor", "TV motor", "30 kN"], ["rv_susp", "TV suspension", "lands from 14 m/s"],
 	["rv_jets", "TV jump jets", "6 kN"], ["rv_float", "TV pontoons", "none"], ["rv_mortar", "TV seismic mortar", "none"],
 	["rv_net", "TV specimen net", "none"], ["rv_laser", "TV cutting laser", "none"], ["rv_sonic", "TV sonic pulse", "none"]]
 
