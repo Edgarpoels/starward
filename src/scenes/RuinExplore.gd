@@ -25,6 +25,7 @@ const Strikes = preload("res://src/sim/Strikes.gd")
 const SpaceMood = preload("res://src/render/SpaceMood.gd")
 const EnvKit = preload("res://src/render/EnvKit.gd")
 const StrikeClock = preload("res://src/sim/StrikeClock.gd")
+const WarpStation = preload("res://src/sim/WarpStation.gd")
 const MAX_SQUAD := 8                         # X-COM: officers and fighters, picked in the briefing
 const UI = preload("res://src/scenes/ui_kit.gd")
 const TILT := preload("res://src/render/tiltshift.gdshader")
@@ -100,6 +101,7 @@ var g_ms2 := 9.81
 var level := 1                              # 1 = the top level; lifts lead to 2 and 3 (harder)
 var save_key := ""                          # where this level is kept in the save (world, or world|L2…)
 var foes_beaten := 0                        # this visit: for veterancy
+var station := false                         # Pluto's warp station: two levels, then the lift to the warden (WarpCore)
 var demo_i := 0
 var demo_t := 0.0
 
@@ -126,6 +128,12 @@ func _ready() -> void:
 			params["kind"] = "federation"
 	kind = String(params.get("kind", "forebear"))
 	world = String(params.get("world", "tau_ceti_2"))
+	station = WarpStation.is_station(world)
+	if station:                                       # the old Federation's Sol gate, gone to crystal
+		kind = "federation"
+		params["kind"] = kind
+		params["theme"] = "station"
+		params["rooms"] = 10
 	level = int(params.get("level", 1))
 	save_key = world if level <= 1 else "%s|L%d" % [world, level]
 	# SpaceDungeon floors (the Rain Hollow port): temple for Forebear sites, derelict for Federation wrecks,
@@ -153,7 +161,7 @@ func _ready() -> void:
 	_make_foes()
 	_look()
 	_brief()
-	_say(("%s RUINS. Tap a spot to walk there. MAP: the map. TURN ⟲ ⟳: turn the view." if _touch() else "%s RUINS. Click a spot to walk there. M: map. Q / E: turn. Wheel: zoom.") % ("FOREBEAR" if kind == "forebear" else "FEDERATION"))
+	_say(("%s RUINS. Tap a spot to walk there. MAP: the map. TURN ⟲ ⟳: turn the view." if _touch() else "%s RUINS. Click a spot to walk there. M: map. Q / E: turn. Wheel: zoom.") % ("SOL GATE" if station else ("FOREBEAR" if kind == "forebear" else "FEDERATION")))
 
 # --- the diorama ---------------------------------------------------------------------------
 func _build_3d() -> void:
@@ -899,12 +907,14 @@ func _brief() -> void:
 	var v := VBoxContainer.new()
 	v.add_child(UI.label("BRIEFING — %s ruins, %s" % [kind.capitalize(), world.replace("_", " ")], UI.GOLD, 11))
 	var lines: Array = [
-		"Objective: reach the heart of the ruin (the deepest room), take what it holds, and get back to the entrance.",
+		"Objective: reach the heart of the ruin (the deepest room), take what it holds, and get back to the entrance." if not station else "Objective: take the lifts down to the gate's core and free it from what holds it shut.",
 		"Known: the entrance. Scans suggest about %d rooms. Sensors: %s." % [L["rooms"].size(), "MOVEMENT deeper in (%s)" % ("guardian machines" if kind == "forebear" else "scavengers") if not foes.is_empty() else "nothing moving"],
 		"It is dark in there: the torches light the way. Traps show once someone is within 2 squares (%s disarms)." % _k("D", "DISARM"),
 		"%s welds the nearest door shut; anything that wants through must cut it (time = strength ÷ cutting rate)." % _k("W", "WELD"),
 		"%s brings everyone back to the entrance. %s shows the map." % [_k("X", "EXIT"), _k("M", "MAP")],
 	]
+	if station:
+		lines = WarpStation.BRIEF + lines
 	for l in lines:
 		var lb := UI.label(String(l), UI.CREAM, 9)
 		lb.autowrap_mode = TextServer.AUTOWRAP_WORD
@@ -1439,10 +1449,30 @@ func take_lift() -> void:
 		go_to(L["lift"]["tile"])
 		set_meta("lift_wanted", true)
 		return
+	if station and int(L["lift"]["to"]) >= 3:
+		_to_warp_core()
+		return
 	_say("The lift grinds down to level %d. Deeper is harder." % int(L["lift"]["to"]))
 	_save_state()
 	_veterancy()
 	_go_level(int(L["lift"]["to"]), "")
+
+## Pluto: the second level's lift goes down to the warp core, where the warden waits (src/scenes/WarpCore.gd)
+func _to_warp_core() -> void:
+	_say("The lift grinds down into the warp core.")
+	_save_state()
+	_veterancy()
+	leaving = true
+	var keep: Dictionary = GameState.ctx.get("ruin_return", {})
+	var carry := {}
+	for p in party:
+		var m: Dictionary = p["m"]
+		carry[String(m["name"])] = {"hp": 0.0 if bool(m.get("downed", false)) else float(m["hp"]), "dead": m.get("dead", false)}
+	GameState.ctx = {"warp_core": {"carry": carry, "ruin": {"world": world, "kind": kind, "rooms": int(params.get("rooms", 10)),
+		"theme": params.get("theme", ""), "gen": params.get("gen", ""), "dist_ly": _dist_from_sol(), "g": g_ms2 / 9.81}}}
+	if not keep.is_empty():
+		GameState.ctx["ruin_return"] = keep
+	GameState.goto("WarpCore")
 
 func _go_level(n: int, arrive: String) -> void:
 	leaving = true

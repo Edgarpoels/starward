@@ -548,6 +548,7 @@
  {
   "id": "pluto",
   "name": "Pluto",
+  "ruin": "warp_station",
   "type": "dwarf",
   "parent": "sun",
   "orbit_au": 39.48,

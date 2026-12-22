@@ -138,9 +138,17 @@ func sol_day() -> float:
 func jump_range(nav_level: int, extra: float = 0.0) -> float:
 	return 8.0 + 0.6 * nav_level + extra
 
+## Pluto's warp station is awake again (the Lattice Brood has fallen): read from the saved story
+static func sol_gate_open() -> bool:
+	var ml := Engine.get_main_loop()
+	var gs: Node = (ml as SceneTree).root.get_node_or_null("GameState") if ml is SceneTree else null
+	return gs != null and gs.get("story") != null and bool(gs.story.flags.get("pluto_gate_open", false))
+
 func jump_cost(a: String, b: String, nav_level: int) -> Dictionary:
 	var d := dist_ly(a, b)
 	var fuel := d * FUEL_PER_LY * (1.0 - 0.03 * (nav_level - 1))
+	if a == "sol" and sol_gate_open():
+		fuel *= 0.5                                   # Pluto's warp station is awake again (WarpStation)
 	return {"ly": d, "fuel": fuel, "days": CHARGE_DAYS + d * DAYS_PER_LY}
 
 func wormhole_at(id: String) -> Dictionary:
