@@ -123,6 +123,8 @@ func _sweep(where: String) -> void:
 			hidden.append("%s: %s" % [where, _name(b)])   # under another panel for the mouse too
 	var really: Array = missed
 	check("%s: every button feels a touch (%d of %d)" % [where, ok, ok + really.size()], really.is_empty(), ", ".join(really))
+	if where == "CrewCreate":
+		check("CrewCreate: the room's buttons were found and touched (%d)" % ok, ok >= 6)
 
 func _name(b: BaseButton) -> String:
 	var t: String = (b as Button).text if b is Button else b.name
@@ -156,6 +158,8 @@ func _ready() -> void:
 	await _goto("CrewCreate")
 	await _frames(20)
 	check("the guide card is up and the game is paused", Guide.next_b.is_visible_in_tree() and get_tree().paused)
+	var cr = main.current.get("room")
+	check("crew creation shows the 3D crew room under the guide card", cr != null and is_instance_valid(cr) and cr.is_visible_in_tree())
 	var step: int = Guide.step_i()
 	var nb: Vector2 = Guide.next_b.get_global_rect().get_center()
 	_ev_touch(nb, true)

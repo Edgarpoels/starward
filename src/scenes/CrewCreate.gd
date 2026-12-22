@@ -6,6 +6,8 @@ extends Control
 
 const UI = preload("res://src/scenes/ui_kit.gd")
 const CK = preload("res://src/scenes/crew_kit.gd")
+const CrewRoom3D = preload("res://src/scenes/CrewRoom3D.gd")
+const ROOM_RECT := Rect2(4, 24, 252, 226)      # the Personnel office in 3D: the six, one stepped forward
 
 const SLOT_Y := 30.0
 const SLOT_H := 42.0
@@ -20,6 +22,8 @@ var name_edit: LineEdit
 var cap_edit: LineEdit
 var race_box: HBoxContainer
 var t := 0.0
+var room: Control                # CrewRoom3D
+var tags: Control                # name tags drawn over the 3D view
 
 func _ready() -> void:
 	rng.seed = Time.get_ticks_usec()
@@ -68,6 +72,15 @@ func _ready() -> void:
 	])
 	foot.position = Vector2(330, 302)
 	add_child(foot)
+	room = CrewRoom3D.new()
+	add_child(room)
+	room.setup(ROOM_RECT, "create")
+	tags = Control.new()
+	tags.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tags.size = Vector2(640, 360)
+	tags.draw.connect(_draw_tags)
+	add_child(tags)
+	_sync_room()
 	_build_races()
 	_pick(0)
 
@@ -96,6 +109,7 @@ func _set_sex(x: String) -> void:
 	else:
 		o["portrait"] = CK.faces(o["race"], x)[0]
 	_build_sex()
+	_sync_room()
 	queue_redraw()
 
 ## faces on offer: humans 6 skin tones of the chosen sex; other races 4 painted faces
@@ -126,7 +140,19 @@ func _pick(i: int) -> void:
 	name_edit.text = officers[sel]["name"]
 	_build_races()
 	_build_sex()
+	if room:
+		room.pick(i)
 	queue_redraw()
+
+## the 3D line-up follows the choices: race, sex and post pick each figure's model
+func _sync_room() -> void:
+	if room:
+		room.set_people(officers)
+
+func queue_redraw_all() -> void:
+	queue_redraw()
+	if tags:
+		tags.queue_redraw()
 
 func _set_race(r: String) -> void:
 	var o: Dictionary = officers[sel]
@@ -138,9 +164,11 @@ func _set_race(r: String) -> void:
 		o["name"] = CK.random_name(r, rng, taken)
 		name_edit.text = o["name"]
 	_build_races()
+	_sync_room()
 	queue_redraw()
 
 func _random_all() -> void:
+	_kept = officers.duplicate(true)
 	var taken: Array = []
 	for o in officers:
 		# lean towards races that suit the post, but keep it a surprise
@@ -153,7 +181,12 @@ func _random_all() -> void:
 			continue
 		o["name"] = CK.random_name(o["race"], rng, taken)
 		taken.append(o["name"])
+	_shuffle_i = 0                      # the figures swap in turn, 0.1 s apart
+	_shuffle_t = 0.0
 	_pick(sel)
+
+var _shuffle_i := -1
+var _shuffle_t := 0.0
 
 func _best_race(role: String) -> String:
 	var best := "terran"
@@ -168,8 +201,9 @@ func _best_race(role: String) -> String:
 func _portrait_rect(k: int) -> Rect2:
 	return Rect2(ED_X + 84.0 + k * 41.0, 96, 37, 37)
 
+## the six as face chips under the 3D line-up (click a chip or a figure)
 func _slot_rect(i: int) -> Rect2:
-	return Rect2(6, SLOT_Y + i * SLOT_H, 246, SLOT_H - 4)
+	return Rect2(6 + i * 41.5, 254, 39, 38)
 
 func _gui_input(event: InputEvent) -> void:
 	if not (event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT):
@@ -177,6 +211,11 @@ func _gui_input(event: InputEvent) -> void:
 	for i in officers.size():
 		if _slot_rect(i).has_point(event.position):
 			_pick(i)
+			return
+	if room and ROOM_RECT.has_point(event.position):
+		var k: int = room.figure_at(event.position)
+		if k >= 0:
+			_pick(k)
 			return
 	var fs := _faces()
 	for k in fs.size():
@@ -208,6 +247,16 @@ func _launch() -> void:
 
 func _process(delta: float) -> void:
 	t += delta
+	if _shuffle_i >= 0 and room:
+		_shuffle_t -= delta
+		if _shuffle_t <= 0.0:
+			_shuffle_i += 1
+			_shuffle_t = 0.1
+			room.set_people(officers.slice(0, _shuffle_i) + _old_line().slice(_shuffle_i))
+			if _shuffle_i >= officers.size():
+				_shuffle_i = -1
+	if tags:
+		tags.queue_redraw()
 	if "--createdemo" in OS.get_cmdline_user_args():
 		_demo()
 
@@ -220,22 +269,24 @@ func _draw() -> void:
 		draw_rect(Rect2(Vector2.ZERO, size), Color(0.02, 0.04, 0.05, 0.45))
 	draw_string(font, Vector2(8, 18), "PERSONNEL — COMMISSION YOUR CREW", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, UI.GOLD)
 	draw_string(font, Vector2(330, 17), "Earth Orbital Spaceport · captain first, then five officers", HORIZONTAL_ALIGNMENT_LEFT, -1, 7, UI.PALE)
-	# the captain and the five posts
+	# the 3D office sits at ROOM_RECT (CrewRoom3D); a frame round it, then the six as face chips below
+	draw_rect(ROOM_RECT.grow(1), UI.GOLD.darkened(0.4), false, 1.0)
 	for i in officers.size():
 		var o: Dictionary = officers[i]
 		var r := _slot_rect(i)
 		var col := CK.colour(o["race"])
 		draw_rect(r, Color(col.darkened(0.8), 0.9))
 		draw_rect(r, UI.GOLD if i == sel else Color(col, 0.5), false, 1.5 if i == sel else 1.0)
-		CK.draw_portrait(self, Rect2(r.position + Vector2(3, 3), Vector2(32, 32)), o["race"], int(o["portrait"]), i == sel)
-		draw_string(font, r.position + Vector2(42, 11), _post(o), HORIZONTAL_ALIGNMENT_LEFT, -1, 8, UI.GOLD)
-		draw_string(font, r.position + Vector2(42, 23), o["name"], HORIZONTAL_ALIGNMENT_LEFT, 196, 9, UI.CREAM)
-		var line := "%s · %s" % [CK.race(o["race"])["short"], CK.SEX_NAME[o["sex"]]]
-		if o["role"] != "Captain":
-			line += " · can reach %s level %d" % [o["role"], CK.max_level(o["race"], o["role"])]
-		else:
-			line += " · fights from the bridge, leads boarding parties"
-		draw_string(font, r.position + Vector2(42, 34), line, HORIZONTAL_ALIGNMENT_LEFT, 202, 7, col)
+		CK.draw_portrait(self, Rect2(r.position + Vector2(4, 2), Vector2(31, 27)), o["race"], int(o["portrait"]), i == sel)
+		var ab := "CAPT" if o["role"] == "Captain" else String(o["role"]).left(4).to_upper()
+		draw_string(font, r.position + Vector2(0, 36), ab, HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 6, UI.GOLD if i == sel else col)
+	# the picked one's line under the chips
+	var po: Dictionary = officers[sel]
+	draw_string(font, Vector2(6, 301), "%s · %s" % [_post(po), po["name"]], HORIZONTAL_ALIGNMENT_LEFT, 250, 8, UI.GOLD)
+	var pline := "%s · %s" % [CK.race(po["race"])["short"], CK.SEX_NAME[po["sex"]]]
+	if po["role"] != "Captain":
+		pline += " · can reach %s level %d" % [po["role"], CK.max_level(po["race"], po["role"])]
+	draw_string(font, Vector2(6, 310), pline, HORIZONTAL_ALIGNMENT_LEFT, 250, 6, CK.colour(po["race"]))
 	# editor for the picked post
 	var o: Dictionary = officers[sel]
 	var rc := CK.colour(o["race"])
@@ -268,7 +319,30 @@ func _draw() -> void:
 		draw_string(font, Vector2(ED_X + 240, y + 7), "learns ×%.1f" % lr, HORIZONTAL_ALIGNMENT_LEFT, -1, 7,
 			UI.LOGO if lr > 1.05 else (UI.DANGER if lr < 0.95 else UI.PALE))
 		y += 12.0
-	draw_string(font, Vector2(8, 296), "Click a slot, then race, female / male / other, face and name.", HORIZONTAL_ALIGNMENT_LEFT, -1, 7, UI.PALE)
+	draw_string(font, Vector2(6, 319), "Click a figure or a face, then race, female / male / other, face and name.", HORIZONTAL_ALIGNMENT_LEFT, 320, 6, UI.PALE)
+
+## while Random crew swaps them in turn: the figures not yet swapped keep their old look
+func _old_line() -> Array:
+	return _kept if _kept.size() == officers.size() else officers
+
+var _kept: Array = []
+
+## name and post over the picked figure, small post labels over the rest
+func _draw_tags() -> void:
+	if room == null:
+		return
+	var font := get_theme_default_font()
+	for i in officers.size():
+		var o: Dictionary = officers[i]
+		var hp: Vector2 = room.head_point(i)
+		if not ROOM_RECT.grow(-2).has_point(hp):
+			continue
+		var tx := "CAPT" if o["role"] == "Captain" else String(o["role"]).left(4).to_upper()     # post only: tags never collide
+		var fs := 6 if i != sel else 7
+		var w := font.get_string_size(tx, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+		var pos := Vector2(clampf(hp.x - w * 0.5, ROOM_RECT.position.x + 2, ROOM_RECT.end.x - w - 2), hp.y)
+		tags.draw_string_outline(font, pos, tx, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 3, Color(0, 0, 0, 0.85))
+		tags.draw_string(font, pos, tx, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, UI.GOLD if i == sel else Color(CK.colour(o["race"]), 0.95))
 
 func _post(o: Dictionary) -> String:
 	return "CAPTAIN" if o["role"] == "Captain" else CK.POST[o["role"]]
