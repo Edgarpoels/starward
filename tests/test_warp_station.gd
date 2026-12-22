@@ -45,6 +45,46 @@ func _ready() -> void:
 	check("kept between visits: its wounds and the tuned coils", is_equal_approx(float(d2["hp"]), WS.HP_MAX * 0.3) and d2["coils"] == [true, true, true])
 	story.flags.erase(WS.STATE)
 	# --- the fight scene
+	# a phone: 640 × 360, touch on; from the opening view every coil starts with one tap on its button
+	get_window().size = Vector2i(640, 360)
+	var tp0 = TouchPad
+	var mode0: String = tp0.mode
+	tp0.dpi_override = 2.625
+	tp0.mode = "on"
+	tp0._apply_mode()
+	var ph: Control = load("res://src/scenes/WarpCore.tscn").instantiate()
+	add_child(ph)
+	tp0.on_scene(ph, "WarpCore")
+	await _frames(4)
+	var play := Rect2(0, 24, 640, 334 - 44 - 24)
+	var ok_btns: bool = ph.coil_btns.size() == 3
+	for b in ph.coil_btns:
+		var r: Rect2 = (b as Button).get_global_rect()
+		ok_btns = ok_btns and play.encloses(Rect2(r.position - ph.get_global_rect().position, r.size)) and r.size.y >= tp0.px(44.0) - 0.5
+	check("phone: three COIL buttons up the right edge, at least 44 dp, clear of the crew bar", ok_btns)
+	for i in 3:
+		var c_at: Vector2 = (ph.coil_btns[i] as Button).get_global_rect().get_center()
+		for down in [true, false]:
+			var ev := InputEventScreenTouch.new()
+			ev.index = 0
+			ev.pressed = down
+			ev.position = get_viewport().get_final_transform() * c_at
+			Input.parse_input_event(ev)
+			await _frames(2)
+		var going := false
+		for c in ph.crew:
+			going = going or int(c["tune"]) == i
+		check("phone: one tap on COIL %d sends someone to it" % (i + 1), going)
+		for c in ph.crew:
+			c["tune"] = -1
+	ph.send_to_coil(0)
+	ph._coil_buttons()
+	check("a COIL button says when someone is tuning it", "tuning" in (ph.coil_btns[0] as Button).text, (ph.coil_btns[0] as Button).text)
+	ph.queue_free()
+	tp0.mode = mode0
+	tp0._apply_mode()
+	get_window().size = Vector2i(1280, 720)
+	await _frames(2)
 	var wc: Control = load("res://src/scenes/WarpCore.tscn").instantiate()
 	add_child(wc)
 	await _frames(3)

@@ -116,14 +116,22 @@ func _place_cam(delta: float) -> void:
 	for c in crew:
 		if not c["down"]:
 			pts.append(c["pos"])
-	var mid := Vector3.ZERO
-	for p in pts:
-		mid += p
-	mid /= float(pts.size())
+	var lift := Vector3.ZERO
+	if WarpStation.phase(st) == 1:
+		var near := Vector3.INF
+		for i in 3:
+			if not st["coils"][i]:
+				var pp: Vector3 = pylons[i]["pos"] if i < pylons.size() else Vector3.ZERO
+				if near == Vector3.INF or pp.distance_to(mid_of(pts)) < near.distance_to(mid_of(pts)):
+					near = pp
+		if near != Vector3.INF:
+			pts.append(near)
+			lift = Vector3(0, 0, 1.4)                  # the coils stand on the near side: keep them above the crew bar
+	var mid := mid_of(pts)
 	var spread := 0.0
 	for p in pts:
 		spread = maxf(spread, (p as Vector3).distance_to(mid))
-	var want_focus := boss_pos.lerp(mid, 0.5) + Vector3(0, 0.6, 0)
+	var want_focus := boss_pos.lerp(mid, 0.5) + Vector3(0, 0.6, 0) + lift
 	var want_dist := clampf(10.0 + spread * 0.9, 13.0, 19.0)
 	var k := 1.0 if delta >= 1.0 else 1.0 - exp(-delta * 1.8)
 	cam_focus = cam_focus.lerp(want_focus, k)
@@ -131,6 +139,12 @@ func _place_cam(delta: float) -> void:
 	var pitch := deg_to_rad(57.0)                      # steep enough to see the squad behind the warden
 	cam.position = cam_focus + Vector3(0, sin(pitch), cos(pitch)) * cam_dist
 	cam.look_at(cam_focus, Vector3.UP)
+
+static func mid_of(pts: Array) -> Vector3:
+	var m := Vector3.ZERO
+	for p in pts:
+		m += p
+	return m / float(maxi(1, pts.size()))
 
 func _environment() -> void:
 	var we := WorldEnvironment.new()
@@ -233,6 +247,16 @@ func _arena() -> void:
 	ml.omni_range = 16.0
 	ml.position = Vector3(0, 5.5, 5.0)
 	world.add_child(ml)
+
+var coil_btns: Array = []
+
+func _coil_buttons() -> void:
+	for i in coil_btns.size():
+		var b: Button = coil_btns[i]
+		var txt := "COIL %d  ✓" % (i + 1) if st["coils"][i] else ("COIL %d  tuning…" % (i + 1) if _tuning(i) else "COIL %d  ○" % (i + 1))
+		if b.text != txt:
+			b.text = txt
+		b.disabled = st["coils"][i] or over != ""
 
 var rim: SpotLight3D
 var heart_glow: OmniLight3D
@@ -360,6 +384,19 @@ func _buttons() -> void:
 		row.add_child(b)
 	row.position = Vector2(W - 176, 4)
 	add_child(row)
+	# the three coils, always in reach up the right edge (on a phone the pylons can be off screen or under
+	# the crew bar): the same as tapping the pylon; each says whether it is dead, being tuned or done
+	var h := maxf(26.0, TouchPad.px(44.0) if TouchPad.active else 26.0)
+	for i in 3:
+		var b := UI.button("COIL %d" % (i + 1), func(): send_to_coil(i), 92)
+		b.add_theme_font_size_override("font_size", 8)
+		b.focus_mode = Control.FOCUS_NONE
+		b.custom_minimum_size = Vector2(92, h)
+		b.size = Vector2(92, h)
+		b.position = Vector2(W - 98, 34 + i * (h + 4))
+		add_child(b)
+		coil_btns.append(b)
+	_coil_buttons()
 
 ## no pad: every control is a tap on the scene or one of its buttons
 func touch_controls() -> Dictionary:
@@ -511,6 +548,7 @@ func _process(delta: float) -> void:
 	boss.step(delta)
 	_place_cam(delta)
 	_lights(delta)
+	_coil_buttons()
 	for c in crew:
 		var f = c["fig"]
 		f.position = c["pos"]
