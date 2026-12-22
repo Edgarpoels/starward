@@ -1811,6 +1811,7 @@ func _make_foes() -> void:
 			"sex": "x", "role": "boarder", "hp": 120.0 if guardian else 100.0, "col": Color(0.4, 0.9, 1.0) if guardian else Color(0.85, 0.4, 0.3),
 			"face": Vector2(-1, 0), "path": [], "act": "", "stun": 0.0, "stance": "attack", "ship": 0, "move": 0.0, "gear": g}
 		m["st"] = Gear.stats(g, "terran" if guardian else race)
+		Gear.tame(m["st"], g)
 		match String(fd["trait"]):
 			"Shielded": m["st"]["armour"] = float(m["st"]["armour"]) + 0.5
 			"Hard-hitting": m["st"]["melee"] = float(m["st"]["melee"]) * 1.4

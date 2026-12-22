@@ -302,6 +302,11 @@ static func stats(g: Dictionary, race: String) -> Dictionary:
 	st["hull"] = float(st["hull"]) * float(st["gun_ab"].get("hull_k", 1.0))
 	return st
 
+## a big two-handed weapon in a foe's hands does 65%: one swing should hurt, never end someone fresh
+static func tame(st: Dictionary, g: Dictionary) -> void:
+	if bool(item(String(g.get("hand", ""))).get("two", false)):
+		st["melee"] = float(st["melee"]) * 0.65
+
 static func _ability_stats(id: String) -> Dictionary:
 	var out := {}
 	for a in abilities_of(id):

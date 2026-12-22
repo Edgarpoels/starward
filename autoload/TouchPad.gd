@@ -60,7 +60,7 @@ const LAYOUTS := {
 		"top": [["PAUSE", KEY_P], ["SHIP", KEY_TAB], ["BRAKE", KEY_X], ["POWER", KEY_R]], "top_side": "left"},
 	"RoverSurface": {"stick": "all",
 		"primary": ["FIRE", KEY_F], "secondary": ["JETS", KEY_SPACE],
-		"context": [["ACTION", KEY_E], ["SCAN", KEY_Q], ["BOOST", KEY_SHIFT]],
+		"context": [["SCAN", KEY_Q], ["BOOST", KEY_SHIFT], ["ACTION", KEY_E]],
 		"top": [["GUIDE", KEY_G], ["MAP", KEY_Z], ["WEAPON", KEY_R]], "top_side": "left"},
 	"SpaceFlight": {"stick": "analog",
 		"primary": ["THRUST", "thrust"], "secondary": ["BRAKE", KEY_X],

@@ -459,6 +459,8 @@ func _add_crew(nm: String, team: int, rn: String, col: Color, race: String) -> v
 func _set_gear(m: Dictionary, g: Dictionary) -> void:
 	m["gear"] = g
 	m["st"] = Gear.stats(g, String(m["race"]) if m["race"] != "human" else "terran")
+	if int(m["team"]) != 0:
+		Gear.tame(m["st"], g)
 	m["air"] = float(m["st"]["air"]) * float(GameState.story.d("suit_air"))
 
 ## a room with a wall onto space (a miss there can hole the hull)

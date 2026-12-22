@@ -809,6 +809,8 @@ func _physics(delta: float) -> void:
 			wheelspin = c.x * fv >= 0.0
 			want = signf(want) * grip
 		a += fwd * want / m
+		if absf(c.x) < 0.05 and not floating:     # let go and the motor brakes: it stops in a few lengths
+			a -= fwd * clampf(fv / delta, -grip / m * 0.7, grip / m * 0.7)
 		if not floating:                       # the slope pulls you downhill: g sinθ along the ground
 			a -= slope * g / (1.0 + slope.length_squared())
 		if spd > 0.05:                         # rolling resistance (or water drag on the floats)
@@ -829,6 +831,8 @@ func _physics(delta: float) -> void:
 		vel -= aside * clampf(vel.dot(aside), -12.0 * delta, 12.0 * delta)
 		if absf(fv) < s.rover_vmax():
 			a += fwd * c.x * 5.0
+		if absf(c.x) < 0.05:
+			a -= fwd * clampf(fv / delta, -6.0, 6.0)
 	if spd > 0.01:                             # air drag: ½ ρ v² Cd A
 		a -= vel / spd * minf(0.5 * _rho() * spd * spd * CD_A / m, spd / delta)
 	vel += a * delta
@@ -1233,7 +1237,7 @@ func _update_parts(delta: float) -> void:
 # --- main loop ------------------------------------------------------------------------
 
 func _scan_range() -> float:
-	return (60.0 + GameState.ship.scan_bonus_px() * 0.4) * (ev.scan_mult() if ev != null else 1.0)
+	return (110.0 + GameState.ship.scan_bonus_px() * 0.4) * (ev.scan_mult() if ev != null else 1.0)      # wide enough for a rover that covers 30 m a second
 
 func _process(delta: float) -> void:
 	if launching != null:
@@ -1333,7 +1337,7 @@ func _process(delta: float) -> void:
 	if pulse_cd > 0.0:
 		pulse_cd -= delta
 	if pulse_r >= 0.0:
-		pulse_r += 90.0 * delta
+		pulse_r += 170.0 * delta
 		for d in deposits:
 			if not d["revealed"] and rp.distance_to(d["pos"]) <= pulse_r and pulse_r <= _scan_range() \
 					and (not d.get("buried", false) or s.deep_scan()):

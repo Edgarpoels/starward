@@ -297,6 +297,20 @@ Owner's new direction: FTL-style room combat is gone (space fights are decided i
 - Clips: `docs/boarding-ruins-overview.mp4` (2 min 17 s)
 - Still to wire (other sessions): BOARD button → `Boarding.start`, `Encounter.boarding_done`; "Enter ruins" on the rover
 
+## 22 Dec 2026 (night): brighter starport, livelier walking, fast rover, weapons, armour and loot (branch `claude/depot-comms`)
+Owner: starport too dark, walking stiff, rover too slow and still the old model, nobody holds a weapon, wants loot like the looter games.
+- [x] **Starport**: cream, brass and olive textures (`tools/env/make_starport.py` → `STARPORT-*.jpg`), brighter light, planters, benches
+- [x] **Walking** (`Fighter3D._life`): hips and shoulders counter-turn, arms swing, lean into starts and turns, at-ease stance
+- [x] **Rover**: 30 m/s (was 12), boost (Shift / BOOST), downthrusters so grip = μ × (m g + D), quick steering, steers in the air,
+      brakes when you let go, small rocks burst, scanner 110 m. Drawn live as the hangar's painted model with its fitted parts (`RoverView3D.gd`)
+- [x] **Weapons** (`gear.json`, `Gear.gd`, `GearModel.gd`): 15 weapon families × 8 tiers (swords, greatswords, pikes, batons, power fists, shields,
+      pistols, arc pistols, sprayers, rifles, long rifles, heavies, launchers, throwing discs, canisters) plus the foam gun, all visible in the hand; foes armed too
+- [x] **Armour**: head, body and legs, 8 tiers each, fitted to each people's own body
+- [x] **Loot**: five rarities, 17 abilities, one or two on each piece. Ids look like `rifle_t4~3.burn.long`. Drops from boarding, ruin foes, caches and vaults;
+      `LootCard.gd` shows them; the **Armoury** (`Armoury.gd`, from Personnel) equips, compares (with the sums at each tier), buys and sells
+- Clip: `docs/gear-rover-station.mp4`. Demo flags: `--door=armoury --armourydemo`, `--roverdemo --drivedemo`, `demo_boarding.tscn --boardone --firefight`, `demo_walk.tscn`
+- Owed: Gemini set D (`docs/gear-station-art-prompts.md`); balance by the owner (starting crew now carry basic weapons); frame rate on phones; web and APK builds
+
 ## Next
 - Owner checks the HD-2D look (`docs/hd2d-close-combat.mp4`) and the animation tests (`docs/anim-test2-*.mp4`)
 - Rig for the Pyre (no painted body yet: Drive prompts written); front and back rigs (build plan step 7)
