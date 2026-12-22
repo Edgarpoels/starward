@@ -1,0 +1,40 @@
+station|1500|--stationdemo --humans
+create|330|--createdemo
+hangship|300|--hangardemo=ship --hangarcycle
+hangrover|180|--hangardemo=rover
+recruit|330|--door=recruit --recruitdemo
+depot|750|--door=trade --depotdemo
+comms|330|--commsdemo
+colony|210|--commsdemo --colonydemo
+colmap|330|--tradedemo --colonymap
+races|330|--starmapdemo --races
+starmap|330|--starmapdemo
+flight|420|--mapdemo
+flyby|300|--flyby --flydemo
+surfmars|1500|--surfdemo --mars --noguide
+crash|1500|--surfdemo --mars --noguide --quickland --crashdemo
+launch|420|--roverdemo --body=mars --launchdemo
+mine|400|--roverdemo --body=moon --minedemo
+rover|400|--roverdemo --body=mars
+tricks|480|--roverdemo --body=io --tricks
+forest|330|--roverdemo --body=tau_ceti_2 --findbiome=forest
+guide|600|--roverdemo --body=tau_ceti_2 --findbiome=grassland --fieldguide --meet=thornback
+biomes|330|--surfdemo --body=tau_ceti_2 --biomes --noguide
+ruin|1200|--ruindemo --envkit
+ruinfed|800|--ruindemo --envkit --ruinkind=federation
+lock|240|--lockdemo=beam
+talk|480|--talkdemo
+fight|1000|--practicetime=krellid_middle
+fight2|800|--practicetime=pyre_cinder
+fight3|800|--practicetime=aethel_blink
+board|1200|SCENE:res://tests/demo_boarding.tscn --boardone
+defend|800|SCENE:res://tests/demo_boarding.tscn --boardone --defend
+prices|100|--tradedemo --pricedemo
+event|180|--eventdemo
+hist|330|--hist=clan_wars
+kindling|240|--kindlingdemo
+ending|420|--endingdemo=coalition
+title|150|--title
+touch|270|--touch --practicedemo --contact=raiders
+meet|230|--roverdemo --body=tau_ceti_2 --findbiome=grassland --fieldguide --meet=thornback
+meet2|230|--roverdemo --body=tau_ceti_2 --findbiome=forest --fieldguide --meet=tuskback
