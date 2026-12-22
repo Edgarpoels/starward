@@ -200,8 +200,8 @@ func _draw() -> void:
 		var h := w * hero.get_height() / hero.get_width()
 		var drift := Vector2(-sin(t * 0.07) * 12.0, -cos(t * 0.05) * 6.0)
 		draw_texture_rect(hero, Rect2(Vector2(-(w - size.x) * 0.5, (size.y - h) * 0.5) + drift, Vector2(w, h)), false)
-	# a dark band for the words
-	draw_rect(Rect2(0, 0, 300, size.y), Color(0, 0, 0, 0.55))
+	# a dark band for the words, fading into the painting (no hard seam, audit P13)
+	UI.fade_band(self, 240.0, 380.0, size.y, 0.6)
 	if picker and is_instance_valid(picker):      # the choices sit on a dark panel, clear of the ship
 		draw_rect(Rect2(310, 44, 322, 290), Color(0, 0, 0, 0.72))
 	draw_string(font, Vector2(24, 64), "PROJECT", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, UI.PALE)

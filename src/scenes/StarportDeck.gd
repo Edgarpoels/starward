@@ -1,12 +1,14 @@
 extends Control
-## Earth Orbital Spaceport (LEO): a side-scrolling deck with 5 doors.
-## Walk with A/D or the arrow keys, press E / Enter / Up at a door, or click it.
+## Earth Orbital Spaceport (LEO): one dark drum station (StationRing3D): a walk ring round a glass atrium
+## with Earth below, six wedges off it. Walk with A/D or the arrow keys (round the ring), press E at a door,
+## or tap/click the floor to walk there and a glowing door to go in. The room panels are as before.
 
 const PE = preload("res://src/sim/PhysicsEconomy.gd")
 const UI = preload("res://src/scenes/ui_kit.gd")
 const CK = preload("res://src/scenes/crew_kit.gd")
 const ART = preload("res://src/render/PixelArtGen.gd")
 const Gear = preload("res://src/sim/Gear.gd")
+const StationRing3D = preload("res://src/scenes/StationRing3D.gd")
 
 # Painted deck (Gemini art: art/gemini/port/deck.jpg) shown 304 px tall; doors sit at fixed fractions of it.
 const DECK_H := 304.0
@@ -17,16 +19,21 @@ const SIGN_Y := 121.0
 const ASTRO_H := 72.0
 const WALK_FRAMES := 6
 const DOORS := [
-	{"id": "ops", "name": "OPERATIONS", "x": 0.098 * DECK_W},
-	{"id": "crew", "name": "PERSONNEL", "x": 0.300 * DECK_W},
-	{"id": "yard", "name": "SHIP & TV YARD", "x": 0.500 * DECK_W},
-	{"id": "trade", "name": "TRADE DEPOT", "x": 0.700 * DECK_W},
-	{"id": "airlock", "name": "AIRLOCK", "x": 0.900 * DECK_W},
+	# ang: where the door opens off the ring (degrees); x: kept for old readers (the tutorial).
+	# Each door opens a scene that already exists: no furnished rooms behind them.
+	{"id": "ops", "name": "OPERATIONS", "x": 0.098 * DECK_W, "ang": 30.0, "col": Color(0.55, 0.8, 1.0)},
+	{"id": "crew", "name": "PERSONNEL", "x": 0.300 * DECK_W, "ang": 81.4, "col": Color(0.75, 0.9, 0.7)},
+	{"id": "yard", "name": "SHIP & TV YARD", "x": 0.500 * DECK_W, "ang": 132.9, "col": Color(1.0, 0.75, 0.4)},
+	{"id": "trade", "name": "TRADE DEPOT", "x": 0.700 * DECK_W, "ang": 184.3, "col": Color(1.0, 0.85, 0.5)},
+	{"id": "foundry", "name": "FOUNDRY", "x": 0.800 * DECK_W, "ang": 235.7, "col": Color(1.0, 0.5, 0.3)},
+	{"id": "airlock", "name": "AIRLOCK", "x": 0.900 * DECK_W, "ang": 287.1, "col": Color(0.5, 1.0, 0.85)},
+	{"id": "quarters", "name": "CREW QUARTERS", "x": 1.0 * DECK_W, "ang": 338.6, "col": Color(0.85, 0.75, 1.0)},
 ]
 
 var px := 200.0
 var hangar: Control = null       # the 3D hangar (src/scenes/Hangar.gd), opened from the yard
 var hangar_demo_done := false
+var yard_panel_only := false     # open the yard's counter without going on into the hangar
 var face := 1.0
 var cam := 0.0
 var walk_t := 0.0
@@ -39,12 +46,19 @@ var t := 0.0
 var demo_walking := false
 var depot: Control = null        # the Trade Depot room (src/scenes/Depot.gd)
 var depot_demo_seeded := false
+var ring: StationRing3D = null      # the station: draws the 3D ring and walks the captain round it
+var pending_door := ""             # a door tapped from afar: opened when the captain reaches it
+var last_step_d := 0.0
+var demo_i := 0
+var demo_t := 0.0
+var demo_open := false
 
 func _ready() -> void:
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-	deck = load("res://assets/port/deck.jpg")
-	walk_sheet = load("res://assets/port/astronaut_walk.png")
-	_build_deck_crew()
+	ring = StationRing3D.new()
+	add_child(ring)
+	ring.setup(DOORS, Rect2(0, 0, 640, 304))
+	px = ring.px
 	panel = PanelContainer.new()
 	panel.position = Vector2(70, 12)
 	panel.custom_minimum_size = Vector2(500, 0)
@@ -62,26 +76,14 @@ func _ready() -> void:
 	GameState.save_game(1)
 	GameState.notify()
 
+## touch: tap the floor or a door to walk (taps reach _unhandled_input as mouse clicks);
+## the pad shows only one BACK button
+func touch_controls() -> Dictionary:
+	return {"context": [["BACK", KEY_ESCAPE]]}
+
 func _process(delta: float) -> void:
 	t += delta
-	var moved := absf(px - last_px) if last_px >= 0.0 else 0.0
-	walk_dist += moved
-	last_px = px
-	walk_amp = move_toward(walk_amp, 1.0 if moved > 0.01 else 0.0, delta * (5.0 if moved > 0.01 else 7.0))
-	var crig: CutoutRig = captain_body.get("rig", null)
-	if crig != null:
-		if cap_anim == null:
-			cap_anim = FightAnim.new("human", 2.0)
-		cap_anim.move_to = (2.0 if running else 1.0) if moved > 0.01 else 0.0
-		cap_anim.step(delta, moved, crig.cycle, crig.run_cycle())
-	if crig != null and moved > 0.01:
-		# a soft footfall as each heel lands (phase 0.25 and 0.75)
-		var si := int(floor(walk_dist / (crig.run_cycle() if running else crig.cycle) * 2.0 + 0.5))
-		if si != step_i:
-			if step_i >= 0:
-				Sound.play("step" if si % 2 == 0 else "step2", -2.0)     # left, right: two slightly different boots
-			step_i = si
-	if open_door == "":
+	if open_door == "" and hangar == null:
 		var dir := 0.0
 		if Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT):
 			dir -= 1.0
@@ -89,12 +91,24 @@ func _process(delta: float) -> void:
 			dir += 1.0
 		running = Input.is_key_pressed(KEY_SHIFT) and dir != 0.0
 		if dir != 0.0:
+			pending_door = ""
 			face = dir
-			walk_t += delta
-		px = clampf(px + dir * WALK_SPEED * (RUN_MULT if running else 1.0) * delta, 20.0, DECK_W - 20.0)
+		ring.walk(dir, running, delta)
+		if pending_door != "" and ring.door_near() == pending_door and not ring.walking():
+			var go := pending_door
+			pending_door = ""
+			_open(go)
 	else:
-		if Input.is_key_pressed(KEY_ESCAPE):
+		ring.walk(0.0, false, delta)
+		if Input.is_key_pressed(KEY_ESCAPE) and open_door != "":
 			_close()
+	px = ring.px
+	ring.step(delta)
+	# a soft footfall every 0.75 m, left and right boots slightly different
+	if ring.walk_dist - last_step_d > 0.75:
+		last_step_d = ring.walk_dist
+		step_i += 1
+		Sound.play("step" if step_i % 2 == 0 else "step2", -4.0)
 	if "--portdemo" in OS.get_cmdline_user_args():
 		_demo(delta)
 	if "--yarddemo" in OS.get_cmdline_user_args() and open_door == "":
@@ -109,6 +123,7 @@ func _process(delta: float) -> void:
 			GameState.ship.install("laser_2")
 			GameState.ship.take_prisoner()
 			GameState.ship.credits = 4000.0
+		yard_panel_only = true
 		_open("yard")
 	if not hangar_demo_done:
 		for a in OS.get_cmdline_user_args():
@@ -123,6 +138,7 @@ func _process(delta: float) -> void:
 					GameState.ship.take_prisoner()
 				if "--vanguard" in OS.get_cmdline_user_args():   # see the Vanguard in the hangar
 					GameState.ship.hull_id = "vanguard"
+				yard_panel_only = true
 				_open("yard")
 				_open_hangar(a.get_slice("=", 1) if "=" in a else "ship")
 				return
@@ -137,27 +153,46 @@ func _process(delta: float) -> void:
 			if a.begins_with("--scroll="):
 				for sc in find_children("*", "ScrollContainer", true, false):
 					(sc as ScrollContainer).scroll_vertical = int(a.substr(9))
-	cam = clampf(px - 320.0, 0.0, DECK_W - 640.0)
+	if "--stationdemo" in OS.get_cmdline_user_args():
+		_station_demo(delta)
 	queue_redraw()
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event is InputEventKey and event.pressed and not event.echo and open_door == "":
+	if open_door != "" or hangar != null:
+		return
+	if event is InputEventKey and event.pressed and not event.echo:
 		if event.keycode in [KEY_E, KEY_ENTER, KEY_UP, KEY_W, KEY_SPACE]:
 			var d := _near_door()
 			if d != "":
 				_open(d)
-	elif event is InputEventMouseButton and event.pressed and open_door == "":
-		var wx: float = event.position.x + cam
-		for d in DOORS:
-			if absf(wx - float(d["x"])) < 30.0 and event.position.y > DOOR_TOP and event.position.y < FLOOR_Y:
-				px = d["x"]
-				_open(d["id"])
+	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT and event.position.y < 304.0:
+		# tap or click: a glowing door (or its wedge) walks there and goes in; the ring floor walks there
+		var hit: Dictionary = ring.pick(event.position)
+		if hit.has("door"):
+			if ring.door_near() == String(hit["door"]):
+				_open(String(hit["door"]))
+			else:
+				pending_door = String(hit["door"])
+				ring.walk_to(ring.door_angle(pending_door))
+		elif hit.has("ang"):
+			pending_door = ""
+			ring.walk_to(float(hit["ang"]))
+	elif (event is InputEventScreenDrag) or (event is InputEventMouseMotion and (event.button_mask & MOUSE_BUTTON_MASK_RIGHT) != 0):
+		# drag (touch) or right-drag (mouse): turn the view a little either way
+		ring.drag_yaw = clampf(ring.drag_yaw + float(event.relative.x) * 0.004, -0.45, 0.45)
 
 func _near_door() -> String:
-	for d in DOORS:
-		if absf(px - float(d["x"])) < 26.0:
-			return d["id"]
-	return ""
+	return ring.door_near() if ring else ""
+
+## where a door is on screen, for the tutorial's pointer (Guide._door)
+func door_rect(id: String) -> Rect2:
+	if ring == null or ring.cam == null:
+		return Rect2()
+	var a: float = ring.door_angle(id)
+	var scale := Vector2(640, 304) / Vector2(ring.vp.size)
+	var p0: Vector2 = ring.cam.unproject_position(StationRing3D.ring_xf(a - 0.12, StationRing3D.R_OUT, 0.0)) * scale
+	var p1: Vector2 = ring.cam.unproject_position(StationRing3D.ring_xf(a + 0.12, StationRing3D.R_OUT, StationRing3D.WALL_H)) * scale
+	return Rect2(p0, Vector2.ZERO).expand(p1).grow(6.0)
 
 # --- crew on the deck ----------------------------------------------------------
 const CK2 = preload("res://src/scenes/crew_kit.gd")
@@ -286,54 +321,23 @@ func _draw_body(b: Dictionary, x: float, dir: int, walk: float) -> void:
 	draw_circle(base + Vector2(0, 1), w * 0.28, Color(0, 0, 0, 0.18))
 
 func _draw() -> void:
-	draw_texture_rect(deck, Rect2(-cam, 0, DECK_W, DECK_H), false)
-	var font := get_theme_default_font()
-	for d in DOORS:
-		var x: float = float(d["x"]) - cam
-		var near := absf(px - float(d["x"])) < 26.0
-		# lit sign screen above each door
-		var sw := 60.0
-		draw_rect(Rect2(x - sw * 0.5, SIGN_Y - 6, sw, 12), Color(UI.INK, 0.85))
-		var fs := 7 if font.get_string_size(d["name"], HORIZONTAL_ALIGNMENT_LEFT, -1, 7).x < sw - 2 else 6
-		draw_string(font, Vector2(x - sw * 0.5, SIGN_Y + 3), d["name"], HORIZONTAL_ALIGNMENT_CENTER, sw, fs,
-			UI.GOLD if near else Color(UI.LOGO, 0.9 + 0.1 * sin(t * 3.0 + x)))
-		if near:   # door frame lights up
-			var a := 0.55 + 0.25 * sin(t * 6.0)
-			draw_rect(Rect2(x - 30, DOOR_TOP, 60, FLOOR_Y - DOOR_TOP - 8), Color(UI.GOLD, a), false, 1.5)
-	var walking := open_door == "" and (demo_walking or Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT) or Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT))
-	# the five officers stand at the windows; the captain (you) walks the deck
-	for o in deck_crew:
-		var ox: float = float(o["x"]) - cam
-		if ox < -60.0 or ox > 700.0:
-			continue
-		var look := 0 if absf(px - float(o["x"])) < 40.0 else (1 if px < float(o["x"]) else 7)
-		_draw_body(o, ox, look, -1.0)
-		if absf(px - float(o["x"])) < 40.0:
-			var lbl: String = "%s · %s" % [o["name"], o["role"]]
-			draw_string(font, Vector2(ox - 60, FLOOR_Y - BODY_H - 4), lbl, HORIZONTAL_ALIGNMENT_CENTER, 120, 7, UI.GOLD)
-	if captain_body.size() > 0:
-		var dir := 0
-		if walking:
-			dir = 6 if face > 0 else 2
-		_draw_body(captain_body, px - cam, dir, fmod(walk_t * 1.6, 1.0) if walking else -1.0)
-		_finish_draw(font)
-		return
-	# no captain chosen (old save): the painted astronaut, 6-frame walk, flipped when walking left
-	var fw := walk_sheet.get_width() / float(WALK_FRAMES)
-	var fi := int(walk_t * 9.0) % WALK_FRAMES if walking else 2
-	var sc := ASTRO_H / walk_sheet.get_height()
-	var w := fw * sc
-	var dst := Rect2(px - cam - w * 0.5, FLOOR_Y - ASTRO_H, w, ASTRO_H)
-	if face < 0:
-		dst = Rect2(dst.position.x + w, dst.position.y, -w, ASTRO_H)
-	draw_texture_rect_region(walk_sheet, dst, Rect2(fi * fw, 0, fw, walk_sheet.get_height()))
-	_finish_draw(font)
+	# the station draws itself (StationRing3D); here only the strip and the name of an officer nearby
+	_finish_draw(get_theme_default_font())
 
 func _finish_draw(font: Font) -> void:
 	UI.strip().draw(get_canvas_item(), Rect2(0, 304, 640, 30))
-	draw_string(font, Vector2(14, 323), "A/D or arrows to walk (Shift to run)  ·  E at a door  ·  or click a door", HORIZONTAL_ALIGNMENT_LEFT, -1, 9, UI.PALE)
+	var touch: bool = TouchPad.active
+	var help := "Tap the floor to walk  ·  tap a door to go in" if touch else "A/D to walk round the ring (Shift to run)  ·  E at a door  ·  or tap the floor or a door"
+	draw_string(font, Vector2(14, 323), help, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, UI.PALE)
+	if ring and open_door == "":
+		for o in ring.officers:
+			if (o["fig"] as Node3D).position.distance_to(ring.captain.position) < 4.0:
+				draw_string(font, Vector2(14, 296), "%s · %s" % [o["name"], o["role"]], HORIZONTAL_ALIGNMENT_LEFT, -1, 9, UI.GOLD)
 	if _near_door() != "" and open_door == "":
-		draw_string(font, Vector2(420, 323), "Press E to enter", HORIZONTAL_ALIGNMENT_RIGHT, 206, 10, UI.GOLD)
+		if touch:     # the BACK button sits bottom right: keep clear of it
+			draw_string(font, Vector2(300, 323), "Tap the door to enter", HORIZONTAL_ALIGNMENT_RIGHT, 260 - TouchPad.px(56), 10, UI.GOLD)
+		else:
+			draw_string(font, Vector2(420, 323), "Press E to enter", HORIZONTAL_ALIGNMENT_RIGHT, 206, 10, UI.GOLD)
 
 # --- Door panels -------------------------------------------------------------
 
@@ -355,12 +359,18 @@ func _open(id: String) -> void:
 	match id:
 		"ops": _ops()
 		"crew": _crew()
-		"yard": _yard()
+		"yard":
+			_yard()                                    # the yard's panel: parts, repairs, ransom, new hulls
+			if not yard_panel_only and hangar == null:
+				_open_hangar("ship")                   # the door itself goes straight into the 3D hangar
+			yard_panel_only = false
 		"trade": _trade()
+		"foundry": _trade("refinery")
 		"recruit": _recruit()
 		"airlock": _airlock()
+		"quarters": _quarters()
 	panel_box.add_child(UI.button("Back to the deck  (Esc)", _close, 160))
-	panel.visible = not id in ["trade", "recruit"]
+	panel.visible = not id in ["trade", "foundry", "recruit"]
 	GameState.notify()
 
 func _refresh() -> void:
@@ -379,6 +389,7 @@ func _open_hangar(b: String) -> void:
 		hangar = null
 		set_process(true)
 		set_process_unhandled_input(true)
+		yard_panel_only = true                     # leaving the hangar: the yard's counter (Esc again: the ring)
 		_open("yard"))
 	add_child(hangar)
 
@@ -396,6 +407,11 @@ func _ops() -> void:
 	var s = GameState.ship
 	var st = GameState.story
 	_title("Operations — the flares")
+	var main := get_tree().current_scene
+	if main and main.has_method("_toggle_comms"):     # the ship's comms console: messages, jobs, the history archive
+		panel_box.add_child(UI.button("Comms console: messages, jobs and the archive  (C)", func():
+			_close()
+			main._toggle_comms(), 300))
 	if not st.flag("briefed"):
 		st.set_flag("briefed")
 	_text("Briefing: stars are flaring one after another, in a wave spreading from the Galactic Core. Science says it reaches Sol on day %d — %d days from now. Find out why, and stop it. Every scan, contact and ruin goes in the Captain's Log." % [int(st.wave_days()), int(st.days_left())], UI.CREAM)
@@ -834,16 +850,37 @@ func _hardpoints_section(s) -> void:
 		panel_box.add_child(UI.row(parts))
 
 ## the Recruitment office is a graphical room too (src/scenes/Recruit.gd)
+## Crew quarters (new with the round station, for the mood): the bunks, and the memorial wall
+## CREW QUARTERS: the memorial wall. The fallen crew, each with their post and where and when they fell.
+const MEMORIAL_ART := "res://assets/colonies/memorial.png"
+func _quarters() -> void:
+	var s = GameState.ship
+	_title("MEMORIAL WALL — in memory")
+	if ResourceLoader.exists(MEMORIAL_ART):
+		var tr := TextureRect.new()
+		tr.texture = load(MEMORIAL_ART)
+		tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		tr.custom_minimum_size = Vector2(460, 120)
+		panel_box.add_child(tr)
+	if s.memorial.is_empty():
+		_text("No names on the wall yet. Keep it that way.", UI.PALE)
+	for r in s.memorial:
+		_text("%s  ·  %s  ·  day %d  ·  %s" % [r["name"], r["role"], int(float(r.get("day", 0.0))), r.get("cause", "")], UI.CREAM)
+	_text("Bunks: %d of %d taken." % [s.crew.size(), s.bunks()], UI.PALE)
+
 func _recruit() -> void:
 	depot = preload("res://src/scenes/Recruit.gd").new()
 	depot.closed.connect(func(): _open("crew"))
 	add_child(depot)
 
 ## the Trade Depot is its own graphical room (src/scenes/Depot.gd): hold and sales, refinery, workshop
-func _trade() -> void:
+func _trade(tab: String = "") -> void:
 	if "--depotdemo" in OS.get_cmdline_user_args() and not depot_demo_seeded:
 		_seed_depot_demo()
 	depot = preload("res://src/scenes/Depot.gd").new()
+	if tab != "":
+		depot.tab = tab                          # the FOUNDRY door: the depot's refinery
 	depot.closed.connect(_close)
 	add_child(depot)
 
@@ -901,24 +938,49 @@ func _airlock() -> void:
 	if GameState.has_save(1):
 		panel_box.add_child(UI.button("Load last autosave", func(): GameState.load_game(1); GameState.goto("StarportDeck")))
 
-func _demo(delta: float) -> void:
-	# scripted tour for the recorded clip
-	demo_walking = false
+func _demo(_delta: float) -> void:
+	# scripted tour for the recorded clip: walk to the Trade Depot, look in, come out, walk back
+	demo_walking = ring.walking()
 	if t < 7.0 and open_door == "":
-		var target := float(DOORS[3]["x"])
-		if px < target - 1.0:
-			face = 1.0; demo_walking = true; walk_t += delta
-			px = minf(px + WALK_SPEED * delta, target)
-		elif t > 6.0:
-			_open("trade")
+		if t < 0.2:
+			pending_door = "trade"
+			ring.walk_to(ring.door_angle("trade"))
 	elif t > 10.5 and open_door != "":
 		_close()
-	elif t > 10.5:
-		face = -1.0; demo_walking = true; walk_t += delta
-		running = "--rundemo" in OS.get_cmdline_user_args()
-		px = maxf(px - WALK_SPEED * (RUN_MULT if running else 1.0) * delta, 30.0)
-	if t > 14.0:
+		ring.walk_to(ring.door_angle("airlock"))
+	if t > 16.0:
 		get_tree().quit()
+
+## --stationdemo: the whole ring, every wedge opened in turn for a moment (recordings)
+func _station_demo(delta: float) -> void:
+	demo_t += delta
+	if demo_i >= DOORS.size():
+		if demo_t > 3.0:
+			get_tree().quit()
+		return
+	var id: String = DOORS[demo_i]["id"]
+	if open_door == "" and ring.walking():
+		demo_t = 0.0                                # count the pause from when the captain stops
+	if open_door == "" and ring.door_near() != id:
+		if not ring.walking():
+			ring.walk_to(ring.door_angle(id))      # walk there, stop, let the view lean in, then open
+		demo_t = 0.0
+	elif open_door == id and not demo_open:
+		demo_open = true                            # just went in: look round the room for a moment
+		demo_t = 0.0
+		print("DEMO room %s frame %d" % [id, Engine.get_frames_drawn()])
+	elif open_door == id and demo_t > 2.5:
+		_close()
+		demo_open = false
+		demo_i += 1
+		demo_t = 0.0
+	elif open_door == "" and ring.door_near() == id and not ring.walking() and demo_t > 2.2:
+		print("DEMO door %s frame %d" % [id, Engine.get_frames_drawn()])   # standing at the door, looking in
+		_open(id)
+		if hangar != null:                         # the yard's door went into the hangar: look, then come out
+			var h := hangar
+			get_tree().create_timer(3.0).timeout.connect(func(): if is_instance_valid(h): h._leave())
+		demo_t = 0.0
 
 func smoke_test() -> void:
 	for d in DOORS:

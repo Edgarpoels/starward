@@ -89,6 +89,12 @@ static func label(text: String, colour: Color = CREAM, size: int = 10) -> Label:
 	l.add_theme_font_size_override("font_size", size)
 	return l
 
+## a dark band that is solid up to x0 and fades out by x1: no hard seam over a painting
+static func fade_band(ci: CanvasItem, x0: float, x1: float, h: float, a: float, col: Color = Color.BLACK) -> void:
+	ci.draw_rect(Rect2(0, 0, x0, h), Color(col, a))
+	ci.draw_polygon(PackedVector2Array([Vector2(x0, 0), Vector2(x1, 0), Vector2(x1, h), Vector2(x0, h)]),
+		PackedColorArray([Color(col, a), Color(col, 0.0), Color(col, 0.0), Color(col, a)]))
+
 static func row(children: Array) -> HBoxContainer:
 	var h := HBoxContainer.new()
 	h.add_theme_constant_override("separation", 6)

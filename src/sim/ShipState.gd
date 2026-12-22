@@ -43,7 +43,7 @@ var cap: Dictionary = {}       # the captain: {race, portrait, sex, gear}; name 
 var kit: Dictionary = {"medkit": 3}          # boarding consumables: medkit, patch_kit, breach_charge, ...
 var outfit: Array = []            # ship fittings for boarding: blast_doors, armoury
 
-var captain: String = "Captain"
+var captain: String = "Ada Rowe"      # a real name: the game writes "Captain %s"
 var star: String = "sol"           # which star system the ship is in
 var race_table: Dictionary = {}
 var module_table: Dictionary = {}
@@ -1316,6 +1316,8 @@ func from_dict(d: Dictionary) -> void:
 	for k in SAVE_KEYS:
 		if d.has(k):
 			set(k, d[k])
+	if captain.strip_edges().to_lower() in ["captain", ""]:
+		captain = "Ada Rowe"                          # old saves kept the title as the name ("Captain Captain")
 	if not d.has("track_xp") and d.has("credits"):
 		# a save from before experience: start every track at tier 2 so nothing already open is taken away
 		track_xp = {"craft": TIER_XP[1], "combat": TIER_XP[1], "science": TIER_XP[1]}

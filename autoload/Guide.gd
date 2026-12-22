@@ -224,6 +224,10 @@ func _place(r: Rect2) -> void:
 		# and skill bars, never over the race buttons, the faces or the crew slots
 		panel.position = Vector2(W - PANEL_W - 8.0, 316.0 - ph)
 		return
+	if active() and step_i() < steps.size() and String(steps[step_i()].get("dock", "")) == "low_left":
+		# over the hangar's numbers, clear of its bay tabs, Back button and part list
+		panel.position = Vector2(8.0, 344.0 - ph)
+		return
 	var y := 20.0
 	if r.size != Vector2.ZERO and r.get_center().y < 150.0:
 		y = H - ph - 26.0
@@ -250,6 +254,8 @@ func _draw_hi() -> void:
 # --- helpers used by the script ----------------------------------------------------------
 
 static func _door(sc: Node, id: String) -> Rect2:
+	if sc.has_method("door_rect"):
+		return sc.door_rect(id)                      # the round station: the door's place on screen
 	var cam: float = float(sc.get("cam")) if sc.get("cam") != null else 0.0
 	for d in sc.get_script().get_script_constant_map()["DOORS"]:
 		if d["id"] == id:
@@ -297,10 +303,10 @@ func _script() -> Array:
 		{"scene": "StarportDeck", "wait": "next", "title": "The status bar", "target": TOP,
 		"text": "Along the top: MU is your money. Fuel is in tonnes (t) — the engines burn it. Cargo is what you carry. Hull is your ship's health. Day counts time. And the wave: a flare wave is crossing the galaxy towards Sol. The count shows how many days are left."},
 		{"scene": "StarportDeck", "wait": func(sc): return _moved(sc, "px", 90.0), "title": "Walking",
-		"text": "Walk with A and D or the arrow keys (the left stick on a controller, or the touch pad on a tablet). Try it now: walk a few steps."},
+		"text": "Walk round the ring with A and D or the arrow keys (the left stick on a controller). On a phone or tablet, tap the floor where you want to go. Try it now: walk a few steps."},
 		{"scene": "StarportDeck", "wait": func(sc): return sc.open_door == "ops", "title": "Operations",
 		"target": func(sc): return _door(sc, "ops"),
-		"text": "Walk to OPERATIONS on the far left and press E (Y on a controller). You can also just click a door."},
+		"text": "Walk to OPERATIONS and press E (Y on a controller). You can also just click or tap a door: your captain walks there and goes in."},
 		{"scene": "StarportDeck", "wait": "next", "title": "Your orders",
 		"text": "Operations holds your orders, the Captain's Log and the bank. Read the briefing whenever you like: it explains why Earth is sending you out. You can also save here."},
 		{"scene": "StarportDeck", "wait": func(sc): return sc.open_door == "", "title": "Back to the deck", "target": "Back to the deck",
@@ -314,12 +320,12 @@ func _script() -> Array:
 		"text": "When you come back with ore, you sell it here. Its price is tonnes × price per tonne × purity, so pure ore from a good site is worth far more."},
 		{"scene": "StarportDeck", "wait": func(sc): return sc.open_door == "yard", "title": "The yard",
 		"target": func(sc): return _door(sc, "yard"),
-		"text": "Close the depot (Esc) and visit the SHIP & TV YARD in the middle."},
-		{"scene": "StarportDeck", "wait": "next", "title": "Upgrades",
-		"text": "Here you fit parts to the ship and to your TV — the terrain vehicle you drive on planets. Tracks climb steep slopes, jets let it hop, pontoons float on liquid. You pay for them with ore money, and each one opens new worlds."},
+		"text": "Close the depot (Esc) and walk round to the SHIP & TV YARD."},
+		{"scene": "StarportDeck", "wait": "next", "dock": "low_left", "title": "Upgrades",
+		"text": "This is the hangar. SHIP, LANDER and ROVER at the top choose what you work on; drag to turn it round. Pick a part from the list, then a class (C2, C3…) to try it on: the numbers show the change. The rover is your TV for driving on planets: tracks climb slopes, jets hop, pontoons float. You pay with ore money, and each part opens new worlds."},
 		{"scene": "StarportDeck", "wait": func(sc): return sc.open_door == "airlock", "title": "The airlock",
 		"target": func(sc): return _door(sc, "airlock"),
-		"text": "Close the yard and walk right to the AIRLOCK. Time for your first flight."},
+		"text": "Close the hangar (Esc) and walk round to the AIRLOCK. Time for your first flight."},
 		{"scene": "StarportDeck", "wait": "scene:SpaceFlight", "title": "Launch", "target": "Launch into the Sol System",
 		"text": "Press 'Launch into the Sol System'."},
 		# flying in Sol
