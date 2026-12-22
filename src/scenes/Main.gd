@@ -393,8 +393,14 @@ func _toast(text: String) -> void:
 	if text == "":
 		return
 	var font := toast_label.get_theme_font("font")
-	var w: float = minf(font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x + 4.0, 520.0)
+	var full: float = font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x + 4.0
+	var w: float = minf(full, 520.0)
+	# wrap only when it must: a wrapping label measured before it has a width counts one word a line,
+	# which made a tall, empty plate over the middle of the screen
+	toast_label.autowrap_mode = TextServer.AUTOWRAP_OFF if full <= 520.0 else TextServer.AUTOWRAP_WORD_SMART
 	toast_label.custom_minimum_size = Vector2(w, 0)
+	toast_label.size = Vector2(w, 0)
+	toast_panel.size = Vector2.ZERO
 	toast_panel.reset_size()
 	toast_panel.position = Vector2(roundf((640.0 - toast_panel.size.x) * 0.5), TOAST_BOTTOM - toast_panel.size.y)
 
