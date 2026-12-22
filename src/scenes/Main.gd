@@ -162,6 +162,8 @@ func _ready() -> void:
 		for arg in OS.get_cmdline_user_args():
 			if arg.begins_with("--body="):
 				GameState.ship.location = arg.substr(7)
+			if arg.begins_with("--tier="):              # support / core / stretch
+				GameState.story.difficulty = arg.substr(7)
 		_goto("OrbitalScan")
 	if "--portdemo" in OS.get_cmdline_user_args() or "--stationdemo" in OS.get_cmdline_user_args():   # --stationdemo: the round station tour
 		var ps = GameState.ship
