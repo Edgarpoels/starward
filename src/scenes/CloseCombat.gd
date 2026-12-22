@@ -150,7 +150,9 @@ func setup(e) -> void:
 	rng.seed = 11
 
 func _ready() -> void:
-	set_anchors_preset(Control.PRESET_FULL_RECT)
+	# anchors AND offsets: with anchors alone the control stayed 0 x 0, so clicks and taps on
+	# the deck (box select, right-click orders) fell through to the Encounter (22 Dec sweep)
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	_load_sprites()
@@ -1547,6 +1549,15 @@ func _gui_input(event: InputEvent) -> void:
 
 # --- Myth-style control in the 3D view: drag a box, right-click to move or attack ---------------
 func _gui_3d(event: InputEvent) -> void:
+	# touch (TouchPad): pinch zooms at the fingers, two fingers drag the view like a middle-drag
+	if event is InputEventMagnifyGesture:
+		v3.zoom_at(event.factor, event.position)
+		cam_hold = rt + 6.0
+		return
+	if event is InputEventPanGesture:
+		v3.orbit(event.delta)
+		cam_hold = rt + 6.0
+		return
 	if event is InputEventMouseMotion:
 		if event.button_mask & MOUSE_BUTTON_MASK_MIDDLE:
 			v3.orbit(event.relative)

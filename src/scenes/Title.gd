@@ -208,7 +208,7 @@ func _draw() -> void:
 	draw_string(font, Vector2(22, 100), "STARWARD", HORIZONTAL_ALIGNMENT_LEFT, -1, 34, UI.GOLD)
 	draw_multiline_string(font, Vector2(24, 124), "The stars are flaring, one after another, in a wave that is coming this way. Find out why — and stop it.",
 		HORIZONTAL_ALIGNMENT_LEFT, 250, 9, 4, UI.CREAM)
-	draw_string(font, Vector2(24, 318), "Made by DNEP Education", HORIZONTAL_ALIGNMENT_LEFT, -1, 8, Color(UI.PALE, 0.7))
+	# (the credit is in the footer bar: drawn here it peeked out between the bottom buttons)
 
 func smoke_test() -> void:
 	queue_redraw()

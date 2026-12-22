@@ -20,6 +20,13 @@ extends CanvasLayer
 ## only for touches that do not start on a pad button. A tap on FIRE never also presses
 ## the scene button underneath it.
 ##
+## Gestures (stage 2), for every scene: two fingers on the scene become Godot's own
+## InputEventMagnifyGesture (pinch: factor > 1 when the fingers spread) and InputEventPanGesture
+## (delta = how far the two fingers moved, in canvas pixels), so a scene adds a few lines to zoom
+## and pan. A layout with "long_press": true holds a scene tap back for a moment: holding still
+## for LONG_S is a right-click (boarding: move or attack), a quick tap is a click, moving is a drag.
+## On the web on Android a card on the Title offers full screen once per session.
+##
 ## Settings: Touch controls Auto / On / Off, on the Title screen (user://settings.cfg).
 ## Test flags: --touch (force on), --touchdpi=<scale> (pretend screen density, 2.625 = Pixel 7).
 
@@ -36,6 +43,7 @@ const GAP_DP := 8.0
 const DEAD := 0.35              # stick dead zone, as a share of the radius
 const TAP_S := 0.3              # a quick tap in the stick zone is passed to the scene as a click
 const TAP_MOVE_DP := 10.0
+const LONG_S := 0.5             # hold still this long for a long-press (a right-click)
 
 const CREAM := Color(0.94, 0.93, 0.89)
 const GOLD := Color(0.88, 0.7, 0.24)
@@ -61,7 +69,8 @@ const LAYOUTS := {
 	"RuinExplore": {"context": [["TURN ⟲", KEY_Q], ["TURN ⟳", KEY_E]]},
 	# boarding: orders are the scene's own buttons; no arrows, so the camera never pans by surprise
 	# PAUSE, STANCE and the orders are already on its bar; only FLASH and SEAL are added, up the right edge
-	"CloseCombat": {"top": [["FLASH", KEY_F], ["SEAL", KEY_D]]},
+	# long-press = right-click: move or attack with the squad you picked; pinch zooms, two fingers pan
+	"CloseCombat": {"top": [["FLASH", KEY_F], ["SEAL", KEY_D]], "long_press": true},
 	# these have their own buttons or drag controls
 	"OrbitalScan": {}, "Hangar": {}, "Recruit": {}, "Depot": {}, "TalkPanel": {}, "LockPanel": {},
 	"Title": {}, "CrewCreate": {}, "Intro": {}, "StarMap": {}, "Ending": {},
@@ -89,6 +98,12 @@ var scan_t := 0.0
 var demo_steer := "--touchsteer" in OS.get_cmdline_user_args()
 var demo_t := 0.0
 var last_sig := ""
+var free := {}                  # scene touches (not on the pad or stick): index -> where they are
+var gesture := {}               # two fingers: {a, b, d (their distance), c (their middle)}
+var pending := {}               # a held-back tap in a long-press scene: {idx, pos, t, fired}
+var fs_card: Control            # the Android full-screen offer
+var fs_asked := false
+var fs_force := "--fsprompt" in OS.get_cmdline_user_args()   # show the full-screen offer off Android too (tests, recordings)
 const SYNTH_DEVICE := 77     # marks the mouse events the pad makes, so it never eats its own
 
 func _ready() -> void:
@@ -106,6 +121,7 @@ func _ready() -> void:
 	draw_node.draw.connect(_draw_pad)
 	add_child(draw_node)
 	_build_portrait()
+	_build_fs_card()
 	_apply_mode()
 
 # ---------------------------------------------------------------- settings
@@ -277,6 +293,7 @@ func _process(delta: float) -> void:
 		scan_t = 0.25
 		_rebuild()
 		_update_portrait()
+		_update_fs_card()
 	var held := false
 	for b in buttons:
 		if b["down_by"] != -1:
@@ -284,6 +301,12 @@ func _process(delta: float) -> void:
 			held = true
 	if held or not stick.is_empty():
 		draw_node.queue_redraw()
+	if not pending.is_empty() and not pending["fired"]:
+		pending["t"] += delta
+		draw_node.queue_redraw()
+		if pending["t"] >= LONG_S:
+			pending["fired"] = true            # held still: a right-click where the finger is
+			_mouse_click(pending["pos"], MOUSE_BUTTON_RIGHT)
 	if demo_steer:
 		_demo_thumb(delta)
 	# a finger resting in the stick zone with no movement becomes a stick after a moment
@@ -342,9 +365,30 @@ func _touch(idx: int, pos: Vector2, down: bool) -> void:
 		if stick_mode != "" and stick.is_empty() and _in_stick_zone(pos) and not _scene_button_at(pos):
 			stick = {"idx": idx, "origin": pos, "pos": pos, "engaged": false, "t": 0.0, "keys": []}
 			return
+		free[idx] = pos
+		if free.size() == 2 and gesture.is_empty():
+			# a second finger on the scene: the pair pinch and pan, and the first stops being the mouse
+			if not pending.is_empty():
+				pending = {}                       # its tap was held back: nothing happens
+			elif mouse_idx != -1:
+				_mouse_button(mouse_at, false)
+			mouse_idx = -1
+			var ids: Array = free.keys()
+			gesture = {"a": ids[0], "b": ids[1], "d": _gap(), "c": _mid()}
+			return
+		if free.size() > 2 or not gesture.is_empty():
+			return
 		if mouse_idx == -1:
 			mouse_idx = idx
-			_mouse_button(pos, true)
+			if layout.get("long_press", false) and not _scene_button_at(pos):
+				pending = {"idx": idx, "pos": pos, "t": 0.0, "fired": false}
+				mouse_at = pos
+			else:
+				_mouse_button(pos, true)
+		return
+	free.erase(idx)
+	if not gesture.is_empty() and (gesture["a"] == idx or gesture["b"] == idx):
+		gesture = {}                               # the other finger stays down but does nothing
 		return
 	if pad_touches.has(idx):
 		_unpress(idx)
@@ -359,10 +403,43 @@ func _touch(idx: int, pos: Vector2, down: bool) -> void:
 			_mouse_button(at, true)
 			_mouse_button(at, false)
 	elif idx == mouse_idx:
-		_mouse_button(pos, false)
+		if not pending.is_empty() and pending["idx"] == idx:
+			if not pending["fired"]:
+				_mouse_button(pending["pos"], true)        # a quick tap after all: a click
+				_mouse_button(pending["pos"], false)
+			pending = {}
+			draw_node.queue_redraw()
+		else:
+			_mouse_button(pos, false)
 		mouse_idx = -1
 
 func _drag(idx: int, pos: Vector2) -> void:
+	if free.has(idx):
+		free[idx] = pos
+	if not gesture.is_empty() and (gesture["a"] == idx or gesture["b"] == idx):
+		var d := _gap()
+		var c := _mid()
+		if gesture["d"] > 1.0 and d > 1.0 and absf(d / gesture["d"] - 1.0) > 0.002:
+			var mg := InputEventMagnifyGesture.new()
+			mg.factor = d / gesture["d"]
+			mg.position = _to_window(c)
+			_gesture(mg)
+		if c != gesture["c"]:
+			var pg := InputEventPanGesture.new()
+			pg.delta = c - gesture["c"]
+			pg.position = _to_window(c)
+			_gesture(pg)
+		gesture["d"] = d
+		gesture["c"] = c
+		return
+	if idx == mouse_idx and not pending.is_empty() and pending["idx"] == idx:
+		if pending["fired"]:
+			return                                 # the long-press is done: the rest of this touch is ignored
+		if pos.distance_to(pending["pos"]) <= px(TAP_MOVE_DP):
+			return
+		_mouse_button(pending["pos"], true)        # it moved: a drag after all, from where it began
+		pending = {}
+		draw_node.queue_redraw()
 	if not stick.is_empty() and stick["idx"] == idx:
 		stick["pos"] = pos
 		if not stick["engaged"] and pos.distance_to(stick["origin"]) > px(TAP_MOVE_DP):
@@ -459,6 +536,11 @@ func _release_all() -> void:
 		_unpress(idx)
 	_stick_keys([])
 	stick = {}
+	free = {}
+	gesture = {}
+	if not pending.is_empty():
+		pending = {}
+		mouse_idx = -1
 	if mouse_idx != -1:
 		_mouse_button(mouse_at, false)
 		mouse_idx = -1
@@ -502,6 +584,30 @@ func _mouse_button(pos: Vector2, down: bool) -> void:
 	mouse_at = pos
 	_parse(ev)
 
+func _mouse_click(pos: Vector2, button: MouseButton) -> void:
+	for down in [true, false]:
+		var ev := InputEventMouseButton.new()
+		ev.button_index = button
+		ev.pressed = down
+		ev.position = _to_window(pos)
+		ev.global_position = ev.position
+		ev.button_mask = (MOUSE_BUTTON_MASK_RIGHT if button == MOUSE_BUTTON_RIGHT else MOUSE_BUTTON_MASK_LEFT) if down else 0
+		_parse(ev)
+
+func _gap() -> float:
+	var g: Array = free.values()
+	return (g[0] as Vector2).distance_to(g[1]) if g.size() >= 2 else 0.0
+
+func _mid() -> Vector2:
+	var g: Array = free.values()
+	return ((g[0] as Vector2) + (g[1] as Vector2)) * 0.5 if g.size() >= 2 else Vector2.ZERO
+
+## Gestures go straight to the viewport, after this event: through Input.parse_input_event
+## Godot 4.3 delivers a gesture twice (a pinch to twice the gap read as four times)
+func _gesture(ev: InputEvent) -> void:
+	ev.device = SYNTH_DEVICE
+	get_viewport().push_input.call_deferred(ev)
+
 func _parse(ev: InputEvent) -> void:
 	ev.device = SYNTH_DEVICE
 	Input.parse_input_event(ev)
@@ -542,6 +648,10 @@ func _draw_pad() -> void:
 			var hs := "hold"
 			var hw := font.get_string_size(hs, HORIZONTAL_ALIGNMENT_LEFT, -1, 7).x
 			draw_node.draw_string(font, c + Vector2(-hw * 0.5, r * 0.62), hs, HORIZONTAL_ALIGNMENT_LEFT, -1, 7, Color(CREAM, 0.7))
+	if not pending.is_empty() and pending["t"] > 0.12 and not pending["fired"]:
+		# a ring fills under a finger held still: full means right-click
+		var k: float = clampf((pending["t"] - 0.12) / (LONG_S - 0.12), 0.0, 1.0)
+		draw_node.draw_arc(pending["pos"], px(22.0), -PI / 2, -PI / 2 + TAU * k, 32, CREAM, 2.5, true)
 	if stick_mode == "":
 		return
 	var R := px(STICK_DP)
@@ -602,3 +712,60 @@ func _draw_portrait() -> void:
 	for row in [["Turn your phone sideways", 26, GOLD, 70], ["Starward plays in landscape.", 16, CREAM, 100]]:
 		var w := font.get_string_size(row[0], HORIZONTAL_ALIGNMENT_LEFT, -1, row[1]).x
 		portrait.draw_string(font, Vector2(vr.size.x * 0.5 - w * 0.5, c.y + row[3]), row[0], HORIZONTAL_ALIGNMENT_LEFT, -1, row[1], row[2])
+
+# ---------------------------------------------------------------- full screen (web on Android)
+
+## On a phone browser the address bar eats a sixth of the screen. The Title offers full screen
+## once per session; the browser only allows it straight after a tap, which this card is.
+func _fs_wanted() -> bool:
+	if fs_asked or scene_name != "Title" or portrait.visible:
+		return false
+	if DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN:
+		return false
+	return OS.has_feature("web_android") or fs_force
+
+func _build_fs_card() -> void:
+	var UIK = load("res://src/scenes/ui_kit.gd")
+	var cl := CanvasLayer.new()
+	cl.layer = 110
+	add_child(cl)
+	fs_card = PanelContainer.new()
+	fs_card.theme = UIK.make_theme()            # the game's buttons, as on the Title under it
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.03, 0.06, 0.05, 0.95)
+	sb.border_color = GOLD
+	sb.set_border_width_all(1)
+	sb.set_corner_radius_all(4)
+	sb.content_margin_left = 10
+	sb.content_margin_right = 10
+	sb.content_margin_top = 6
+	sb.content_margin_bottom = 6
+	fs_card.add_theme_stylebox_override("panel", sb)
+	fs_card.process_mode = Node.PROCESS_MODE_ALWAYS
+	var v := VBoxContainer.new()
+	v.add_child(UIK.label("Play full screen?", GOLD, 11))
+	v.add_child(UIK.label("The browser bar takes part of the screen.", CREAM, 8))
+	var row := HBoxContainer.new()
+	var yes: Button = UIK.button("FULL SCREEN", func():
+		fs_asked = true
+		fs_card.visible = false
+		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN), 110)
+	var no: Button = UIK.button("NOT NOW", func():
+		fs_asked = true
+		fs_card.visible = false, 90)
+	for b in [yes, no]:
+		b.custom_minimum_size.y = 30
+		row.add_child(b)
+	v.add_child(row)
+	fs_card.add_child(v)
+	fs_card.visible = false
+	cl.add_child(fs_card)
+
+func _update_fs_card() -> void:
+	var want := _fs_wanted()
+	if want != fs_card.visible:
+		fs_card.visible = want
+		if want:
+			fs_card.reset_size()
+			var vr := get_viewport().get_visible_rect()
+			fs_card.position = Vector2(vr.size.x - fs_card.size.x - 12.0, 24.0)
