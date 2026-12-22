@@ -101,6 +101,20 @@ func _ready() -> void:
 		sd._close()
 	check("the doors open the scenes that exist: yard → 3D hangar, trade → depot, foundry → depot refinery",
 		where.get("yard") == "hangar" and String(where.get("trade", "")).begins_with("depot") and where.get("foundry") == "depot:refinery", str(where))
+	sd._open("quarters")
+	var qtxt := ""
+	for c in sd.panel_box.get_children():
+		if c is Label:
+			qtxt += (c as Label).text + "\n"
+	sd._close()
+	check("CREW QUARTERS opens the memorial wall", "MEMORIAL" in qtxt, qtxt.left(80))
+	sd._open("ops")
+	var has_comms := false
+	for c in sd.panel_box.get_children():
+		if c is Button and "Comms console" in (c as Button).text:
+			has_comms = true
+	sd._close()
+	check("OPERATIONS reaches the comms console when the game's main scene is there", has_comms or not get_tree().current_scene.has_method("_toggle_comms"))
 	check("seven doors, a FOUNDRY among them, and no furnished rooms", sd.DOORS.size() == 7 and sd.DOORS.any(func(d): return d["id"] == "foundry") and not "_dress" in (ring.get_script() as Script).source_code)
 	sd._open("recruit")
 	ok = ok and sd.open_door == "recruit"

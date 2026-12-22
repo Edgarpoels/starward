@@ -312,6 +312,10 @@ func _wedge(d: Dictionary, floor_m: Material, wall_m: Material) -> void:
 			em.emission_texture = em.albedo_texture
 			em.emission = Color(0.42, 0.44, 0.5)
 			em.emission_energy_multiplier = 0.22
+	if String(d["id"]) == "quarters" and end_m is StandardMaterial3D:
+		(end_m as StandardMaterial3D).albedo_color = Color(0.85, 0.66, 0.4)     # brass over the painted trim
+		(end_m as StandardMaterial3D).metallic = 0.7
+		(end_m as StandardMaterial3D).emission = Color(0.5, 0.38, 0.2)
 	world.add_child(wall_arc(r_end, a0, a1, WALL_H, end_m))
 	var col: Color = d.get("col", Color(1.0, 0.82, 0.5))
 	var light := _lamp(ring_xf(da, R_OUT + CORR_L * 0.5, 2.3), col.lerp(Color(1.0, 0.85, 0.65), 0.55), 3.0, 7.5)
@@ -349,6 +353,9 @@ func _wedge(d: Dictionary, floor_m: Material, wall_m: Material) -> void:
 	lb.position = ring_xf(da, R_OUT, WALL_H + 0.65)
 	world.add_child(lb)
 	door_fx[String(d["id"])] = {"frame": fm, "floor": flm, "label": lb, "light": light, "col": col}
+	if String(d["id"]) == "quarters":
+		_memorial_wall(da, r_end)
+		return
 	# the inner door at the corridor's end: a lit outline on the trim wall
 	var ihalf := (DOOR_W * 0.36) / r_end
 	for sgn in [-1.0, 1.0]:
@@ -368,6 +375,48 @@ func _wedge(d: Dictionary, floor_m: Material, wall_m: Material) -> void:
 	head.position = ring_xf(da, r_end - 0.05, 2.12)
 	head.rotation.y = -da - PI * 0.5
 	world.add_child(head)
+
+## the corridor's end wall in CREW QUARTERS: brass-finished trim, a plate for each of the fallen
+## (lit), empty plates waiting (dark brass), and IN MEMORY over them
+func _memorial_wall(da: float, r_end: float) -> void:
+	var trim := _mat("trim")
+	var lit := trim.duplicate() as StandardMaterial3D
+	var unlit := trim.duplicate() as StandardMaterial3D
+	if lit == null or unlit == null:
+		return
+	lit.albedo_color = Color(1.0, 0.82, 0.5)
+	lit.metallic = 0.8
+	lit.emission_enabled = true
+	lit.emission_texture = lit.albedo_texture
+	lit.emission = Color(1.0, 0.8, 0.45)
+	lit.emission_energy_multiplier = 0.9
+	unlit.albedo_color = Color(0.45, 0.36, 0.22)
+	unlit.metallic = 0.7
+	var fallen: Array = GameState.ship.memorial if GameState and GameState.ship else []
+	var n := maxi(10, fallen.size())
+	for k in n:
+		var col_k := k % 5
+		var row_k := k / 5
+		var a := da + (float(col_k) - 2.0) * 0.62 / r_end
+		var pl := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = Vector3(0.5, 0.16, 0.05)
+		pl.mesh = bm
+		pl.material_override = lit if k < fallen.size() else unlit
+		pl.position = ring_xf(a, r_end - 0.06, 1.75 - row_k * 0.3)
+		pl.rotation.y = -a - PI * 0.5
+		pl.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		world.add_child(pl)
+	var ml := Label3D.new()
+	ml.text = "IN MEMORY"
+	ml.font_size = 40
+	ml.pixel_size = 0.007
+	ml.modulate = Color(1.0, 0.85, 0.55)
+	ml.outline_size = 8
+	ml.outline_modulate = Color(0.1, 0.06, 0.02, 0.9)
+	ml.position = ring_xf(da, r_end - 0.08, 2.2)
+	ml.rotation.y = -da - PI * 0.5
+	world.add_child(ml)
 
 var holo_spin: MeshInstance3D
 
