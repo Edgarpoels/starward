@@ -294,7 +294,7 @@ func _ready() -> void:
 						spot = Vector2(x, y)
 			if spot.x >= 0:
 				_ev_touch(spot, true)
-				await _frames(22)
+				await get_tree().create_timer(TouchPad.LONG_S + 0.2).timeout   # time, not frames
 				_ev_touch(spot, false)
 				await _frames(3)
 			check("boarding: a long-press on the deck gives a move order", spot.x >= 0 and str(cc.crew[0]) != before, str(spot))

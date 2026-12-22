@@ -286,7 +286,8 @@ func _ready() -> void:
 	_touch(0, Vector2(300, 150), true)
 	await _frames(3)
 	check("long-press: the tap is held back at first", got["left"] == 0 and got["right"] == 0, str(got))
-	await _frames(20)                          # 0.67 s at 30 fps
+	# wait by time, not frames: run without --fixed-fps a frame is far shorter than 1/30 s
+	await get_tree().create_timer(tp.LONG_S + 0.2).timeout
 	check("long-press: held still, it is a right-click", got["right"] == 1 and got["left"] == 0, str(got))
 	_touch(0, Vector2(300, 150), false)
 	await _frames()
