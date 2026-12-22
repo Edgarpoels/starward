@@ -8,6 +8,9 @@ signal closed
 
 const UI = preload("res://src/scenes/ui_kit.gd")
 const CK = preload("res://src/scenes/crew_kit.gd")
+const CrewRoom3D = preload("res://src/scenes/CrewRoom3D.gd")
+const ROOM_RECT := Rect2(8, 66, 624, 70)       # the office in 3D: each applicant stands over their card
+const CARD_Y := 138.0
 
 const W := 640.0
 const H := 334.0
@@ -24,6 +27,8 @@ var sel := 0
 var t := 0.0
 var ui: Control
 var _demo_step := -1
+var room: Control                # CrewRoom3D, recruit mode
+var _resync := false             # a hire is walking out: rebuild the line-up once they are gone
 
 func _ready() -> void:
 	size = Vector2(W, H)
@@ -32,10 +37,32 @@ func _ready() -> void:
 	if "--recruitdemo" in OS.get_cmdline_user_args():
 		_seed_demo()
 	_refresh_pool()
+	room = CrewRoom3D.new()
+	add_child(room)
+	room.setup(ROOM_RECT, "recruit")
+	_sync_room()
 	_build()
+
+func _pool_size() -> int:
+	return GameState.ship.pool.size()
+
+## the applicants in 3D, each over the middle of their card
+func _sync_room() -> void:
+	if room == null:
+		return
+	var s = GameState.ship
+	var xs: Array = []
+	for k in s.pool.size():
+		xs.append(room.x_at_canvas(10.0 + k * (CARD_W + 4.0) + CARD_W * 0.5))
+	room.xs = xs
+	room.set_people(s.pool)
+	room.pick(sel)
 
 func _process(delta: float) -> void:
 	t += delta
+	if _resync and room and not room.walking_out():
+		_resync = false
+		_sync_room()
 	if "--recruitdemo" in OS.get_cmdline_user_args():
 		_demo()
 	queue_redraw()
@@ -65,15 +92,19 @@ func _build() -> void:
 	back.position = Vector2(430, 3)
 	ui.add_child(back)
 	sel = clampi(sel, 0, maxi(0, s.pool.size() - 1))
+	if room and not _resync:
+		room.pick(sel)                        # the warm spot follows the card you are looking at
 	for k in s.pool.size():
 		var x: float = 10.0 + k * (CARD_W + 4.0)
 		var card := Control.new()
-		card.position = Vector2(x, 70)
-		card.size = Vector2(CARD_W, 150)
+		card.position = Vector2(x, ROOM_RECT.position.y)
+		card.size = Vector2(CARD_W, CARD_Y + 88.0 - ROOM_RECT.position.y)     # the figure above and the card
 		card.mouse_filter = Control.MOUSE_FILTER_STOP
 		card.gui_input.connect(func(ev):
 			if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
 				sel = k
+				if room:
+					room.pick(k)
 				_build())
 		ui.add_child(card)
 		var why: String = s.hire_block(k)
@@ -97,6 +128,9 @@ func _hire(k: int) -> void:
 	var post := String(m["role"])
 	GameState.say("%s joins the crew as %s." % [m["name"], "a fighter" if post == "Fighter" else "the new " + String(CK.POST.get(post, post))])
 	GameState.notify()
+	if room:
+		room.hire_walk(k)                      # they walk out through the door to their bunk
+		_resync = true
 	sel = 0
 	_build()
 
@@ -109,6 +143,9 @@ func _swap(k: int) -> void:
 		return
 	GameState.say("%s leaves with a week's pay; %s takes the bunk." % [m.get("replaced", "A fighter"), m["name"]])
 	GameState.notify()
+	if room:
+		room.hire_walk(k)
+		_resync = true
 	sel = 0
 	_build()
 
@@ -134,9 +171,9 @@ func _draw() -> void:
 	draw_string(font, Vector2(150, 16), "· a berth, a wage and a place in the squad", HORIZONTAL_ALIGNMENT_LEFT, -1, 7, Color(UI.GOLD, 0.6))
 	_draw_bunks(font)
 	for k in s.pool.size():
-		_draw_card(font, k, Rect2(10.0 + k * (CARD_W + 4.0), 70, CARD_W, 180))
+		_draw_card(font, k, Rect2(10.0 + k * (CARD_W + 4.0), CARD_Y, CARD_W, 88))
 	if s.pool.is_empty():
-		draw_string(font, Vector2(10, 150), "Nobody is waiting today. New faces arrive every 30 days.", HORIZONTAL_ALIGNMENT_CENTER, W - 20, 9, UI.PALE)
+		draw_string(font, Vector2(10, 180), "Nobody is waiting today. New faces arrive every 30 days.", HORIZONTAL_ALIGNMENT_CENTER, W - 20, 9, UI.PALE)
 	_draw_sums(font)
 	_draw_medbay(font)
 
@@ -168,16 +205,15 @@ func _draw_card(font: Font, k: int, r: Rect2) -> void:
 	var on := k == sel
 	draw_rect(r, SCREEN if not on else Color("#12303d"))
 	draw_rect(r, BRASS if on else BRASS_D, false, 1.5 if on else 1.0)
-	CK.draw_member(self, Rect2(r.position + Vector2(20, 6), Vector2(60, 60)), m, on)
-	draw_string(font, r.position + Vector2(0, 78), String(m["name"]), HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 8, UI.GOLD if on else UI.CREAM)
-	draw_string(font, r.position + Vector2(0, 88), String(CK.race(race).get("short", race)), HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 6, CK.colour(race))
+	draw_string(font, r.position + Vector2(0, 8), String(m["name"]), HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 8, UI.GOLD if on else UI.CREAM)
+	draw_string(font, r.position + Vector2(0, 18), String(CK.race(race).get("short", race)), HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 6, CK.colour(race))
 	var post := String(m.get("offer", ""))
 	var kind := "Fighter" if post == "" else "Officer: " + post
-	draw_string(font, r.position + Vector2(0, 98), kind, HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 6, OK if post == "" else UI.GOLD)
+	draw_string(font, r.position + Vector2(0, 28), kind, HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 6, OK if post == "" else UI.GOLD)
 	if post != "" and post in s.empty_posts():
-		draw_string(font, r.position + Vector2(0, 106), "fills the empty post!", HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 5, UI.DANGER)
+		draw_string(font, r.position + Vector2(0, 36), "fills the empty post!", HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 5, UI.DANGER)
 	# how far each skill can grow for this race (level 1 now, the bar is the race's ceiling)
-	var y := r.position.y + 112.0
+	var y := r.position.y + 40.0
 	for sk in ["Combat"] + (["%s" % post] if post != "" else []):
 		var top: int = s.max_level(race, sk)
 		draw_string(font, Vector2(r.position.x + 4, y + 5), sk.substr(0, 7), HORIZONTAL_ALIGNMENT_LEFT, -1, 5, UI.PALE)
@@ -187,10 +223,10 @@ func _draw_card(font: Font, k: int, r: Rect2) -> void:
 		draw_rect(Rect2(bar.position, Vector2(bar.size.x / 8.0, 4)), OK)
 		draw_string(font, Vector2(bar.end.x - 20, y + 11), "L1 → L%d" % top, HORIZONTAL_ALIGNMENT_RIGHT, 20, 5, UI.PALE)
 		y += 14.0
-	draw_string(font, r.position + Vector2(4, 146), "fee", HORIZONTAL_ALIGNMENT_LEFT, -1, 6, UI.PALE)
-	draw_string(font, r.position + Vector2(0, 146), "%d MU" % int(m["fee"]), HORIZONTAL_ALIGNMENT_RIGHT, r.size.x - 4, 7, UI.GOLD)
-	draw_string(font, r.position + Vector2(4, 155), "wage", HORIZONTAL_ALIGNMENT_LEFT, -1, 6, UI.PALE)
-	draw_string(font, r.position + Vector2(0, 155), "%d MU a day" % int(m["wage"]), HORIZONTAL_ALIGNMENT_RIGHT, r.size.x - 4, 7, UI.CREAM)
+	draw_string(font, r.position + Vector2(4, 76), "fee", HORIZONTAL_ALIGNMENT_LEFT, -1, 6, UI.PALE)
+	draw_string(font, r.position + Vector2(0, 76), "%d MU" % int(m["fee"]), HORIZONTAL_ALIGNMENT_RIGHT, r.size.x - 4, 7, UI.GOLD)
+	draw_string(font, r.position + Vector2(4, 85), "wage", HORIZONTAL_ALIGNMENT_LEFT, -1, 6, UI.PALE)
+	draw_string(font, r.position + Vector2(0, 85), "%d MU a day" % int(m["wage"]), HORIZONTAL_ALIGNMENT_RIGHT, r.size.x - 4, 7, UI.CREAM)
 
 ## the sums for the chosen recruit, by tier (shown, never tested)
 func _draw_sums(font: Font) -> void:
