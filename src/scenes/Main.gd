@@ -26,6 +26,8 @@ var card_title: Label
 var card_eq: Label
 var card_body: Label
 var toast_label: Label
+var toast_panel: PanelContainer
+const TOAST_BOTTOM := 286.0      # above the bottom bars of the fight, the rover and the deck
 var toast_time := 0.0
 var current: Node
 var comms: PanelContainer
@@ -77,13 +79,26 @@ func _ready() -> void:
 	add_child(comms)
 	GameState.history_requested.connect(func(id): comms.visible = false; history.play(id))
 	_build_card()
+	# toasts sit on a dark plate just above the scenes' bottom bars, so they never mix with
+	# the text under them (audit P10)
+	toast_panel = PanelContainer.new()
+	var plate := StyleBoxFlat.new()
+	plate.bg_color = Color(UI.INK, 0.9)
+	plate.border_color = Color(UI.GOLD, 0.6)
+	plate.set_border_width_all(1)
+	plate.set_corner_radius_all(4)
+	plate.content_margin_left = 8
+	plate.content_margin_right = 8
+	plate.content_margin_top = 3
+	plate.content_margin_bottom = 3
+	toast_panel.add_theme_stylebox_override("panel", plate)
+	toast_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	toast_panel.visible = false
 	toast_label = UI.label("", UI.PAPER, 10)
-	toast_label.position = Vector2(0, 300)
-	toast_label.size = Vector2(640, 14)
 	toast_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	toast_label.add_theme_color_override("font_outline_color", UI.INK)
-	toast_label.add_theme_constant_override("outline_size", 4)
-	add_child(toast_label)
+	toast_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	toast_panel.add_child(toast_label)
+	add_child(toast_panel)
 
 	GameState.goto_requested.connect(_goto)
 	GameState.changed.connect(_refresh_hud)
@@ -366,15 +381,29 @@ func _show_card(c: Dictionary) -> void:
 	card.reset_size()
 	card.visible = true
 
+## COMMS stays inside the 17 px status bar, right-aligned, however long its count (audit P10)
+func _fit_comms() -> void:
+	comms_btn.reset_size()
+	comms_btn.position = Vector2(638.0 - comms_btn.size.x, roundf((17.0 - comms_btn.size.y) * 0.5))
+
 func _toast(text: String) -> void:
 	toast_label.text = text
 	toast_time = 3.0
+	toast_panel.visible = text != ""
+	if text == "":
+		return
+	var font := toast_label.get_theme_font("font")
+	var w: float = minf(font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x + 4.0, 520.0)
+	toast_label.custom_minimum_size = Vector2(w, 0)
+	toast_panel.reset_size()
+	toast_panel.position = Vector2(roundf((640.0 - toast_panel.size.x) * 0.5), TOAST_BOTTOM - toast_panel.size.y)
 
 func _process(delta: float) -> void:
 	if toast_time > 0.0:
 		toast_time -= delta
 		if toast_time <= 0.0:
 			toast_label.text = ""
+			toast_panel.visible = false
 	if card.visible and Input.is_key_pressed(KEY_ESCAPE):
 		card.visible = false
 	if comms.visible and Input.is_key_pressed(KEY_ESCAPE):
@@ -429,6 +458,7 @@ func _refresh_hud() -> void:
 	if GameState.story:
 		var n: int = GameState.story.unread()
 		comms_btn.text = "COMMS (%d)" % n if n > 0 else "COMMS"
+	_fit_comms()
 	if current and current.name in ["Title", "CrewCreate", "Intro"]:
 		hud_label.text = "PROJECT STARWARD"
 		return
