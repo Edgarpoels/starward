@@ -58,9 +58,9 @@ func _ready() -> void:
 	var labels := []
 	for b in tp.buttons:
 		labels.append(b["label"])
-	for want in ["FIRE", "FIRE 2", "SHIELDS", "WARP", "POWER", "PAUSE", "SHIP", "BRAKE"]:
+	for want in ["FIRE", "THRUST", "FIRE 2", "SHIELDS", "WARP", "POWER", "PAUSE", "SHIP", "BRAKE"]:
 		check("Encounter has " + want, want in labels, str(labels))
-	check("Encounter has the stick", tp.stick_mode == "all")
+	check("Encounter has the analog stick", tp.stick_mode == "analog")
 	var warp: Dictionary = tp.buttons[labels.find("WARP")]
 	check("WARP is a 3 s hold with a ring", is_equal_approx(warp["hold"], 3.0))
 	check("no more than five buttons under the right thumb", tp.buttons.filter(func(b): return b["centre"].y > 180.0 and b["centre"].x > 320.0).size() <= 5)
@@ -123,24 +123,52 @@ func _ready() -> void:
 	await _frames()
 	check("a tap on a scene button in the clear still presses it", free_button == 1, str(free_button))
 
+	# the guide card pauses the game while you read it: taps must still reach its buttons
+	# (live bug, 22 Dec: no tap worked on the first guide card, so a new player was stuck)
+	clear.process_mode = Node.PROCESS_MODE_ALWAYS
+	get_tree().paused = true
+	_touch(0, Vector2(330, 165), true)
+	await _frames()
+	_touch(0, Vector2(330, 165), false)
+	await _frames()
+	check("a tap reaches a button while the game is paused", free_button == 2, str(free_button))
+	_touch(0, fire["centre"], true)
+	await _frames()
+	check("pad buttons work while paused (PAUSE must unpause)", Input.is_key_pressed(KEY_SPACE))
+	_touch(0, fire["centre"], false)
+	await _frames()
+	get_tree().paused = false
+	clear.process_mode = Node.PROCESS_MODE_INHERIT
+
 	# two fingers: steer with the stick and fire at once
 	var R: float = tp.px(tp.STICK_DP)
 	_touch(1, Vector2(90, 270), true)
 	await _frames()
 	_drag(1, Vector2(90 + R * 0.8, 270))
 	await _frames()
-	check("pushing the stick right holds Right", Input.is_key_pressed(KEY_RIGHT))
-	check("and not Left", not Input.is_key_pressed(KEY_LEFT))
+	var sv: Vector2 = tp.stick_vector()
+	check("the analog stick reads right, part way", sv.x > 0.6 and sv.x < 0.95 and absf(sv.y) < 0.01, str(sv))
+	check("the analog stick sends no arrow keys", not Input.is_key_pressed(KEY_RIGHT) and not Input.is_key_pressed(KEY_LEFT))
+	check("part way out is not a full burn", not tp.at_rim() and not tp.held("thrust"))
 	_touch(0, fire["centre"], true)
 	await _frames()
-	check("steer and fire together", Input.is_key_pressed(KEY_RIGHT) and Input.is_key_pressed(KEY_SPACE))
-	_drag(1, Vector2(90, 270 - R * 0.8))
+	check("steer and fire together", tp.stick_vector().x > 0.5 and Input.is_key_pressed(KEY_SPACE))
+	_drag(1, Vector2(90, 270 - R * 1.5))
 	await _frames()
-	check("pushing up swaps Right for Up", Input.is_key_pressed(KEY_UP) and not Input.is_key_pressed(KEY_RIGHT))
+	sv = tp.stick_vector()
+	check("pushed past the rim it reads full, straight up", absf(sv.length() - 1.0) < 0.01 and sv.y < -0.99, str(sv))
+	check("the stick at its rim is a full burn (THRUST)", tp.at_rim() and tp.held("thrust"))
 	_touch(0, fire["centre"], false)
 	_touch(1, Vector2(90, 270 - R * 0.8), false)
 	await _frames()
-	check("letting go lets every key go", not Input.is_key_pressed(KEY_UP) and not Input.is_key_pressed(KEY_SPACE))
+	check("letting go lets every key go", not Input.is_key_pressed(KEY_UP) and not Input.is_key_pressed(KEY_SPACE) and tp.stick_vector() == Vector2.ZERO)
+	var thr: Dictionary = tp.buttons[labels.find("THRUST")]
+	_touch(3, thr["centre"], true)
+	await _frames()
+	check("THRUST is held by name, with no key", tp.held("thrust") and not Input.is_key_pressed(KEY_UP))
+	_touch(3, thr["centre"], false)
+	await _frames()
+	check("and lets go", not tp.held("thrust"))
 	check("the stick did not click the tile under it", tile_clicks == 0, str(tile_clicks))
 
 	# a quick tap in the stick zone is a click for the scene
@@ -160,6 +188,10 @@ func _ready() -> void:
 	await _frames()
 
 	# the rover gets labelled FIRE, SCAN and WEAPON
+	# space flight: the analog stick and THRUST too
+	tp.on_scene(stage, "SpaceFlight")
+	labels = tp.buttons.map(func(b): return b["label"])
+	check("SpaceFlight: analog stick, THRUST, BRAKE, ORBIT", tp.stick_mode == "analog" and "THRUST" in labels and "BRAKE" in labels and "ORBIT" in labels, str(labels))
 	tp.on_scene(stage, "RoverSurface")
 	labels = tp.buttons.map(func(b): return b["label"])
 	for want in [["FIRE", KEY_F], ["SCAN", KEY_Q], ["WEAPON", KEY_R], ["JETS", KEY_SPACE]]:
@@ -185,7 +217,7 @@ func _ready() -> void:
 	ov.visible = false
 	tp.last_sig = ""
 	tp._rebuild()
-	check("hidden again, the scene's own layout is back", tp.buttons.size() == 8, str(tp.buttons.size()))
+	check("hidden again, the scene's own layout is back", tp.buttons.size() == 9, str(tp.buttons.size()))
 
 	# the station's old call: set_dpad(false, owner) leaves only BACK; a stale scene cannot undo a newer one
 	var st_new := Node.new()
@@ -195,9 +227,115 @@ func _ready() -> void:
 	tp.set_dpad(true, st_old)
 	check("an old scene leaving does not bring the pad back", not tp.dpad_on)
 	tp.set_dpad(true, st_new)
-	check("the owner leaving brings it back", tp.dpad_on and tp.buttons.size() == 8)
+	check("the owner leaving brings it back", tp.dpad_on and tp.buttons.size() == 9)
 	st_new.free()
 	st_old.free()
+
+	# a real fight: the ship turns to where the stick points and burns along its nose
+	stage.queue_free()
+	load("res://src/scenes/Title.gd").practice_setup("raiders", "", false)
+	var enc = load("res://src/scenes/Encounter.tscn").instantiate()
+	add_child(enc)
+	await _frames(2)
+	tp.on_scene(enc, "Encounter")
+	enc.set_process(false)
+	enc.me["head"] = 0.0
+	enc.me["v"] = Vector2.ZERO
+	tp.stick = {"idx": 5, "origin": Vector2(90, 270), "pos": Vector2(90, 270 + R), "engaged": true, "t": 1.0, "keys": []}
+	for i in 90:
+		enc._process(1.0 / 30.0)
+	var hd: float = wrapf(float(enc.me["head"]), -PI, PI)
+	check("in the fight the nose turns to the stick (down)", absf(hd - PI / 2.0) < 0.1, "%.2f rad" % hd)
+	check("and the ship burns that way", (enc.me["v"] as Vector2).y > 1.0, str(enc.me["v"]))
+	tp.stick = {}
+	enc.queue_free()
+
+	# stage 2: two fingers pinch and pan; the scene gets Godot's own gesture events
+	var gst := Control.new()
+	gst.position = Vector2(100, 60)
+	gst.size = Vector2(300, 180)
+	var got := {"mag": 1.0, "pan": Vector2.ZERO, "left": 0, "right": 0, "moves": 0}
+	gst.gui_input.connect(func(e):
+		if e is InputEventMagnifyGesture: got["mag"] *= e.factor
+		elif e is InputEventPanGesture: got["pan"] += e.delta
+		elif e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT: got["left"] += 1
+		elif e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_RIGHT: got["right"] += 1
+		elif e is InputEventMouseMotion: got["moves"] += 1)
+	add_child(gst)
+	var gscene := Control.new()
+	add_child(gscene)
+	tp.on_scene(gscene, "OrbitalScan")          # a scene with no pad: the whole screen is the scene's
+	_touch(0, Vector2(200, 150), true)
+	await _frames()
+	_touch(1, Vector2(260, 150), true)
+	await _frames()
+	_drag(1, Vector2(320, 150))
+	await _frames()
+	check("pinch: spreading two fingers to twice the gap zooms by 2", absf(got["mag"] - 2.0) < 0.05, str(got["mag"]))
+	_drag(0, Vector2(230, 170))
+	_drag(1, Vector2(350, 170))
+	await _frames()
+	check("two fingers moving together pan the scene", got["pan"].y > 15.0, str(got["pan"]))
+	_touch(0, Vector2(230, 170), false)
+	_touch(1, Vector2(350, 170), false)
+	await _frames()
+	check("a pinch is not a right-click", got["right"] == 0)
+
+	# long-press in boarding: held still = right-click; a quick tap = left-click; a drag = drag
+	tp.on_scene(gscene, "CloseCombat")
+	got["left"] = 0
+	got["right"] = 0
+	_touch(0, Vector2(300, 150), true)
+	await _frames(3)
+	check("long-press: the tap is held back at first", got["left"] == 0 and got["right"] == 0, str(got))
+	# wait by time, not frames: run without --fixed-fps a frame is far shorter than 1/30 s
+	await get_tree().create_timer(tp.LONG_S + 0.2).timeout
+	check("long-press: held still, it is a right-click", got["right"] == 1 and got["left"] == 0, str(got))
+	_touch(0, Vector2(300, 150), false)
+	await _frames()
+	check("long-press: lifting after it does not click too", got["left"] == 0, str(got))
+	_touch(0, Vector2(300, 150), true)
+	await _frames(3)
+	_touch(0, Vector2(300, 150), false)
+	await _frames()
+	check("a quick tap is still a left-click", got["left"] == 1 and got["right"] == 1, str(got))
+	got["moves"] = 0
+	_touch(0, Vector2(300, 150), true)
+	await _frames(2)
+	_drag(0, Vector2(330, 170))
+	await _frames()
+	_drag(0, Vector2(350, 180))
+	await _frames()
+	_touch(0, Vector2(350, 180), false)
+	await _frames()
+	check("a drag starts at once and is a left drag (box select)", got["left"] == 2 and got["moves"] >= 1 and got["right"] == 1, str(got))
+	gst.queue_free()
+	gscene.queue_free()
+
+	# the full-screen offer on the Title (web on Android): once, and NOT NOW closes it
+	tp.fs_force = true
+	tp.fs_asked = false
+	var tscene := Control.new()
+	tp.on_scene(tscene, "Title")
+	tp._update_fs_card()
+	check("Title on Android web offers full screen", tp.fs_card.visible)
+	var no_b: Button = null
+	var stk := [tp.fs_card]
+	while stk:
+		var n = stk.pop_back()
+		stk.append_array(n.get_children())
+		if n is Button and n.text == "NOT NOW":
+			no_b = n
+	await _frames(2)
+	_touch(0, no_b.get_global_rect().get_center(), true)
+	await _frames()
+	_touch(0, no_b.get_global_rect().get_center(), false)
+	await _frames()
+	check("a tap on NOT NOW closes it", not tp.fs_card.visible and tp.fs_asked)
+	tp._update_fs_card()
+	check("and it does not come back this session", not tp.fs_card.visible)
+	tp.fs_force = false
+	tscene.free()
 
 	# Off: nothing drawn, Godot's own touch-to-mouse is back
 	tp.mode = "off"

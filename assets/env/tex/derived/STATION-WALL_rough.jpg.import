@@ -3,23 +3,21 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://c8sy0fr8roebv"
-path.s3tc="res://.godot/imported/STATION-WALL_rough.jpg-d5c703f91d6727b8fdc9a990b33d5904.s3tc.ctex"
-path.etc2="res://.godot/imported/STATION-WALL_rough.jpg-d5c703f91d6727b8fdc9a990b33d5904.etc2.ctex"
+path="res://.godot/imported/STATION-WALL_rough.jpg-d5c703f91d6727b8fdc9a990b33d5904.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
-"vram_texture": true
+"vram_texture": false
 }
 
 [deps]
 
 source_file="res://assets/env/tex/derived/STATION-WALL_rough.jpg"
-dest_files=["res://.godot/imported/STATION-WALL_rough.jpg-d5c703f91d6727b8fdc9a990b33d5904.s3tc.ctex", "res://.godot/imported/STATION-WALL_rough.jpg-d5c703f91d6727b8fdc9a990b33d5904.etc2.ctex"]
+dest_files=["res://.godot/imported/STATION-WALL_rough.jpg-d5c703f91d6727b8fdc9a990b33d5904.ctex"]
 
 [params]
 
-compress/mode=2
+compress/mode=1
 compress/high_quality=false
-compress/lossy_quality=0.7
+compress/lossy_quality=0.8
 compress/hdr_compression=1
 compress/normal_map=2
 compress/channel_pack=0

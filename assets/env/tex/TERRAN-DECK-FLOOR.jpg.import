@@ -3,23 +3,21 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://clollg7cbp58t"
-path.s3tc="res://.godot/imported/TERRAN-DECK-FLOOR.jpg-acfaf9e5e1b62abeda847cf2787e0eee.s3tc.ctex"
-path.etc2="res://.godot/imported/TERRAN-DECK-FLOOR.jpg-acfaf9e5e1b62abeda847cf2787e0eee.etc2.ctex"
+path="res://.godot/imported/TERRAN-DECK-FLOOR.jpg-acfaf9e5e1b62abeda847cf2787e0eee.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
-"vram_texture": true
+"vram_texture": false
 }
 
 [deps]
 
 source_file="res://assets/env/tex/TERRAN-DECK-FLOOR.jpg"
-dest_files=["res://.godot/imported/TERRAN-DECK-FLOOR.jpg-acfaf9e5e1b62abeda847cf2787e0eee.s3tc.ctex", "res://.godot/imported/TERRAN-DECK-FLOOR.jpg-acfaf9e5e1b62abeda847cf2787e0eee.etc2.ctex"]
+dest_files=["res://.godot/imported/TERRAN-DECK-FLOOR.jpg-acfaf9e5e1b62abeda847cf2787e0eee.ctex"]
 
 [params]
 
-compress/mode=2
+compress/mode=1
 compress/high_quality=false
-compress/lossy_quality=0.7
+compress/lossy_quality=0.8
 compress/hdr_compression=1
 compress/normal_map=2
 compress/channel_pack=0

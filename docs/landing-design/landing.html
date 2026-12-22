@@ -1,0 +1,214 @@
+<title>Starward landing design</title>
+<meta name="claude:search" content="A playable mock-up of a new landing for the space game Starward. You guide a lander from space, steer it under a parachute in a slowly zooming round window, then land by hand with two views, the lander and the floor, on Mars or the Moon. Dark green and gold game screen with buttons, a watch-it-fly demo and design notes. Also known as a lunar lander prototype.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link href="https://fonts.googleapis.com/css2?family=Saira:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#0b1210;--pan:#15241d;--green:#1e4d3b;--lit:#54c46a;--gold:#e0b23e;--ink:#f0eee2;--soft:#b4c2b6;--red:#ff7a66}
+*{box-sizing:border-box;min-width:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 Saira,system-ui,sans-serif;overflow-x:clip;margin:0}
+.band{padding-block:clamp(14px,2.4vw,32px);padding-left:max(4vw,16px,env(safe-area-inset-left,0px));padding-right:max(4vw,16px,env(safe-area-inset-right,0px))}
+.in{max-width:1040px;margin:auto}
+h1{font-size:clamp(24px,3.4vw,34px);line-height:1.1;margin:0}
+h2{font-size:clamp(22px,3vw,30px);line-height:1.15;margin:0 0 14px}
+h3{font-size:18px;margin:0 0 4px}p{margin:0 0 10px;max-width:68ch}
+.top{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;justify-content:space-between;margin-bottom:12px}
+.row{display:flex;flex-wrap:wrap;gap:8px}
+button{font:600 16px Saira,system-ui,sans-serif;color:var(--ink);background:var(--green);border:1px solid #3d7a5f;border-radius:22px;min-height:44px;padding:0 16px;cursor:pointer;touch-action:manipulation}
+button:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+button[aria-pressed=true]{background:var(--gold);color:#1d2b22;border-color:var(--gold)}
+#steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;margin-bottom:8px}
+#steps button{border-radius:6px;padding:4px 2px;font-size:14px;line-height:1.15;background:var(--pan);border-color:#2b4437}
+#steps button[aria-current=step]{background:var(--gold);color:#1d2b22}
+#say{background:#1d3328;border-radius:8px 8px 0 0;padding:10px 14px;min-height:76px}
+#say b{display:block;font-size:clamp(18px,2.6vw,24px);line-height:1.2;color:var(--gold)}
+#say b.good{color:var(--lit)}#say b.bad{color:var(--red)}
+#say span{color:var(--ink);font-size:15px}
+canvas{display:block;width:100%;height:auto;background:#050807}
+#nums{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px 0;background:var(--pan);border-radius:0 0 8px 8px;padding:8px 6px;text-align:center}
+#nums b{display:block;font-size:clamp(17px,2.6vw,24px);line-height:1.2;font-variant-numeric:tabular-nums}
+#nums span{font-size:13px;color:var(--soft)}
+.ok{color:var(--lit)}.warn{color:var(--gold)}.bad{color:var(--red)}
+#pad{display:grid;grid-template-columns:auto 1fr;gap:12px;align-items:center;margin-top:12px;user-select:none;-webkit-user-select:none}
+#dirs{display:grid;grid-template-columns:repeat(3,62px);grid-template-rows:repeat(2,52px);gap:6px}
+#dirs button,#act{touch-action:none;padding:0;-webkit-touch-callout:none}
+#dirs button{border-radius:12px;font-size:22px}
+#u{grid-column:2}#l{grid-column:1;grid-row:2}#d{grid-column:2;grid-row:2}#r{grid-column:3;grid-row:2}
+#act{min-height:110px;border-radius:55px;font-size:clamp(20px,3vw,28px);background:#8a4a16;border-color:var(--gold)}
+#pad button:disabled{opacity:.28}#pad button.on{background:var(--gold);color:#1d2b22}
+#act.call{background:var(--gold);color:#1d2b22}
+@media(max-width:600px){#nums{grid-template-columns:repeat(3,minmax(0,1fr))}}
+.keys{font-size:14px;color:var(--soft);margin-top:10px}
+.flow{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:22px 34px}
+.flow p{color:var(--soft);margin:0}.flow b{color:var(--ink)}
+.g{background:#122a20}ul{margin:0;padding-left:20px}li{margin-bottom:8px;max-width:70ch}
+</style>
+<div class="band"><div class="in">
+<div class="top"><h1>Space to ground</h1>
+<div class="row"><button id="mars" aria-pressed="true">Mars</button><button id="moon" aria-pressed="false">Moon</button><button id="demo" aria-pressed="false">Watch it fly</button><button id="again">Restart</button></div></div>
+<div id="steps"></div>
+<div id="say" role="status"><b></b><span></span></div>
+<canvas id="c" width="1280" height="760" aria-label="The landing view"></canvas>
+<div id="nums"></div>
+<div id="pad"><div id="dirs"><button id="u" aria-label="Up">▲</button><button id="l" aria-label="Left">◀</button><button id="d" aria-label="Down">▼</button><button id="r" aria-label="Right">▶</button></div><button id="act">Start</button></div>
+<div class="keys">On a computer: arrow keys to steer, Space for the big button.</div>
+</div></div>
+<div class="band g"><div class="in"><h2>What happens at each step</h2><div class="flow">
+<div><h3>Space</h3><p>As before. You start in the exosphere with the landing site marked below. <b>Keep the needle in the green</b> and you are aimed at the pad. A wobbly entry starts you further to one side.</p></div>
+<div><h3>Parachute</h3><p>Open it when the button lights. The round window starts close on the lander and <b>slowly zooms out</b> until you see the parachute, the ground and the pad. Height, speed and drift show the whole time. <b>You move the lander</b> against the wind to line up with the pad.</p></div>
+<div><h3>Land</h3><p>At 2.1 km the parachute lets go and the lander game starts, with <b>two views: the lander and the floor</b>. At first the lander view is only sky. Both slowly zoom in until you see the ground come up. Burn to slow down, arrows to stay over the pad.</p></div>
+</div></div></div>
+<div class="band"><div class="in"><h2>How it would work in the game</h2><ul>
+<li>Why 2.1 km: that is where NASA's Perseverance let go of its parachute on Mars and flew on its engines. SpaceX does not publish an exact figure; one analysis puts a booster's last burn at roughly 1 km up, and the Super Heavy caught in October 2024 burned its engines for 24 seconds.</li>
+<li>From 2.1 km everything runs in real time with real gravity. No more speeding up the clock.</li>
+<li>Support: the computer holds the angle if you let go, and every prompt shows. Core: prompts show, you do the flying. Stretch: fewer prompts, and you work out when to start the burn from height and speed.</li>
+<li>A poor step never ends the landing. It costs heat shield, fuel, or starts the crosshair further from the pad. Only the last step can crash, and Try again starts from the moment the parachute lets go.</li>
+<li>Worlds feel different: thick air on Titan gives a long, slow drift. The Moon and Ceres have no parachute, so the engine does that part too.</li>
+<li>This mock-up takes about 90 seconds and uses simplified speeds above 2.1 km. The game would use its own gravity, air and heat calculations.</li>
+</ul></div></div>
+<script>
+{
+const $=i=>document.getElementById(i),cv=$('c'),x=cv.getContext('2d'),W=640,H=380,CX=320,CY=190,R=176;x.scale(2,2)
+const img={};for(const n of ['mars.png','moon.png','mars_ground.jpg','moon_ground.jpg','mars_horizon.jpg','moon_horizon.jpg','pod.png','pod_side.png']){const i=new Image;i.src='img/'+n;img[n]=i}
+const pic=n=>img[n].complete&&img[n].naturalWidth?img[n]:null
+const WORLD={mars:{air:1,g:3.72,h0:78,h1:9,v0:3500,v1:470,sky:'#c08a5c',haz:'#ff5a3c'},moon:{air:0,g:1.62,h0:15,h1:8,v0:1680,v1:900,sky:null,haz:'#ff5a3c'}}
+const ACC=7.44,TOP=2100,VT=90,STEPS=['Space','Parachute','Land'],HAZ=[[-260,140,120,'crater'],[210,250,140,'rocks'],[-120,-270,130,'steep'],[330,-150,150,'crater'],[70,-95,42,'rocks'],[-85,70,36,'crater']]
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),mix=(a,b,t)=>a+(b-a)*t,ease=t=>t*t*(3-2*t)
+let w='mars',W0=WORLD.mars,auto=false,s,key={},tap=false,last=0
+const stars=Array.from({length:130},(_,i)=>[(i*197.3)%W,(i*91.7)%H,(i%3+1)*.45])
+function fresh(){return{ph:0,run:false,t:0,a:4.6,heat:0,skip:0,miss:0,green:0,tot:0,open:false,h:W0.h0*1000,v:W0.v0,wait:0,early:0,alt:TOP,vy:-VT,vx:0,px:0,py:0,vv:0,dir:1,ang:0,fuel:100,end:null,hz:null,dust:[],spin:0}}
+function go(i){s=fresh();s.run=i>0;s.ph=i;if(i==1){s.h=W0.h1*1000;s.v=W0.v1;s.px=-700}if(i==2){s.px=-90;enterLand()}}
+function enterLand(){s.ph=2;s.t=0;s.px=clamp(s.px,-260,260);s.py=-70*s.dir;s.vv=0;s.vx=clamp(s.vx,-8,8);s.alt=TOP;s.vy=-VT;s.ang=0;s.save={px:s.px,py:s.py,vx:s.vx}}
+function retry(){const k=s.save;s.end=null;s.t=0;s.alt=TOP;s.vy=-VT;s.px=k.px;s.py=k.py;s.vv=0;s.vx=k.vx;s.ang=0;s.fuel=100;s.spin=0;s.dust=[]}
+const vsafe=()=>Math.min(94,Math.sqrt(2*.62*(ACC-W0.g)*Math.max(0,s.alt-2))+1.4)
+const lim=()=>4+Math.min(14,s.alt*.02),wantx=()=>clamp(-s.px*.1,-lim(),lim())
+const hazAt=(a,b)=>HAZ.find(h=>Math.hypot(a-h[0],b-h[1])<h[2])||null
+const tgo=()=>Math.min(12,s.alt/Math.max(4,-s.vy*.6)),hitx=()=>s.px+s.vx*tgo()*.6,hity=()=>s.py+s.vv*tgo()*.6
+function pilot(){key={};tap=false
+ if(!s.run||s.end){s.wait+=.016;if(s.wait>2&&!s.run)tap=true;return}
+ if(s.ph==0){if(s.a>4.25)key.u=1;else if(s.a<3.75)key.d=1}
+ if(s.ph==1){if(!s.open){if(s.wait>1.2)tap=true}else{if(s.px<-25)key.r=1;if(s.px>25)key.l=1}}
+ if(s.ph==2){const e=wantx()-s.vx,want=s.alt<14?0:clamp(e*.12,-.34,.34);if(s.ang<want-.04)key.r=1;if(s.ang>want+.04)key.l=1;key.a=-s.vy>vsafe()||(Math.abs(e)>1.2&&s.alt>14&&-s.vy>vsafe()*.6&&Math.abs(s.ang)>.06);const f=clamp(-s.py*.14,-4,4)-s.vv;if(f>.6)key.d=1;if(f<-.6)key.u=1}}
+function tick(dt){
+ if(auto)pilot();const press=tap;tap=false
+ if(!s.run){if(press){s.run=true;s.wait=0}return}
+ if(s.end){if(press){if(s.end=='crash')retry();else{s=fresh();s.run=true}}return}
+ s.t+=dt
+ if(s.ph==0){const p=clamp(s.t/24,0,1),e=ease(p)
+  s.h=mix(W0.h0,W0.h1,Math.pow(p,.8))*1000;s.v=mix(W0.v0,W0.v1,e)
+  s.a+=dt*(.55*Math.sin(s.t*.9+.6)+.35*Math.sin(s.t*.37)+.1)+dt*1.7*((key.d?1:0)-(key.u?1:0));s.a=clamp(s.a,.5,8)
+  const over=s.a-5,un=3-s.a,thick=W0.air?Math.sin(Math.PI*p):.45
+  s.heat=clamp(s.heat+dt*(over>0?22*over*thick:-7),0,100);s.skip=clamp(s.skip+dt*(un>0?26*un:-12),0,100)
+  s.tot+=dt;if(over<=0&&un<=0)s.green+=dt;else s.miss+=dt*90
+  if(p>=1){s.ph=1;s.t=0;s.wait=0}}
+ else if(s.ph==1){
+  if(!s.open){s.wait+=dt;s.v=Math.max(W0.v1-60,s.v-dt*9);s.h-=dt*60;if(press||s.wait>7){s.open=true;s.t=0;s.h0=s.h;s.vs=s.v;if(!s.px)s.px=-(420+Math.min(500,s.miss))}}
+  else{const p=clamp(s.t/27,0,1);s.h=mix(s.h0,TOP,Math.pow(p,.72));s.v=mix(s.vs,VT,Math.pow(p,.3))
+   const wind=W0.air?9*Math.sin(s.t*.45+.4)+5:0,want=64*((key.r?1:0)-(key.l?1:0))+wind;s.vx+=(want-s.vx)*Math.min(1,dt*1.6);s.wind=wind;s.px=clamp(s.px+s.vx*dt,-1300,1300);if(p>=1)enterLand()}}
+ else{const rot=(key.r?1:0)-(key.l?1:0);s.ang=rot?clamp(s.ang+rot*dt*.95,-.6,.6):s.ang-Math.sign(s.ang)*Math.min(Math.abs(s.ang),dt*.45)
+  s.burn=!!key.a&&s.fuel>0;if(s.burn){s.vy+=dt*ACC*Math.cos(s.ang);s.vx+=dt*ACC*Math.sin(s.ang);s.fuel=Math.max(0,s.fuel-dt*1.7)}
+  const fw=(key.d?1:0)-(key.u?1:0);s.vv=fw?clamp(s.vv+fw*dt*2.4,-7,7):s.vv-Math.sign(s.vv)*Math.min(Math.abs(s.vv),dt*1.1)
+  s.vy-=dt*W0.g;s.px=clamp(s.px+s.vx*dt,-600,600);s.py=clamp(s.py+s.vv*dt,-600,600);s.alt+=s.vy*dt
+  if(s.burn&&s.alt<45)for(const q of[-1,1])s.dust.push({x:s.px,y:0,vx:q*(8+Math.random()*16),vy:2+Math.random()*5,l:1})
+  if(s.alt<=0){s.alt=0;const dn=-s.vy,sd=Math.hypot(s.vx,s.vv),tl=Math.abs(s.ang)*57.3,rough=hazAt(s.px,s.py),off=Math.hypot(s.px,s.py)
+   s.res={dn,sd,tl};s.end=dn>10||sd>6||tl>26?'crash':(dn>4||sd>3||tl>12||rough?'hard':(off<24?'pad':'safe'));s.vx=s.vy=s.vv=0;s.burn=false;s.wait=0}}
+ s.dust=s.dust.filter(q=>(q.l-=dt*1.1)>0);for(const q of s.dust){q.x+=q.vx*dt;q.y+=q.vy*dt}}
+function words(){
+ if(!s.run)return['You are in the exosphere, '+W0.h0+' km up','Press the big button to begin the descent.']
+ if(s.end=='crash')return['Crashed. Everyone is safe in the capsule','You hit at '+s.res.dn.toFixed(1)+' m/s down, '+s.res.sd.toFixed(1)+' m/s sideways. Try again from where the parachute let go.','bad']
+ if(s.end)return[{pad:'Down on the pad. Perfect landing',safe:'Safe landing, off the pad',hard:'Hard landing. The legs took a knock'}[s.end],s.res.dn.toFixed(1)+' m/s down, '+s.res.sd.toFixed(1)+' m/s sideways, '+s.res.tl.toFixed(0)+'° tilt.'+(s.end=='safe'?' Drive the rover over to the pad.':''),s.end=='hard'?'':'good']
+ if(s.ph==0){if(s.a>5)return['Too steep. Hold ▲ to lift the nose','You are falling fast, so '+(W0.air?'the air heats the shield.':'the engine has less time to slow you.'),'bad'];if(s.a<3)return['Too shallow. Hold ▼ to drop the nose',W0.air?'The lander will skip off the air like a stone on water.':'You will fly right over the landing site.','bad']
+  return['Good. Keep the needle in the green',W0.air?'The air gets thicker as you fall. Drag grows with speed squared, and that slows you down.':'There is no air here, so only the engine can slow you down.','good']}
+ if(s.ph==1&&!s.open)return W0.air?['Open the parachute now','You are under 500 m/s. Any faster and the parachute would tear.']:['Start the braking burn now','No air means no parachute. The engine must do all the work.']
+ if(s.ph==1){const c=(s.h-TOP)/90;if(c<3.2)return[W0.air?'Parachute lets go in '+Math.max(1,Math.ceil(c)):'Lander control in '+Math.max(1,Math.ceil(c)),'Get ready. Your engine takes over at 2.1 km.'];const d=Math.abs(s.px);if(d<45)return['Lined up. Hold it there',W0.air?'Wind is pushing you '+(s.wind>0?'right':'left')+'. Lean back against it.':'Keep the dot under you on the pad.','good'];return['Hold '+(s.px<0?'▶':'◀')+' to move over the pad',Math.round(d)+' m to go. '+(W0.air?'A big parachute means big drag, so you fall slowly enough to steer.':'With no air to push on, you steer with the engine.')]}
+ const e=wantx()-s.vx,far=Math.abs(e)>2&&s.alt>16,fr=Math.abs(s.py)>16&&Math.sign(hity())==Math.sign(s.py)&&Math.abs(hity())>14
+ if(s.t<2.2)return[W0.air?'Parachute away. You have control':'You have control','2.1 km up, falling at 90 m/s. Two views: your lander, and the floor below you.']
+ if(-s.vy>vsafe()+1.2)return['Hold Burn','Falling at '+(-s.vy).toFixed(0)+' m/s. Get under '+vsafe().toFixed(0)+' m/s for this height.','bad']
+ if(s.vy>.5)return['Let go of Burn','You are going back up.']
+ if(far)return['Lean '+(e>0?'▶':'◀')+', then Burn',Math.abs(s.px)>20?'The pad is '+Math.abs(s.px).toFixed(0)+' m to your '+(s.px<0?'right':'left')+'.':'You are drifting sideways. Lean against it.']
+ if(fr&&s.alt>10)return['Tap '+(s.py<0?'▼':'▲')+' to slide over the pad','Look at the floor view. The crosshair is where you will touch down.']
+ if(s.alt<16)return['Nearly there. Short burns, stay level','Keep under 4 m/s.','good'];return['Good. Let it fall','Burn beats gravity: '+ACC.toFixed(1)+' − '+W0.g+' = '+(ACC-W0.g).toFixed(1)+' m/s² of braking.','good']}
+function space(){x.fillStyle='#04070c';x.fillRect(0,0,W,H);x.fillStyle='#dfe8ff';for(const q of stars)x.fillRect(q[0],q[1],q[2],q[2])}
+function lander(px,py,sz,ang,flame,top){x.save();x.translate(px,py);x.rotate(ang);if(flame){const f=sz*(.55+.18*Math.random());const g=x.createLinearGradient(0,sz*.3,0,sz*.3+f);g.addColorStop(0,'#fff6d0');g.addColorStop(.35,'#ffb347');g.addColorStop(1,'rgba(255,90,20,0)');x.fillStyle=g;x.beginPath();x.moveTo(-sz*.09,sz*.3);x.quadraticCurveTo(-sz*.16,sz*.5,0,sz*.3+f);x.quadraticCurveTo(sz*.16,sz*.5,sz*.09,sz*.3);x.fill()}
+ const p=pic(top?'pod.png':'pod_side.png');if(p)x.drawImage(p,-sz/2,-sz*.44,sz,sz*p.naturalHeight/p.naturalWidth);x.restore()}
+function chute(px,py,z){x.save();x.translate(px,py);x.strokeStyle='#e8e2cc';x.lineWidth=1;for(let i=-3;i<=3;i++){x.beginPath();x.moveTo(0,0);x.lineTo(i*z*.3,-z*1.25);x.stroke()}for(let i=0;i<6;i++){x.fillStyle=i%2?'#e9e4d2':'#d2622f';const a0=Math.PI+i*Math.PI/6;x.beginPath();x.moveTo(0,-z*1.25);x.arc(0,-z*1.25,z,a0,a0+Math.PI/6);x.fill()}x.restore()}
+function drawEntry(p){space();const g=pic(w+'.png'),rr=mix(330,1500,Math.pow(p,1.4)),top=mix(268,232,p),cy=top+rr
+ if(W0.air){const a=x.createRadialGradient(CX,cy,rr*.985,CX,cy,rr+mix(16,150,p));a.addColorStop(0,'rgba(226,160,110,.85)');a.addColorStop(1,'rgba(226,160,110,0)');x.fillStyle=a;x.beginPath();x.arc(CX,cy,rr+mix(16,150,p),0,7);x.fill()}
+ x.save();x.beginPath();x.arc(CX,cy,rr,0,7);x.clip();if(g){x.save();x.translate(CX,cy);x.rotate(2);x.drawImage(g,-rr,-rr,rr*2,rr*2);x.restore()}const gr=pic(w+'_ground.jpg');if(gr&&p>.25){x.globalAlpha=clamp((p-.25)*1.6,0,.95);x.drawImage(gr,CX-420+40*Math.sin(p*3),top-20,840,330);x.globalAlpha=1}x.restore()
+ const tx=CX+mix(70,24,p),ty=mix(322,330,p),lx=CX-mix(70,20,p),ly=mix(96,120,p)
+ const base=Math.atan2(ty-ly,tx-lx),L=Math.hypot(tx-lx,ty-ly)*.86,k=.13
+ x.fillStyle='rgba(84,196,106,.26)';x.beginPath();x.moveTo(lx,ly);x.arc(lx,ly,L,base-k,base+k);x.fill();x.strokeStyle='#54c46a';x.lineWidth=1.5;x.beginPath();x.moveTo(lx+L*Math.cos(base-k),ly+L*Math.sin(base-k));x.lineTo(lx,ly);x.lineTo(lx+L*Math.cos(base+k),ly+L*Math.sin(base+k));x.stroke()
+ const na=base+(s.a-4)*k,ok=s.a>=3&&s.a<=5;x.strokeStyle=ok?'#e0b23e':'#ff5a3c';x.lineWidth=3;x.setLineDash([9,6]);x.beginPath();x.moveTo(lx,ly);x.lineTo(lx+L*Math.cos(na),ly+L*Math.sin(na));x.stroke();x.setLineDash([])
+ pad(tx,ty,12)
+ const hot=W0.air?Math.sin(Math.PI*p)*(.55+s.heat/120):0;if(hot>.05){const q=x.createRadialGradient(lx+14,ly+20,4,lx+10,ly+14,62);q.addColorStop(0,'rgba(255,240,200,'+Math.min(.95,hot)+')');q.addColorStop(.4,'rgba(255,140,50,'+Math.min(.7,hot*.8)+')');q.addColorStop(1,'rgba(255,80,20,0)');x.fillStyle=q;x.beginPath();x.arc(lx+10,ly+14,62,0,7);x.fill()}
+ lander(lx,ly,64,(s.a-4)*.13-.25,!W0.air&&s.run,true)}
+function pad(px,py,z){x.strokeStyle='#ffd65e';x.lineWidth=2.5;x.beginPath();x.ellipse(px,py,z,z*.55,0,0,7);x.stroke();x.beginPath();x.moveTo(px,py-4);x.lineTo(px,py-24);x.stroke();x.fillStyle='#ffd65e';x.beginPath();x.moveTo(px,py-24);x.lineTo(px+13,py-19);x.lineTo(px,py-14);x.fill()}
+// the parachute: a round window that starts close on the lander and slowly zooms out
+function drawChute(){const p=clamp(s.t/27,0,1),z=ease(clamp(p*1.15,0,1)),low=1-(s.h-TOP)/7000
+ const g=x.createLinearGradient(0,0,0,H);if(W0.air){g.addColorStop(0,'#4b3327');g.addColorStop(1,'#c99468')}else{g.addColorStop(0,'#04070c');g.addColorStop(1,'#10141c')}x.fillStyle=g;x.fillRect(0,0,W,H)
+ if(!W0.air){x.fillStyle='#dfe8ff';for(const q of stars)x.fillRect(q[0],q[1],q[2],q[2])}
+ const gy=mix(CY+R+90,CY+R*.38,z),sc=mix(.6,.17,z),sz=mix(150,40,z),ly=mix(CY+20,CY-R*.28,z),gr=pic(w+'_ground.jpg')
+ if(gr){x.save();x.beginPath();x.rect(0,gy,W,H);x.clip();const tw=mix(1500,900,low),o=((-s.px*sc%tw)-tw)%tw;for(let a=o;a<W;a+=tw)x.drawImage(gr,a,gy,tw+1,210);const f=x.createLinearGradient(0,gy,0,gy+70);f.addColorStop(0,W0.air?'rgba(201,148,104,.9)':'rgba(16,20,28,.7)');f.addColorStop(1,'rgba(0,0,0,0)');x.fillStyle=f;x.fillRect(0,gy,W,80);x.restore()}
+ const ty=gy+38,pX=CX-s.px*sc,ok=Math.abs(s.px)<45;x.strokeStyle=ok?'#6df088':'#fff';x.lineWidth=2;x.setLineDash([5,7]);x.beginPath();x.moveTo(CX,ly+sz*.5);x.lineTo(CX,ty);x.stroke();x.setLineDash([]);x.fillStyle=x.strokeStyle;x.beginPath();x.ellipse(CX,ty,8,4.5,0,0,7);x.fill()
+ const vis=R*.82;if(Math.abs(pX-CX)<vis)pad(pX,ty,mix(26,15,z));else if(z>.3){const q=Math.sign(pX-CX),a=CX+q*(vis-6);x.fillStyle='#ffd65e';x.beginPath();x.moveTo(a+q*13,ty);x.lineTo(a-q*7,ty-11);x.lineTo(a-q*7,ty+11);x.fill()}
+ const sw=clamp((s.vx-(s.wind||0))*.004,-.25,.25)+Math.sin(s.t*1.4)*.03;x.save();x.translate(CX,ly);x.rotate(sw);if(W0.air)chute(0,-sz*.38,sz*mix(.2,.95,clamp(s.t*1.3,0,1)));lander(0,0,sz,W0.air?0:clamp(s.vx*.004,-.3,.3)-sw,!W0.air,false);x.restore()
+ if(W0.air&&s.wind){const q=Math.sign(s.wind);x.strokeStyle='rgba(255,255,255,.55)';x.lineWidth=2;for(let i=0;i<4;i++){const a=CX+(((s.t*q*70+i*110)%360)+360)%360-180,b=CY-120+i*47;x.beginPath();x.moveTo(a,b);x.lineTo(a-q*26,b);x.stroke()}}}
+// the floor: a camera looking straight down, zooming in as you fall
+function drawFloor(){const PX=482,PY=190,PW=316,g=pic(w+'_ground.jpg'),m=mix(20,520,Math.pow(clamp(s.alt/TOP,0,1),.62)),z=150/m,k=clamp(s.alt/700,.0,.5),ox=s.px*(1-k),oy=s.py*(1-k),X=a=>PX+(a-ox)*z,Y=a=>PY+(a-oy)*z
+ x.save();x.beginPath();x.rect(PX-PW/2,0,PW,H);x.clip();x.fillStyle='#3a2a20';x.fillRect(PX-PW/2,0,PW,H)
+ if(g)for(const f of[[1500,1],[260,clamp((230-m)/160,0,.8)]]){if(f[1]<=0)continue;x.globalAlpha=f[1];const tw=f[0]*z,th=tw*720/1280;let a0=X(-f[0]/2),b0=Y(-f[0]*.28);a0=PX-PW/2-((PX-PW/2-a0)%tw+tw)%tw;b0=-((-b0)%th+th)%th;for(let a=a0;a<PX+PW/2;a+=tw)for(let b=b0;b<H;b+=th)x.drawImage(g,a,b,tw+1,th+1);x.globalAlpha=1}
+ for(const h of HAZ){const a=X(h[0]),b=Y(h[1]),q=h[2]*z;x.fillStyle='rgba(255,70,40,.2)';x.strokeStyle='#ff6a4a';x.lineWidth=2;x.beginPath();x.arc(a,b,q,0,7);x.fill();x.stroke();if(q>26&&a>PX-130&&a<PX+130){x.fillStyle='#fff';x.font='600 16px Saira,sans-serif';x.textAlign='center';x.fillText(h[3],a,b+5)}}
+ const r=Math.max(9,22*z);x.strokeStyle='#ffd65e';x.lineWidth=3;x.beginPath();x.arc(X(0),Y(0),r,0,7);x.stroke();x.beginPath();x.moveTo(X(0)-r*.5,Y(0));x.lineTo(X(0)+r*.5,Y(0));x.moveTo(X(0),Y(0)-r*.5);x.lineTo(X(0),Y(0)+r*.5);x.stroke()
+ const sx=X(s.px),sy=Y(s.py),ss=clamp(8*z,5,46);x.fillStyle='rgba(0,0,0,.45)';x.beginPath();x.ellipse(sx,sy,ss,ss*.8,0,0,7);x.fill()
+ if(s.burn&&s.alt<60){x.fillStyle=w=='mars'?'rgba(230,175,130,.4)':'rgba(225,225,230,.35)';x.beginPath();x.arc(sx,sy,ss*2+Math.random()*10,0,7);x.fill()}
+ if(!s.end){const a=clamp(X(hitx()),PX-140,PX+140),b=clamp(Y(hity()),30,350),on=Math.hypot(hitx(),hity())<24;x.strokeStyle='rgba(255,255,255,.6)';x.lineWidth=1.5;x.setLineDash([4,5]);x.beginPath();x.moveTo(sx,sy);x.lineTo(a,b);x.stroke();x.setLineDash([]);x.strokeStyle='#0b1210';x.lineWidth=6;cross(a,b);x.strokeStyle=on?'#6df088':'#fff';x.lineWidth=3;cross(a,b)}
+ tag(PX-PW/2+10,'Floor');x.restore()}
+function tag(a,t){x.font='600 17px Saira,sans-serif';x.textAlign='left';x.fillStyle='rgba(11,18,16,.75)';x.fillRect(a,10,x.measureText(t).width+16,26);x.fillStyle='#f0eee2';x.fillText(t,a+8,29)}
+function cross(a,b){x.beginPath();x.arc(a,b,17,0,7);for(const q of[[1,0],[-1,0],[0,1],[0,-1]]){x.moveTo(a+q[0]*9,b+q[1]*9);x.lineTo(a+q[0]*29,b+q[1]*29)}x.stroke()}
+// the lander from the side: only sky at first, then the ground comes up to meet it
+function drawLand(){const hz=pic(w+'_horizon.jpg'),W=316,CX=158,sc=clamp(250/(s.alt+28),.9,5.2),lz=clamp(15*sc,48,80),GY=Math.max(332,132+lz*.4+s.alt*sc),lx=CX,ly=GY-s.alt*sc-lz*.4,off=-s.px*sc
+ x.save();x.beginPath();x.rect(0,0,W,H);x.clip();const far=clamp((s.alt-200)/1900,0,1),hy=mix(0,235,Math.pow(far,.6)),t0=W0.air?'#5d5047':'#04070c';x.fillStyle=t0;x.fillRect(0,0,W,H)
+ if(hz)x.drawImage(hz,-170-clamp(s.px*.25,-80,80),hy-6,660,392);if(hy>1){const q=x.createLinearGradient(0,hy-8,0,hy+110);q.addColorStop(0,t0);q.addColorStop(1,'rgba(0,0,0,0)');x.fillStyle=q;x.fillRect(0,hy-8,W,120)}
+ const g=pic(w+'_ground.jpg');x.save();x.beginPath();x.rect(0,GY,W,H-GY);x.clip();if(g){const tw=760,o=((off%tw)-tw)%tw;for(let a=o;a<W;a+=tw)x.drawImage(g,0,200,1280,220,a,GY-2,tw+1,62)}x.fillStyle='rgba(0,0,0,.18)';x.fillRect(0,GY,W,H-GY);x.restore()
+ const pw=22*sc;x.fillStyle='#e0b23e';x.fillRect(lx+off-pw,GY-2,pw*2,5);x.fillStyle='#1d2b22';for(let i=-3;i<3;i++)x.fillRect(lx+off+i*pw/3,GY-2,pw/6,5);for(const q of[-1,1]){x.fillStyle='#ffd65e';x.fillRect(lx+off+q*pw-1.5,GY-26,3,26);x.beginPath();x.arc(lx+off+q*pw,GY-28,4,0,7);x.fill()}
+ if(hazAt(s.px,s.py))for(const r of[-52,-38,34,47,66]){const a=lx+off+r*sc;x.fillStyle='#4b3a30';x.beginPath();x.ellipse(a,GY,5*sc,3*sc,0,Math.PI,0);x.fill()}
+ if(Math.abs(off)>W/2-20){const q=Math.sign(off),a=CX+q*(W/2-22);x.fillStyle='#ffd65e';x.beginPath();x.moveTo(a+q*12,GY-60);x.lineTo(a-q*8,GY-72);x.lineTo(a-q*8,GY-48);x.fill()}
+ x.fillStyle='rgba(0,0,0,.35)';x.beginPath();x.ellipse(lx,GY+4,lz*.5*clamp(1.3-s.alt/160,.3,1),4,0,0,7);x.fill()
+ for(const q of s.dust){x.fillStyle=(w=='mars'?'rgba(214,150,105,':'rgba(200,200,205,')+q.l*.5+')';x.beginPath();x.arc(lx+(q.x-s.px)*sc,GY-q.y*sc*.6,5+(1-q.l)*14,0,7);x.fill()}
+ if(GY>H+20){x.strokeStyle='rgba(255,255,255,.35)';x.lineWidth=2;for(let i=0;i<7;i++){const b=H-((s.t*-s.vy*3+i*61)%(H+40)),a=(i*53+20)%W;x.beginPath();x.moveTo(a,b);x.lineTo(a,b+clamp(-s.vy*.4,4,34));x.stroke()}}
+ lander(lx,ly,lz,s.end=='crash'?1.1:s.ang,s.burn);tag(10,'Lander');x.restore()}
+function frame(r){x.save();x.fillStyle='#14211b';x.beginPath();x.rect(0,0,W,H);x.arc(CX,CY,r,0,Math.PI*2,true);x.fill('evenodd');for(const q of[[r+9,'#2b4437',16],[r+1,'#e0b23e',2.5],[r+18,'#0b1210',2]]){x.strokeStyle=q[1];x.lineWidth=q[2];x.beginPath();x.arc(CX,CY,q[0],0,7);x.stroke()}
+ if(r<R+2){for(let i=0;i<12;i++){const a=i*Math.PI/6+.26;x.fillStyle='#6d8174';x.beginPath();x.arc(CX+(r+9)*Math.cos(a),CY+(r+9)*Math.sin(a),2.6,0,7);x.fill()}
+  const lx=578,pr=s.ph==0?(1-(s.h/1000-W0.h1)/(W0.h0-W0.h1))*.5:.5+.32*clamp((9000-s.h)/6900,0,1);const g=x.createLinearGradient(0,30,0,350);g.addColorStop(0,'#04070c');g.addColorStop(.5,W0.sky||'#23262c');g.addColorStop(1,W0.air?'#a5522c':'#8b8b90');x.fillStyle=g;x.fillRect(lx-9,30,18,320);x.strokeStyle='#4d6b5b';x.lineWidth=1.5;x.strokeRect(lx-9,30,18,320);x.strokeStyle='#e0b23e';x.lineWidth=3;x.beginPath();x.moveTo(lx-14,293);x.lineTo(lx+14,293);x.stroke();lander(lx,38+pr*300,34,0,false)
+  if(s.ph==0){gauge(40,'Heat',s.heat,'#ff7a3c');gauge(82,'Bounce',s.skip,'#7cc4ff')}}
+ x.restore()}
+function gauge(px,n,v,c){x.fillStyle='#0b1210';x.fillRect(px-9,70,18,220);x.fillStyle=c;x.fillRect(px-9,290-220*v/100,18,220*v/100);x.strokeStyle='#4d6b5b';x.strokeRect(px-9,70,18,220);x.fillStyle='#f0eee2';x.font='600 14px Saira,sans-serif';x.textAlign='center';x.fillText(n,px,px>60?316:58)}
+function draw(){x.clearRect(0,0,W,H)
+ if(s.ph==0||(s.ph==1&&!s.open)){drawEntry(s.ph?1:clamp(s.t/24,0,1));frame(R)}
+ else if(s.ph==1){drawChute();if(s.t<1.2){x.globalAlpha=1-s.t/1.2;drawEntry(1);x.globalAlpha=1}frame(R)}
+ else{drawLand();drawFloor();x.fillStyle='#0b1210';x.fillRect(316,0,8,H);x.fillStyle='#e0b23e';x.fillRect(319,0,2,H)
+  if(s.t<1.6&&!s.save.seen){const k=ease(clamp(s.t/1.6,0,1));x.globalAlpha=1-k;const t=s.t,h=s.h,px=s.px;s.t=27;s.h=TOP;drawChute();s.t=t;frame(mix(R,400,k));x.globalAlpha=1}else s.save.seen=1}}
+const fmt=n=>Math.round(n).toLocaleString('en-GB')
+function hud(){const t=words(),b=$('say').children;b[0].textContent=t[0];b[0].className=t[2]||'';b[1].textContent=t[1]
+ const L=s.ph==2,dn=s.res&&s.end?s.res.dn:-s.vy,sd=s.res&&s.end?s.res.sd:Math.hypot(s.vx,s.vv),col=(v,a,z)=>v<=a?'ok':v<=z?'warn':'bad',dist=Math.hypot(s.px,s.py)
+ const n=s.ph==0||!L&&!s.open?[['Height',(s.h/1000).toFixed(1)+' km',''],['Speed',fmt(s.v)+' m/s',s.ph==1?'ok':''],['Angle',s.a.toFixed(1)+'°',s.a>=3&&s.a<=5?'ok':'bad'],['Heat',s.heat.toFixed(0)+'%',col(s.heat,35,70)],[W0.air?'Air, kg/m³':'Air',W0.air?(.02*Math.exp(-s.h/11100)).toFixed(4):'none',''],['Gravity',W0.g.toFixed(2)+' m/s²','']]
+ :!L?[['Height',(s.h/1000).toFixed(2)+' km',''],['Falling at',fmt(s.v)+' m/s',s.v<120?'ok':'warn'],['Sideways',Math.abs(s.vx).toFixed(0)+' m/s',''],['To the pad',fmt(Math.abs(s.px))+' m',Math.abs(s.px)<45?'ok':'warn'],['Wind',s.wind?Math.abs(s.wind).toFixed(0)+' m/s '+(s.wind>0?'▶':'◀'):'none',''],['Gravity',W0.g.toFixed(2)+' m/s²','']]
+ :[['Height',fmt(s.alt)+' m',''],['Falling at',Math.max(0,dn).toFixed(1)+' m/s',s.end?col(dn,4,10):col(dn,Math.max(4,vsafe()+1.2),Math.max(10,vsafe()*1.25))],['Sideways',sd.toFixed(1)+' m/s',col(sd,s.alt>60?18:3,s.alt>60?25:6)],['Tilt',Math.abs(s.ang*57.3).toFixed(0)+'°',s.alt>30?'':col(Math.abs(s.ang*57.3),12,26)],['To the pad',fmt(dist)+' m',dist<24?'ok':'warn'],['Fuel',s.fuel.toFixed(0)+'%',s.fuel>30?'':'bad']]
+ $('nums').innerHTML=n.map(q=>`<div><b class="${q[2]}">${q[1]}</b><span>${q[0]}</span></div>`).join('')
+ const en=s.run&&!s.end,ud=en&&(s.ph==0||s.ph==2),lr=en&&(s.ph==2||s.ph==1&&s.open);for(const k of'ud')$(k).disabled=!ud;for(const k of'lr')$(k).disabled=!lr;for(const k of'udlr')$(k).classList.toggle('on',!!key[k])
+ const a=$('act');a.textContent=!s.run?'Begin':s.end=='crash'?'Try again':s.end?'Fly again':s.ph==1&&!s.open?(W0.air?'Open parachute':'Start engine'):s.ph==2?'Burn':s.ph==1?'Engine ready':'Wait';a.disabled=en&&(s.ph==0||s.ph==1&&s.open);a.classList.toggle('call',!en||s.ph==1&&!s.open);a.classList.toggle('on',!!key.a&&s.ph==2)
+ const st=$('steps').children;for(let i=0;i<3;i++)i==s.ph?st[i].setAttribute('aria-current','step'):st[i].removeAttribute('aria-current')}
+function steps(){$('steps').innerHTML=STEPS.map((n,i)=>`<button data-i="${i}">${i==1&&!W0.air?'Braking':n}</button>`).join('')}
+$('steps').onclick=e=>{const i=e.target.dataset.i;if(i!=null)go(+i)}
+function world(n){w=n;W0=WORLD[n];$('mars').setAttribute('aria-pressed',n=='mars');$('moon').setAttribute('aria-pressed',n=='moon');steps();s=fresh()}
+$('mars').onclick=()=>world('mars');$('moon').onclick=()=>world('moon');$('again').onclick=()=>{s=fresh()}
+$('demo').onclick=()=>{auto=!auto;key={};$('demo').setAttribute('aria-pressed',auto);if(auto){s=fresh();s.wait=1.2}}
+const mine=()=>{if(auto){auto=false;key={};$('demo').setAttribute('aria-pressed',false)}}
+for(const k of['u','d','l','r','act']){const b=$(k),q=k=='act'?'a':k,off=()=>{if(!auto)key[q]=0};b.onpointerdown=e=>{e.preventDefault();b.setPointerCapture(e.pointerId);mine();key[q]=1;if(q=='a')tap=true};b.onpointerup=b.onpointercancel=b.onlostpointercapture=off;b.oncontextmenu=e=>e.preventDefault()}
+const KM={ArrowUp:'u',ArrowDown:'d',ArrowLeft:'l',ArrowRight:'r',' ':'a'}
+addEventListener('keydown',e=>{const k=KM[e.key];if(!k||(e.key==' '&&e.target.tagName=='BUTTON'&&e.target.id!='act'))return;e.preventDefault();if(e.repeat)return;mine();key[k]=1;if(k=='a')tap=true})
+addEventListener('keyup',e=>{const k=KM[e.key];if(k&&!auto)key[k]=0});addEventListener('blur',()=>{if(!auto)key={}})
+function loop(n){const dt=Math.min(.05,(n-last)/1000||0);last=n;tick(dt);draw();hud();requestAnimationFrame(loop)}
+world('mars');window.__t={get s(){return s},go,sim(n,world_){world(world_);auto=true;const o=[];for(let i=0;i<n*60;i++){tick(1/60);if(s.end){o.push(s.end,s.res,i/60,s.px,s.py,s.fuel);break}}const r={o,ph:s.ph};auto=false;key={};return r},set auto(v){auto=v},world,step(n){for(let i=0;i<n*60;i++)tick(1/60)}}
+requestAnimationFrame(loop)
+}
+</script>

@@ -494,6 +494,9 @@ func screen_to_tile(p: Vector2) -> Vector2i:
 	return Vector2i(int(floorf(hit.x / Ship3D.TILE)), int(floorf(hit.z / Ship3D.TILE)))
 
 func _gui_input(event: InputEvent) -> void:
+	if event is InputEventMagnifyGesture:         # touch: pinch to zoom, like the wheel
+		zoom_to = clampf(zoom_to * event.factor, 0.6, 3.0)
+		return
 	if event is InputEventMouseButton and event.pressed:
 		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
 			zoom_to = clampf(zoom_to * 1.15, 0.6, 3.0)

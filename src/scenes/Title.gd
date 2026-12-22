@@ -200,15 +200,15 @@ func _draw() -> void:
 		var h := w * hero.get_height() / hero.get_width()
 		var drift := Vector2(-sin(t * 0.07) * 12.0, -cos(t * 0.05) * 6.0)
 		draw_texture_rect(hero, Rect2(Vector2(-(w - size.x) * 0.5, (size.y - h) * 0.5) + drift, Vector2(w, h)), false)
-	# a dark band for the words
-	draw_rect(Rect2(0, 0, 300, size.y), Color(0, 0, 0, 0.55))
+	# a dark band for the words, fading into the painting (no hard seam, audit P13)
+	UI.fade_band(self, 240.0, 380.0, size.y, 0.6)
 	if picker and is_instance_valid(picker):      # the choices sit on a dark panel, clear of the ship
 		draw_rect(Rect2(310, 44, 322, 290), Color(0, 0, 0, 0.72))
 	draw_string(font, Vector2(24, 64), "PROJECT", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, UI.PALE)
 	draw_string(font, Vector2(22, 100), "STARWARD", HORIZONTAL_ALIGNMENT_LEFT, -1, 34, UI.GOLD)
 	draw_multiline_string(font, Vector2(24, 124), "The stars are flaring, one after another, in a wave that is coming this way. Find out why — and stop it.",
 		HORIZONTAL_ALIGNMENT_LEFT, 250, 9, 4, UI.CREAM)
-	draw_string(font, Vector2(24, 318), "Made by DNEP Education", HORIZONTAL_ALIGNMENT_LEFT, -1, 8, Color(UI.PALE, 0.7))
+	# (the credit is in the footer bar: drawn here it peeked out between the bottom buttons)
 
 func smoke_test() -> void:
 	queue_redraw()

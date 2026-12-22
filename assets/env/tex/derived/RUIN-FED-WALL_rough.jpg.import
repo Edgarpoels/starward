@@ -3,23 +3,21 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://l3ooyd7876yd"
-path.s3tc="res://.godot/imported/RUIN-FED-WALL_rough.jpg-43f9bb24882a253c9041172445dcc157.s3tc.ctex"
-path.etc2="res://.godot/imported/RUIN-FED-WALL_rough.jpg-43f9bb24882a253c9041172445dcc157.etc2.ctex"
+path="res://.godot/imported/RUIN-FED-WALL_rough.jpg-43f9bb24882a253c9041172445dcc157.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
-"vram_texture": true
+"vram_texture": false
 }
 
 [deps]
 
 source_file="res://assets/env/tex/derived/RUIN-FED-WALL_rough.jpg"
-dest_files=["res://.godot/imported/RUIN-FED-WALL_rough.jpg-43f9bb24882a253c9041172445dcc157.s3tc.ctex", "res://.godot/imported/RUIN-FED-WALL_rough.jpg-43f9bb24882a253c9041172445dcc157.etc2.ctex"]
+dest_files=["res://.godot/imported/RUIN-FED-WALL_rough.jpg-43f9bb24882a253c9041172445dcc157.ctex"]
 
 [params]
 
-compress/mode=2
+compress/mode=1
 compress/high_quality=false
-compress/lossy_quality=0.7
+compress/lossy_quality=0.8
 compress/hdr_compression=1
 compress/normal_map=2
 compress/channel_pack=0

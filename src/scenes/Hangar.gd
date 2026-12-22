@@ -380,7 +380,12 @@ func _build_ui() -> void:
 		x += 82.0
 	credits_lbl = UI.label("", UI.CREAM, 10)
 	add_child(_at(credits_lbl, Vector2(x + 2.0, 5)))
-	add_child(_at(_top_button("Back (Esc)", _leave, 72.0), Vector2(566, 1)))
+	var back := _top_button("Back (Esc)", _leave, 72.0)
+	add_child(_at(back, Vector2(566, 1)))
+	# the bay tabs and Back stay on top of the view and the part panel, which they overlap at
+	# the theme's button height: otherwise those took the clicks and taps (22 Dec sweep)
+	for top in tabs.values() + [back]:
+		(top as CanvasItem).move_to_front.call_deferred()
 	view_tex = TextureRect.new()
 	view_tex.texture = view.get_texture()
 	view_tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
@@ -740,6 +745,11 @@ func _explain() -> void:
 # --- input and motion ---------------------------------------------------------------------
 
 func _view_input(ev: InputEvent) -> void:
+	if ev is InputEventMagnifyGesture:            # touch: pinch to zoom (spread = closer)
+		var zr: Array = BAYS[bay]["zoom"]
+		dist = clampf(dist / ev.factor, zr[0], zr[1])
+		idle_t = 0.0
+		return
 	if ev is InputEventMouseButton:
 		if ev.button_index == MOUSE_BUTTON_LEFT:
 			dragging = ev.pressed

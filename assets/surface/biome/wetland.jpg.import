@@ -15,9 +15,9 @@ dest_files=["res://.godot/imported/wetland.jpg-316ab2f523f447f2fb1ed8a08eb24c3b.
 
 [params]
 
-compress/mode=0
+compress/mode=1
 compress/high_quality=false
-compress/lossy_quality=0.7
+compress/lossy_quality=0.8
 compress/hdr_compression=1
 compress/normal_map=0
 compress/channel_pack=0
