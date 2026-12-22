@@ -135,7 +135,8 @@ static func entry_sim(p: Dictionary) -> Dictionary:
 	# From low orbit down to the start of the landing (handover height), in 2D.
 	# p: g, radius_m, rho0, scale_h, mass_kg, fuel_kg, cd, area_m2, thrust_n, ve,
 	#    angle_deg (flight path below the horizon), throttle (0..1 retro-burn on the way down),
-	#    handover_m. Gravity weakens with height; the curve of the planet ("centrifugal" term)
+	#    handover_m, trace (also return "rows": [time, height, speed, air density, heating, fuel used]
+	#    at every step, for the approach to replay). Gravity weakens with height; the curve of the planet ("centrifugal" term)
 	#    is why orbital speed keeps you up. Drag uses density at each height.
 	var g: float = p["g"]
 	var R: float = p["radius_m"]
@@ -160,6 +161,8 @@ static func entry_sim(p: Dictionary) -> Dictionary:
 	var chute_open := false
 	var chute_h := 0.0
 	var f_max: float = float(p["thrust_n"]) * float(p["throttle"])
+	var trace := bool(p.get("trace", false))
+	var rows := []
 	while h > float(p["handover_m"]):
 		var v := Vector2(vx, vy)
 		var sp := v.length()
@@ -186,25 +189,30 @@ static func entry_sim(p: Dictionary) -> Dictionary:
 			m -= burned
 		peak_g = maxf(peak_g, a.length() / 9.81)
 		# stagnation heating (Sutton-Graves, 1 m nose radius), kW per m²
-		peak_q = maxf(peak_q, 1.74e-4 * sqrt(rho) * sp * sp * sp / 1000.0)
+		var q := 1.74e-4 * sqrt(rho) * sp * sp * sp / 1000.0
+		peak_q = maxf(peak_q, q)
+		if trace:
+			rows.append([tt, h, sp, rho, q, fuel0 - fuel])
 		a.y += -g * pow(R / (R + h), 2.0) + vx * vx / (R + h)
+		# a slow, steady fall through thick air (Titan) can be stepped faster without losing accuracy
+		dt = 2.0 if rho > 0.0 and f <= 0.0 and sp > 8.0 * g and h - float(p["handover_m"]) > 500.0 and sp < 60.0 else 0.5
 		vx += a.x * dt
 		vy += a.y * dt
 		h += vy * dt
 		x += vx * dt
 		tt += dt
-		if int(tt / dt) % 8 == 0:
+		if int(tt * 2.0) % 8 == 0:
 			pts.append(Vector2(x, h))
 		if h > h0 * 1.02 and vy > 0.0:
 			outcome = "skip"
 			break
-		if tt > 3000.0:
+		if tt > 8000.0:
 			outcome = "orbit"
 			break
 	pts.append(Vector2(x, maxf(h, float(p["handover_m"]))))
 	return {"outcome": outcome, "vx": vx, "vy": vy, "speed": Vector2(vx, vy).length(), "t": tt,
 		"peak_g": peak_g, "peak_q_kw": peak_q, "fuel_used_kg": fuel0 - fuel, "mass_kg": m,
-		"downrange_m": x, "points": pts, "h0": h0, "v0": v0, "chute_h": chute_h}
+		"downrange_m": x, "points": pts, "h0": h0, "v0": v0, "chute_h": chute_h, "rows": rows}
 
 static func landing_difficulty(g_ms2: float, pressure_bar: float, twr: float = 2.0) -> int:
 	# 1 = easy ... 5 = very hard.

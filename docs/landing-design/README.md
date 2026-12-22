@@ -1,6 +1,6 @@
 # Landing redesign: space, parachute, land
 
-The owner's idea (22 December 2026), second version. **Design only: nothing in the game has changed yet.**
+The owner's idea (22 December 2026), second version. **Built into the game on 22 December 2026; see "As built" at the end.**
 Playable mock-up: `landing.html` in this folder (open it in a browser). Stills: `storyboard.jpg`.
 
 ## Why
@@ -45,3 +45,18 @@ burn minus gravity, and the safe speed for this height, v = √(2as).
 ## Mock-up limits
 About 90 seconds long. Above 2.1 km its speeds are simplified; the landing uses real gravity and thrust
 (7.44 m/s² of push). A pilot following the prompts' own rules lands on the pad on Mars and the Moon.
+
+## As built (22 December 2026)
+- `src/scenes/Approach.gd`: the space and parachute steps. `src/scenes/OrbitalScan.gd`: the lander game with the
+  lander and floor views. `PhysicsEconomy.entry_sim` can return its whole path (`trace`), so height, speed, air,
+  heat and fuel on the way down are the real simulation, sped up ("time x9" shows how much).
+- The angle you hold on average is flown through that simulation at the end of the space step. A poor one costs
+  heat, load and fuel, and starts the parachute step further from the pad; it never ends the landing.
+- The six plan buttons and the cut-scene are gone. The computer still works out the plan and shows its chance of
+  a safe way down; COMPUTER flies the first two steps.
+- Every lander now carries a small 150 m2 parachute. The shop's 450 and 900 m2 ones replace it.
+- The floor view shows the same strip of ground as the side view, so the lander game keeps its two controls
+  (tilt and burn). There is no third direction to steer, unlike the mock-up.
+- Real time from 2.1 km. Only a long slow fall (Titan) is sped up, x2 or x4, with the engine off.
+- `tests/test_lander.tscn` flies both steps with the arrow keys, takes the computer down to eight worlds, and
+  lands eight times by obeying only the top line.

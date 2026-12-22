@@ -51,9 +51,7 @@ func _descent() -> Node:
 	await _frames(20)
 	var cur: Node = main.current
 	cur._entry_mode()
-	cur._auto_plan()
-	cur._commit_entry()
-	cur._finish_entry()
+	cur.approach.skip_down()
 	await _frames(4)
 	return cur
 
@@ -67,6 +65,135 @@ func _drop(cur: Node, down: float, side: float = 0.0) -> void:
 	cur.st["angle"] = 0.0
 	cur.burn_hold = false
 	await _frames(30)
+
+func _hold(key: int, on: bool) -> void:
+	if Input.is_key_pressed(key) == on:
+		return
+	var ev := InputEventKey.new()
+	ev.keycode = key
+	ev.physical_keycode = key
+	ev.pressed = on
+	Input.parse_input_event(ev)
+
+func _orbit(id: String, tier: String = "core") -> Node:
+	GameState.ship.location = id
+	GameState.story.difficulty = tier
+	GameState.goto("OrbitalScan")
+	await _frames(10)
+	GameState.ship.hull = 100.0          # after the change of scene: the old one was still burning fuel
+	GameState.ship.fuel_t = 30.0
+	main.current.site = Vector2(0.4, 0.3)
+	main.current._entry_mode()
+	await _frames(3)
+	return main.current
+
+## fly the approach with the arrow keys, doing what the top line says (or fighting it)
+func _fly(cur: Node, good: bool) -> Dictionary:
+	var a = cur.approach
+	var seen := {}
+	a.press()
+	for i in 1800:
+		if not is_instance_valid(a) or cur.mode != "entry":
+			break
+		seen[a.step] = true
+		match a.step:
+			"space":
+				_hold(KEY_UP, good and a.u > 0.3)
+				_hold(KEY_DOWN, a.u < -0.3 if good else a.u < 2.4)
+			"wait":
+				_hold(KEY_UP, false)
+				_hold(KEY_DOWN, false)
+				seen["off_window"] = String(a.words()[0])
+				if a.t > 0.3:
+					a.press()
+			"chute":
+				seen["start_off"] = seen.get("start_off", a.off)
+				_hold(KEY_LEFT, good and a.off > 25.0)
+				_hold(KEY_RIGHT, good and a.off < -25.0)
+		await get_tree().process_frame
+	for k in [KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT]:
+		_hold(k, false)
+	return seen
+
+## land by doing only what the top line says, from this far off the pad
+func _obey(cur: Node, off: float) -> String:
+	cur.st["x"] = cur.target + off
+	cur._view_reset()
+	var lines := {}
+	for i in 30 * 150:
+		if cur.landed:
+			break
+		var w := String(cur.descent_words()[0])
+		lines[w] = int(lines.get(w, 0)) + 1
+		var tilt := rad_to_deg(float(cur.st["angle"]))
+		var want := 0.0
+		var burn := false
+		if w.begins_with("Hold BURN"):
+			burn = true
+			want = 22.0 if w.contains("right") else (-22.0 if w.contains("left") else 0.0)
+		elif w.begins_with("Tilt") or w.begins_with("Push"):
+			want = 22.0 if w.contains("right") else -22.0
+			burn = absf(tilt - want) < 8.0
+		elif w.begins_with("Gently"):
+			burn = float(cur.st["vy"]) < -3.0
+		_hold(KEY_LEFT, tilt > want + 3.0)
+		_hold(KEY_RIGHT, tilt < want - 3.0)
+		_hold(KEY_SPACE, burn)
+		await get_tree().process_frame
+	for k in [KEY_LEFT, KEY_RIGHT, KEY_SPACE]:
+		_hold(k, false)
+	print("OBEY %s off %d: %s %s from the pad %d (half %d) %s" % [cur.b["id"], int(off), cur.result, cur.crash_info, int(float(cur.st["x"]) - cur.target), int(cur.target_half), lines])
+	return String(cur.result)
+
+func _approach_tests() -> void:
+	TouchPad.mode = "off"
+	TouchPad._apply_mode()
+	GameState.story.flags["seen_lander_guide"] = true
+	# Mars, following the prompts: space, the parachute, then the lander game from 2.1 km over the pad
+	var cur: Node = await _orbit("mars")
+	check("LAND starts the approach, from space", cur.mode == "entry" and cur.approach.step == "ready")
+	check("Mars: there is a parachute", cur.approach.canopy)
+	check("Mars: a band of safe angles", cur.approach.half >= 0.5 and cur._safe(cur.PE.entry_sim(cur._entry_params(cur.approach.mid, cur.entry_throttle, true))))
+	var fuel0: float = GameState.ship.fuel_t
+	var seen: Dictionary = await _fly(cur, true)
+	check("Mars: space, then open the parachute, then steer", seen.has("space") and seen.has("wait") and seen.has("chute") and String(seen["off_window"]).contains("parachute"))
+	check("then the lander game starts", cur.mode == "descent")
+	check("at 2.1 km", absf(float(cur.st["alt"]) - cur._contact_h(cur.target) - 2100.0) < 60.0, str(cur.st["alt"]))
+	check("lined up with the pad by the player", absf(float(cur.st["x"]) - cur.target) < 90.0, str(float(cur.st["x"]) - cur.target))
+	check("at a speed the engine can stop", cur._stop_m() < 1500.0, str(cur._stop_m()))
+	check("the way down used fuel once", absf(fuel0 - GameState.ship.fuel_t - float(cur.plan["fuel_used_kg"]) / 1000.0) < 0.2, "%.2f %.2f" % [fuel0 - GameState.ship.fuel_t, float(cur.plan["fuel_used_kg"]) / 1000.0])
+	# fighting the prompts: it still gets down, only further from the pad
+	cur = await _orbit("mars")
+	var bad: Dictionary = await _fly(cur, false)
+	check("a poor entry never ends the landing", cur.mode == "descent" and String(cur.plan["outcome"]) == "ok")
+	check("but it starts further from the pad", absf(float(bad.get("start_off", 0.0))) > absf(float(seen["start_off"])) + 150.0, "%s %s" % [bad.get("start_off"), seen["start_off"]])
+	# the Moon has no air: no parachute, the engine brakes
+	cur = await _orbit("moon")
+	check("Moon: no parachute", not cur.approach.canopy)
+	seen = await _fly(cur, true)
+	check("Moon: the engine is started instead", String(seen["off_window"]).contains("engine") and cur.mode == "descent")
+	# the lander game: someone who only does what the top line says gets down in one piece
+	for c in [["moon", 0.0], ["moon", -400.0], ["mars", 30.0], ["mars", 500.0], ["mars", -900.0], ["ceres", 200.0], ["titan", 300.0], ["io", -300.0]]:
+		cur = await _orbit(c[0])
+		cur.approach.skip_down()
+		await _frames(3)
+		var r: String = await _obey(cur, c[1])
+		check("%s: doing what the top line says lands it from %d m off" % c, r in ["SOFT LANDING", "HARD LANDING"], r)
+	# leaving before you begin costs nothing
+	cur = await _orbit("moon", "stretch")
+	cur.approach.left.emit()
+	await _frames(3)
+	check("BACK returns to the map with all the fuel", cur.mode == "map" and GameState.ship.fuel_t == 30.0, "%s %s" % [cur.mode, GameState.ship.fuel_t])
+	# every world you can land on gets a way down and the computer can fly it
+	for id in ["mercury", "io", "titan", "ceres", "europa", "triton", "alpha_cen_0", "krell_prime_2"]:
+		cur = await _orbit(id, "support")
+		cur.approach.computer(true)
+		var n := 0
+		while cur.mode == "entry" and n < 1900:
+			await get_tree().process_frame
+			n += 1
+		check("%s: the computer brings it to the lander game" % id, cur.mode == "descent" and n < 1900 and not cur.st.is_empty() and is_finite(float(cur.st["vy"])), str(n))
+		await _frames(3)
 
 func _ready() -> void:
 	TouchPad.mode = "on"
@@ -88,28 +215,42 @@ func _ready() -> void:
 	await _frames(20)
 	check("the lander waits while the guide is up", absf(float(cur.st["alt"]) - alt0) < 0.01)
 	var go := _button(cur.guide_box, "START DESCENT")
-	check("the guide names the controls", _text(cur.guide_box).contains("BURN") and _text(cur.guide_box).contains("LEFT"))
+	check("the guide names the controls", _text(cur.guide_box).contains("BURN") and _text(cur.guide_box).to_lower().contains("stick"))
 	await _tap(go.get_global_rect().get_center())
 	await _frames(4)
 	check("a tap on START DESCENT closes the guide", cur.guide_box == null and GameState.story.flags.has("seen_lander_guide"))
-	check("the touch buttons say what they do", _button(cur, "BURN") != null and _button(cur, "◀ LEFT") != null and _button(cur, "RIGHT ▶") != null)
-	# holding BURN or LEFT with a finger holds the engine or the tilt until the finger lifts
-	for pair in [["BURN", "burn_hold", true], ["◀ LEFT", "rot_hold", -1]]:
-		var at: Vector2 = _button(cur, String(pair[0])).get_global_rect().get_center()
+	# by touch the pad has BURN and a tilt stick, and both thumbs work at once
+	# (22 Dec: two scene buttons could not be held together, so BURN died when you tilted)
+	TouchPad._rebuild()
+	var burn: Array = TouchPad.buttons.filter(func(q): return q["label"] == "BURN")
+	check("the pad has BURN and a tilt stick", burn.size() == 1 and TouchPad.stick_mode == "h")
+	check("the scene's own BURN and LEFT step aside for the pad", not _button(cur, "BURN").is_visible_in_tree() and not _button(cur, "◀ LEFT").is_visible_in_tree())
+	var xf := get_viewport().get_final_transform()
+	var stick_at := Vector2(95, 255)
+	for f in [[0, burn[0]["centre"]], [1, stick_at]]:
 		var ev := InputEventScreenTouch.new()
-		ev.index = 0
+		ev.index = f[0]
 		ev.pressed = true
-		ev.position = get_viewport().get_final_transform() * at
+		ev.position = xf * (f[1] as Vector2)
 		Input.parse_input_event(ev)
 		await _frames(3)
-		check("holding %s by touch holds it" % pair[0], cur.get(String(pair[1])) == pair[2], str(cur.get(String(pair[1]))))
+	check("a thumb on BURN fires the engine", cur._keys_burn())
+	var dr := InputEventScreenDrag.new()
+	dr.index = 1
+	dr.position = xf * (stick_at - Vector2(60, 0))
+	Input.parse_input_event(dr)
+	var a0: float = float(cur.st["angle"])
+	await _frames(6)
+	check("the other thumb tilts it left at the same time", float(cur.st["angle"]) < a0, "%.3f -> %.3f" % [a0, float(cur.st["angle"])])
+	check("and BURN is still firing", cur._keys_burn())
+	for f in [[1, stick_at], [0, burn[0]["centre"]]]:
 		var up := InputEventScreenTouch.new()
-		up.index = 0
+		up.index = f[0]
 		up.pressed = false
-		up.position = ev.position
+		up.position = xf * (f[1] as Vector2)
 		Input.parse_input_event(up)
 		await _frames(3)
-		check("lifting the finger lets %s go" % pair[0], cur.get(String(pair[1])) != pair[2])
+	check("lifting both thumbs lets go", not cur._keys_burn() and not Input.is_key_pressed(KEY_LEFT))
 
 	# a crash: no jump to the rover, the CRASH card says why and offers RETRY and the rover
 	GameState.ship.hull = 100.0
@@ -173,5 +314,6 @@ func _ready() -> void:
 	check("Mars: a 1 m/s touchdown on the pad is soft", String(cur.result) == "SOFT LANDING", String(cur.result))
 	await _frames(90)
 	check("Mars: a soft landing reaches the rover", String(main.current.get_script().resource_path).ends_with("RoverSurface.gd"))
+	await _approach_tests()
 	print("RESULT passes=%d fails=%d" % [passes, fails])
 	get_tree().quit(1 if fails > 0 else 0)

@@ -20,7 +20,7 @@ const TIME_SCALE := 9000.0     # ship seconds per real second (2.5 h a second: t
 const PX_PER_KMS := 11.0       # map pixels per second for each km/s
 const ORBIT_SPEED_MAX := 8.0   # km/s
 const BODY_PX := {"sun": 120, "earth": 42, "moon": 17, "mars": 30, "ceres": 16, "jupiter": 84, "europa": 18,
-	"mercury": 20, "venus": 38, "io": 18, "ganymede": 24, "callisto": 22, "saturn": 96, "titan": 24, "enceladus": 12, "neptune": 60, "triton": 16}
+	"mercury": 20, "venus": 38, "io": 18, "ganymede": 24, "callisto": 22, "saturn": 96, "titan": 24, "enceladus": 12, "neptune": 60, "triton": 16, "pluto": 15}
 const SHIP_PX := 30.0          # ship sprite height on the map
 const GRAV_ZOOM := 3.0         # rocky worlds are drawn 3× bigger than their wells
 const GIANT_ZOOM := 6.0        # gas giants 6× (else Jupiter would swallow its moons' visitors)
@@ -364,13 +364,17 @@ func _grav_text() -> String:
 		("%.3f" % float(pull["a"])) if float(pull["a"]) < 0.1 else "%.2f" % float(pull["a"])]
 
 func _prompt() -> String:
+	var p := _prompt_keys()
+	return p.replace("E: ", "ORBIT: ") if TouchPad.active else p      # the pad's ORBIT button is the E key
+
+func _prompt_keys() -> String:
 	for ct in contacts:
 		if pos.distance_to(ct["p"]) < 160.0 and not ct["hostile"]:
 			return "A friendly ship nearby — fly into it to meet them."
 		if pos.distance_to(ct["p"]) < 160.0 and float(ct.get("chase", 0.0)) < 12.0:
 			return "Contact closing! Outrun it (it gives up after %d s) or meet it." % int(12.0 - float(ct.get("chase", 0.0)))
 	if near_id == "":
-		return "WASD thrust · X brake · E near a world"
+		return "Stick: fly · BRAKE · ORBIT near a world" if TouchPad.active else "WASD thrust · X brake · E near a world"
 	var b: Dictionary = GameState.galaxy.body(near_id)
 	if vel.length() > ORBIT_SPEED_MAX:
 		return "Too fast for orbit of %s — brake below %d km/s" % [b["name"], int(ORBIT_SPEED_MAX)]

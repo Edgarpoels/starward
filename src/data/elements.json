@@ -111,7 +111,7 @@
     "water_ice": {
       "name": "Water ice",
       "formula": "H2O",
-      "price": 35,
+      "price": 60,
       "t_min": 1.5,
       "t_max": 4.0,
       "colour": "#bfe6ff",
@@ -123,7 +123,7 @@
     "ilmenite": {
       "name": "Ilmenite",
       "formula": "FeTiO3",
-      "price": 70,
+      "price": 120,
       "t_min": 1.0,
       "t_max": 3.0,
       "colour": "#3b3b46",
@@ -134,7 +134,7 @@
     "olivine": {
       "name": "Olivine",
       "formula": "(Mg,Fe)2SiO4",
-      "price": 15,
+      "price": 45,
       "t_min": 2.0,
       "t_max": 5.0,
       "colour": "#8fb04a",
@@ -145,7 +145,7 @@
     "iron_oxide": {
       "name": "Iron oxide",
       "formula": "Fe2O3",
-      "price": 25,
+      "price": 60,
       "t_min": 2.0,
       "t_max": 5.0,
       "colour": "#b5452a",
@@ -156,7 +156,7 @@
     "nickel_iron": {
       "name": "Nickel-iron",
       "formula": "Fe-Ni",
-      "price": 90,
+      "price": 150,
       "t_min": 1.0,
       "t_max": 3.0,
       "colour": "#a9a9b8",
@@ -174,7 +174,7 @@
     "sulfur": {
       "name": "Sulfur",
       "formula": "S8",
-      "price": 40,
+      "price": 90,
       "t_min": 2.0,
       "t_max": 5.0,
       "colour": "#e8d23a",
@@ -185,7 +185,7 @@
     "hydrocarbons": {
       "name": "Hydrocarbon slush",
       "formula": "C2H6 + CH4",
-      "price": 60,
+      "price": 110,
       "t_min": 1.5,
       "t_max": 4.0,
       "colour": "#7a5a2a",
@@ -197,7 +197,7 @@
     "ammonia_ice": {
       "name": "Ammonia ice",
       "formula": "NH3",
-      "price": 45,
+      "price": 90,
       "t_min": 1.0,
       "t_max": 3.0,
       "colour": "#d8f0c8",
@@ -209,7 +209,7 @@
     "sulfate_salts": {
       "name": "Sulfate salts",
       "formula": "MgSO4",
-      "price": 55,
+      "price": 140,
       "t_min": 1.0,
       "t_max": 3.0,
       "colour": "#f0e4d0",
@@ -221,7 +221,7 @@
     "nitrogen_ice": {
       "name": "Nitrogen ice",
       "formula": "N2",
-      "price": 30,
+      "price": 60,
       "t_min": 2.0,
       "t_max": 5.0,
       "colour": "#f4e8ec",
@@ -232,7 +232,7 @@
     "basalt": {
       "name": "Basalt glass",
       "formula": "SiO2 + FeO + MgO",
-      "price": 20,
+      "price": 40,
       "t_min": 2.0,
       "t_max": 5.0,
       "colour": "#2a2a30",
@@ -260,6 +260,63 @@
       "t_max": 0.3,
       "colour": "#e8f4ff",
       "dip_nm": []
+    },
+    "opal": {
+      "name": "Martian opal",
+      "formula": "SiO2·nH2O",
+      "price": 500,
+      "t_min": 0.6,
+      "t_max": 2.0,
+      "colour": "#e6c9e8",
+      "dip_nm": [
+        1400,
+        1900,
+        2200
+      ]
+    },
+    "graphite": {
+      "name": "Graphite",
+      "formula": "C",
+      "price": 160,
+      "t_min": 1.0,
+      "t_max": 3.0,
+      "colour": "#3a3d42",
+      "dip_nm": []
+    },
+    "natron": {
+      "name": "Natron salts",
+      "formula": "Na2CO3",
+      "price": 180,
+      "t_min": 1.0,
+      "t_max": 3.0,
+      "colour": "#f6f2e6",
+      "dip_nm": [
+        2300,
+        2500
+      ]
+    },
+    "tholins": {
+      "name": "Tholins",
+      "formula": "C, H and N chains",
+      "price": 380,
+      "t_min": 0.6,
+      "t_max": 1.8,
+      "colour": "#9a3f22",
+      "dip_nm": [
+        440,
+        560
+      ]
+    },
+    "rift_crystal": {
+      "name": "Rift crystal",
+      "formula": "not known",
+      "price": 1500,
+      "t_min": 0.3,
+      "t_max": 1.0,
+      "colour": "#58e0d0",
+      "dip_nm": [
+        610
+      ]
     }
   }
 }

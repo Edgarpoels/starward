@@ -42,7 +42,12 @@
       "fact": "Ammonia mixed into ice lowers its melting point, so oceans can stay liquid far from the Sun."},
     "nitrogen_ice": {"el": "N", "z": 7, "ar": 14.01, "el_name": "Nitrogen", "density": 1.03, "look": "ice", "family": "nonmetal",
       "real": "Liquid nitrogen cools medicines and MRI scanners; the gas keeps crisps fresh.",
-      "fact": "78% of the air you breathe is nitrogen."}
+      "fact": "78% of the air you breathe is nitrogen."},
+    "opal": {"el": "Si", "z": 14, "ar": 28.09, "el_name": "Silicon", "density": 2.1, "look": "gem", "family": "metalloid", "real": "Silica with water locked inside. The Curiosity rover found opal-like silica in Gale crater, left by old groundwater.", "fact": "Heating opal drives the water out, so Mars opal is also a tiny water store."},
+    "graphite": {"el": "C", "z": 6, "ar": 12.01, "el_name": "Carbon", "density": 2.26, "look": "rock", "family": "nonmetal", "real": "Pencils, battery electrodes and furnace linings. It is what makes Mercury's surface so dark.", "fact": "Graphite and diamond are both pure carbon. Only the way the atoms join is different."},
+    "natron": {"el": "Na", "z": 11, "ar": 22.99, "el_name": "Sodium", "density": 2.54, "look": "powder", "family": "alkaline", "real": "Used to make glass and soap. The bright spots in Occator crater on Ceres are this salt, left by salty water.", "fact": "The symbol Na comes from natrium, named after natron."},
+    "tholins": {"el": "C", "z": 6, "ar": 12.01, "el_name": "Carbon", "density": 1.4, "look": "powder", "family": "nonmetal", "real": "Red-brown carbon compounds made when sunlight hits methane and nitrogen. They colour Pluto and Titan.", "fact": "Carl Sagan and Bishun Khare made up the name in 1979, from a Greek word for muddy."},
+    "rift_crystal": {"el": "?", "z": 0, "ar": 0.0, "el_name": "Not on the table", "density": 7.7, "look": "crystal", "family": "metalloid", "real": "Invented for this game. In the story it grows where a warp station has torn space for centuries.", "fact": "Every real element has a whole number of protons. A sample with no place on the table would amaze any chemist."}
   },
   "products": {
     "iron": {"el": "Fe", "z": 26, "ar": 55.85, "density": 7.87, "look": "ingot", "colour": "#8f8f98", "real": "Steel, magnets, tools."},

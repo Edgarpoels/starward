@@ -196,6 +196,9 @@ func set_dpad(on: bool, owner: Object = null) -> void:
 	_rebuild()
 
 func _find_layout() -> Array:
+	# a guide card waiting for Next pauses the game: no pad, or BACK covers Next (22 Dec audit)
+	if Guide.next_b != null and Guide.next_b.is_visible_in_tree():
+		return ["guide", {}]
 	if not dpad_on:
 		return ["no-dpad", {"context": [["BACK", KEY_ESCAPE]]}]
 	# a visible overlay inside the scene wins: boarding, the hangar, a shop, a talk panel
@@ -671,7 +674,7 @@ func _draw_pad() -> void:
 		var vr := get_viewport().get_visible_rect()
 		var home := Vector2(px(EDGE_DP) + R, vr.size.y - px(EDGE_DP) - R)
 		draw_node.draw_arc(home, R, 0, TAU, 48, Color(GOLD, 0.35), 1.0, true)
-		var t: String = {"all": "MOVE", "analog": "STEER"}.get(stick_mode, "◀ WALK ▶")
+		var t: String = {"all": "MOVE", "analog": "STEER"}.get(stick_mode, "◀ TILT ▶" if scene_name == "OrbitalScan" else "◀ WALK ▶")
 		var tw := font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, 9).x
 		draw_node.draw_string(font, home + Vector2(-tw * 0.5, 3), t, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color(CREAM, 0.45))
 		return

@@ -73,8 +73,10 @@
   "minerals": {
    "water_ice": 3,
    "ilmenite": 3,
-   "olivine": 2
+   "olivine": 2,
+   "rare_earths": 1
   },
+  "rich": 1.0,
   "world": "rock",
   "geo": 0.05,
   "weather": "none"
@@ -107,8 +109,11 @@
   "minerals": {
    "iron_oxide": 4,
    "water_ice": 2,
-   "olivine": 2
+   "olivine": 2,
+   "opal": 2
   },
+  "rich": 1.1,
+  "ruin": "lost_colony",
   "world": "desert",
   "geo": 0.15,
   "weather": "dust"
@@ -133,10 +138,12 @@
   ],
   "minerals": {
    "nickel_iron": 4,
-   "olivine": 2,
+   "natron": 3,
+   "olivine": 1,
    "water_ice": 2,
    "platinum": 1
   },
+  "rich": 1.6,
   "world": "carbon",
   "geo": 0.1,
   "weather": "none"
@@ -188,9 +195,11 @@
   ],
   "cracks": true,
   "minerals": {
-   "water_ice": 6,
-   "olivine": 1
+   "water_ice": 5,
+   "sulfate_salts": 3,
+   "natron": 2
   },
+  "rich": 1.2,
   "world": "ice_shell",
   "geo": 0.45,
   "weather": "none"
@@ -224,10 +233,13 @@
   "polar_ice": true,
   "minerals": {
    "nickel_iron": 4,
-   "rare_earths": 1,
-   "basalt": 2,
-   "water_ice": 1
+   "graphite": 2,
+   "rare_earths": 2,
+   "basalt": 1,
+   "water_ice": 1,
+   "diamond": 1
   },
+  "rich": 1.6,
   "real": "The smallest planet. Its iron core fills 85% of its radius, and ice hides in craters at the poles that never see the Sun."
  },
  {
@@ -289,10 +301,12 @@
   "geo": 1.0,
   "weather": "plumes",
   "minerals": {
-   "sulfur": 6,
-   "basalt": 3,
-   "rare_earths": 1
+   "sulfur": 5,
+   "basalt": 2,
+   "rare_earths": 4,
+   "olivine": 1
   },
+  "rich": 1.3,
   "real": "The most volcanic world we know: over 400 active volcanoes, heated by Jupiter's tides squeezing it every 42 hours."
  },
  {
@@ -321,11 +335,13 @@
   "geo": 0.2,
   "weather": "none",
   "minerals": {
-   "water_ice": 5,
-   "sulfate_salts": 2,
-   "olivine": 1,
+   "water_ice": 3,
+   "sulfate_salts": 4,
+   "natron": 2,
    "nickel_iron": 1
   },
+  "rich": 1.3,
+  "ruin": "forebears",
   "real": "The largest moon in the Solar System, bigger than Mercury, and the only moon with its own magnetic field. A salty ocean may lie under its ice."
  },
  {
@@ -354,11 +370,12 @@
   "geo": 0.0,
   "weather": "none",
   "minerals": {
-   "water_ice": 3,
-   "olivine": 2,
+   "water_ice": 2,
+   "olivine": 1,
    "ilmenite": 2,
-   "platinum": 1
+   "platinum": 4
   },
+  "rich": 1.7,
   "real": "The most cratered surface in the Solar System: geologically dead for 4 billion years, so every impact is still there."
  },
  {
@@ -417,10 +434,12 @@
   "geo": 0.25,
   "weather": "methane_rain",
   "minerals": {
-   "hydrocarbons": 6,
-   "water_ice": 3,
+   "hydrocarbons": 5,
+   "tholins": 4,
+   "water_ice": 2,
    "ammonia_ice": 1
   },
+  "rich": 1.4,
   "real": "The only moon with a thick atmosphere, 1.5 times Earth's pressure. It rains methane into lakes and seas of liquid methane and ethane."
  },
  {
@@ -452,10 +471,12 @@
   "geo": 0.7,
   "weather": "geysers",
   "minerals": {
-   "water_ice": 6,
-   "sulfate_salts": 3,
+   "water_ice": 4,
+   "sulfate_salts": 4,
+   "natron": 3,
    "ammonia_ice": 1
   },
+  "rich": 1.4,
   "real": "Geysers at its south pole spray salty water from a hidden ocean into space. The whitest, most reflective body in the Solar System."
  },
  {
@@ -516,10 +537,47 @@
   "weather": "geysers",
   "polar_ice": true,
   "minerals": {
-   "nitrogen_ice": 5,
-   "water_ice": 3,
+   "nitrogen_ice": 3,
+   "tholins": 5,
+   "water_ice": 1,
    "ammonia_ice": 1
   },
+  "rich": 1.5,
   "real": "Orbits Neptune backwards, so it was probably a captured dwarf planet. Nitrogen geysers shoot dark plumes 8 km high."
+ },
+ {
+  "id": "pluto",
+  "name": "Pluto",
+  "type": "dwarf",
+  "parent": "sun",
+  "orbit_au": 39.48,
+  "mass_kg": 1.303e+22,
+  "radius_m": 1188300.0,
+  "pressure_bar": 1.1e-05,
+  "rho": 0,
+  "atmosphere": {
+   "N2": 99,
+   "CH4": 1
+  },
+  "atm_note": "very thin nitrogen",
+  "temp_min_c": -240,
+  "temp_max_c": -223,
+  "landable": true,
+  "colours": [
+   "#7a4a34",
+   "#ead9c4"
+  ],
+  "world": "ice_shell",
+  "geo": 0.3,
+  "weather": "none",
+  "polar_ice": false,
+  "minerals": {
+   "nitrogen_ice": 3,
+   "tholins": 4,
+   "water_ice": 1,
+   "rift_crystal": 3
+  },
+  "rich": 1.6,
+  "real": "A dwarf planet with a heart-shaped plain of nitrogen ice, 1,000 km wide, seen by New Horizons in 2015. Its day lasts 6.4 Earth days."
  }
 ]
