@@ -153,7 +153,7 @@ func _ready() -> void:
 	_make_foes()
 	_look()
 	_brief()
-	_say("%s RUINS. Click a spot to walk there. M: map. Q / E: turn. Wheel: zoom." % ("FOREBEAR" if kind == "forebear" else "FEDERATION"))
+	_say(("%s RUINS. Tap a spot to walk there. MAP: the map. TURN ⟲ ⟳: turn the view." if _touch() else "%s RUINS. Click a spot to walk there. M: map. Q / E: turn. Wheel: zoom.") % ("FOREBEAR" if kind == "forebear" else "FEDERATION"))
 
 # --- the diorama ---------------------------------------------------------------------------
 func _build_3d() -> void:
@@ -571,6 +571,22 @@ func dodge() -> void:
 		Tactics.push_ev(m, {"ev": "roll"})
 
 var said_t := {}
+## touch: name the on-screen button, not the key (the phone has no keyboard)
+func _touch() -> bool:
+	return TouchPad.active
+
+func _k(key: String, button: String) -> String:
+	return button if _touch() else key
+
+## the pad: nothing while the briefing, a history picture or the map is up; otherwise the two TURN
+## buttons up the left edge, clear of the crew bars, the log and the tracker along the bottom
+func touch_controls() -> Dictionary:
+	var main := get_tree().current_scene
+	var hist = main.get("history") if main and main != self else null
+	if briefing != null or map_open or (hist is CanvasItem and (hist as CanvasItem).visible):
+		return {}
+	return {"top": [["TURN ⟲", KEY_Q], ["TURN ⟳", KEY_E]], "top_side": "left"}
+
 func _say(text: String) -> void:
 	if said_t.has(text) and t - float(said_t[text]) < 3.0:
 		return                                   # the same line for each of the party: once is enough
@@ -696,7 +712,7 @@ func _traps(delta: float) -> void:
 			for p in party:
 				if RuinGen.manhattan(p["tile"], tl) <= RuinRules.SPOT_TILES and fog.now.has(tl):
 					tr["spotted"] = true
-					_say("Trap spotted: %s. Press D to disarm it." % {"plate": "a pressure plate", "field": "an energy field (on 2 s, off 2 s)", "floor": "a weak floor"}[tr["kind"]])
+					_say("Trap spotted: %s. %s to disarm it." % [{"plate": "a pressure plate", "field": "an energy field (on 2 s, off 2 s)", "floor": "a weak floor"}[tr["kind"]], "Tap DISARM" if _touch() else "Press D"])
 					break
 		for p in party:
 			if Vector2i(p["tile"]) == tl and Vector2(p["pos"]).distance_to(Vector2(tl)) < 0.3:
@@ -885,9 +901,9 @@ func _brief() -> void:
 	var lines: Array = [
 		"Objective: reach the heart of the ruin (the deepest room), take what it holds, and get back to the entrance.",
 		"Known: the entrance. Scans suggest about %d rooms. Sensors: %s." % [L["rooms"].size(), "MOVEMENT deeper in (%s)" % ("guardian machines" if kind == "forebear" else "scavengers") if not foes.is_empty() else "nothing moving"],
-		"It is dark in there: the torches light the way. Traps show once someone is within 2 squares (D disarms).",
-		"W welds the nearest door shut; anything that wants through must cut it (time = strength ÷ cutting rate).",
-		"X brings everyone back to the entrance. M shows the map.",
+		"It is dark in there: the torches light the way. Traps show once someone is within 2 squares (%s disarms)." % _k("D", "DISARM"),
+		"%s welds the nearest door shut; anything that wants through must cut it (time = strength ÷ cutting rate)." % _k("W", "WELD"),
+		"%s brings everyone back to the entrance. %s shows the map." % [_k("X", "EXIT"), _k("M", "MAP")],
 	]
 	for l in lines:
 		var lb := UI.label(String(l), UI.CREAM, 9)
@@ -895,7 +911,7 @@ func _brief() -> void:
 		lb.custom_minimum_size = Vector2(440, 0)
 		v.add_child(lb)
 	# the squad (X-COM): everyone fit is picked; click a name to leave them on the rover
-	v.add_child(UI.label("Squad (%d fit, up to %d) — click a name to leave them behind:" % [party.size(), MAX_SQUAD], UI.GOLD, 9))
+	v.add_child(UI.label("Squad (%d fit, up to %d) — %s a name to leave them behind:" % [party.size(), MAX_SQUAD, "tap" if _touch() else "click"], UI.GOLD, 9))
 	var row := HFlowContainer.new()
 	row.custom_minimum_size = Vector2(440, 0)
 	for k in party.size():
@@ -2239,7 +2255,7 @@ func _demo(delta: float) -> void:
 	if demo_i % 7 == 0 and not map_open:
 		map_open = true
 		demo_t = 2.5
-		_say("The map keeps every room you have seen (M).")
+		_say("The map keeps every room you have seen (%s)." % _k("M", "MAP"))
 		return
 	map_open = false
 	var here: Vector2i = party[0]["tile"]
