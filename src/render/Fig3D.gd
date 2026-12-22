@@ -145,6 +145,9 @@ func _rim(col: Color, glow: float = 0.07) -> void:
 
 ## a small soft shadow right under the feet, so they stand on the deck rather than float over it
 func _contact_shadow() -> void:
+	contact_shadow(self, 0.65)
+
+static func contact_shadow(on: Node3D, dark: float) -> void:
 	var sh := MeshInstance3D.new()
 	var qm := QuadMesh.new()
 	qm.size = Vector2(0.9, 0.6)
@@ -155,11 +158,11 @@ func _contact_shadow() -> void:
 	sm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	sm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	sm.albedo_texture = load("res://src/render/PixelSprite3D.gd")._blob()
-	sm.albedo_color = Color(0, 0, 0, 0.65)
+	sm.albedo_color = Color(0, 0, 0, dark)
 	sm.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
 	sh.material_override = sm
 	sh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(sh)
+	on.add_child(sh)
 
 static func strike_len() -> float:
 	return 0.55

@@ -6,24 +6,24 @@ Generate **one picture per chat**. If Gemini refuses one, ask again with "toy-li
 
 ## Station: four seamless textures (2048 × 2048 each)
 
-**D1, floor → `STATION-FLOOR`**
+**D1, floor → `STARPORT-FLOOR`**
 > Seamless tileable texture, seen perfectly straight down, flat even light, no shadows, no perspective. The floor of a bright,
 > clean, welcoming space station: large pale warm-grey composite floor plates about one metre wide with thin brass seams, small
 > rounded corners, a few round flush floor lights, fine non-slip dots, very light scuffs from footsteps. Light overall:
 > average brightness about 65%. Hand-painted game texture, crisp detail. All four edges must tile perfectly. No text, no logos.
 
-**D2, wall → `STATION-WALL`**
+**D2, wall → `STARPORT-WALL`**
 > Seamless tileable texture, seen perfectly straight on, flat even light, no perspective. An interior wall of a bright, clean space
 > station: cream-white rounded panels in the upper part, a band of olive-green painted metal at waist height with a brass trim
 > line, slim vertical ribs, a small ventilation grille and a flush blue-lit strip. Light overall: average brightness about 65%.
 > Hand-painted game texture, crisp detail. Left and right edges must tile perfectly. No text, no logos.
 
-**D3, trim → `STATION-TRIM`**
+**D3, trim → `STARPORT-TRIM`**
 > Seamless tileable texture, seen straight on, flat even light. Polished brass and olive-green metal trim for a space station: long
 > horizontal rails with neat rivets, bevelled edges and soft highlights, clean and well cared for. Medium-light brightness.
 > Hand-painted game texture. Left and right edges must tile perfectly. No text, no logos.
 
-**D4, outside roof → `STATION-ROOF`**
+**D4, outside roof → `STARPORT-ROOF`**
 > Seamless tileable texture, seen perfectly straight down, flat even light. The outer hull of a large round space station: pale grey
 > and cream plates of different sizes, olive-green access hatches, brass-edged seams, small vents, thin pipes and tiny blue and
 > amber marker lights. Light overall: average brightness about 55%. Hand-painted game texture, crisp detail. All four edges must
