@@ -133,6 +133,7 @@ func _ready() -> void:
 	_ground_layers()
 	lander_pos = Vector2(W, W) * 0.5
 	rp = lander_pos + Vector2(1, 1).normalized() * (lander_r() + 6.0)    # the TV rolls off the lander's ramp
+	heading = (rp - lander_pos).angle()          # facing away from the lander: forwards drives off, not into it
 	rz = Terrain.surface(grid, rp)
 	last_dry = rp
 	cam = rp
@@ -1399,7 +1400,7 @@ func _hud() -> void:
 	var g := _g()
 	var wpn := _weapon()
 	var lift: String = "lifts" if s.rover_jet_kn() * 1000.0 > m * g else "too weak"
-	hud.text = "W/S drive  A/D steer  Space jets  Q scan  F fire  R weapon  E mine/board   Hull %d%%  Cargo %.1f/%d t %s\n%s   %.1f m/s   slope %d°   %s%s" % [
+	hud.text = ("" if TouchPad.active else "W/S drive  A/D steer  Space jets  Q scan  F fire  R weapon  E mine/board   ") + "Hull %d%%  Cargo %.1f/%d t %s\n%s   %.1f m/s   slope %d°   %s%s" % [
 		int(s.hull), s.cargo_mass_t(), int(s.cargo_cap_t()), " DRILLING…" if mining >= 0 else (" WHEELSPIN" if wheelspin else ""),
 		ev.hud(), vel.length(), int(rad_to_deg(atan(Terrain.slope_vec(grid, rp).length()))), wpn.to_upper(),
 		("  range v²/g = %d m" % int(pow(_muzzle_v(wpn), 2) / g)) if wpn == "mortar" else ""]
@@ -2289,7 +2290,7 @@ func _draw_scanner_panel(font: Font) -> void:
 		draw_string(font, Vector2(496, y), "%s ~%s t%s  %d m" % [_ore_name(d), _tn(float(d["tonnes"])), pur, int(rp.distance_to(d["pos"]))], HORIZONTAL_ALIGNMENT_LEFT, 136, 6, Color(0.85, 0.6, 1.0) if d.get("rare", false) else UI.CREAM)
 		y += 9.0
 	if near.is_empty():
-		draw_string(font, Vector2(496, y), "Press Q to pulse", HORIZONTAL_ALIGNMENT_LEFT, 136, 7, UI.PALE)
+		draw_string(font, Vector2(496, y), "Tap SCAN to pulse" if TouchPad.active else "Press Q to pulse", HORIZONTAL_ALIGNMENT_LEFT, 136, 7, UI.PALE)
 
 func smoke_test() -> void:
 	var parts := _split_msg("Thornback defender — Defensive, keep 25 m away. Black and yellow stripes, then it shakes its thorns and snorts; inside 25 m it charges.")

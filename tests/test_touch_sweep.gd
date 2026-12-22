@@ -165,11 +165,32 @@ func _pinch(c: Vector2, from_gap: float, to_gap: float) -> void:
 		Input.parse_input_event(up)
 	await _frames(3)
 
+## the slim bar (22 Dec): thin to look at, 48 dp to hit, and clear of the thumb buttons
+func _slim_checks(where: String, boxes: Array) -> void:
+	var clash: Array = []
+	var list: Array = []
+	_buttons(main.current, list)
+	for b in list:
+		if b.has_method("_has_point"):
+			boxes.append(b.get_global_rect())
+			check("%s: '%s' is slim" % [where, b.text], b.size.y <= 20.0, str(b.size))
+			var hit: float = b.size.y + b.reach + 4.0
+			check("%s: '%s' has 48 dp to hit" % [where, b.text], hit >= TouchPad.px(48.0) - 0.5, "%.1f px" % hit)
+	for bx in boxes:
+		for pr in TouchPad.pad_rects():
+			var c: Vector2 = pr.get_center()
+			if c.distance_to(c.clamp(bx.position, bx.end)) < pr.size.x * 0.5:
+				clash.append("%s x %s" % [bx, pr])
+	check("%s: bar keys and messages are clear of the thumb buttons" % where, clash.is_empty(), str(clash))
+
 func _goto(scene: String) -> void:
 	GameState.goto(scene)
 	await _frames(20)
 
 func _ready() -> void:
+	# a real window size: at the headless default (64 px wide) fonts round up and keys measure too tall
+	get_window().size = Vector2i(1280, 720)
+	await _frames(2)
 	TouchPad.mode = "on"
 	TouchPad.dpi_override = 2.625
 	TouchPad._apply_mode()
@@ -243,10 +264,39 @@ func _ready() -> void:
 		await _goto(sc)
 		await _sweep(sc)
 
+	TouchPad.dpi_override = 0.875 * get_viewport().get_final_transform().x.x
+	GameState.ship.location = "earth"
+	await _goto("SpaceFlight")
+	await _frames(12)
+	var sf: Node = main.current
+	await _slim_checks("SpaceFlight", [sf.hud.get_global_rect(), sf.prompt_label.get_global_rect()])
+	TouchPad.dpi_override = 2.625
 	# the space fight, a maths card over it, PAUSE, then boarding
 	load("res://src/scenes/Title.gd").practice_setup("raiders", "", false)
 	await _goto("Encounter")
 	await _sweep("Encounter")
+	TouchPad.dpi_override = 0.875 * get_viewport().get_final_transform().x.x      # a Pixel 7: 0.875 canvas px a dp
+	TouchPad._rebuild()
+	main.current._keys()
+	await _frames(4)
+	var lb: Rect2 = main.current.LOG_TOUCH
+	lb.position.y += 16.0
+	await _slim_checks("Encounter", [lb])
+	var scan: Button = main.current.keys_box.get_child(0)
+	var felt := [false]
+	scan.button_down.connect(func(): felt[0] = true)
+	var above := Vector2(scan.get_global_rect().get_center().x, scan.global_position.y - 16.0)
+	_ev_touch(above, true)
+	await _frames()
+	_ev_drag(above + Vector2(0, 400))
+	await _frames()
+	_ev_touch(above + Vector2(0, 400), false)
+	await _frames()
+	check("Encounter: a finger 16 px above SCAN still presses it", felt[0])
+	TouchPad.dpi_override = 2.625
+	TouchPad._rebuild()
+	main.current._keys()
+	await _frames(4)
 	var enc: Node = main.current
 	TelemetryExplain.show_card("laser", {"mw": 6.0, "r": 400.0})
 	await _sweep("Encounter + [?] card")

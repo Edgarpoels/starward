@@ -477,6 +477,8 @@ func _refresh_hud() -> void:
 	if current and current.name in ["Title", "CrewCreate", "Intro"]:
 		hud_label.text = "PROJECT STARWARD"
 		return
+	if s.location == "earth" and current and current.name in ["SpaceFlight", "Encounter"]:
+		where = "Sol system"                 # out of the dock (it said Spaceport all through a fight)
 	if s.star != "sol" and s.location == "":
 		where = GameState.galaxy.chart.star(s.star).get("name", s.star)
 	var st = GameState.story

@@ -157,6 +157,12 @@ func _process(delta: float) -> void:
 		_station_demo(delta)
 	queue_redraw()
 
+## clicks and taps land on this full-screen Control, which stops them: they never reach
+## _unhandled_input on their own (22 Dec audit: no tap on the floor or a door did anything)
+func _gui_input(event: InputEvent) -> void:
+	if event is InputEventMouse or event is InputEventScreenDrag:
+		_unhandled_input(event)
+
 func _unhandled_input(event: InputEvent) -> void:
 	if open_door != "" or hangar != null:
 		return
@@ -192,7 +198,7 @@ func door_rect(id: String) -> Rect2:
 	var scale := Vector2(640, 304) / Vector2(ring.vp.size)
 	var p0: Vector2 = ring.cam.unproject_position(StationRing3D.ring_xf(a - 0.12, StationRing3D.R_OUT, 0.0)) * scale
 	var p1: Vector2 = ring.cam.unproject_position(StationRing3D.ring_xf(a + 0.12, StationRing3D.R_OUT, StationRing3D.WALL_H)) * scale
-	return Rect2(p0, Vector2.ZERO).expand(p1).grow(6.0)
+	return Rect2(p0 + global_position, Vector2.ZERO).expand(p1 + global_position).grow(6.0)
 
 # --- crew on the deck ----------------------------------------------------------
 const CK2 = preload("res://src/scenes/crew_kit.gd")
@@ -353,6 +359,7 @@ func _free_depot() -> void:
 
 func _open(id: String) -> void:
 	open_door = id
+	pending_door = ""                              # a second tap on the door must not open it again later
 	_free_depot()
 	for c in panel_box.get_children():
 		c.queue_free()
