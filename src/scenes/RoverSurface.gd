@@ -25,6 +25,12 @@ const K := 3.4                 # screen pixels per metre
 const SCR_C := Vector2(320, 150)
 const CD_A := 3.5              # drag coefficient × frontal area (m²)
 const CRR := 0.06              # rolling resistance on dust and rock
+# tiny worlds (Phobos, Deimos): gravity too weak for wheels to grip (friction = μ m g ≈ 0).
+# Like real small-body landers, the TV runs on spiked wheels on a winched anchor line from the
+# lander: the line presses it down, its jets only puff, and the winch reels it back after a hop.
+const MICRO_G := 0.05          # m/s²: below this the anchor line is needed
+const ANCHOR_N := 2500.0       # how hard the winched line presses the TV down (N)
+const MICRO_JET := 0.05        # share of the jets' thrust a micro-gravity puff uses
 const DRILL_KW := 450.0        # the stock drill: 450 kW. Upgrades multiply it (class 2 ×1.6 … class 5 ×6)
 # energy to break and lift one tonne (MJ/t): ices are soft, rock ores hard, liquids just pumped
 const DIG_MJ_T := {"water_ice": 0.5, "ammonia_ice": 0.45, "nitrogen_ice": 0.4, "hydrocarbons": 0.5, "sulfur": 0.6,
@@ -205,6 +211,8 @@ func _ready() -> void:
 		_msg("Back out of the ruins: %d%% explored%s. The TV waits at the entrance." % [int(round(float(GameState.ctx.get("ruin_explored", 0.0)) * 100.0)), art])
 	else:
 		_msg("Landed on %s. %s" % [String(info["name"]).to_lower(), info["text"]])
+		if micro_g():
+			_msg("%s: gravity %.4f m/s², so friction μ m g is almost nothing. The TV rides on spiked wheels on an anchor line from the lander (+%.1f kN press). Jets only puff: escape speed is %.1f m/s." % [String(b["name"]), _g(), ANCHOR_N / 1000.0, escape_ms()])
 	hud = UI.label("", UI.CREAM, 8)
 	hud.position = Vector2(12, 292)
 	add_child(hud)
@@ -666,6 +674,21 @@ func _mass_kg() -> float:
 func _g() -> float:
 	return float(b["g_ms2"])
 
+func micro_g() -> bool:
+	return _g() < MICRO_G
+
+func _press_n(m: float, cos_t: float = 1.0) -> float:
+	# what presses the wheels on the ground: weight, plus the anchor line on a tiny world
+	return m * _g() * cos_t + (ANCHOR_N if micro_g() and not jets_on else 0.0)
+
+func _g_down() -> float:
+	# what pulls the TV back down: gravity, plus the winch on a tiny world
+	return _g() + (ANCHOR_N / _mass_kg() if micro_g() and not jets_on else 0.0)
+
+func escape_ms() -> float:
+	# v = √(2 g R): faster than this and the TV never comes back
+	return sqrt(2.0 * _g() * float(b["radius_m"]))
+
 func _rho() -> float:
 	return float(b.get("rho", 0.0))
 
@@ -768,7 +791,7 @@ func _physics(delta: float) -> void:
 	var fv := vel.dot(fwd)
 	wheelspin = false
 	if grounded:
-		var grip := _surface_mu() * m * g * cos_t
+		var grip := _surface_mu() * _press_n(m, cos_t)
 		if floating:
 			grip = 1500.0                      # a propeller in the liquid, not wheels
 		var want: float = c.x * s.rover_motor_kn() * 1000.0
@@ -787,7 +810,7 @@ func _physics(delta: float) -> void:
 		# sideways grip: the tyres stop the TV sliding, up to μ g
 		var side := fwd.orthogonal()
 		var vs := vel.dot(side)
-		var lat := _surface_mu() * g * cos_t * delta * (0.3 if floating else 1.0)
+		var lat := _surface_mu() * _press_n(m, cos_t) / m * delta * (0.3 if floating else 1.0)
 		vel -= side * clampf(vs, -lat, lat)
 		# skid steering: turns on the spot slowly, faster when rolling
 		var rate := 2.4 * clampf(0.6 + absf(fv) / 6.0, 0.6, 1.0) * (1.0 if fv >= -0.3 else -1.0)
@@ -807,7 +830,7 @@ func _physics(delta: float) -> void:
 	_events(wx, delta)
 	# jump jets
 	jets_on = false
-	var jet_n: float = s.rover_jet_kn() * 1000.0
+	var jet_n: float = s.rover_jet_kn() * 1000.0 * (MICRO_JET if micro_g() else 1.0)
 	if c.z > 0.0 and jet_fuel > 0.0:
 		jets_on = true
 		jet_fuel = maxf(0.0, jet_fuel - delta * 0.45)
@@ -821,6 +844,9 @@ func _physics(delta: float) -> void:
 		if not grounded:
 			vz += jet_n / m * delta
 			vel += fwd * jet_n * 0.25 / m * delta     # the nozzles tilt back a little
+			if micro_g() and vz > escape_ms() * 0.35:
+				vz = escape_ms() * 0.35          # the anchor line pays out no faster than this
+				_say_once("escape", "Gentle! Escape speed here is only v = √(2gR) = %.1f m/s: a full burn would throw the TV into space. The anchor line holds it." % escape_ms())
 	elif grounded:
 		jet_fuel = minf(1.0, jet_fuel + delta * 0.12)
 	# move
@@ -856,18 +882,18 @@ func _physics(delta: float) -> void:
 	var gh := _stand_h(np)
 	if grounded:
 		var follow := (gh - rz) / delta        # vertical speed needed to stay on the ground
-		if follow < vz - g * delta * 1.5 and vel.length() > 2.0:
+		if follow < vz - _g_down() * delta * 1.5 and vel.length() > 2.0:
 			grounded = false                   # the ground drops away faster than gravity pulls: airborne!
 			hop_peak = rz
 			air_t = 0.0
-			vz -= g * delta
+			vz -= _g_down() * delta
 			rz += vz * delta
 		else:
 			vz = clampf(follow, -30.0, 30.0)
 			rz = gh
 	else:
 		air_t += delta
-		vz -= g * delta
+		vz -= _g_down() * delta
 		if _rho() > 0.0:
 			vz -= signf(vz) * minf(0.5 * _rho() * vz * vz * CD_A / m * delta, absf(vz))
 		rz += vz * delta
@@ -1400,6 +1426,8 @@ func _hud() -> void:
 	var g := _g()
 	var wpn := _weapon()
 	var lift: String = "lifts" if s.rover_jet_kn() * 1000.0 > m * g else "too weak"
+	if micro_g():
+		lift = "puffs %d%%, escape %.1f m/s" % [int(MICRO_JET * 100.0), escape_ms()]
 	hud.text = ("" if TouchPad.active else "W/S drive  A/D steer  Space jets  Q scan  F fire  R weapon  E mine/board   ") + "Hull %d%%  Cargo %.1f/%d t %s\n%s   %.1f m/s   slope %d°   %s%s" % [
 		int(s.hull), s.cargo_mass_t(), int(s.cargo_cap_t()), " DRILLING…" if mining >= 0 else (" WHEELSPIN" if wheelspin else ""),
 		ev.hud(), vel.length(), int(rad_to_deg(atan(Terrain.slope_vec(grid, rp).length()))), wpn.to_upper(),
@@ -1412,7 +1440,9 @@ func _hud() -> void:
 			"pumped" if d.get("pump", false) else "cut", dug_t, float(d["tonnes"])]
 		return
 	hud2.text = "TV %.1f t (bin %.1f t)  weight %.1f kN  grip %.1f kN  motor %d kN  jets %d kN (%s) %d%%  g %.2f m/s²  %s" % [
-		m / 1000.0, load_t, m * g / 1000.0, _surface_mu() * m * g / 1000.0, int(s.rover_motor_kn()), int(s.rover_jet_kn()), lift, int(jet_fuel * 100.0), g, hud_hop]
+		m / 1000.0, load_t, m * g / 1000.0, _surface_mu() * _press_n(m) / 1000.0, int(s.rover_motor_kn()), int(s.rover_jet_kn()), lift, int(jet_fuel * 100.0), g, hud_hop]
+	if micro_g():
+		hud2.text += "   ANCHOR LINE +%.1f kN: grip = μ (m g + F)" % (ANCHOR_N / 1000.0)
 
 func _demo() -> void:
 	# --roverdemo: scan, drive briskly to ore, drill, drive back to the lander (about 12 s).

@@ -147,8 +147,21 @@ func _land_pressed() -> void:
 	elif Terrain.classify(b, site)["cls"] == "sea":
 		GameState.say("That site is open %s. Choose dry ground or a shoreline." % Terrain.liquid(b)["name"])
 		_map_mode()
+	elif float(b["g_ms2"]) < 0.05:
+		_anchor_landing()
 	else:
 		_entry_mode()
+
+func _anchor_landing() -> void:
+	# a tiny world (Phobos, Deimos) is not landed on but docked with: the lander matches its
+	# speed, drifts down at walking pace and fires harpoon anchors, as Philae did on comet 67P
+	var g := float(b["g_ms2"])
+	var v_esc := sqrt(2.0 * g * float(b["radius_m"]))
+	var s = GameState.ship
+	s.fuel_t = maxf(0.0, s.fuel_t - 0.1)
+	GameState.say("%s pulls with only %.4f m/s² (escape speed %.1f m/s). The lander matches its speed, drifts down at 0.3 m/s and fires harpoon anchors. 0.1 t of fuel." % [b["name"], g, v_esc])
+	GameState.ctx = {"site": site}
+	GameState.goto("RoverSurface")
 
 func _world_lines() -> Array:
 	var wd: Dictionary = GameState.galaxy.chart.WORLDS.get(b.get("world", ""), {})
