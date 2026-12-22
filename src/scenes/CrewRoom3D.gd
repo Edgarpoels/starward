@@ -131,9 +131,9 @@ func _place_cam() -> void:
 	if mode == "recruit":
 		# a long, low band over the cards: an orthographic view, so each figure stands over its card
 		cam.projection = Camera3D.PROJECTION_ORTHOGONAL
-		cam.size = 2.7
+		cam.size = 2.2
 		cam.position = Vector3(cx, 5.6, LINE_Z + 11.0)
-		cam.look_at(Vector3(cx, 0.95, LINE_Z), Vector3.UP)
+		cam.look_at(Vector3(cx, 1.0, LINE_Z), Vector3.UP)
 		return
 	cam.position = Vector3(cx, 4.4, LINE_Z + 7.4)
 	cam.look_at(Vector3(cx, 0.85, LINE_Z + 0.4), Vector3.UP)

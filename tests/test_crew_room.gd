@@ -30,6 +30,15 @@ func _untextured(root: Node) -> Array:
 				out.append(String(mi.name))
 	return out
 
+func _tap(at: Vector2) -> void:
+	for down in [true, false]:
+		var ev := InputEventScreenTouch.new()
+		ev.index = 0
+		ev.pressed = down
+		ev.position = get_viewport().get_final_transform() * at
+		Input.parse_input_event(ev)
+		await _frames(2)
+
 func _ready() -> void:
 	GameState.testing = true
 	var cc: Control = load("res://src/scenes/CrewCreate.tscn").instantiate()
@@ -38,10 +47,14 @@ func _ready() -> void:
 	await _frames(3)
 	var room = cc.room
 	var R = load("res://src/scenes/CrewRoom3D.gd")
+	var wrong := []
 	for r in ["vaurak", "krellid", "aethel", "oort", "sylvari"]:
 		for sx in ["f", "m", "x"]:
 			for role in ["Captain", "Engineering", "Science", "Fighter"]:
-				print("K %s %s %s -> %s" % [r, sx, role, R.key_for({"race": r, "sex": sx, "role": role, "name": "A"})])
+				var mp: String = R.model_path({"race": r, "sex": sx, "role": role, "name": "A"})
+				if not (mp.get_file().begins_with(r) or mp.get_file().begins_with("captain_" + r)):
+					wrong.append("%s %s %s → %s" % [r, sx, role, mp.get_file()])
+	check("every alien officer and applicant is shown as their own race", wrong.is_empty(), str(wrong.slice(0, 4)))
 	check("CrewCreate builds the 3D office with six figures", room != null and room.figs.size() == 6, str(room.figs.size() if room else -1))
 	cc._pick(3)
 	await _frames(40)
@@ -60,6 +73,32 @@ func _ready() -> void:
 	cc._random_all()
 	await _frames(90)
 	check("Random crew: the line-up ends with the new crew", room.figs.size() == 6 and cc._shuffle_i == -1)
+	# touch: real InputEventScreenTouch (as a phone sends), through TouchPad's own mouse copy
+	var tp = TouchPad
+	var old_mode: String = tp.mode
+	tp.dpi_override = 2.625
+	tp.mode = "on"
+	tp._apply_mode()
+	tp.on_scene(cc, "CrewCreate")
+	await _frames(2)
+	var fig_at: Vector2 = room.head_point(1) + Vector2(0, 40)
+	await _tap(fig_at)
+	check("touch: a tap on a figure picks it (the 3D view does not swallow it)", cc.sel == 1, "sel %d at %s" % [cc.sel, fig_at])
+	await _tap(cc._slot_rect(5).get_center())
+	check("touch: a tap on a face chip picks that officer", cc.sel == 5, "sel %d" % cc.sel)
+	var launch: Button = null
+	for b in cc.find_children("*", "Button", true, false):
+		if "LAUNCH" in (b as Button).text:
+			launch = b
+	var hits := [0]
+	if launch:
+		for c in launch.pressed.get_connections():
+			launch.pressed.disconnect(c["callable"])          # count the press; do not start a career in a test
+		launch.pressed.connect(func(): hits[0] += 1)
+		await _tap(launch.get_global_rect().get_center())
+	check("touch: a tap on LAUNCH CAREER presses it", hits[0] == 1, "%d presses" % hits[0])
+	tp.mode = old_mode
+	tp._apply_mode()
 	cc.queue_free()
 	await _frames(2)
 	# Recruit: the applicants behind the counter, a hire walks out through the door
