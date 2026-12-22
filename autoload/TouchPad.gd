@@ -571,8 +571,12 @@ func _scene_button_at(pos: Vector2) -> bool:
 func _button_under(n: Node, pos: Vector2) -> bool:
 	if n is CanvasItem and not n.visible:
 		return false
-	if n is BaseButton and not n.disabled and n.get_global_rect().has_point(pos):
-		return true
+	if n is BaseButton and not n.disabled:
+		if n.has_method("_has_point"):             # a slim key answers a little above itself too
+			if n._has_point(pos - n.global_position):
+				return true
+		elif n.get_global_rect().has_point(pos):
+			return true
 	for c in n.get_children():
 		if c != self and _button_under(c, pos):
 			return true

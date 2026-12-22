@@ -51,7 +51,7 @@ const PILOT_CRUISE_K := 0.18     # the test pilot jinks sideways if it drops bel
 const ENEMY_K := 2.2            # enemy push and top speed scaled to the same feel
 const AIM_CONE := 0.32          # radians either side of the nose the laser can reach
 const WARP_S := 3.0             # hold G this long to warp out
-const VIEW := Rect2(0, 0, 640, 282)     # the battle has the whole width (owner, 20 Dec); a slim overlay on top
+const VIEW := Rect2(0, 0, 640, 307)     # down to the slim command bar (UI.BAR; owner, 22 Dec); the battle has the whole width (owner, 20 Dec); a slim overlay on top
 const HUD_H := 25.0                     # the overlay band along the top edge
 const CloseCombat = preload("res://src/scenes/CloseCombat.gd")
 const FoeFit = preload("res://src/sim/FoeFit.gd")
@@ -374,6 +374,12 @@ func _key(text: String, lit: bool, cb: Callable, w: float, enabled: bool = true)
 	k.disabled = not enabled
 	return k
 
+## a key on the slim command bar
+func _bar_key(text: String, lit: bool, cb: Callable, w: float, enabled: bool = true, reach: float = 0.0) -> Button:
+	var k := UI.slim(text, cb, w, lit, reach)
+	k.disabled = not enabled
+	return k
+
 func _keys() -> void:
 	if keys_box:
 		keys_box.queue_free()
@@ -386,15 +392,15 @@ func _keys() -> void:
 		_touch_keys(done)
 	else:
 		keys_box = UI.row([
-		_key("SCAN", scanned, _scan, 50, not done),
-		_key("BOARD (B)", true, _board_plan, 62, true) if (not done and board_ready()) else _key("HAIL", false, _hail_menu, 46, not done and talk == null and (not hostile or c.get("race", "") == "pyre")),
-		_key("SHIELDS (F) " + ("UP" if me["up"] else "DOWN"), me["up"], _toggle_shields, 100, not done and s.shield_mj() > 0.0),
-		_key("FIRE 1 (Space)%s" % ((" ×%d" % s.missiles) if s.slot_group(0) == "missile" else ""), false, func(): _fire_slot(0), 76, not done and s.slot_group(0) != ""),
-		_key("FIRE 2 (E)%s" % ((" ×%d" % s.missiles) if s.slot_group(1) == "missile" else ""), false, func(): _fire_slot(1), 76, not done and s.slot_group(1) != ""),
-		_key("WARP OUT (G)", warp_t > 0.0, _flee_tip, 84, not done),
-		_key("CONTINUE", done, _leave, 104, done and outcome != "prize") if done else _key("POWER (R) " + String(POWER[power]["name"]), power != "balanced", _cycle_power, 104, true),
+		_bar_key("SCAN", scanned, _scan, 50, not done),
+		_bar_key("BOARD (B)", true, _board_plan, 62, true) if (not done and board_ready()) else _bar_key("HAIL", false, _hail_menu, 46, not done and talk == null and (not hostile or c.get("race", "") == "pyre")),
+		_bar_key("SHIELDS (F) " + ("UP" if me["up"] else "DOWN"), me["up"], _toggle_shields, 100, not done and s.shield_mj() > 0.0),
+		_bar_key("FIRE 1 (Space)%s" % ((" ×%d" % s.missiles) if s.slot_group(0) == "missile" else ""), false, func(): _fire_slot(0), 76, not done and s.slot_group(0) != ""),
+		_bar_key("FIRE 2 (E)%s" % ((" ×%d" % s.missiles) if s.slot_group(1) == "missile" else ""), false, func(): _fire_slot(1), 76, not done and s.slot_group(1) != ""),
+		_bar_key("WARP OUT (G)", warp_t > 0.0, _flee_tip, 84, not done),
+		_bar_key("CONTINUE", done, _leave, 104, done and outcome != "prize") if done else _bar_key("POWER (R) " + String(POWER[power]["name"]), power != "balanced", _cycle_power, 104, true),
 	])
-		keys_box.position = Vector2(4, 293)
+		keys_box.position = Vector2(6, UI.BAR.position.y + (UI.BAR.size.y - UI.SLIM_H) * 0.5)
 	add_child(keys_box)
 	if helps_box:
 		helps_box.queue_free()
@@ -443,26 +449,24 @@ func _keys() -> void:
 	helps.queue_free()
 	grid.scale = Vector2(0.66, 0.66)
 	var gw: float = grid.get_combined_minimum_size().x * grid.scale.x
-	grid.position = Vector2(VIEW.end.x - 4.0 - gw, 253)      # bottom right, over the battle
+	grid.position = Vector2(VIEW.end.x - 4.0 - gw, VIEW.end.y - 29.0)      # bottom right, over the battle
 	if TouchPad.active:
 		# the thumb buttons live bottom right on a phone: the cards sit at the top, in the middle
 		grid.position = Vector2((VIEW.size.x - gw) * 0.5, 24.0)
 	add_child(grid)
 	helps_box = grid
 
-## On a phone the touch pad has FIRE, FIRE 2, SHIELDS, WARP and POWER, so the bar keeps
-## only SCAN and HAIL (or BOARD), made finger-sized, in the middle between the thumbs.
+## On a phone the touch pad has FIRE, FIRE 2, SHIELDS, WARP and POWER, so the bar keeps only
+## SCAN and HAIL (or BOARD), in the middle between the thumbs. They look slim; a finger can
+## also land above them, 48 dp in all.
 func _touch_keys(done: bool) -> void:
-	var h := TouchPad.px(48.0)
-	var ks: Array = [_key("SCAN", scanned, _scan, 64, not done),
-		_key("BOARD", true, _board_plan, 72, true) if (not done and board_ready()) else _key("HAIL", false, _hail_menu, 64, not done and talk == null and (not hostile or c.get("race", "") == "pyre"))]
+	var reach := maxf(0.0, TouchPad.px(48.0) - UI.SLIM_H - 4.0)
+	var ks: Array = [_bar_key("SCAN", scanned, _scan, 76, not done, reach),
+		_bar_key("BOARD", true, _board_plan, 76, true, reach) if (not done and board_ready()) else _bar_key("HAIL", false, _hail_menu, 76, not done and talk == null and (not hostile or c.get("race", "") == "pyre"), reach)]
 	if done:
-		ks.append(_key("CONTINUE", true, _leave, 104, outcome != "prize"))
-	for k in ks:
-		(k as Button).custom_minimum_size.y = h
-		(k as Button).add_theme_font_size_override("font_size", 11)
+		ks.append(_bar_key("CONTINUE", true, _leave, 100, outcome != "prize", reach))
 	keys_box = UI.row(ks)
-	keys_box.position = Vector2(150, size.y - h - 2.0 if size.y > 0.0 else 330.0 - h)
+	keys_box.position = Vector2(LOG_TOUCH.position.x, UI.BAR.position.y + (UI.BAR.size.y - UI.SLIM_H) * 0.5)
 
 ## SCAN and HAIL stop the fight clock while they happen (owner, 16 Dec): you watch the scan
 ## finish, or wait to see whether they answer.
@@ -2892,18 +2896,28 @@ func _draw() -> void:
 		draw_rect(cr, UI.GOLD, false, 1.0)
 		draw_string(font, cr.position + Vector2(0, 12), COACH[coach], HORIZONTAL_ALIGNMENT_CENTER, 392, 8, UI.GOLD)
 	# message log, bottom left (the [?] cards sit to its right)
-	draw_rect(Rect2(4, 236, LOG_W, 44), Color(UI.INK, 0.55))
-	var y := 247.0
-	for l in log_lines:
-		draw_string(font, Vector2(12, y), l, HORIZONTAL_ALIGNMENT_LEFT, LOG_W - 12, 8, UI.CREAM)
-		y += 10.0
+	# on touch it sits between the stick and the thumb buttons; wrapped, whole messages only
+	var box := LOG_TOUCH if TouchPad.active else LOG_BOX
+	var shown: Array = []
+	for i in range(log_lines.size() - 1, -1, -1):
+		var part := _wrap_log(font, String(log_lines[i]), box.size.x - 14.0)
+		if not shown.is_empty() and shown.size() + part.size() > 4:
+			break
+		shown = part + shown
+	if not shown.is_empty():
+		var lh := 10.0 * shown.size() + 4.0
+		draw_rect(Rect2(box.position.x, box.end.y - lh, box.size.x, lh), Color(UI.INK, 0.55))
+		var y := box.end.y - lh + 10.0
+		for l in shown:
+			draw_string(font, Vector2(box.position.x + 8, y), l, HORIZONTAL_ALIGNMENT_LEFT, box.size.x - 12, 8, UI.CREAM)
+			y += 10.0
 	if sheet_open:
 		draw_rect(SHEET, Color(UI.INK, 0.92))
 		draw_rect(SHEET, UI.GOLD, false, 1.0)
 		draw_string(font, SHEET.position + Vector2(8, 10), "CONTACT AND WEAPONS  (Tab / i / Esc to close)", HORIZONTAL_ALIGNMENT_LEFT, SHEET.size.x - 16, 7, UI.GOLD)
 		for i in CONTROLS.size():
 			draw_string(font, Vector2(SHEET.position.x + 8, SHEET.end.y - 14 + i * 8), CONTROLS[i], HORIZONTAL_ALIGNMENT_LEFT, SHEET.size.x - 16, 6, Color(UI.PALE, 0.9))
-	UI.strip().draw(ci, Rect2(0, 284, 640, 50))
+	UI.strip().draw(ci, UI.BAR)
 
 ## --- OpenFX effects (selimagirel/OpenFX, MIT; owner, 21 Dec) ---------------------------------------
 ## Rune Gate marks the Aethel blink: drawn additively (its dark centre adds nothing, so the ship
@@ -2981,7 +2995,19 @@ func _radar(at: Vector2) -> void:
 	draw_string(get_theme_default_font(), rect.position + Vector2(2, RADAR_PX - 2), "%d m" % int(RADAR_RANGE_M), HORIZONTAL_ALIGNMENT_LEFT, -1, 5, Color(RADAR_TINT, 0.9))
 
 ## --- the overlay (owner, 20 Dec: the right-hand panel goes; the battle gets the whole width) ---
-const LOG_W := 510.0
+const LOG_BOX := Rect2(4, 261, 362, 44)           # clear of the [?] cards on its right
+const LOG_TOUCH := Rect2(126, 261, 326, 44)      # clear of STEER on the left and FIRE 2 / WARP on the right
+
+func _wrap_log(font: Font, text: String, w: float) -> Array:
+	var out: Array = [""]
+	for word in text.split(" "):
+		var trial: String = word if out[-1] == "" else out[-1] + " " + word
+		if out[-1] != "" and font.get_string_size(trial, HORIZONTAL_ALIGNMENT_LEFT, -1, 8).x > w:
+			out.append(word)
+		else:
+			out[-1] = trial
+	return out
+
 const SHEET := Rect2(372, 28, 262, 252)
 const CONTROLS := ["← → turn   ↑ thrust   ↓ reverse   X brake   Space / E fire   Q missile", "F shields   R power   G warp (hold)   B board   P pause   Tab this sheet"]
 var sheet_open := false
