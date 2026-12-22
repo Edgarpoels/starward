@@ -61,6 +61,8 @@ func _reachable(b: BaseButton) -> bool:
 	await _frames()
 	_ev_touch(at + Vector2(0, 400), false)
 	await _frames()
+	if not is_instance_valid(b):
+		return true                         # the scene rebuilt its bar on the touch: it felt it
 	b.button_down.disconnect(cb)
 	if b is Button and (b as Button).toggle_mode:
 		pass
@@ -92,6 +94,8 @@ func _mouse_reaches(b: BaseButton) -> bool:
 	up.global_position = mv.position
 	Input.parse_input_event(up)
 	await _frames()
+	if not is_instance_valid(b):
+		return true
 	b.button_down.disconnect(cb)
 	return felt[0]
 
@@ -111,6 +115,8 @@ func _sweep(where: String) -> void:
 			continue
 		if await _reachable(b):
 			ok += 1
+		elif not is_instance_valid(b):
+			continue
 		elif await _mouse_reaches(b):
 			missed.append(_name(b))           # the mouse gets it but a finger does not: a touch fault
 		else:
@@ -121,6 +127,15 @@ func _sweep(where: String) -> void:
 func _name(b: BaseButton) -> String:
 	var t: String = (b as Button).text if b is Button else b.name
 	return ("'%s'" % t) if t != "" else str(b.get_path()).get_file()
+
+func _key(k: Key) -> void:
+	for down in [true, false]:
+		var ev := InputEventKey.new()
+		ev.keycode = k
+		ev.physical_keycode = k
+		ev.pressed = down
+		Input.parse_input_event(ev)
+		await get_tree().process_frame
 
 func _goto(scene: String) -> void:
 	GameState.goto(scene)
@@ -185,6 +200,51 @@ func _ready() -> void:
 	for sc in ["StarMap", "SpaceFlight", "Title"]:
 		await _goto(sc)
 		await _sweep(sc)
+
+	# the space fight, a maths card over it, PAUSE, then boarding
+	load("res://src/scenes/Title.gd").practice_setup("raiders", "", false)
+	await _goto("Encounter")
+	await _sweep("Encounter")
+	var enc: Node = main.current
+	TelemetryExplain.show_card("laser", {"mw": 6.0, "r": 400.0})
+	await _sweep("Encounter + [?] card")
+	main.card.visible = false
+	_key(KEY_P)
+	await _sweep("Encounter paused")
+	_key(KEY_P)
+	await _frames(4)
+	if enc.has_method("_start_close"):
+		enc._go_hostile()
+		enc._start_close()
+		await _frames(60)
+		var cc: Node = enc.get("cc")
+		if cc and cc.get("briefing"):
+			var bb: Button = null
+			var st := [cc.briefing]
+			while st:
+				var n = st.pop_back()
+				st.append_array(n.get_children())
+				if n is Button and n.text == "BEGIN":
+					bb = n
+			check("boarding briefing: BEGIN is on screen", bb != null and get_viewport().get_visible_rect().encloses(bb.get_global_rect()), str(bb.get_global_rect() if bb else "none"))
+			if bb:
+				var at: Vector2 = bb.get_global_rect().get_center()
+				_ev_touch(at, true)
+				await _frames()
+				_ev_touch(at, false)
+				await _frames(10)
+				check("boarding: a tap on BEGIN starts the fight", cc.briefing == null)
+		await _sweep("Boarding")
+	# the rover on the Moon, and a ruin
+	GameState.ship.location = "moon"
+	GameState.ctx = {"site": Vector2(0.42, 0.4)}
+	await _goto("RoverSurface")
+	await _frames(40)
+	await _sweep("RoverSurface")
+	GameState.ctx = {}
+	await _goto("RuinExplore")
+	await _frames(40)
+	await _sweep("RuinExplore")
 
 	print("covered by the pad on purpose: ", covered.size(), " ", covered)
 	print("under another panel for the mouse too (not a touch fault): ", hidden.size(), " ", hidden)
