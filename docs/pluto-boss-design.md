@@ -22,7 +22,9 @@ The game warns you on the rover before you go in: "Meant for crews with class 2 
 - Everything in the station points to this: logs from the last Federation crew, crystal grown along the coils (not at random), and
   swarmers that only guard the ring.
 - Who set it there, and why, stays a clue for later. The archive entry ends on that question.
-- Beating it reopens Sol's road to the stars. That is why the reward is the warp station itself (half-fuel jumps from Pluto).
+- It closed the great gate, not every way out: ships still creep out of Sol on their own short, slow jumps.
+- **The boss is optional** (owner, 22 December: "make the boss optional"). Nothing about leaving Sol gets worse; beating it
+  reopens the great gate, and every jump from Sol costs half the fuel.
 
 ## The boss: the Lattice Brood
 - **Its look:** a crystal-grown creature about 5 m tall, fused into the dead warp core. It has a soft, glowing violet heart inside a

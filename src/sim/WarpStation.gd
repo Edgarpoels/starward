@@ -1,7 +1,9 @@
 extends RefCounted
 ## Pluto's warp station: the rules, the ring maths and what is kept between visits.
-## The Lattice Brood is an ancient warden. When the Federation fell, it woke in Sol's gate and grew the rift
-## crystal through the warp ring to choke it shut, so that Sol could never go back to the stars.
+## The Lattice Brood is an ancient warden. When the Federation fell, it woke in Sol's great gate and grew the rift
+## crystal through the warp ring to choke it shut, so that Sol could not go back to the stars in strength. Ships
+## still creep out on short, slow jumps of their own; the great gate is what it closed. Beating it is optional
+## (the owner, 22 December): it reopens the gate, and jumps from Sol cost half the fuel. Nothing gets worse.
 ## (docs/pluto-boss-design.md; the owner's story, 22 December.)
 ##
 ## The ring maths (v = f × λ): the warp ring is RING_L metres round, and a wave runs through the crystal
@@ -115,9 +117,10 @@ static func jump_fuel_factor(from_star: String, story) -> float:
 	return 0.5 if from_star == "sol" and beaten(story) else 1.0
 
 const ARCHIVE := "SOL GATE — LAST LOG.  The coils were singing when the lattice woke. It did not attack the crew first; it went for " + \
-	"the ring. Crystal grew along every coil in the same order, as if it had been told how. By the end the gate could not open " + \
-	"and Sol could not leave. Whatever set this warden here wanted us home and nowhere else. Who were they, and what were they " + \
+	"the ring. Crystal grew along every coil in the same order, as if it had been told how. By the end the great gate could not " + \
+	"open. Our ships can still crawl out on their own drives, a few light years at a time, but the road that made us a people " + \
+	"of the stars is shut. Whatever set this warden here wanted us small and close to home. Who were they, and what were they " + \
 	"keeping us from?"
 
 const BRIEF := ["POSTED WARNING: a dead Federation warp station. Meant for crews with class 2 parts and a few Sol trips behind them.",
-	"The gate's core is two lifts down. Something grew through it and holds it shut."]
+	"The great gate's core is two lifts down. Something grew through it and holds it shut. You can leave Sol without it, on your own short jumps; open it, and every jump from Sol costs half the fuel."]

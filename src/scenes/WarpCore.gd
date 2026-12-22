@@ -1,5 +1,6 @@
 extends Control
-## Pluto's warp core: the fight with the Lattice Brood, the ancient warden that keeps Sol from the stars.
+## Pluto's warp core: the fight with the Lattice Brood, the ancient warden that closed Sol's great gate.
+## Optional (the owner): ships leave Sol on their own short jumps without it; beating it makes jumps from Sol cheaper.
 ## Reached by the lift at the bottom of the warp station's second level (RuinExplore hands over).
 ##   Phase 1, shell: crystal falls in rings of light; swarmers come for whoever tunes. Tune the three coils.
 ##   Phase 2, cracked: limb sweeps drawn as arcs; strike its back, where the heart shows (×2; the front ×0.25).
@@ -730,7 +731,7 @@ func _win() -> void:
 	if GameState.story:
 		GameState.story.add_clue("sol_gate")
 	boss.visible = false
-	_result("THE WARDEN FALLS", "The crystal goes dark and the warp ring hums for the first time in two centuries. Sol's road to the stars is open: jumps from Sol now cost half the fuel. %.0f t of rift crystal in the hold, and 3,000 MU.\n\n%s" % [float(got["crystal_t"]), WarpStation.ARCHIVE], "Back to the surface")
+	_result("THE WARDEN FALLS", "The crystal goes dark and the great gate hums for the first time in two centuries. Sol's road to the stars is open again: jumps from Sol now cost half the fuel. %.0f t of rift crystal in the hold, and 3,000 MU.\n\n%s" % [float(got["crystal_t"]), WarpStation.ARCHIVE], "Back to the surface")
 
 func _result(title: String, text: String, button: String) -> void:
 	result_box = PanelContainer.new()

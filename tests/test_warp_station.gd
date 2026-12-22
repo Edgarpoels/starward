@@ -32,6 +32,7 @@ func _ready() -> void:
 	for tier in ["support", "core", "stretch"]:
 		check("%s: every coil has its [?] sum" % tier, WS.working(tier, 1).length() > 20)
 	# --- phases and damage
+	check("optional: before the warden falls, jumps from Sol cost what they always did", WS.jump_fuel_factor("sol", story) == 1.0 and not load("res://src/sim/StarChart.gd").sol_gate_open())
 	var d := WS.load_state(story)
 	check("a fresh warden: full health, no coils", is_equal_approx(float(d["hp"]), WS.HP_MAX) and not (d["coils"] as Array).has(true))
 	check("phase 1 while any coil is dead; the shell lets almost nothing through", WS.phase(d) == 1 and WS.damage_through(d, 100.0, true) < 5.0)
