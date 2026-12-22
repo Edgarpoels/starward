@@ -3,23 +3,21 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://clu3kgdy0s08w"
-path.s3tc="res://.godot/imported/brig_wall.jpg-74d9adb252f1d036dbcc6456c26eff1e.s3tc.ctex"
-path.etc2="res://.godot/imported/brig_wall.jpg-74d9adb252f1d036dbcc6456c26eff1e.etc2.ctex"
+path="res://.godot/imported/brig_wall.jpg-74d9adb252f1d036dbcc6456c26eff1e.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
-"vram_texture": true
+"vram_texture": false
 }
 
 [deps]
 
 source_file="res://assets/env/tex/placeholder/brig_wall.jpg"
-dest_files=["res://.godot/imported/brig_wall.jpg-74d9adb252f1d036dbcc6456c26eff1e.s3tc.ctex", "res://.godot/imported/brig_wall.jpg-74d9adb252f1d036dbcc6456c26eff1e.etc2.ctex"]
+dest_files=["res://.godot/imported/brig_wall.jpg-74d9adb252f1d036dbcc6456c26eff1e.ctex"]
 
 [params]
 
-compress/mode=2
+compress/mode=1
 compress/high_quality=false
-compress/lossy_quality=0.7
+compress/lossy_quality=0.8
 compress/hdr_compression=1
 compress/normal_map=2
 compress/channel_pack=0

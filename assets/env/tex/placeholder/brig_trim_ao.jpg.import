@@ -3,23 +3,21 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://fm3f1uxmtexg"
-path.s3tc="res://.godot/imported/brig_trim_ao.jpg-728e5d3630013df330c9bbb51c63c20b.s3tc.ctex"
-path.etc2="res://.godot/imported/brig_trim_ao.jpg-728e5d3630013df330c9bbb51c63c20b.etc2.ctex"
+path="res://.godot/imported/brig_trim_ao.jpg-728e5d3630013df330c9bbb51c63c20b.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
-"vram_texture": true
+"vram_texture": false
 }
 
 [deps]
 
 source_file="res://assets/env/tex/placeholder/brig_trim_ao.jpg"
-dest_files=["res://.godot/imported/brig_trim_ao.jpg-728e5d3630013df330c9bbb51c63c20b.s3tc.ctex", "res://.godot/imported/brig_trim_ao.jpg-728e5d3630013df330c9bbb51c63c20b.etc2.ctex"]
+dest_files=["res://.godot/imported/brig_trim_ao.jpg-728e5d3630013df330c9bbb51c63c20b.ctex"]
 
 [params]
 
-compress/mode=2
+compress/mode=1
 compress/high_quality=false
-compress/lossy_quality=0.7
+compress/lossy_quality=0.8
 compress/hdr_compression=1
 compress/normal_map=2
 compress/channel_pack=0

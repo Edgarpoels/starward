@@ -3,23 +3,21 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://8dbe3k2t5dyl"
-path.s3tc="res://.godot/imported/STATION-TRIM_normal.jpg-013b152b8a64e273d0dcc2d2c3d47f32.s3tc.ctex"
-path.etc2="res://.godot/imported/STATION-TRIM_normal.jpg-013b152b8a64e273d0dcc2d2c3d47f32.etc2.ctex"
+path="res://.godot/imported/STATION-TRIM_normal.jpg-013b152b8a64e273d0dcc2d2c3d47f32.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
-"vram_texture": true
+"vram_texture": false
 }
 
 [deps]
 
 source_file="res://assets/env/tex/derived/STATION-TRIM_normal.jpg"
-dest_files=["res://.godot/imported/STATION-TRIM_normal.jpg-013b152b8a64e273d0dcc2d2c3d47f32.s3tc.ctex", "res://.godot/imported/STATION-TRIM_normal.jpg-013b152b8a64e273d0dcc2d2c3d47f32.etc2.ctex"]
+dest_files=["res://.godot/imported/STATION-TRIM_normal.jpg-013b152b8a64e273d0dcc2d2c3d47f32.ctex"]
 
 [params]
 
-compress/mode=2
+compress/mode=1
 compress/high_quality=false
-compress/lossy_quality=0.7
+compress/lossy_quality=0.9
 compress/hdr_compression=1
 compress/normal_map=1
 compress/channel_pack=0
