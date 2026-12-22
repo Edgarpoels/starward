@@ -240,6 +240,7 @@
    "diamond": 1
   },
   "rich": 1.6,
+  "ocean": "Salty water from about 40 km down reached the surface at Occator crater not long ago; some brine may still be there.",
   "real": "The smallest planet. Its iron core fills 85% of its radius, and ice hides in craters at the poles that never see the Sun."
  },
  {
@@ -342,6 +343,8 @@
   },
   "rich": 1.3,
   "ruin": "forebears",
+  "station": {"name": "Ganymede Outpost", "fuel_mu": 40, "repair_x": 1.3, "sell_x": 0.9, "wants": ["water_ice", "natron", "sulfate_salts"], "wants_x": 1.2, "ocean": "An ocean may lie about 150 km under the ice, sandwiched between ice layers, so it may never touch rock: a harder place for life to start than Europa.",
+  "real": "Built on Ganymede because it is the only moon with its own magnetic field, which turns aside some of Jupiter's radiation. Its fuel is made from the moon's own ice by electrolysis."},
   "real": "The largest moon in the Solar System, bigger than Mercury, and the only moon with its own magnetic field. A salty ocean may lie under its ice."
  },
  {
@@ -376,6 +379,7 @@
    "platinum": 4
   },
   "rich": 1.7,
+  "ocean": "A salty ocean may lie 100 km or more down. Little heat reaches it, so it is the least likely of Jupiter's big moons to hold life.",
   "real": "The most cratered surface in the Solar System: geologically dead for 4 billion years, so every impact is still there."
  },
  {
@@ -413,7 +417,7 @@
   "name": "Titan",
   "type": "moon",
   "parent": "saturn",
-  "moon_px": 80,
+  "moon_px": 124,
   "orbit_au": 9.54,
   "mass_kg": 1.3452e+23,
   "radius_m": 2574700.0,
@@ -447,7 +451,7 @@
   "name": "Enceladus",
   "type": "moon",
   "parent": "saturn",
-  "moon_px": 50,
+  "moon_px": 66,
   "orbit_au": 9.54,
   "mass_kg": 1.08e+20,
   "radius_m": 252100.0,
@@ -543,6 +547,7 @@
    "ammonia_ice": 1
   },
   "rich": 1.5,
+  "ocean": "Its geysers blow nitrogen, warmed by sunlight. An ocean may lie deep below: out of reach.",
   "real": "Orbits Neptune backwards, so it was probably a captured dwarf planet. Nitrogen geysers shoot dark plumes 8 km high."
  },
  {
@@ -579,6 +584,436 @@
    "rift_crystal": 3
   },
   "rich": 1.6,
+  "ocean": "A slushy ocean may lie under the heart-shaped plain Sputnik Planitia: out of reach.",
   "real": "A dwarf planet with a heart-shaped plain of nitrogen ice, 1,000 km wide, seen by New Horizons in 2015. Its day lasts 6.4 Earth days."
+ },
+ {
+  "id": "uranus",
+  "name": "Uranus",
+  "type": "gas_giant",
+  "parent": "sun",
+  "orbit_au": 19.19,
+  "mass_kg": 8.681e+25,
+  "radius_m": 25362000.0,
+  "pressure_bar": 1000,
+  "rho": 0.42,
+  "atmosphere": {
+   "H2": 83,
+   "He": 15,
+   "CH4": 2
+  },
+  "temp_min_c": -224,
+  "temp_max_c": -197,
+  "landable": false,
+  "glow": "#c8eef2",
+  "colours": [
+   "#7fc8d4",
+   "#c8eef2"
+  ],
+  "world": "gas",
+  "geo": 0,
+  "weather": "storms",
+  "minerals": {},
+  "real": "An ice giant that rolls round the Sun on its side: its axis is tipped 98°, so each pole has 42 years of daylight, then 42 of night. Methane makes it blue-green."
+ },
+ {
+  "id": "miranda",
+  "name": "Miranda",
+  "type": "moon",
+  "parent": "uranus",
+  "moon_px": 46,
+  "orbit_au": 19.19,
+  "mass_kg": 6.4e+19,
+  "radius_m": 235800.0,
+  "pressure_bar": 0,
+  "rho": 0,
+  "atmosphere": {},
+  "temp_min_c": -213,
+  "temp_max_c": -187,
+  "landable": true,
+  "colours": [
+   "#8f9496",
+   "#d2d6d8"
+  ],
+  "world": "ice_shell",
+  "geo": 0.1,
+  "weather": "none",
+  "minerals": {
+   "water_ice": 4,
+   "ammonia_ice": 1,
+   "olivine": 1
+  },
+  "rich": 1.3,
+  "real": "A patchwork moon, as if broken and stuck back together. Verona Rupes is a cliff about 20 km high, the tallest known in the Solar System."
+ },
+ {
+  "id": "ariel",
+  "name": "Ariel",
+  "type": "moon",
+  "parent": "uranus",
+  "moon_px": 58,
+  "orbit_au": 19.19,
+  "mass_kg": 1.25e+21,
+  "radius_m": 578900.0,
+  "pressure_bar": 0,
+  "rho": 0,
+  "atmosphere": {},
+  "temp_min_c": -213,
+  "temp_max_c": -185,
+  "landable": true,
+  "colours": [
+   "#9a9a98",
+   "#e4e2dc"
+  ],
+  "world": "ice_shell",
+  "geo": 0.15,
+  "weather": "none",
+  "minerals": {
+   "water_ice": 4,
+   "ammonia_ice": 2,
+   "graphite": 1
+  },
+  "rich": 1.3,
+  "real": "The brightest of Uranus's moons, with young-looking valleys. Ammonia and carbon-dioxide ice lie on its surface."
+ },
+ {
+  "id": "umbriel",
+  "name": "Umbriel",
+  "type": "moon",
+  "parent": "uranus",
+  "moon_px": 70,
+  "orbit_au": 19.19,
+  "mass_kg": 1.28e+21,
+  "radius_m": 584700.0,
+  "pressure_bar": 0,
+  "rho": 0,
+  "atmosphere": {},
+  "temp_min_c": -214,
+  "temp_max_c": -190,
+  "landable": true,
+  "colours": [
+   "#3e3e40",
+   "#7c7c80"
+  ],
+  "world": "ice_shell",
+  "geo": 0.0,
+  "weather": "none",
+  "minerals": {
+   "water_ice": 3,
+   "graphite": 2,
+   "olivine": 1
+  },
+  "rich": 1.4,
+  "real": "The darkest of Uranus's big moons, old and cratered, with a strange bright ring on the crater Wunda."
+ },
+ {
+  "id": "titania",
+  "name": "Titania",
+  "type": "moon",
+  "parent": "uranus",
+  "moon_px": 86,
+  "orbit_au": 19.19,
+  "mass_kg": 3.4e+21,
+  "radius_m": 788400.0,
+  "pressure_bar": 0,
+  "rho": 0,
+  "atmosphere": {},
+  "temp_min_c": -203,
+  "temp_max_c": -184,
+  "landable": true,
+  "colours": [
+   "#7e7a78",
+   "#cfc8c0"
+  ],
+  "world": "ice_shell",
+  "geo": 0.1,
+  "weather": "none",
+  "minerals": {
+   "water_ice": 4,
+   "ammonia_ice": 1,
+   "graphite": 1
+  },
+  "rich": 1.3,
+  "ocean": "Models hint at a thin, cold ocean deep under the ice, far too deep to reach from here.",
+  "real": "Uranus's largest moon, cut by canyons up to 1,500 km long. An ocean may hide deep under its ice."
+ },
+ {
+  "id": "oberon",
+  "name": "Oberon",
+  "type": "moon",
+  "parent": "uranus",
+  "moon_px": 102,
+  "orbit_au": 19.19,
+  "mass_kg": 3.08e+21,
+  "radius_m": 761400.0,
+  "pressure_bar": 0,
+  "rho": 0,
+  "atmosphere": {},
+  "temp_min_c": -203,
+  "temp_max_c": -187,
+  "landable": true,
+  "colours": [
+   "#6e625c",
+   "#bca896"
+  ],
+  "world": "ice_shell",
+  "geo": 0.0,
+  "weather": "none",
+  "minerals": {
+   "water_ice": 3,
+   "graphite": 2,
+   "olivine": 1
+  },
+  "rich": 1.4,
+  "ocean": "There may be a thin, cold ocean far down: out of reach, and very cold for chemistry.",
+  "real": "The outermost big moon of Uranus: old, heavily cratered, with a mountain about 6 km high."
+ },
+ {
+  "id": "mimas",
+  "name": "Mimas",
+  "type": "moon",
+  "parent": "saturn",
+  "moon_px": 58,
+  "orbit_au": 9.54,
+  "mass_kg": 3.75e+19,
+  "radius_m": 198200.0,
+  "pressure_bar": 0,
+  "rho": 0,
+  "atmosphere": {},
+  "temp_min_c": -209,
+  "temp_max_c": -181,
+  "landable": true,
+  "colours": [
+   "#a8a8a8",
+   "#e8e8e6"
+  ],
+  "world": "ice_shell",
+  "geo": 0.05,
+  "weather": "none",
+  "minerals": {
+   "water_ice": 5,
+   "olivine": 1
+  },
+  "rich": 1.3,
+  "ocean": "A young ocean 20 to 30 km under the ice (found in 2024): perhaps too new for life to have begun.",
+  "real": "The 'Death Star' moon: the crater Herschel is a third of its width. Its wobble hints at a young ocean under the ice (found in 2024)."
+ },
+ {
+  "id": "tethys",
+  "name": "Tethys",
+  "type": "moon",
+  "parent": "saturn",
+  "moon_px": 76,
+  "orbit_au": 9.54,
+  "mass_kg": 6.17e+20,
+  "radius_m": 531100.0,
+  "pressure_bar": 0,
+  "rho": 0,
+  "atmosphere": {},
+  "temp_min_c": -207,
+  "temp_max_c": -187,
+  "landable": true,
+  "colours": [
+   "#c4c4c2",
+   "#f4f4f2"
+  ],
+  "world": "ice_shell",
+  "geo": 0.05,
+  "weather": "none",
+  "minerals": {
+   "water_ice": 6
+  },
+  "rich": 1.2,
+  "real": "Almost pure water ice. The canyon Ithaca Chasma runs three-quarters of the way round it."
+ },
+ {
+  "id": "dione",
+  "name": "Dione",
+  "type": "moon",
+  "parent": "saturn",
+  "moon_px": 88,
+  "orbit_au": 9.54,
+  "mass_kg": 1.095e+21,
+  "radius_m": 561400.0,
+  "pressure_bar": 0,
+  "rho": 0,
+  "atmosphere": {
+   "O2": 100
+  },
+  "temp_min_c": -208,
+  "temp_max_c": -186,
+  "landable": true,
+  "colours": [
+   "#b4b4b0",
+   "#ececea"
+  ],
+  "world": "ice_shell",
+  "geo": 0.15,
+  "weather": "none",
+  "minerals": {
+   "water_ice": 4,
+   "olivine": 1,
+   "sulfate_salts": 1
+  },
+  "rich": 1.3,
+  "ocean": "Cassini's gravity data point to an ocean about 100 km down, under the crust: out of reach.",
+  "real": "Bright ice cliffs hundreds of metres high. Cassini's gravity data suggest an ocean under its crust, about 100 km down.",
+  "atm_note": "a trace of oxygen"
+ },
+ {
+  "id": "rhea",
+  "name": "Rhea",
+  "type": "moon",
+  "parent": "saturn",
+  "moon_px": 102,
+  "orbit_au": 9.54,
+  "mass_kg": 2.307e+21,
+  "radius_m": 763800.0,
+  "pressure_bar": 0,
+  "rho": 0,
+  "atmosphere": {
+   "O2": 70,
+   "CO2": 30
+  },
+  "temp_min_c": -220,
+  "temp_max_c": -174,
+  "landable": true,
+  "colours": [
+   "#a8a6a2",
+   "#e2e0dc"
+  ],
+  "world": "ice_shell",
+  "geo": 0.05,
+  "weather": "none",
+  "minerals": {
+   "water_ice": 5,
+   "olivine": 1
+  },
+  "rich": 1.2,
+  "real": "Saturn's second-largest moon. Cassini sniffed a thin air of oxygen and carbon dioxide, a thousand billion times thinner than Earth's.",
+  "atm_note": "a trace of oxygen and carbon dioxide"
+ },
+ {
+  "id": "iapetus",
+  "name": "Iapetus",
+  "type": "moon",
+  "parent": "saturn",
+  "moon_px": 150,
+  "orbit_au": 9.54,
+  "mass_kg": 1.806e+21,
+  "radius_m": 734500.0,
+  "pressure_bar": 0,
+  "rho": 0,
+  "atmosphere": {},
+  "temp_min_c": -173,
+  "temp_max_c": -143,
+  "landable": true,
+  "colours": [
+   "#3a2e26",
+   "#ece6de"
+  ],
+  "world": "ice_shell",
+  "geo": 0.0,
+  "weather": "none",
+  "minerals": {
+   "water_ice": 3,
+   "tholins": 3,
+   "graphite": 1
+  },
+  "rich": 1.4,
+  "real": "Two-faced: one side as dark as coal, the other as bright as snow, with a ridge up to 13 km high round its equator."
+ },
+ {
+  "id": "phobos",
+  "name": "Phobos",
+  "type": "moon",
+  "parent": "mars",
+  "moon_px": 24,
+  "orbit_au": 1.524,
+  "mass_kg": 1.066e+16,
+  "radius_m": 11270.0,
+  "pressure_bar": 0,
+  "rho": 0,
+  "atmosphere": {},
+  "temp_min_c": -112,
+  "temp_max_c": -4,
+  "landable": true,
+  "colours": [
+   "#4a3e36",
+   "#8a7a6c"
+  ],
+  "world": "carbon",
+  "geo": 0.0,
+  "weather": "none",
+  "minerals": {
+   "olivine": 3,
+   "nickel_iron": 2,
+   "graphite": 2,
+   "iron_oxide": 1
+  },
+  "rich": 1.5,
+  "no_well": true,
+  "real": "Orbits Mars three times a day and is slowly falling: in about 50 million years it will break up into a ring or crash."
+ },
+ {
+  "id": "deimos",
+  "name": "Deimos",
+  "type": "moon",
+  "parent": "mars",
+  "moon_px": 32,
+  "orbit_au": 1.524,
+  "mass_kg": 1476000000000000.0,
+  "radius_m": 6200.0,
+  "pressure_bar": 0,
+  "rho": 0,
+  "atmosphere": {},
+  "temp_min_c": -112,
+  "temp_max_c": -4,
+  "landable": true,
+  "colours": [
+   "#5a4c40",
+   "#9a8878"
+  ],
+  "world": "carbon",
+  "geo": 0.0,
+  "weather": "none",
+  "minerals": {
+   "olivine": 3,
+   "nickel_iron": 2,
+   "graphite": 1
+  },
+  "rich": 1.5,
+  "no_well": true,
+  "real": "Only 12 km across, with gravity so weak that a good jump would never come down. From Mars it looks like a bright star."
+ },
+ {
+  "id": "charon",
+  "name": "Charon",
+  "type": "moon",
+  "parent": "pluto",
+  "moon_px": 20,
+  "orbit_au": 39.48,
+  "mass_kg": 1.586e+21,
+  "radius_m": 606000.0,
+  "pressure_bar": 0,
+  "rho": 0,
+  "atmosphere": {},
+  "temp_min_c": -230,
+  "temp_max_c": -210,
+  "landable": true,
+  "colours": [
+   "#7e7672",
+   "#cfc6c0"
+  ],
+  "world": "ice_shell",
+  "geo": 0.05,
+  "weather": "none",
+  "minerals": {
+   "water_ice": 4,
+   "ammonia_ice": 3,
+   "tholins": 2
+  },
+  "rich": 1.5,
+  "real": "Half Pluto's size: the two orbit each other round a point between them. A red cap of tholins (Mordor Macula) sits at its pole."
  }
 ]

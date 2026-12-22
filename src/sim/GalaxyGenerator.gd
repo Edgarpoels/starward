@@ -26,6 +26,19 @@ func _init(p_seed: int = 1991) -> void:
 		d["angle"] = rng.randf_range(0.0, TAU)
 		bodies[d["id"]] = d
 		order.append(d["id"])
+	# moons: spread evenly round their planet, in order outwards, so none sits on top of another
+	var kids := {}
+	for id in order:
+		if bodies[id]["type"] == "moon":
+			if not kids.has(bodies[id]["parent"]):
+				kids[bodies[id]["parent"]] = []
+			kids[bodies[id]["parent"]].append(id)
+	for par in kids:
+		var ms: Array = kids[par]
+		ms.sort_custom(func(a, c): return float(bodies[a].get("moon_px", 30)) < float(bodies[c].get("moon_px", 30)))
+		var a0 := rng.randf_range(0.0, TAU)
+		for k in ms.size():
+			bodies[ms[k]]["angle"] = a0 + k * TAU / ms.size() + (0.6 if k % 2 == 1 and ms.size() > 3 else 0.0)
 	var el: Dictionary = Data.load_json("res://src/data/elements.json")
 	minerals = el["minerals"]
 
