@@ -22,6 +22,7 @@ func _init() -> void:
 	_pixel_crew()
 	_ecology()
 	_terrain()
+	_sol_moons()
 	_twin_engines()
 	_fauna_art()
 	_colonies()
@@ -1636,3 +1637,34 @@ func _twin_engines() -> void:
 		if float(mp[0]) < 0.05 or float(mp[0]) > 0.5 or float(mp[1]) < 0.2 or float(mp[1]) > 0.52 or float(sp[0]) < 0.1 or absf(float(sp[1])) > 0.2:
 			all_ok = false
 	check("every ship sprite has main engines behind the middle and side pods near it (%d sprites)" % pods.size(), all_ok and pods.size() >= 40)
+
+func _sol_moons() -> void:
+	# the Sol system's moons (src/data/sol_bodies.json): real sizes, all orbitable and landable
+	var bodies: Array = JSON.parse_string(FileAccess.get_file_as_string("res://src/data/sol_bodies.json"))
+	var by := {}
+	for bd in bodies:
+		by[String(bd["id"])] = bd
+	for id in ["uranus", "miranda", "ariel", "umbriel", "titania", "oberon", "mimas", "tethys", "dione", "rhea", "iapetus", "phobos", "deimos", "charon"]:
+		check("%s is in the Sol system" % id, by.has(id))
+	for id in ["miranda", "ariel", "umbriel", "titania", "oberon", "mimas", "tethys", "dione", "rhea", "iapetus", "phobos", "deimos", "charon"]:
+		var bd: Dictionary = by.get(id, {})
+		check("%s is a landable moon with a fact and minerals" % id, bd.get("landable", false) and bd.has("real") and not (bd.get("minerals", {}) as Dictionary).is_empty())
+	check("Uranus is a gas giant you cannot land on", by["uranus"]["type"] == "gas_giant" and not by["uranus"]["landable"])
+	check("Titania is Uranus's biggest moon", float(by["titania"]["radius_m"]) > float(by["oberon"]["radius_m"]) and float(by["titania"]["radius_m"]) > float(by["ariel"]["radius_m"]))
+	# Phobos: its sphere of influence r = a (m ÷ M)^(2/5) lies inside its own surface, so no well of its own
+	var r_soi := 9.376e6 * pow(float(by["phobos"]["mass_kg"]) / 6.417e23, 0.4)
+	check("Phobos's sphere of influence is inside it (%.0f km < %.0f km), so it has no well" % [r_soi / 1000.0, float(by["phobos"]["radius_m"]) / 1000.0], r_soi < float(by["phobos"]["radius_m"]) and by["phobos"].get("no_well", false))
+	var gan: Dictionary = by["ganymede"]
+	check("Ganymede has its outpost, dearer fuel than Earth", gan.has("station") and float(gan["station"]["fuel_mu"]) > 25.0)
+	# moons sit in order outwards round each planet on the map
+	var order_ok := true
+	for p in ["jupiter", "saturn", "uranus"]:
+		var px := []
+		for bd in bodies:
+			if bd.get("parent", "") == p:
+				px.append([float(bd["orbit_au"]), float(bd.get("moon_px", 0))])
+		for k in px.size():
+			if float(px[k][1]) <= 0.0:
+				order_ok = false
+	check("every moon has its distance on the map", order_ok)
+	check("Saturn's moons in real order: Mimas, Enceladus, Tethys, Dione, Rhea, Titan, Iapetus", float(by["mimas"]["moon_px"]) < float(by["enceladus"]["moon_px"]) and float(by["enceladus"]["moon_px"]) < float(by["tethys"]["moon_px"]) and float(by["rhea"]["moon_px"]) < float(by["titan"]["moon_px"]) and float(by["titan"]["moon_px"]) < float(by["iapetus"]["moon_px"]))

@@ -131,7 +131,82 @@ func _console() -> void:
 			_refresh(), 92, not logged),
 		_key("LEAVE ORBIT", false, func(): GameState.goto("SpaceFlight" if s.star == "sol" else "StarMap"), 96),
 	]
+	if b.has("station"):
+		keys.insert(4, _key("OUTPOST", false, _outpost, 76))
 	_place(UI.row(keys), Vector2(14, 293))
+
+# --- an outpost in orbit (Ganymede): fuel, repairs, buying your cargo ----------------
+# Smaller and dearer than Earth's Spaceport: everything has to come a long way out, or be made
+# here (fuel from the moon's ice). The sums are shown at Core and Stretch; Support in words.
+
+var outpost_box: Control
+
+func outpost_fuel_cost(t: float) -> float:
+	return roundf(t * float(b["station"]["fuel_mu"]))
+
+func outpost_repair_cost() -> float:
+	return roundf(GameState.ship.repair_cost() * float(b["station"]["repair_x"]))
+
+func outpost_lot_price(lot: Dictionary) -> float:
+	var st: Dictionary = b["station"]
+	var x := float(st["wants_x"]) if String(lot["id"]) in st["wants"] else float(st["sell_x"])
+	return roundf(GameState.ship.lot_value(lot) * x)
+
+func _outpost() -> void:
+	if outpost_box:
+		outpost_box.queue_free()
+	var s = GameState.ship
+	var st: Dictionary = b["station"]
+	var tier := String(GameState.story.difficulty)
+	var need := snappedf(maxf(0.0, s.fuel_cap_t() - s.fuel_t), 0.1)
+	var fuel_c := outpost_fuel_cost(need)
+	var rep_c := outpost_repair_cost()
+	var sell_total := 0.0
+	for lot in s.cargo:
+		sell_total += outpost_lot_price(lot)
+	var lines := [String(st["real"])]
+	if tier == "support":
+		lines.append("Fuel costs more out here than at Earth (%d MU a tonne instead of %d). Filling up costs %d MU." % [int(st["fuel_mu"]), int(s.FUEL_PRICE), int(fuel_c)])
+		lines.append("Repairs cost more too: %d MU for your hull." % int(rep_c))
+		lines.append("They pay less than Earth for most cargo, but more for water, salts and natron: the people here need them to live.")
+	else:
+		lines.append("Fuel: %.1f t × %d MU/t = %d MU   (Earth: %d MU/t)" % [need, int(st["fuel_mu"]), int(fuel_c), int(s.FUEL_PRICE)])
+		lines.append("Repair: Earth's price %d MU × %.1f = %d MU" % [int(s.repair_cost()), float(st["repair_x"]), int(rep_c)])
+		lines.append("Cargo: Earth's value × %.1f, or × %.1f for what they need (%s): %d MU for your hold" % [float(st["sell_x"]), float(st["wants_x"]), ", ".join(st["wants"]).replace("_", " "), int(sell_total)])
+	var buttons := [
+		["FILL FUEL", func():
+			if need > 0.0 and s.credits >= fuel_c:
+				s.credits -= fuel_c
+				s.fuel_t += need
+				GameState.say("Fuelled at %s: %.1f t for %d MU." % [st["name"], need, int(fuel_c)])
+			else:
+				GameState.say("Nothing to fill, or not enough MU.")
+			GameState.notify()
+			_outpost()],
+		["REPAIR", func():
+			if rep_c > 0.0 and s.credits >= rep_c:
+				s.credits -= rep_c
+				s.hull = 100.0
+				GameState.say("Hull repaired at %s for %d MU." % [st["name"], int(rep_c)])
+			else:
+				GameState.say("No repairs needed, or not enough MU.")
+			GameState.notify()
+			_outpost()],
+		["SELL CARGO", func():
+			var got := 0.0
+			while not s.cargo.is_empty():
+				got += outpost_lot_price(s.cargo[0])
+				s.cargo.remove_at(0)
+			s.credits += got
+			GameState.say("Sold your cargo at %s for %d MU." % [st["name"], int(got)] if got > 0.0 else "The hold is empty.")
+			GameState.notify()
+			_outpost()],
+		["UNDOCK", func():
+			if outpost_box:
+				outpost_box.queue_free()
+			outpost_box = null],
+	]
+	outpost_box = _card(String(st["name"]).to_upper(), lines, buttons)
 
 func _refresh() -> void:
 	match page:
@@ -1092,6 +1167,15 @@ func _card(title: String, lines: Array, buttons: Array, title_col: Color = UI.GO
 var demo_step := 0
 func _demo() -> void:
 	var k := 0.3 if "--quickland" in OS.get_cmdline_user_args() else 1.0   # --quickland: straight to the landing
+	if "--outpost" in OS.get_cmdline_user_args() and b.has("station"):    # demo: open the outpost and stay
+		if demo_step == 0 and t > 1.0:
+			demo_step = 99
+			GameState.ship.hull = 70.0
+			GameState.ship.fuel_t = 18.0
+			GameState.ship.add_cargo("water_ice", 4.0, 0.9)
+			GameState.ship.add_cargo("olivine", 3.0, 0.8)
+			_outpost()
+		return
 	if "--descentnow" in OS.get_cmdline_user_args() and demo_step == 0:     # stills of the lander game
 		demo_step = 5
 		_entry_mode()

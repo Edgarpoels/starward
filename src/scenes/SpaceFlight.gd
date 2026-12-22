@@ -386,6 +386,8 @@ func _prompt_keys() -> String:
 		return "E: dock at Earth Orbital Spaceport"
 	if b["type"] == "gas_giant":
 		return "E: orbit %s (%.1f g at the cloud tops, no surface: scan its clouds)" % [b["name"], float(b["g"])]
+	if b.has("station"):
+		return "E: enter orbit of %s — %s is there (fuel, repairs, buys cargo)" % [b["name"], b["station"]["name"]]
 	return "E: enter orbit of %s" % b["name"]
 
 static func _turn_to(a: float, b: float, step: float) -> float:

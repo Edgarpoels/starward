@@ -342,6 +342,7 @@
   },
   "rich": 1.3,
   "ruin": "forebears",
+  "station": {"name": "Ganymede Outpost", "fuel_mu": 40, "repair_x": 1.3, "sell_x": 0.9, "wants": ["water_ice", "natron", "sulfate_salts"], "wants_x": 1.2, "real": "Built on Ganymede because it is the only moon with its own magnetic field, which turns aside some of Jupiter's radiation. Its fuel is made from the moon's own ice by electrolysis."},
   "real": "The largest moon in the Solar System, bigger than Mercury, and the only moon with its own magnetic field. A salty ocean may lie under its ice."
  },
  {
