@@ -352,13 +352,17 @@ func _grav_text() -> String:
 		("%.3f" % float(pull["a"])) if float(pull["a"]) < 0.1 else "%.2f" % float(pull["a"])]
 
 func _prompt() -> String:
+	var p := _prompt_keys()
+	return p.replace("E: ", "ORBIT: ") if TouchPad.active else p      # the pad's ORBIT button is the E key
+
+func _prompt_keys() -> String:
 	for ct in contacts:
 		if pos.distance_to(ct["p"]) < 160.0 and not ct["hostile"]:
 			return "A friendly ship nearby — fly into it to meet them."
 		if pos.distance_to(ct["p"]) < 160.0 and float(ct.get("chase", 0.0)) < 12.0:
 			return "Contact closing! Outrun it (it gives up after %d s) or meet it." % int(12.0 - float(ct.get("chase", 0.0)))
 	if near_id == "":
-		return "WASD thrust · X brake · E near a world"
+		return "Stick: fly · BRAKE · ORBIT near a world" if TouchPad.active else "WASD thrust · X brake · E near a world"
 	var b: Dictionary = GameState.galaxy.body(near_id)
 	if vel.length() > ORBIT_SPEED_MAX:
 		return "Too fast for orbit of %s — brake below %d km/s" % [b["name"], int(ORBIT_SPEED_MAX)]

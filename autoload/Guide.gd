@@ -149,12 +149,17 @@ func _process(delta: float) -> void:
 		if root.visible:
 			_hide()
 		return
+	if s.has("away") and bool(s["away"].call(scene)):
+		if root.visible:
+			root.visible = false                 # the card would cover the height and speed: step aside
+		return
 	var w = s["wait"]
 	var reading: bool = w is String and w == "next"
 	if shown != step_i():
 		shown = step_i()
 		title_l.text = s["title"]
-		body_l.text = s["text"]
+		body_l.text = TOUCH_TEXT.get(s["title"], s["text"]) if TouchPad.active else s["text"]
+		next_b.text = "Next ▶" if TouchPad.active else "Next ▶  (Space / A)"
 		step_l.text = "step %d of %d" % [step_i() + 1, steps.size()]
 		next_b.visible = reading
 		panel.reset_size()
@@ -346,6 +351,31 @@ func _sold(_sc: Node) -> bool:
 	memo["ore"] = most
 	return most <= 0.0 or tonnes < most - 0.01        # nothing to sell: do not wait for it
 
+## The same steps in a phone's words: the pad's buttons, not keys (22 Dec audit).
+const TOUCH_TEXT := {
+	"Welcome, Captain": "I'm Chief Ines Marlow, Port Control. On this first voyage I'll walk you through everything, one step at a time: what is happening, what we do next, and which button does it. Tap Next when you have read each card. You can skip me at any time.",
+	"Faces and names": "Tap a portrait to change it, and type in the box to change a name. 'Random crew' rolls a whole new crew. Take your time — this is your crew for the whole game.",
+	"Walking": "Tap the floor where you want to go and your captain walks there. Try it now.",
+	"Operations": "Tap the OPERATIONS door: your captain walks there and goes in.",
+	"Back to the deck": "Tap BACK to close a room.",
+	"The yard": "Tap 'Back to the deck', then walk round to the SHIP & TV YARD.",
+	"The airlock": "Tap Back to close the hangar, then BACK to leave the yard, and walk round to the AIRLOCK. Time for your first flight.",
+	"Engines": "Push the stick on the left the way you want to go: the ship turns to face it and fires. Push it right to the edge, or hold THRUST, for a full burn. The flame shows the power, and the fuel number falls. Give it a push now.",
+	"Braking": "In space nothing slows you down — there is no air. Hold BRAKE. Speed up a little, then brake.",
+	"To the Moon": "Fly to the Moon. Slow down as you get close, then tap ORBIT.",
+	"Choose a landing site": "Tap the map to choose where to land. Shorelines let you pump fuel, mountains hold richer ore but are steep, valleys hide buried ore. Seas and lava are no good. MINERALS shows where the ore is.",
+	"Touch down gently": "Tap COMPUTER to plan a safe way down, then COMMIT. On the way down, hold BURN to slow your fall and push the stick left or right to tilt. Land on the gold pad, slowly and upright.",
+	"Driving": "Push the stick: up drives forwards, down goes back, left and right steer. JETS fires the jets for a hop. Drive about a bit.",
+	"Scanner pulse": "Tap SCAN to send a scanner pulse. Ore deposits glint as the ring passes over them.",
+	"Mining": "Drive onto a glinting deposit and tap ACTION to mine it. The ore goes into the TV's bin — and makes it heavier.",
+	"Tools": "WEAPON changes tool and FIRE uses it: the stun bolt calms creatures, and later the seismic mortar finds buried ore and the net collects specimens.",
+	"Back to the lander": "Drive back to the lander and tap ACTION: the ore goes into the ship's hold. Then launch back to orbit.",
+	"Home to Earth": "Fly back to Earth and tap ORBIT to dock at the spaceport.",
+	"If it ever comes to a fight": "The stick flies the ship. FIRE and FIRE 2 use your weapons, SHIELDS raises shields, BRAKE slows you and PAUSE stops the clock. You never have to fight: hold WARP to leave.",
+	"Carry on": "Finish the conversation, then tap CONTINUE. If they stay near, hold WARP to leave.",
+	"The stars are yours": "In flight, MAP opens the star map. Jumping to other stars costs fuel and days, and the wave keeps coming. That's everything, Captain — from here, you decide. Good luck!",
+}
+
 # --- the script --------------------------------------------------------------------------
 
 func _script() -> Array:
@@ -414,7 +444,8 @@ func _script() -> Array:
 		{"scene": "OrbitalScan", "wait": func(sc): return sc.mode in ["entry", "descent"], "title": "Land", "target": "LAND",
 		"text": "Happy with the site? Press LAND."},
 		{"scene": "OrbitalScan", "wait": "scene:RoverSurface", "title": "Touch down gently",
-		"text": "Hold THRUST (Space, W, or A on a controller) to slow your fall, and turn with A/D to stay upright. Watch 'Down' on the left: land at a few metres a second. If the world has air, the COMPUTER can fly the entry for you."},
+		"away": func(sc): return sc.mode == "descent",
+		"text": "Press COMPUTER to plan a safe way down, then COMMIT. On the way down, hold BURN (Space, W, or A on a controller) to slow your fall, and tilt with A/D. Land on the gold pad, slowly and upright."},
 		# on the surface
 		{"scene": "RoverSurface", "wait": "next", "title": "On the surface",
 		"text": "You've landed. This is your TV, the terrain vehicle. Gravity is weak here, so it bounces further and grips less than on Earth."},
@@ -453,7 +484,7 @@ func _script() -> Array:
 		{"scene": "Encounter", "wait": "next", "title": "If it ever comes to a fight",
 		"text": "W, A and D fly the ship. Space fires the laser, Q a missile, F raises shields, X brakes and P pauses. You never have to fight: you can always fly away instead."},
 		{"scene": "any", "wait": func(sc): return scene_name != "Encounter", "title": "Carry on",
-		"text": "Finish the conversation and leave when you are ready."},
+		"text": "Finish the conversation, then press CONTINUE. If they stay near, hold G to warp out."},
 		{"scene": "any", "wait": "next", "title": "The stars are yours",
 		"text": "In flight, M (Start on a controller) opens the star map. Jumping to other stars costs fuel and days, and the wave keeps coming. That's everything, Captain — from here, you decide. Good luck!"},
 	]
