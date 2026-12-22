@@ -48,6 +48,24 @@ func _ready() -> void:
 	rx.setup({"world": world, "kind": "forebear", "rooms": 14, "gen": "bsp"})
 	add_child(rx)
 	await _frames(3)
+	# phone: the TURN pair runs up the left edge (clear of the crew bars and the tracker), and the pad
+	# goes while the briefing, a history picture or the map is up; touch names buttons, not keys
+	var tc: Dictionary = rx.touch_controls()
+	check("touch: TURN buttons up the left edge, nothing over the bottom strip", tc.get("top_side", "") == "left" and (tc.get("top", []) as Array).size() == 2 and not tc.has("context"), str(tc))
+	rx.map_open = true
+	check("touch: no pad while the map is open", rx.touch_controls().is_empty())
+	rx.map_open = false
+	var fake := Control.new()
+	rx.briefing = fake
+	check("touch: no pad while the briefing is up", rx.touch_controls().is_empty())
+	rx.briefing = null
+	fake.free()
+	var was: bool = TouchPad.active
+	TouchPad.active = true
+	check("touch: words name the buttons (DISARM, MAP), not keys", rx._k("D", "DISARM") == "DISARM" and rx._k("M", "MAP") == "MAP")
+	TouchPad.active = false
+	check("keyboard: words name the keys", rx._k("D", "DISARM") == "D")
+	TouchPad.active = was
 	var L: Dictionary = rx.L
 	var p0: Dictionary = rx.party[0]
 	# a trap nobody has spotted goes off when walked on
