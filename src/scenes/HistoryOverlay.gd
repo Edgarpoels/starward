@@ -90,4 +90,4 @@ func _draw() -> void:
 	draw_string(font, Vector2(16, 278), "HISTORY · " + title.to_upper(), HORIZONTAL_ALIGNMENT_LEFT, -1, 9, UI.GOLD)
 	var cap: String = slides[idx][1] if idx < slides.size() else ""
 	draw_multiline_string(font, Vector2(16, 294), cap.substr(0, int(shown)), HORIZONTAL_ALIGNMENT_LEFT, 608, 10, -1, UI.CREAM)
-	draw_string(font, Vector2(500, 328), "click / Space: next   Esc: close", HORIZONTAL_ALIGNMENT_LEFT, -1, 7, UI.PALE)
+	draw_string(font, Vector2(500, 328), UI.words("click / Space: next   Esc: close"), HORIZONTAL_ALIGNMENT_LEFT, -1, 7, UI.PALE)

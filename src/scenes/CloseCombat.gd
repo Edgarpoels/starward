@@ -3453,6 +3453,7 @@ func _ai() -> void:
 # --- drawing -----------------------------------------------------------------
 
 func _say(text: String) -> void:
+	text = UI.words(text)
 	if "--fightdemo" in OS.get_cmdline_user_args() or "--fightlog" in OS.get_cmdline_user_args():
 		print("  cc %5.1f  %s" % [t, text])
 	log_lines.append(text)
@@ -3919,6 +3920,7 @@ func _draw_hud3d(font: Font) -> void:
 	var ha := 1.0 - smoothstep(6.0, 7.0, rt - help_t)
 	if ha > 0.01:
 		var help := "drag: pick squad · right-click: move / attack · T: %s · O: overview · Q/E: turn · wheel: zoom" % formation
+		help = UI.words(help)
 		var hw := font.get_string_size(help, HORIZONTAL_ALIGNMENT_LEFT, -1, 6).x
 		cv.draw_rect(Rect2(320 - hw * 0.5 - 3, BATTLE.end.y - 12, hw + 6, 9), Color(0.02, 0.03, 0.05, 0.75 * ha))
 		cv.draw_string(font, Vector2(320 - hw * 0.5, BATTLE.end.y - 5), help, HORIZONTAL_ALIGNMENT_LEFT, -1, 6, Color(UI.PALE, 0.9 * ha))

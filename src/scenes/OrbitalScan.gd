@@ -468,7 +468,7 @@ func _draw_flow(font: Font) -> void:
 	var lines := ["WATER FROM THE SITE runs %d km downhill, dropping %d m; it %s" % [int(_flow_km(0, pts.size() - 1)), int(drop), end_txt]]
 	var pl := int(flow["placer"])
 	if _hide_placer():
-		lines.append("Where will heavy grains drop? Click a point on the blue line.")
+		lines.append(UI.words("Where will heavy grains drop? Click a point on the blue line."))
 	elif pl >= 0:
 		var pp := _flow_screen(pts[pl])
 		draw_circle(pp, 3.5, UI.GOLD)

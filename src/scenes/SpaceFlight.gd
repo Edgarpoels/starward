@@ -379,10 +379,10 @@ func _prompt_keys() -> String:
 	if vel.length() > ORBIT_SPEED_MAX:
 		return "Too fast for orbit of %s — brake below %d km/s" % [b["name"], int(ORBIT_SPEED_MAX)]
 	if near_id == "earth":
-		return "E: dock at Earth Orbital Spaceport"
+		return UI.words("E: dock at Earth Orbital Spaceport")
 	if b["type"] == "gas_giant":
-		return "E: orbit %s (%.1f g at the cloud tops, no surface: scan its clouds)" % [b["name"], float(b["g"])]
-	return "E: enter orbit of %s" % b["name"]
+		return UI.words("E: orbit %s (%.1f g at the cloud tops, no surface: scan its clouds)") % [b["name"], float(b["g"])]
+	return UI.words("E: enter orbit of %s") % b["name"]
 
 static func _turn_to(a: float, b: float, step: float) -> float:
 	return a + clampf(wrapf(b - a, -PI, PI), -step, step)

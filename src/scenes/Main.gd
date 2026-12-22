@@ -382,7 +382,7 @@ func _show_card(c: Dictionary) -> void:
 	card_title.text = c.get("title", "")
 	card_eq.text = c.get("equation", "")
 	var lines: Array = c.get("lines", [])
-	card_body.text = "\n".join(lines.map(func(s): return "• " + str(s)))
+	card_body.text = "\n".join(lines.map(func(s): return "• " + UI.words(str(s))))
 	card.reset_size()
 	card.visible = true
 
