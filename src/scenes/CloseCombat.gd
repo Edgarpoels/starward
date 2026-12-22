@@ -310,17 +310,25 @@ func _brief(force: bool = false) -> void:
 		"Objective: %s." % String(ob[0]).to_lower().capitalize(),
 		"Their crew: %d %s aboard the %s. They give up when their morale breaks." % [_alive(1), race if race != "" else "crew", c["name"]],
 		"Drag a box round your crew to make a squad; right-click to move or attack. H holds, R retreats, T changes formation.",
-		"Cover (consoles, door frames) halves gunfire. Hits from the side or behind do 25%% more. One defender can hold a doorway.",
+		"Cover (consoles, door frames) halves gunfire. Hits from the side or behind do 25% more. One defender can hold a doorway.",
 		"Space pauses; orders still work while paused.",
 	]
 	if lay[1].get("kind", "") == "ship":
 		lines[0] = "Objective: %s." % String(ob[0])
 		lines.insert(1, "Every door carries its room's code, deck-frame-side: frames count up from the bow, 2 m apart; 0 is the centreline, odd starboard, even port.")
+	# the notes scroll if they are long, so BEGIN (or the entry choices) always stays on screen:
+	# on a 640 x 360 screen the full list pushed BEGIN off the bottom (22 Dec touch sweep)
+	var notes := VBoxContainer.new()
 	for l in lines:
 		var lb := UI.label(String(l), UI.CREAM, 9)
 		lb.autowrap_mode = TextServer.AUTOWRAP_WORD
 		lb.custom_minimum_size = Vector2(440, 0)
-		v.add_child(lb)
+		notes.add_child(lb)
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.custom_minimum_size = Vector2(452, 0)
+	scroll.add_child(notes)
+	v.add_child(scroll)
 	if one_ship == 1 and objective != "defend" and lay[1].has("breach_core"):
 		var row := HBoxContainer.new()
 		row.add_child(UI.button("AIRLOCK %s: QUIET, LONG WAY" % ShipLayout.code(lay[1], "R1"), _begin, 220))
@@ -335,6 +343,18 @@ func _brief(force: bool = false) -> void:
 	pc.position = Vector2(90, 60)
 	add_child(pc)
 	briefing = pc
+	_fit_brief.call_deferred(scroll, notes)
+
+## the briefing card fits the screen: the notes take what height is left, the card is centred
+func _fit_brief(scroll: ScrollContainer, notes: Control) -> void:
+	if briefing == null or not is_instance_valid(scroll):
+		return
+	var room: float = (size.y if size.y > 0.0 else 334.0) - 8.0
+	var other: float = briefing.get_combined_minimum_size().y - scroll.get_combined_minimum_size().y
+	scroll.custom_minimum_size.y = clampf(notes.get_combined_minimum_size().y, 40.0, room - other)
+	briefing.reset_size()
+	briefing.position = Vector2(roundf(((size.x if size.x > 0.0 else 640.0) - briefing.size.x) * 0.5),
+		maxf(4.0, roundf((room - briefing.size.y) * 0.5)))
 
 func _begin() -> void:
 	if briefing:
