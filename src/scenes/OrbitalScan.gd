@@ -10,6 +10,7 @@ const PlanetArt = preload("res://src/render/PlanetArt.gd")
 const Terrain = preload("res://src/sim/Terrain.gd")
 const Sizes = preload("res://src/sim/Sizes.gd")
 const SurfaceLife = preload("res://src/scenes/SurfaceLife.gd")
+const Approach = preload("res://src/scenes/Approach.gd")   # space and parachute, before the lander game
 
 const MAP_W := 384
 const MAP_H := 192
@@ -249,15 +250,18 @@ func _analyse_mode() -> void:
 	var tot := 0.0
 	for k in wts:
 		tot += float(wts[k])
-	if not String(lines.back()).begins_with("!") and not String(lines.back()).begins_with("Radar"):
-		lines.append("")          # the radar line, when there is one, takes the place of the gap
-	lines.append("MINERAL DENSITY (gamma-ray and neutron spectrometer)")
+	# minerals on the left, the gas spectrum on the right (they used to print over each other)
+	var mins := ["MINERAL DENSITY"]
 	if wts.is_empty():
-		lines.append("  no solid surface to read")
+		mins.append("  no solid surface to read")
 	for k in wts:
-		var nm: String = GameState.galaxy.minerals[k]["name"] if sci >= 2 or GameState.ship.scanner_class() >= 2 else "signal %s" % ["A", "B", "C", "D"][wts.keys().find(k) % 4]
-		lines.append("  %-14s %s %d%%" % [nm, "█".repeat(int(round(float(wts[k]) / tot * 12.0))), int(float(wts[k]) / tot * 100.0)])
-	_place(UI.label("\n".join(lines), UI.CREAM, 9), Vector2(190, 16))
+		var nm: String = GameState.galaxy.minerals[k]["name"] if sci >= 2 or GameState.ship.scanner_class() >= 2 else "signal %s" % ["A", "B", "C", "D", "E", "F"][wts.keys().find(k) % 6]
+		mins.append("  %-14s %s %d%%" % [nm, "█".repeat(int(round(float(wts[k]) / tot * 12.0))), int(float(wts[k]) / tot * 100.0)])
+	var top := UI.label("\n".join(lines), UI.CREAM, 9)
+	top.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	top.custom_minimum_size = Vector2(426, 0)
+	_place(top, Vector2(190, 14))
+	_place(UI.label("\n".join(mins), UI.CREAM, 9), Vector2(190, 106))
 	_place(UI.row([UI.label("How it works:", UI.PALE, 9),
 		UI.help(func(): TelemetryExplain.show_card("orbit_minerals", {"rich": 0.5})),
 		UI.help(func(): TelemetryExplain.show_card("spectrum", {"atmosphere": b["atmosphere"]}))]), Vector2(190, 238))
@@ -283,7 +287,7 @@ func _draw_spectrum(r: Rect2) -> void:
 	for nm in [300, 400, 500, 600, 700, 800]:
 		var x: float = r.position.x + (nm - 250.0) / 550.0 * r.size.x
 		draw_string(font, Vector2(x - 8, r.end.y + 9), "%d" % nm, HORIZONTAL_ALIGNMENT_LEFT, -1, 7, UI.PALE)
-	draw_string(font, r.position + Vector2(4, 10), "Spectral analyser: emission lines (nm)" + ("" if not atm.is_empty() else " — no atmosphere"), HORIZONTAL_ALIGNMENT_LEFT, -1, 8, UI.GOLD)
+	draw_string(font, r.position + Vector2(4, 10), "Gas spectrum (nm)" if not atm.is_empty() else "No air, so no gas spectrum", HORIZONTAL_ALIGNMENT_LEFT, -1, 8, UI.GOLD)
 
 # --- Landing map -------------------------------------------------------------
 
@@ -628,11 +632,11 @@ func _assay_line() -> String:
 	for d in deps:
 		tot += float(d["tonnes"])
 		pure += float(d["tonnes"]) * float(d["purity"])
-		if String(d["id"]) in ["platinum", "iridium"]:
+		if String(d["id"]) in ["platinum", "iridium", "rift_crystal"]:
 			rare += 1
 	var out := "Assay: %.1f t ore × %d%% average purity = %.1f t pure" % [tot, int(round(pure / tot * 100.0)), pure]
 	if s.rare_scan():
-		out += "   Rare: %s" % (("%d deposit%s (platinum, iridium)" % [rare, "" if rare == 1 else "s"]) if rare > 0 else "none")
+		out += "   Rare: %s" % (("%d deposit%s" % [rare, "" if rare == 1 else "s"]) if rare > 0 else "none")
 	return out
 
 func _gui_input(event: InputEvent) -> void:
@@ -663,15 +667,12 @@ func _gui_input(event: InputEvent) -> void:
 
 const ENTRY_CD := 1.7          # heat shield (aeroshell) during entry
 const ENTRY_AREA := 80.0
-const HANDOVER_M := 1150.0
+const HANDOVER_M := 2100.0       # you take over here: where Perseverance let go of its parachute (JPL)
 var entry_angle := 3.0
 var entry_throttle := 1.0
 var use_chute := true
 var plan: Dictionary = {}
-var anim_t := -1.0
-var entry_info: Label
-const DEORBIT_T := 1.8         # the deorbit-burn cut-in, then the fall along the path
-const ENTRY_ANIM_T := 5.4
+var approach: Control          # the space and parachute steps, while they run
 var warp := 1                  # time warp for the high, dull part of the descent
 var dust: Array = []           # {x, alt, vx, vy, life} kicked up by the engine and the landing
 var leg_c := 0.0               # how far the landing legs are squashed (px)
@@ -690,35 +691,15 @@ func _scale_h() -> float:
 	return PE.scale_height_m(temp_k, PE.molar_mass_kg(b["atmosphere"]), float(b["g_ms2"])) if float(b["rho"]) > 0.0 else 1.0e9
 
 func _entry_mode() -> void:
+	# LAND: the way down starts (src/scenes/Approach.gd), then the lander game takes over at HANDOVER_M
 	mode = "entry"
 	page = "entry"
-	anim_t = -1.0
 	_clear_ui()
-	plan = PE.entry_sim(_entry_params(entry_angle, entry_throttle, use_chute))
-	chance = _entry_chance()
-	var air: bool = float(b["rho"]) > 0.0 and GameState.ship.has_chute()
-	var keys := [
-		_key("ANGLE −", false, func(): entry_angle = maxf(0.5, entry_angle - (0.5 if entry_angle <= 4.0 else 1.0)); _entry_mode(), 62),
-		_key("ANGLE +", false, func(): entry_angle = minf(40.0, entry_angle + (0.5 if entry_angle < 4.0 else 1.0)); _entry_mode(), 62),
-		_key("BRAKE −", false, func(): entry_throttle = maxf(0.0, entry_throttle - 0.25); _entry_mode(), 62),
-		_key("BRAKE +", false, func(): entry_throttle = minf(1.0, entry_throttle + 0.25); _entry_mode(), 62),
-		_key("CHUTE " + ("ON" if use_chute and air else ("OFF" if air else "—")), use_chute and air, func(): use_chute = not use_chute; _entry_mode(), 74, air),
-		_key("COMPUTER", false, _auto_plan, 78),
-		_key("COMMIT", true, _commit_entry, 68),
-		_key("BACK", false, _map_mode, 50),
-	]
-	_place(UI.row(keys), Vector2(10, 293))
-	entry_info = UI.label(_entry_text(), UI.CREAM, 8)
-	_place(entry_info, Vector2(424, 14))
-	var s = GameState.ship
-	_place(UI.label("Why?", UI.PALE, 8), Vector2(424, 250))
-	_place(UI.row([
-		UI.help(func(): TelemetryExplain.show_card("orbit", {"g_ms2": float(b["g_ms2"]), "radius_m": float(b["radius_m"]), "name": b["name"]})),
-		UI.help(func(): TelemetryExplain.show_card("entry", {"angle": entry_angle, "v0": float(plan["v0"])})),
-		UI.help(func(): TelemetryExplain.show_card("heat", {"q": float(plan["peak_q_kw"]), "gload": float(plan["peak_g"]), "limit": s.heat_limit_kw()})),
-		UI.help(func(): TelemetryExplain.show_card("chute", {})),
-		UI.help(func(): TelemetryExplain.show_card("chance", {"runs": chance_runs, "ok": int(round(chance * chance_runs / 100.0))})),
-	]), Vector2(450, 246))
+	approach = Approach.new()
+	approach.setup(self)
+	approach.arrived.connect(_finish_entry)
+	approach.left.connect(_map_mode)
+	ui_root.add_child(approach)
 	queue_redraw()
 
 func _safe(e: Dictionary) -> bool:
@@ -735,25 +716,6 @@ func _entry_chance() -> int:
 		if _safe(PE.entry_sim(p)):
 			ok += 1
 	return int(round(100.0 * ok / chance_runs))
-
-func _entry_why() -> String:
-	# one plain sentence on what the current settings are doing
-	var bits := []
-	if plan["outcome"] == "skip":
-		bits.append("So shallow that the lander bounces off the air.")
-	elif entry_angle <= 2.0:
-		bits.append("Shallow: a long glide that gives the brakes time to work.")
-	elif entry_angle >= 8.0:
-		bits.append("Steep: fast and short, so little time to slow down.")
-	else:
-		bits.append("Medium angle: a balance of time and heating.")
-	if entry_throttle <= 0.0:
-		bits.append("No engine braking: only the air can slow you.")
-	elif float(b["rho"]) > 0.0:
-		bits.append("The engine fires only when you are too fast to stop in time.")
-	else:
-		bits.append("No air here: only the engine can slow you.")
-	return " ".join(bits)
 
 func _entry_verdicts() -> Array:
 	# [text, colour] warnings for the current plan
@@ -780,15 +742,6 @@ func _entry_verdicts() -> Array:
 		out.append(["Arrival speed %d m/s — good" % int(sp), UI.LOGO])
 	return out
 
-func _entry_text() -> String:
-	var s = GameState.ship
-	return "ENTRY PLAN — %s   chance of a safe entry %d%%\nLander mass %.1f t   weight %d kN\nOrbital speed %d m/s from %d km\nEntry angle %.1f°   braking %d%%%s\n\nPeak heating %d kW/m² (shield %d)\nPeak load %.1f g\nFuel for descent %.1f t of %.1f t\nTime to landing zone %d s\nArrives %d m/s  (%d across, %d down)" % [
-		String(b["name"]).to_upper(), chance, s.total_mass_t(), int(s.total_mass_t() * float(b["g_ms2"])),
-		int(plan["v0"]), int(float(plan["h0"]) / 1000.0), entry_angle, int(entry_throttle * 100.0),
-		("   chute at %.1f km" % (float(plan["chute_h"]) / 1000.0)) if float(plan["chute_h"]) > 0.0 else "",
-		int(plan["peak_q_kw"]), int(s.heat_limit_kw()), float(plan["peak_g"]), float(plan["fuel_used_kg"]) / 1000.0, s.fuel_t,
-		int(plan["t"]), int(plan["speed"]), int(absf(float(plan["vx"]))), int(absf(float(plan["vy"])))]
-
 func _auto_plan() -> void:
 	# the ship's computer tries every setting and picks the cheapest safe one
 	var cands := []
@@ -800,11 +753,13 @@ func _auto_plan() -> void:
 				var e := PE.entry_sim(_entry_params(ang, thr, ch))
 				var score := float(e["fuel_used_kg"]) / 1000.0 + maxf(0.0, float(e["speed"]) - 110.0) * 0.3
 				score += maxf(0.0, float(e["peak_q_kw"]) - 300.0) * 0.05 + maxf(0.0, float(e["peak_g"]) - 5.0) * 4.0
+				if ch:
+					score -= 1.5                   # with air, the parachute is part of the way down
 				if e["outcome"] != "ok" or float(e["fuel_used_kg"]) >= s.fuel_t * 1000.0 - 1.0:
 					score += 1000.0
 				cands.append([score, ang, thr, ch])
 	cands.sort_custom(func(x, y): return x[0] < y[0])
-	var best_c := -1
+	var best_c := -10                     # even with no safe plan, take the least bad one
 	for c in cands.slice(0, 8):
 		entry_angle = c[1]
 		entry_throttle = c[2]
@@ -816,25 +771,15 @@ func _auto_plan() -> void:
 	entry_angle = pick[0]
 	entry_throttle = pick[1]
 	use_chute = pick[2]
+	plan = PE.entry_sim(_entry_params(entry_angle, entry_throttle, use_chute))
+	chance = maxi(best_c, 0)
 	print("PLAN %s angle %.1f throttle %.2f chute %s chance %d" % [b["id"], entry_angle, entry_throttle, use_chute, best_c])
-	GameState.say("Computer: entry angle %.1f°, braking %d%%%s." % [entry_angle, int(entry_throttle * 100.0), ", parachute on" if use_chute and float(b["rho"]) > 0.0 else ""])
-	_entry_mode()
 
-func _commit_entry() -> void:
-	if plan["outcome"] != "ok":
-		var s = GameState.ship
-		s.fuel_t = maxf(0.0, s.fuel_t - float(plan["fuel_used_kg"]) / 1000.0)
-		GameState.say("The lander %s and climbs back to the ship. Fuel used: %.1f t." % ["skipped off the air" if plan["outcome"] == "skip" else "never dropped low enough", float(plan["fuel_used_kg"]) / 1000.0])
-		GameState.notify()
-		_entry_mode()
-		return
-	_clear_ui()
-	entry_info = UI.label(_entry_text(), UI.CREAM, 8)
-	_place(entry_info, Vector2(424, 14))
-	anim_t = 0.0
-
-func _finish_entry() -> void:
+func _finish_entry(res: Dictionary) -> void:
+	# the approach is over: what was really flown decides the heat, the load, the fuel and the speed
 	var s = GameState.ship
+	plan = res["plan"]
+	approach = null
 	var q := float(plan["peak_q_kw"])
 	if q > s.heat_limit_kw():
 		s.damage((q - s.heat_limit_kw()) / 20.0)
@@ -844,17 +789,23 @@ func _finish_entry() -> void:
 		s.damage(10.0)
 		s.hull = maxf(5.0, s.hull)
 		GameState.say("%.0f g on entry — the crew are shaken and the frame strained." % float(plan["peak_g"]))
-	_descent_mode()
+	_descent_mode(float(res["off_m"]), float(res["vx"]))
 
 # --- Descent: a 2D gravity lander game ----------------------------------------
-# World is 3200 m wide, drawn at K px per metre. Steer onto the gold pad:
+# It starts at HANDOVER_M in real time with two views (owner, 22 Dec): the lander from the side
+# (only sky at first) and the floor straight below; both zoom in until the ground comes up.
+# The world is 12 km wide. Steer onto the gold pad:
 # tilt with Left/Right, fire the engine with Up/W/Space. Gravity pulls harder on
 # bigger worlds; air adds drag (helps slow you) and wind gusts (push you off course).
 
-const K := 0.2
 const WORLD_M := 12000.0
-const BASE_Y := 252.0
-const LW := 40.0
+const LANDER_VIEW := Rect2(6, 40, 330, 222)
+const FLOOR_VIEW := Rect2(342, 40, 292, 222)
+var kz := 0.14               # lander view: pixels per metre, slowly zooming in on the way down
+var ref_alt := 0.0           # the ground height the view hangs on (smoothed over the bumps)
+var view_side: Control
+var sky_top := Color(0, 0, 0, 0)
+var view_floor: Control
 const N_PTS := 481
 const FOOT := 150.0          # distance between the lander's outer feet (m)
 const SAFE_SLOPE := 8.0      # degrees: settles fine
@@ -985,7 +936,7 @@ func _find_zones() -> void:
 			target = c
 			target_half = w * 0.5
 
-func _descent_mode() -> void:
+func _descent_mode(off_m: float = -260.0, vx: float = 0.0) -> void:
 	mode = "descent"
 	landed = false
 	result = ""
@@ -1001,51 +952,77 @@ func _descent_mode() -> void:
 		plan = PE.entry_sim(_entry_params(entry_angle, entry_throttle, use_chute))
 	# the lander arrives from the entry with its speed and lighter by the fuel it burned
 	s.fuel_t = maxf(0.0, s.fuel_t - float(plan["fuel_used_kg"]) / 1000.0)
-	var vx := float(plan["vx"])
-	var vy := float(plan["vy"])
-	st = {"x": 600.0, "alt": HANDOVER_M, "vx": vx, "vy": vy, "angle": clampf(atan2(-vx, -vy), -1.2, 1.2),
+	st = {"x": 4000.0, "alt": HANDOVER_M, "vx": 0.0, "vy": -float(plan["speed"]), "angle": 0.0,
 		"mass_kg": s.total_mass_t() * 1000.0, "fuel_kg": s.fuel_t * 1000.0, "drag_n": 0.0}
-	st0 = st.duplicate()
 	crash_t = -1.0
 	spin = 0.0
 	sparks.clear()
 	crash_box = null
 	_build_terrain()
+	# where you let go of the parachute, measured from the pad
+	st["x"] = clampf(target + off_m, 200.0, WORLD_M - 200.0)
+	st["vx"] = clampf(vx, -30.0, 30.0)
+	st["alt"] = _contact_h(target) + HANDOVER_M
+	rho_now = PE.rho_at(float(b["rho"]), HANDOVER_M, scale_h) if float(b["rho"]) > 0.0 else 0.0
+	st0 = st.duplicate()
+	_view_reset()
 	GameState.notify()
 	_descent_controls()
 	if _want_guide():
 		_show_guide()
 
+func guide_quiet() -> bool:
+	return mode == "descent" or (mode == "entry" and approach != null and approach.step != "ready")
+
 ## Touch, on the way down: a stick to tilt and a big BURN, because both thumbs work at once there.
 ## (Two of the scene's own buttons cannot be held together by touch: the second finger let go of the
 ## first, so BURN died whenever you tilted. 22 Dec audit.)
 func touch_controls() -> Dictionary:
+	if mode == "entry" and approach != null:
+		return approach.touch_controls()
 	if mode == "descent" and not landed and guide_box == null and crash_box == null:
 		return {"stick": "h", "primary": ["BURN", KEY_SPACE]}
 	return {}
 
+func _view_reset() -> void:
+	ref_alt = _contact_h(float(st["x"]))
+	kz = _zoom_for(float(st["alt"]) - ref_alt)
+
+func _zoom_for(h: float) -> float:
+	return lerpf(0.36, 0.14, pow(clampf(h / 1400.0, 0.0, 1.0), 0.7))
+
 func _descent_controls() -> void:
+	view_side = _view(LANDER_VIEW, _draw_side)
+	view_floor = _view(FLOOR_VIEW, _draw_floor)
 	# the buttons say what they do: hold LEFT / RIGHT to tilt, hold BURN to fire the engine
-	var left := UI.button("◀ LEFT", func(): pass, 58)
+	var none := func(): pass
+	var reach := maxf(0.0, TouchPad.px(48.0) - UI.SLIM_H - 4.0) if TouchPad.active else 0.0
+	var left := UI.slim("◀ LEFT", none, 58)
 	left.button_down.connect(func(): rot_hold = -1)
 	left.button_up.connect(func(): rot_hold = 0)
-	var hold := UI.button("BURN", func(): pass, 90)
+	var hold := UI.slim("BURN", none, 90, true)
 	hold.button_down.connect(func(): burn_hold = true)
 	hold.button_up.connect(func(): burn_hold = false)
-	var right := UI.button("RIGHT ▶", func(): pass, 58)
+	var right := UI.slim("RIGHT ▶", none, 58)
 	right.button_down.connect(func(): rot_hold = 1)
 	right.button_up.connect(func(): rot_hold = 0)
 	for k in [left, hold, right]:
 		k.visible = not TouchPad.active      # the pad has them
-	_place(UI.row([left, hold, right,
-		UI.help(func(): TelemetryExplain.show_card("descent", {"rho": rho_now, "v": float(st["vy"]), "mass_kg": float(st["mass_kg"]), "g_ms2": float(b["g_ms2"])})),
-		UI.help(func(): TelemetryExplain.show_card("twr", {"thrust_kn": GameState.ship.retro_thrust_kn(), "mass_t": float(st["mass_kg"]) / 1000.0, "g_ms2": float(b["g_ms2"])})),
-		UI.help(func(): TelemetryExplain.show_card("radar", {"foot": FOOT}))]), Vector2(14, 292))
-	var how := "Stick: tilt   BURN: fires the engine" if TouchPad.active else "LEFT / RIGHT (A, D) tilt   BURN (▲, W, Space) fires the engine"
-	_place(UI.label(how + "\nLand on the gold PAD: under 4 m/s down, 3 m/s sideways, 12° tilt", UI.PALE, 8), Vector2(230 if TouchPad.active else 352, 292))
-	info = UI.label("", UI.CREAM, 8)
-	info.visible = false                 # the readout is drawn, coloured against the safe limits
-	_place(info, Vector2(482, 16))
+	var row := UI.row([left, hold, right,
+		UI.slim("falling ?", func(): TelemetryExplain.show_card("descent", {"rho": rho_now, "v": float(st["vy"]), "mass_kg": float(st["mass_kg"]), "g_ms2": float(b["g_ms2"])}), 56, false, reach),
+		UI.slim("engine ?", func(): TelemetryExplain.show_card("twr", {"thrust_kn": GameState.ship.retro_thrust_kn(), "mass_t": float(st["mass_kg"]) / 1000.0, "g_ms2": float(b["g_ms2"])}), 56, false, reach),
+		UI.slim("radar ?", func(): TelemetryExplain.show_card("radar", {"foot": FOOT}), 52, false, reach)])
+	_place(row, Vector2(126 if TouchPad.active else 8, UI.BAR.position.y + (UI.BAR.size.y - UI.SLIM_H) * 0.5))
+
+func _view(r: Rect2, cb: Callable) -> Control:
+	var v := Control.new()
+	v.size = r.size
+	v.clip_contents = true
+	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.texture_repeat = CanvasItem.TEXTURE_REPEAT_MIRROR      # some of the ground pictures do not tile
+	v.draw.connect(cb.bind(v))
+	_place(v, r.position)
+	return v
 
 func _want_guide() -> bool:
 	# the first descent shows what each control does (not in recorded demos or test runs)
@@ -1095,16 +1072,17 @@ func _card(title: String, lines: Array, buttons: Array, title_col: Color = UI.GO
 	for bt in buttons:
 		btns.append(UI.button(String(bt[0]), bt[1], 110))
 	vb.add_child(UI.row(btns))
-	pc.position = Vector2(10, 34)           # left of the readout, so the numbers stay in view
+	pc.position = Vector2(94, 40)           # over the views; the numbers below stay readable
 	pc.custom_minimum_size = Vector2(452, 0)
 	ui_root.add_child(pc)
 	return pc
 var demo_step := 0
 func _demo() -> void:
 	var k := 0.3 if "--quickland" in OS.get_cmdline_user_args() else 1.0   # --quickland: straight to the landing
-	if "--descentnow" in OS.get_cmdline_user_args() and demo_step == 0:     # stills of the descent backdrop
+	if "--descentnow" in OS.get_cmdline_user_args() and demo_step == 0:     # stills of the lander game
 		demo_step = 5
-		_entry_mode(); _auto_plan(); _commit_entry(); _finish_entry()
+		_entry_mode()
+		approach.skip_down()
 		return
 	if demo_step == 0 and t > 3.0 * k:
 		demo_step = 1; _analyse_mode()
@@ -1123,11 +1101,12 @@ func _demo() -> void:
 			show_minerals = false; show_contours = true; con_tex = _contour_tex(); show_flow = true
 		_map_mode()
 	elif demo_step == 2 and t > 8.5 * k:
-		demo_step = 3; _entry_mode()
-	elif demo_step == 3 and t > 11.0 * k:
-		demo_step = 4; _auto_plan()
-	elif demo_step == 4 and t > 14.0 * k:
-		demo_step = 5; _commit_entry()
+		demo_step = 5
+		_entry_mode()
+		if k < 1.0:
+			approach.skip_down()
+		else:
+			approach.computer(true)
 	elif demo_step == 5 and mode == "descent" and "--crashdemo" in OS.get_cmdline_user_args() and retries == 0:
 		# the recorded crash: no burn at all, then the CRASH card, then RETRY
 		if crash_box != null and crash_t > 5.0:
@@ -1176,15 +1155,10 @@ func _process(delta: float) -> void:
 	t += delta
 	if "--surfdemo" in OS.get_cmdline_user_args():
 		_demo()
-	if mode == "entry" and anim_t >= 0.0:
-		anim_t += delta
-		if anim_t >= ENTRY_ANIM_T:
-			anim_t = -1.0
-			_finish_entry()
-			return
 	if mode != "descent":
 		queue_redraw()
 	if mode == "descent":
+		_update_view(delta)
 		_update_dust(delta)
 		_update_crash(delta)
 	if mode != "descent" or landed or guide_box != null:
@@ -1194,10 +1168,10 @@ func _process(delta: float) -> void:
 			queue_redraw()                   # the guide card waits; the wreck still tumbles
 		return
 	var s = GameState.ship
-	# time warp: the long coast high up runs ×8 or ×4, the last few hundred metres in real time
+	# real time all the way, except a long slow fall (thick air or almost no gravity) with the engine off
 	var h0 := float(st["alt"]) - _contact_h(float(st["x"]))
-	var far := absf(target - float(st["x"])) > 450.0
-	warp = 8 if h0 > 700.0 else (4 if h0 > 280.0 or (far and h0 > 120.0) else (2 if h0 > 60.0 else 1))
+	var left_s := _fall_s(h0)
+	warp = 1 if h0 < 250.0 or _keys_burn() else (4 if left_s > 70.0 else (2 if left_s > 40.0 else 1))
 	var sim_dt := delta * warp
 	var rot := rot_hold
 	if Input.is_key_pressed(KEY_LEFT) or Input.is_key_pressed(KEY_A): rot = -1
@@ -1219,20 +1193,27 @@ func _process(delta: float) -> void:
 	if float(st["x"]) < 60.0 or float(st["x"]) > WORLD_M - 60.0:
 		st["x"] = clampf(float(st["x"]), 60.0, WORLD_M - 60.0)
 		st["vx"] = 0.0
-	cam_x = clampf(float(st["x"]) - 0.35 * 640.0 / K, 0.0, WORLD_M - 640.0 / K)
 	s.fuel_t = float(st["fuel_kg"]) / 1000.0
 	var h := float(st["alt"]) - _contact_h(float(st["x"]))
-	var vt := PE.terminal_velocity(float(st["mass_kg"]), float(b["g_ms2"]), rho_now, CD, AREA)
-	info.text = ("TIME ×%d\n" % warp if warp > 1 else "TIME ×1 (real)\n") + "Height %d m\nDown %.1f m/s\nSideways %.1f m/s %s\nTilt %d°\nGround slope %d°\nFuel %.2f t\nGravity %.2f m/s²\nEngine/weight %.1f\n%s\nWind %s" % [
-		maxi(0, int(h)), maxf(0.0, -float(st["vy"])), absf(float(st["vx"])), "→" if float(st["vx"]) > 0.5 else ("←" if float(st["vx"]) < -0.5 else ""),
-		int(rad_to_deg(float(st["angle"]))), int(_slope_deg(float(st["x"]))), s.fuel_t, float(b["g_ms2"]), _twr(),
-		"Air none (vacuum)" if rho_now <= 0.0 else "Air %.3f kg/m³, fall limit %d m/s" % [rho_now, int(vt)],
-		"none" if float(b["pressure_bar"]) <= 0.0 else "%.0f m/s %s" % [absf(wind), "→" if wind > 0 else "←"]]
 	GameState.notify()
 	queue_redraw()
 	if h <= 0.0:
 		st["alt"] = _contact_h(float(st["x"]))
 		_touchdown()
+
+func _fall_s(h: float) -> float:
+	# seconds to the ground if you just let go
+	var g := maxf(float(b["g_ms2"]), 0.05)
+	var v := maxf(0.0, -float(st["vy"]))
+	var free := (sqrt(v * v + 2.0 * g * maxf(h, 0.0)) - v) / g
+	var vt := PE.terminal_velocity(float(st["mass_kg"]), g, rho_now, CD, AREA) if rho_now > 0.0 else 1.0e9
+	return maxf(free, h / maxf(vt, 0.1))
+
+func _update_view(delta: float) -> void:
+	var g := _contact_h(float(st["x"]))
+	ref_alt = lerpf(ref_alt, g, 1.0 - exp(-2.5 * delta))
+	kz = lerpf(kz, _zoom_for(float(st["alt"]) - g), 1.0 - exp(-2.0 * delta))
+	cam_x = float(st["x"])
 
 func dust_colour() -> Color:
 	var cols: Array = b.get("colours", [])
@@ -1419,13 +1400,17 @@ func retry_descent() -> void:
 	burn_hold = false
 	rot_hold = 0
 	retries += 1
+	_view_reset()
 	GameState.say("Retry: the lander climbs back to %.1f km (%.1f t of fuel)." % [HANDOVER_M / 1000.0, RETRY_FUEL_T])
 	GameState.notify()
 
 # --- Draw --------------------------------------------------------------------
 
 func _w2s(x: float, alt: float) -> Vector2:
-	return Vector2((x - cam_x) * K, BASE_Y - alt * K)
+	# metres to the lander view. High up the lander hangs in the upper part and the ground is out of
+	# sight below; from about 600 m the ground is in the picture and the lander comes down to it
+	var ground_y := maxf(190.0, 85.0 + (float(st.get("alt", 0.0)) - ref_alt) * kz)
+	return Vector2((x - cam_x) * kz + LANDER_VIEW.size.x * 0.5, ground_y - (alt - ref_alt) * kz)
 
 func _draw_back(c: Control) -> void:
 	if mode != "descent":
@@ -1439,10 +1424,8 @@ func _draw() -> void:
 		"analyse":
 			_draw_globe()
 			UI.screen().draw(ci, Rect2(176, 4, 458, 268))
-			_draw_spectrum(Rect2(196, 80, 418, 150))
+			_draw_spectrum(Rect2(408, 116, 204, 104))
 			UI.strip().draw(ci, Rect2(0, 284, 640, 50))
-		"entry":
-			_draw_entry(ci)
 		"scan":
 			_draw_globe(true)
 			UI.screen().draw(ci, Rect2(176, 4, 458, 268))
@@ -1574,75 +1557,6 @@ func _draw_globe(scanning: bool = false) -> void:
 		HORIZONTAL_ALIGNMENT_CENTER, g.size.x, 8, UI.LOGO)
 	_draw_ship_on_orbit(c, rad, false)
 
-func _draw_entry(ci: RID) -> void:
-	# side view: the curve of the world, its air, and the predicted path down
-	var cx := 300.0
-	var rad := 560.0
-	var cy := 250.0 + rad
-	draw_texture_rect(globe_tex, Rect2(cx - rad, cy - rad, rad * 2.0, rad * 2.0), false, PlanetArt.tint(b))
-	if float(b["rho"]) > 0.0:
-		var glow := Color(b.get("glow", "#9fc7ff"))
-		for k in 10:
-			draw_arc(Vector2(cx, cy), rad + 2.0 + k * 3.0, PI, TAU, 96, Color(glow, 0.10 - k * 0.009), 3.0)
-	var pts: PackedVector2Array = plan.get("points", PackedVector2Array())
-	var d_max := maxf(float(plan.get("downrange_m", 1.0)), 1.0)
-	var h0 := float(plan.get("h0", 15000.0))
-	var path := PackedVector2Array()
-	for p in pts:
-		var xs := 40.0 + p.x / d_max * 340.0
-		var ys := cy - sqrt(maxf(rad * rad - pow(xs - cx, 2.0), 0.0)) - p.y / h0 * 190.0
-		path.append(Vector2(xs, ys))
-	if path.size() > 1:
-		draw_polyline(path, Color(UI.GOLD, 0.85), 1.5, true)
-		draw_string(get_theme_default_font(), path[0] + Vector2(-4, 18), "leave orbit", HORIZONTAL_ALIGNMENT_LEFT, -1, 7, UI.PALE)
-		draw_string(get_theme_default_font(), path[path.size() - 1] + Vector2(-30, -10), "landing zone", HORIZONTAL_ALIGNMENT_LEFT, -1, 7, UI.PALE)
-		# lander marker: start of the path, or flying along it once committed
-		var f := clampf((anim_t - DEORBIT_T) / (ENTRY_ANIM_T - DEORBIT_T), 0.0, 1.0) if anim_t >= 0.0 else 0.0
-		var idx := f * (path.size() - 1)
-		var a := path[int(idx)]
-		var bq := path[mini(int(idx) + 1, path.size() - 1)]
-		var pos := a.lerp(bq, idx - int(idx))
-		var mv := (bq - a).normalized() if bq != a else Vector2.RIGHT
-		# entry heating: only where there is air. Hot plasma builds in front of the heat shield
-		# and streams off behind; it peaks part-way down, where speed and air together are greatest
-		var heat := 0.0
-		if anim_t >= DEORBIT_T and float(b["rho"]) > 0.0:
-			heat = clampf(float(plan.get("peak_q_kw", 0.0)) / 400.0, 0.15, 1.0) * pow(sin(f * PI), 1.5)
-		if heat > 0.03:
-			for k in 6:
-				var tp := pos - mv * (6.0 + k * 7.0 * (1.0 + heat))
-				draw_circle(tp, (5.0 - k * 0.6) * (0.6 + heat), Color(1.0, 0.45 + 0.06 * k, 0.2, heat * (0.5 - k * 0.07)))
-			draw_texture_rect(flame_tex, Rect2(pos + mv * 3.0 - Vector2(14, 14) * (1.0 + heat), Vector2(28, 28) * (1.0 + heat)), false, Color(1, 0.55, 0.35, heat))
-			draw_arc(pos, 9.0 + heat * 3.0, mv.angle() - 1.1, mv.angle() + 1.1, 16, Color(1.0, 0.85, 0.6, heat), 2.0, true)
-			draw_string(get_theme_default_font(), pos + Vector2(12, -12), "PLASMA %d kW/m²" % int(float(plan["peak_q_kw"]) * pow(sin(f * PI), 1.5)), HORIZONTAL_ALIGNMENT_LEFT, -1, 7, Color(1.0, 0.7, 0.4))
-		elif anim_t >= DEORBIT_T and f < 0.6:
-			draw_string(get_theme_default_font(), pos + Vector2(12, -12), "no air: no heating", HORIZONTAL_ALIGNMENT_LEFT, -1, 7, UI.PALE)
-		# the ship stays in orbit at the start; the lander drops away from it
-		var sh := path[0] + Vector2(-26.0 * f * 4.0 if anim_t >= 0.0 else 0.0, -8.0)
-		draw_set_transform(sh, PI / 2.0, Vector2.ONE)
-		var ek := 30.0 / Sizes.SHIP_M                    # entry view: ship 30 px long, lander to the same scale
-		draw_texture_rect(ship_tex, Rect2(-15.0 * ship_tex.get_width() / ship_tex.get_height(), -15, 30.0 * ship_tex.get_width() / ship_tex.get_height(), 30), false)
-		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-		var lpx := Sizes.LANDER_M * 30.0 / Sizes.SHIP_M
-		draw_texture_rect(lander_top, Rect2(pos - Vector2(lpx, lpx) * 0.5, Vector2(lpx, lpx)), false)
-		draw_arc(pos, 8.0, 0, TAU, 16, Color(UI.GOLD, 0.8), 1.0, true)
-	if anim_t >= 0.0 and anim_t < DEORBIT_T:
-		_draw_deorbit(ci, anim_t / DEORBIT_T)
-	UI.screen().draw(ci, Rect2(410, 2, 226, 270))
-	var font := get_theme_default_font()
-	var y := 170.0
-	for v in _entry_verdicts():
-		draw_string(font, Vector2(426, y), v[0], HORIZONTAL_ALIGNMENT_LEFT, 200, 8, v[1])
-		y += 12.0
-	# chance meter
-	var cc := UI.LOGO if chance >= 80 else (UI.GOLD if chance >= 50 else UI.DANGER)
-	draw_rect(Rect2(426, 236, 196, 6), Color(UI.INK, 0.8))
-	draw_rect(Rect2(426, 236, 196 * chance / 100.0, 6), cc)
-	# plain-English explanation, bottom left
-	draw_rect(Rect2(8, 8, 396, 30), Color(UI.INK, 0.7))
-	draw_multiline_string(font, Vector2(14, 20), _entry_why(), HORIZONTAL_ALIGNMENT_LEFT, 386, 8, 2, UI.CREAM)
-	UI.strip().draw(ci, Rect2(0, 284, 640, 50))
-
 func deorbit_dv() -> Array:
 	# from a circular orbit to an ellipse whose low point touches the ground:
 	# v = √(GM ÷ r₁) now, and v = √(2GM r₂ ÷ (r₁ (r₁ + r₂))) on the new ellipse (vis-viva)
@@ -1653,182 +1567,304 @@ func deorbit_dv() -> Array:
 	var va := sqrt(2.0 * gm * r2 / (r1 * (r1 + r2)))
 	return [v1, va, v1 - va]
 
-func _draw_deorbit(ci: RID, f: float) -> void:
-	# cut-in: the lander leaves the ship, turns tail-first and fires against its motion
-	var box := Rect2(14, 46, 260, 150)
-	draw_rect(box, Color(0.01, 0.015, 0.03, 0.94))
-	draw_rect(box, Color(UI.GOLD, 0.7), false, 1.0)
-	var font := get_theme_default_font()
-	# the world's limb along the bottom of the box (we are in orbit above it)
-	var lc := Vector2(box.get_center().x, box.end.y + 560.0)
-	var limb := PackedVector2Array()
-	for i in 41:
-		var xx := box.position.x + box.size.x * i / 40.0
-		limb.append(Vector2(xx, maxf(lc.y - sqrt(maxf(600.0 * 600.0 - pow(xx - lc.x, 2.0), 0.0)), box.position.y)))
-	var top := limb.duplicate()
-	limb.append(box.end)
-	limb.append(Vector2(box.position.x, box.end.y))
-	draw_colored_polygon(limb, dust_colour().darkened(0.35))
-	if float(b["rho"]) > 0.0:
-		draw_polyline(top, Color(b.get("glow", "#9fc7ff"), 0.6), 2.0, true)
-	var ship_p := Vector2(box.position.x + 60.0 + f * 20.0, box.position.y + 58.0)
-	draw_set_transform(ship_p, PI / 2.0, Vector2.ONE)
-	var dk := 60.0 / Sizes.SHIP_M                         # cut-in: ship 60 px long, lander and bar to the same scale
-	var dh := Sizes.SHIP_M * dk
-	var dw := dh * ship_tex.get_width() / ship_tex.get_height()
-	draw_texture_rect(ship_tex, Rect2(-dw * 0.5, -dh * 0.5, dw, dh), false)
-	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-	# separation, turn round, burn
-	var sep := smoothstep(0.0, 0.35, f)
-	var turn := smoothstep(0.25, 0.5, f)
-	var lp := ship_p + Vector2(18.0 + 50.0 * sep + 30.0 * smoothstep(0.5, 1.0, f), 20.0 + 16.0 * sep + 22.0 * smoothstep(0.5, 1.0, f))
-	var ang := lerpf(PI / 2.0, -PI / 2.0, turn)      # nose forward, then engine forward
-	if f > 0.5:
-		var fl := 14.0 + randf() * 6.0
-		draw_set_transform(lp, ang, Vector2.ONE)
-		draw_texture_rect(flame_tex, Rect2(-5, 6, 10, fl), false)
-		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-	draw_set_transform(lp, ang, Vector2.ONE)
-	var lw2 := Sizes.LANDER_M * 60.0 / Sizes.SHIP_M
-	draw_texture_rect(lander_top, Rect2(-lw2 * 0.5, -lw2 * 0.5, lw2, lw2), false)
-	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-	var dv := deorbit_dv()
-	draw_string(font, box.position + Vector2(8, 14), "DEORBIT BURN" if f > 0.5 else ("UNDOCK" if f < 0.3 else "TURN TAIL-FIRST"), HORIZONTAL_ALIGNMENT_LEFT, -1, 9, UI.GOLD)
-	draw_string(font, box.position + Vector2(8, 96), "orbit v = √(GM ÷ r) = %d m/s" % int(dv[0]), HORIZONTAL_ALIGNMENT_LEFT, -1, 7, UI.CREAM)
-	draw_string(font, box.position + Vector2(8, 108), "slow to %d m/s: the low point drops to the ground" % int(dv[1]), HORIZONTAL_ALIGNMENT_LEFT, -1, 7, UI.CREAM)
-	draw_string(font, box.position + Vector2(8, 122), "Δv = %d m/s" % int(dv[2]), HORIZONTAL_ALIGNMENT_LEFT, -1, 8, UI.GOLD)
-	draw_string(font, box.position + Vector2(150, 14), Sizes.line("ship", "lander"), HORIZONTAL_ALIGNMENT_LEFT, -1, 7, UI.CREAM)
-	Sizes.draw_bar(self, font, box.position + Vector2(150, 22), 60.0 / Sizes.SHIP_M, 10.0)
-
 func _draw_descent(ci: RID) -> void:
-	_draw_descent_sky()
-	# wind-blown dust streaks (only where there is air)
-	if absf(wind) > 0.5:
-		for i in 26:
-			var yy := fmod(i * 37.0, 230.0) + 20.0
-			var xx := fposmod(i * 91.0 + t * wind * 6.0, 700.0) - 30.0
-			draw_line(Vector2(xx, yy), Vector2(xx - signf(wind) * minf(absf(wind), 30.0) * 0.6, yy), Color(0.9, 0.8, 0.65, 0.25), 1.0)
-	# terrain: textured polygon with a lit rim
-	var pts := PackedVector2Array()
-	var uvs := PackedVector2Array()
-	var i0 := maxi(0, int(cam_x / WORLD_M * (N_PTS - 1)) - 1)
-	var i1 := mini(N_PTS - 1, int((cam_x + 640.0 / K) / WORLD_M * (N_PTS - 1)) + 2)
+	# the panel round the two views: what to do next at the top, the numbers underneath
+	draw_rect(Rect2(0, 0, 640, 334), Color("#14211b"))
+	for r in [LANDER_VIEW, FLOOR_VIEW]:
+		draw_rect(r.grow(2.0), Color("#2b4437"))
+	var font := get_theme_default_font()
+	Approach.banner(self, font, descent_words())
+	# each number coloured against its limit (green safe, amber hard, red crash)
+	var x := float(st.get("x", 0.0))
+	var h := maxf(0.0, float(st.get("alt", 0.0)) - _contact_h(x))
+	var vy := float(st.get("vy", 0.0))
+	var vx := float(st.get("vx", 0.0))
+	var tilt := rad_to_deg(float(st.get("angle", 0.0)))
+	var slope := _slope_deg(x)
+	var s = GameState.ship
+	# high up a fast fall is fine as long as the engine can still stop you in the height that is left
+	var fall_col := _safe_col(maxf(0.0, -vy), SAFE_DOWN, CRASH_DOWN)
+	if fall_col == UI.DANGER and h > _stop_m() * 1.35 + 20.0 and result == "":
+		fall_col = UI.GOLD
+	var cells := [
+		["Height", "%d m" % int(h), "pad %d m %s" % [int(absf(target - x)), "▶" if target > x else "◀"], UI.CREAM],
+		["Falling m/s" if vy <= 0.5 else "Rising m/s", "%.1f" % absf(vy), "safe under %d" % int(SAFE_DOWN), fall_col],
+		["Sideways m/s", "%.1f %s" % [absf(vx), "▶" if vx > 0.5 else ("◀" if vx < -0.5 else "")], "safe under %d" % int(SAFE_SIDE), _safe_col(absf(vx), SAFE_SIDE, CRASH_SIDE)],
+		["Tilt", "%d°" % int(absf(tilt)), "safe under %d°" % int(SAFE_TILT), _safe_col(absf(tilt), SAFE_TILT, CRASH_TILT)],
+		["Ground slope", "%d°" % int(slope), "safe under %d°" % int(MAX_SLOPE), _safe_col(slope, MAX_SLOPE, TIP_SLOPE)],
+		["Fuel", "%.2f t" % s.fuel_t, "", UI.DANGER if s.fuel_t < 0.3 else UI.CREAM],
+		["Wind", "none" if float(b["pressure_bar"]) <= 0.0 else "%.0f m/s %s" % [absf(wind), "▶" if wind > 0 else "◀"], "", UI.CREAM],
+	]
+	var x0 := 124.0 if TouchPad.active else 10.0
+	var w := ((556.0 if TouchPad.active else 634.0) - x0) / cells.size()
+	for i in cells.size():
+		var at := Vector2(x0 + i * w, 272)
+		draw_string(font, at, cells[i][0], HORIZONTAL_ALIGNMENT_LEFT, w - 2.0, 7, UI.PALE)
+		draw_string(font, at + Vector2(0, 15), cells[i][1], HORIZONTAL_ALIGNMENT_LEFT, w - 2.0, 13, cells[i][3])
+		draw_string(font, at + Vector2(0, 26), cells[i][2], HORIZONTAL_ALIGNMENT_LEFT, w - 2.0, 7, UI.PALE)
+	UI.strip().draw(ci, UI.BAR)
+	draw_string(font, Vector2(330, UI.BAR.position.y + 16), "gravity %.2f m/s²   engine ÷ weight %.1f   %s" % [float(b["g_ms2"]), _twr(), "no air" if rho_now <= 0.0 else "air %.3f kg/m³" % rho_now],
+		HORIZONTAL_ALIGNMENT_RIGHT, 216 if TouchPad.active else 298, 7, UI.PALE)
+	view_side.queue_redraw()
+	view_floor.queue_redraw()
+
+func _spare_push() -> float:
+	return GameState.ship.retro_thrust_kn() * 1000.0 / maxf(1.0, float(st.get("mass_kg", 1000.0))) - float(b["g_ms2"])
+
+func _stop_m() -> float:
+	# height the engine needs to slow you to 2 m/s: s = (v² − u²) ÷ 2a
+	var v := maxf(0.0, -float(st.get("vy", 0.0)))
+	return maxf(0.0, (v * v - 4.0) / (2.0 * maxf(_spare_push(), 0.05)))
+
+func _touch_x() -> float:
+	# where you will touch down if you brake evenly from here
+	var h := maxf(0.0, float(st["alt"]) - _contact_h(float(st["x"])))
+	return float(st["x"]) + float(st["vx"]) * minf(2.0 * h / maxf(2.0, -float(st["vy"]) + 3.0), 40.0)
+
+## the line that says what to do next, and why
+func descent_words() -> Array:
+	var h := maxf(0.0, float(st["alt"]) - _contact_h(float(st["x"])))
+	var v := -float(st["vy"])
+	var stick := TouchPad.active
+	match result:
+		"SOFT LANDING": return ["Soft landing", "The rover rolls out.", UI.LOGO]
+		"HARD LANDING": return ["Hard landing. The legs took a knock", "The rover rolls out.", UI.GOLD]
+		"CRASH": return ["Crash", "The card says what went wrong, and what to change next time.", UI.DANGER]
+	var a := _spare_push()
+	if a <= 0.05:
+		return ["The engine cannot hold this lander up here", "Thrust ÷ mass is less than gravity, so burning only softens the fall. Hold BURN all the way.", UI.DANGER]
+	if String(GameState.story.difficulty) == "stretch":
+		return ["Land on the gold pad", "Your engine slows you by a = T ÷ m − g = %.1f m/s². Use v² = u² + 2as to choose when to burn." % a, UI.GOLD]
+	var need := _stop_m()
+	var why := "At %d m/s the engine needs %d m to stop you. You have %d m." % [int(v), int(ceil(need)), int(h)]
+	# sideways: a slide that you can still stop over the pad, v = √(2as) again with a gentle a = 0.8 m/s²
+	var vx := float(st["vx"])
+	var dx := target - float(st["x"])
+	var over := absf(dx) < target_half * 0.6
+	var want := 0.0 if over else signf(dx) * minf(40.0, sqrt(2.0 * 0.8 * absf(dx)))
+	var dv := want - vx
+	var lean := "" if absf(dv) < (2.0 if h < 120.0 else 4.0) else ("right" if dv > 0.0 else "left")
+	var stop_slide := lean != "" and dv * vx < 0.0
+	var why_lean := ("You are sliding at %d m/s. The legs need less than %d when you touch down." % [int(absf(vx)), int(SAFE_SIDE)]) if stop_slide else ("The pad is %d m to the %s." % [int(absf(dx)), "right" if dx > 0.0 else "left"])
+	if v > 3.0 and h < need * 1.35 + 20.0:
+		if lean != "" and h > 40.0:                 # one burn does both: slows the fall and turns the slide
+			return ["Hold BURN now, leaning %s" % lean, why + " " + why_lean, UI.DANGER]
+		return ["Hold BURN now", why, UI.DANGER]
+	if v < -5.0 or (v < -0.5 and lean == "" and (over or h > 80.0)):
+		return ["Let go of BURN", "You are going up again, and that wastes fuel.", UI.GOLD]
+	var tilt := rad_to_deg(float(st["angle"]))
+	if lean == "" and h < 120.0 and absf(tilt) > SAFE_TILT:
+		return ["Level the lander: tilt %s" % ("left" if tilt > 0.0 else "right"), "The legs need to land flat, within %d° of upright." % int(SAFE_TILT), UI.GOLD]
+	if lean != "":
+		return ["%s %s and burn to %s" % ["Push" if stick else "Tilt", lean, "stop the slide" if stop_slide else "slide over the pad"], why_lean, UI.GOLD]
+	if not over and h < 80.0 and v > 0.5:
+		return ["Hold BURN: stay up until you are over the pad", why_lean, UI.GOLD]
+	if h < 60.0:
+		return ["Gently down: tap BURN to stay under %d m/s" % int(SAFE_DOWN), "Gravity adds %.1f m/s every second you are not burning." % float(b["g_ms2"]), UI.LOGO]
+	return ["Good. Let it fall, and be ready to burn", why, UI.LOGO]
+
+func _tag(c: Control, text: String) -> void:
+	var font := get_theme_default_font()
+	c.draw_rect(Rect2(5, 5, font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 9).x + 10, 14), Color(UI.INK, 0.8))
+	c.draw_string(font, Vector2(10, 15), text, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, UI.CREAM)
+
+func _draw_side(c: Control) -> void:
+	# the lander from the side
+	var font := get_theme_default_font()
+	var sz := LANDER_VIEW.size
+	_draw_descent_sky(c)
+	if absf(wind) > 0.5:      # dust streaks on the wind (only where there is air)
+		for i in 16:
+			var yy := fmod(i * 37.0, 200.0) + 10.0
+			var xx := fposmod(i * 91.0 + t * wind * 6.0, sz.x + 60.0) - 30.0
+			c.draw_line(Vector2(xx, yy), Vector2(xx - signf(wind) * minf(absf(wind), 30.0) * 0.6, yy), Color(0.9, 0.8, 0.65, 0.3), 1.0)
+	# terrain: textured polygon with a lit rim, only when it is in the picture
+	var half_m := sz.x * 0.5 / kz + 30.0
+	var i0 := clampi(int((cam_x - half_m) / WORLD_M * (N_PTS - 1)) - 1, 0, N_PTS - 1)
+	var i1 := clampi(int((cam_x + half_m) / WORLD_M * (N_PTS - 1)) + 2, 0, N_PTS - 1)
+	var ms := PackedVector2Array()
+	if cam_x - half_m < 0.0:
+		ms.append(Vector2(cam_x - half_m, terrain[0]))
 	for i in range(i0, i1 + 1):
-		pts.append(_w2s(WORLD_M * i / (N_PTS - 1), terrain[i]))
-	var n_top := pts.size()
-	pts.append(Vector2(pts[n_top - 1].x, 360)); pts.append(Vector2(pts[0].x, 360))
-	for p in pts:
-		uvs.append(Vector2((p.x + cam_x * K) / 900.0, p.y / 900.0))
-	draw_polygon(pts, PackedColorArray([Color(0.8, 0.78, 0.76)]), uvs, ground_tex)
-	draw_polyline(pts.slice(0, n_top), Color(1, 1, 1, 0.22), 1.0, true)
-	# landing radar: once low enough it paints the ground green (safe), gold (marginal) or nothing
-	var h_now := float(st.get("alt", 0.0)) - _contact_h(float(st.get("x", 0.0)))
-	var r_m: float = GameState.ship.radar_m()
-	if h_now < r_m:
-		var a := clampf((r_m - h_now) / 300.0, 0.0, 1.0) * (0.75 + 0.25 * sin(t * 4.0))
-		var xx := maxf(FOOT, floorf(cam_x / 10.0) * 10.0)
-		while xx <= minf(WORLD_M - FOOT, cam_x + 640.0 / K):
-			var sl := _slope_deg(xx)
-			var rgh := _rough_m(xx)
-			var c := Color(0, 0, 0, 0)
-			if sl <= SAFE_SLOPE and rgh <= 4.0:
-				c = Color(0.35, 1.0, 0.45, 0.85 * a)
-			elif sl <= MAX_SLOPE and rgh <= 8.0:
-				c = Color(UI.GOLD, 0.6 * a)
-			if c.a > 0.0:
-				var p0 := _w2s(xx - 5.0, _ground_at(xx - 5.0)) + Vector2(0, -2)
-				var p1 := _w2s(xx + 5.0, _ground_at(xx + 5.0)) + Vector2(0, -2)
-				draw_line(p0, p1, c, 2.0)
-			xx += 10.0
-		draw_string(get_theme_default_font(), Vector2(14, 34), "LANDING RADAR  green = flat, safe   gold = risky   none = too steep or rocky", HORIZONTAL_ALIGNMENT_LEFT, -1, 7, Color(UI.LOGO, a))
-	_draw_pad()
+		ms.append(Vector2(WORLD_M * i / (N_PTS - 1), terrain[i]))
+	if cam_x + half_m > WORLD_M:
+		ms.append(Vector2(cam_x + half_m, terrain[N_PTS - 1]))
+	var pts := PackedVector2Array()
+	var top := 1.0e9
+	for m in ms:
+		pts.append(_w2s(m.x, m.y))
+		top = minf(top, pts[pts.size() - 1].y)
+	var h := float(st.get("alt", 0.0)) - _contact_h(float(st.get("x", 0.0)))
+	if top < sz.y:
+		var rim := pts.duplicate()
+		var low := ms[0].y
+		for m in ms:
+			low = minf(low, m.y)
+		low -= 400.0 / kz
+		for e in [Vector2(ms[ms.size() - 1].x, low), Vector2(ms[0].x, low)]:
+			ms.append(e)
+			pts.append(_w2s(e.x, e.y))
+		var uvs := PackedVector2Array()
+		for m in ms:
+			uvs.append(Vector2(m.x, -m.y) / 4500.0)
+		c.draw_polygon(pts, PackedColorArray([Color(0.8, 0.78, 0.76)]), uvs, ground_tex)
+		c.draw_polyline(rim, Color(1, 1, 1, 0.22), 1.0, true)
+		# landing radar: once low enough it paints the ground green (safe), gold (marginal) or nothing
+		var a := _radar_a(h)
+		if a > 0.0:
+			var xx := maxf(FOOT, floorf((cam_x - half_m) / 10.0) * 10.0)
+			while xx <= minf(WORLD_M - FOOT, cam_x + half_m):
+				var col := _radar_col(xx, a)
+				if col.a > 0.0:
+					c.draw_line(_w2s(xx - 5.0, _ground_at(xx - 5.0)) + Vector2(0, -2), _w2s(xx + 5.0, _ground_at(xx + 5.0)) + Vector2(0, -2), col, 2.0)
+				xx += 10.0
+	_draw_pad(c)
+	# height tape: it runs past as you fall, even with only sky in the picture
+	var step := 100.0 if kz < 0.25 else 50.0
+	var k0 := ceilf((h - (sz.y - _w2s(0.0, float(st["alt"])).y) / kz) / step)
+	for i in 24:
+		var m := (k0 + i) * step
+		var y := _w2s(0.0, float(st["alt"]) - h + m).y
+		if y < 24.0:
+			break
+		if m >= 0.0:
+			var big := int(m) % int(step * 5.0) == 0
+			c.draw_line(Vector2(sz.x - (12.0 if big else 6.0), y), Vector2(sz.x, y), Color(UI.CREAM, 0.7), 1.0)
+			if big:
+				c.draw_string(font, Vector2(sz.x - 46, y + 3), "%d m" % int(m), HORIZONTAL_ALIGNMENT_RIGHT, 31, 7, Color(UI.CREAM, 0.8))
 	# lander, rotated about its feet; the legs (the lower 30% of the picture) squash on touchdown
-	var lh := LW * lander.get_height() / lander.get_width()
+	var lw := FOOT * kz * 1.334
+	var u := lw / 40.0
+	var lh := lw * lander.get_height() / lander.get_width()
 	var feet := _w2s(float(st.get("x", 0.0)), float(st.get("alt", 0.0)))
-	draw_set_transform(feet, float(st.get("angle", 0.0)), Vector2.ONE)
+	var gy := _w2s(float(st.get("x", 0.0)), _ground_at(float(st.get("x", 0.0)))).y
+	if gy - feet.y > 6.0:
+		c.draw_dashed_line(feet + Vector2(0, 3), Vector2(feet.x, minf(gy, sz.y)), Color(UI.LOGO, 0.4), 1.0, 4.0)
+	c.draw_set_transform(feet, float(st.get("angle", 0.0)), Vector2.ONE)
 	if _keys_burn() and GameState.ship.fuel_t > 0.0 and not landed:
-		var fl := 16.0 + randf() * 8.0
-		draw_texture_rect(flame_tex, Rect2(-7, -lh * 0.16, 14, fl), false)
+		c.draw_texture_rect(flame_tex, Rect2(-7 * u, -lh * 0.16, 14 * u, (18.0 + randf() * 9.0) * u), false)
 	var tw := lander.get_width()
 	var th := lander.get_height()
 	var split := 0.70
 	var leg_h := lh * (1.0 - split)
-	draw_texture_rect_region(lander, Rect2(-LW * 0.5, -leg_h + leg_c, LW, leg_h - leg_c), Rect2(0, th * split, tw, th * (1.0 - split)))
-	draw_texture_rect_region(lander, Rect2(-LW * 0.5, -lh + leg_c, LW, lh * split), Rect2(0, 0, tw, th * split))
-	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	c.draw_texture_rect_region(lander, Rect2(-lw * 0.5, -leg_h + leg_c, lw, leg_h - leg_c), Rect2(0, th * split, tw, th * (1.0 - split)))
+	c.draw_texture_rect_region(lander, Rect2(-lw * 0.5, -lh + leg_c, lw, lh * split), Rect2(0, 0, tw, th * split))
+	c.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	# dust from the engine blast and the landing
 	var dcol := dust_colour()
 	for d in dust:
-		var q := _w2s(float(d["x"]), float(d["alt"])) - Vector2(0, float(d["r"]))   # sits on the ground, not in it
-		draw_circle(q, float(d["r"]), Color(dcol, clampf(float(d["life"]), 0.0, 1.0) * 0.32))
+		var q := _w2s(float(d["x"]), float(d["alt"])) - Vector2(0, float(d["r"]) * u)   # sits on the ground, not in it
+		c.draw_circle(q, float(d["r"]) * u, Color(dcol, clampf(float(d["life"]), 0.0, 1.0) * 0.32))
 	# a crash: a fireball at first, then sparks and debris
 	if crash_t >= 0.0 and crash_t < 0.7:
 		var fb := _w2s(float(st.get("x", 0.0)), float(st.get("alt", 0.0)) + 10.0)
-		var rr := 6.0 + crash_t * 60.0
-		draw_texture_rect(flame_tex, Rect2(fb - Vector2(rr, rr), Vector2(rr, rr) * 2.0), false, Color(1, 1, 1, 1.0 - crash_t / 0.7))
-		draw_circle(fb, rr * 0.6, Color(1.0, 0.75, 0.35, 0.6 * (1.0 - crash_t / 0.7)))
+		var rr := (6.0 + crash_t * 60.0) * u
+		c.draw_texture_rect(flame_tex, Rect2(fb - Vector2(rr, rr), Vector2(rr, rr) * 2.0), false, Color(1, 1, 1, 1.0 - crash_t / 0.7))
+		c.draw_circle(fb, rr * 0.6, Color(1.0, 0.75, 0.35, 0.6 * (1.0 - crash_t / 0.7)))
 	for d in sparks:
-		var q2 := _w2s(float(d["x"]), float(d["alt"]))
 		var a2 := clampf(float(d["life"]), 0.0, 1.0)
-		draw_circle(q2, 1.4, Color(1.0, 0.7, 0.3, a2) if d["hot"] else Color(0.45, 0.42, 0.4, a2))
-	if warp > 1:
-		draw_string(get_theme_default_font(), Vector2(0, 58), "TIME ×%d  ▸▸" % warp, HORIZONTAL_ALIGNMENT_CENTER, 470, 16, Color(UI.GOLD, 0.9))
-		draw_string(get_theme_default_font(), Vector2(0, 72), "speeded up — real time for the last 60 m", HORIZONTAL_ALIGNMENT_CENTER, 470, 7, UI.PALE)
-	# shadow / height line straight down to the ground
-	var gy := _w2s(float(st.get("x", 0.0)), _ground_at(float(st.get("x", 0.0)))).y
-	if gy - feet.y > 6.0:
-		draw_dashed_line(feet + Vector2(0, 3), Vector2(feet.x, gy), Color(UI.LOGO, 0.35), 1.0, 4.0)
-	# readout bezel: each number coloured against its limit (green safe, amber hard, red crash)
-	var vy := absf(float(st.get("vy", 0.0)))
-	var vx := absf(float(st.get("vx", 0.0)))
-	var tilt := absf(rad_to_deg(float(st.get("angle", 0.0))))
-	var slope_now := _slope_deg(float(st.get("x", 0.0)))
-	var going_down := float(st.get("vy", 0.0)) < 0.0
-	var c_down := _safe_col(vy if going_down else 0.0, SAFE_DOWN, CRASH_DOWN)
-	var c_side := _safe_col(vx, SAFE_SIDE, CRASH_SIDE)
-	var c_tilt := _safe_col(tilt, SAFE_TILT, CRASH_TILT)
-	var c_slope := _safe_col(slope_now, MAX_SLOPE, TIP_SLOPE)
-	var worst := UI.LOGO
-	for cc in [c_down, c_side, c_tilt]:
-		if cc == UI.DANGER or (cc == UI.GOLD and worst == UI.LOGO):
-			worst = cc
-	UI.screen().draw(ci, Rect2(470, 4, 164, 190))
-	draw_rect(Rect2(482, 11, 140, 2), worst)
-	var font := get_theme_default_font()
-	var s2 = GameState.ship
-	var rows := [
-		["TIME ×%d%s" % [warp, " (real)" if warp == 1 else ""], UI.PALE],
-		["Height %d m" % maxi(0, int(h_now)), UI.CREAM],
-		["Down %.1f m/s   (safe < 4)" % (vy if going_down else 0.0) + ("   ↑ rising" if not going_down and vy > 0.5 else ""), c_down],
-		["Sideways %.1f m/s %s (safe < 3)" % [vx, "→" if float(st.get("vx", 0.0)) > 0.5 else ("←" if float(st.get("vx", 0.0)) < -0.5 else " ")], c_side],
-		["Tilt %d°   (safe < 12°)" % int(tilt), c_tilt],
-		["Ground slope %d°   (safe < 12°)" % int(slope_now), c_slope],
-		["Fuel %.2f t" % s2.fuel_t, UI.DANGER if s2.fuel_t < 0.3 else UI.CREAM],
-		["Gravity %.2f m/s²   Engine/weight %.1f" % [float(b["g_ms2"]), _twr()], UI.PALE],
-		["Air none (vacuum)" if rho_now <= 0.0 else "Air %.3f kg/m³" % rho_now, UI.PALE],
-		["Wind " + ("none" if float(b["pressure_bar"]) <= 0.0 else "%.0f m/s %s" % [absf(wind), "→" if wind > 0 else "←"]), UI.PALE],
-	]
-	for k in rows.size():
-		draw_string(font, Vector2(480, 26 + k * 16), String(rows[k][0]), HORIZONTAL_ALIGNMENT_LEFT, 150, 8, rows[k][1])
-	draw_rect(Rect2(8, 8, 452, 16), Color(UI.INK, 0.75))
-	draw_string(font, Vector2(14, 20), _difficulty_text(), HORIZONTAL_ALIGNMENT_LEFT, -1, 8, UI.GOLD)
+		c.draw_circle(_w2s(float(d["x"]), float(d["alt"])), 1.4 * u, Color(1.0, 0.7, 0.3, a2) if d["hot"] else Color(0.45, 0.42, 0.4, a2))
+	_tag(c, "Lander" + ("   time ×%d" % warp if warp > 1 else ""))
 	# Support: BURN NOW when the engine needs all the height that is left to stop you
-	if not landed and going_down and String(GameState.story.difficulty) == "support" and not _keys_burn():
-		var a_net: float = s2.retro_thrust_kn() * 1000.0 / maxf(1.0, float(st.get("mass_kg", 1000.0))) - float(b["g_ms2"])
-		if a_net > 0.05:
-			var s_need := (vy * vy - 4.0) / (2.0 * a_net)
-			if vy > 3.0 and h_now < s_need * 1.4 + 20.0:
-				var fl := 0.6 + 0.4 * sin(t * 14.0)
-				draw_rect(Rect2(70, 124, 330, 48), Color(UI.INK, 0.7))       # a dark tab so it reads over a bright sky
-				draw_string(font, Vector2(0, 150), "BURN NOW", HORIZONTAL_ALIGNMENT_CENTER, 470, 26, Color(UI.DANGER, fl))
-				draw_string(font, Vector2(0, 166), "hold BURN: you need %d m to slow down and %d m are left" % [int(ceil(s_need)), int(h_now)], HORIZONTAL_ALIGNMENT_CENTER, 470, 8, UI.CREAM)
-	if result != "":
-		var rc := UI.LOGO if result == "SOFT LANDING" else (UI.GOLD if result == "HARD LANDING" else UI.DANGER)
-		if crash_box == null:
-			draw_string(font, Vector2(0, 120), result, HORIZONTAL_ALIGNMENT_CENTER, 470, 22, rc)
-		if result != "CRASH":
-			draw_string(font, Vector2(0, 136), "the rover rolls out…", HORIZONTAL_ALIGNMENT_CENTER, 470, 8, UI.CREAM)
-	UI.strip().draw(ci, Rect2(0, 284, 640, 50))
+	if not landed and String(GameState.story.difficulty) == "support" and not _keys_burn() and _spare_push() > 0.05:
+		if float(st["vy"]) < -3.0 and h < _stop_m() * 1.4 + 20.0:
+			c.draw_rect(Rect2(85, 24, 160, 26), Color(UI.INK, 0.7))       # a dark tab so it reads over a bright sky
+			c.draw_string(font, Vector2(85, 44), "BURN NOW", HORIZONTAL_ALIGNMENT_CENTER, 160, 20, Color(UI.DANGER, 0.6 + 0.4 * sin(t * 14.0)))
+	if result != "" and crash_box == null:
+		c.draw_string(font, Vector2(0, 70), result, HORIZONTAL_ALIGNMENT_CENTER, sz.x, 20, UI.LOGO if result == "SOFT LANDING" else (UI.GOLD if result == "HARD LANDING" else UI.DANGER))
+
+func _radar_a(h: float) -> float:
+	return clampf((GameState.ship.radar_m() - h) / 300.0, 0.0, 1.0) * (0.75 + 0.25 * sin(t * 4.0))
+
+func _radar_col(x: float, a: float) -> Color:
+	var sl := _slope_deg(x)
+	var rgh := _rough_m(x)
+	if sl <= SAFE_SLOPE and rgh <= 4.0:
+		return Color(0.35, 1.0, 0.45, 0.85 * a)
+	if sl <= MAX_SLOPE and rgh <= 8.0:
+		return Color(UI.GOLD, 0.6 * a)
+	return Color(0, 0, 0, 0)
+
+func _rock(c: Control, at: Vector2, r: float, seed_i: int) -> void:
+	# a boulder from above: a rough outline, its lit side and the shadow it throws
+	if r < 1.6:
+		c.draw_circle(at, r, dust_colour().darkened(0.55))
+		return
+	var pts := PackedVector2Array()
+	for j in 7:
+		pts.append(Vector2.from_angle(TAU * j / 7.0 + seed_i % 6) * r * (0.72 + 0.28 * float((seed_i >> (j * 2)) % 4) / 3.0))
+	var base := PlanetArt.ground_tint(b) * dust_colour()
+	for lay in [[Vector2(0.55, 0.45), 1.0, Color(0, 0, 0, 0.4)], [Vector2.ZERO, 1.0, Color(base.darkened(0.5), 1.0)], [Vector2(-0.18, -0.2), 0.62, Color(base.darkened(0.15), 1.0)]]:
+		var q := PackedVector2Array()
+		for p in pts:
+			q.append(at + (lay[0] as Vector2) * r + p * float(lay[1]))
+		c.draw_colored_polygon(q, lay[2])
+
+func _draw_floor(c: Control) -> void:
+	# straight down: the pad, rough ground and where you will touch down. The ground under this view
+	# is the same strip of terrain as the side view; the rocks mark its steep and bumpy stretches
+	var font := get_theme_default_font()
+	var sz := FLOOR_VIEW.size
+	var mid := sz * 0.5
+	var x := float(st["x"])
+	var h := maxf(0.0, float(st["alt"]) - _contact_h(x))
+	var half_m := lerpf(280.0, 1100.0, pow(clampf(h / HANDOVER_M, 0.0, 1.0), 0.62))
+	var z := mid.x / half_m                          # pixels per metre
+	var tex_m := 3000.0                              # one ground picture covers this many metres
+	var px := ground_tex.get_width() / tex_m
+	c.draw_texture_rect_region(ground_tex, Rect2(Vector2.ZERO, sz), Rect2((x - half_m) * px, 600.0 * px, 2.0 * half_m * px, 2.0 * mid.y / z * px), PlanetArt.ground_tint(b) * Color(0.95, 0.95, 0.95))
+	var i0 := int(floorf((x - half_m) / 40.0)) - 1
+	for i in range(i0, i0 + int(half_m / 20.0) + 4):
+		var wx := i * 40.0
+		if wx < FOOT or wx > WORLD_M - FOOT:
+			continue
+		var sl := _slope_deg(wx)
+		if sl <= MAX_SLOPE and _rough_m(wx) <= 8.0:
+			continue
+		for k in 9:
+			var hs := absi(hash(Vector2i(i, k)))
+			var at := mid + Vector2((wx - x + hs % 40) * z, ((hs / 41) % 1900 - 950) * z)
+			if at.y > -12.0 and at.y < sz.y + 12.0:
+				_rock(c, at, clampf((7.0 + (hs / 7) % 15 + sl * 0.3) * z, 0.8, 9.0), hs)
+	var a := _radar_a(h)
+	if a > 0.0:
+		var xx := maxf(FOOT, floorf((x - half_m) / 10.0) * 10.0)
+		var from := xx
+		var run := Color(0, 0, 0, 0)
+		while xx <= minf(WORLD_M - FOOT, x + half_m) + 10.0:      # one tinted strip per stretch of the same kind
+			var col := _radar_col(xx, a)
+			if col != run or xx > x + half_m:
+				if run.a > 0.0:
+					c.draw_rect(Rect2(mid.x + (from - 5.0 - x) * z, mid.y - 36.0, (xx - from) * z, 72.0), Color(run, run.a * 0.3))
+				from = xx
+				run = col
+			xx += 10.0
+		c.draw_string(font, Vector2(8, sz.y - 6), "radar: green flat and safe, gold risky, none too steep", HORIZONTAL_ALIGNMENT_LEFT, -1, 7, Color(UI.CREAM, a))
+	# the pad
+	var p := mid + Vector2((target - x) * z, 0)
+	var pr := maxf(target_half * z, 5.0)
+	if p.x + pr > 0.0 and p.x - pr < sz.x:
+		c.draw_circle(p, pr, Color(UI.GOLD, 0.12))
+		c.draw_arc(p, pr, 0, TAU, 48, Color(UI.GOLD, 0.75 + 0.25 * sin(t * 3.0)), 2.0, true)
+		c.draw_string(font, p + Vector2(-30, -pr - 5), "PAD", HORIZONTAL_ALIGNMENT_CENTER, 60, 8, UI.GOLD)
+	else:
+		var side := signf(p.x - mid.x)
+		var e := Vector2(mid.x + side * (mid.x - 12.0), mid.y)
+		c.draw_colored_polygon(PackedVector2Array([e + Vector2(side * 8, 0), e + Vector2(-side * 6, -8), e + Vector2(-side * 6, 8)]), UI.GOLD)
+	# your shadow, straight below you, and the crosshair where you will touch down
+	c.draw_circle(mid, FOOT * 0.5 * z, Color(0, 0, 0, clampf(0.5 - h / 1600.0, 0.12, 0.5)))
+	if not landed:
+		var t_x := clampf(mid.x + (_touch_x() - x) * z, 10.0, sz.x - 10.0)
+		var on := absf(_touch_x() - target) <= target_half
+		var cc := UI.LOGO if on else UI.CREAM
+		var q := Vector2(t_x, mid.y)
+		c.draw_arc(q, 9.0, 0, TAU, 32, cc, 1.5, true)
+		for d in [Vector2.RIGHT, Vector2.LEFT, Vector2.UP, Vector2.DOWN]:
+			c.draw_line(q + d * 5.0, q + d * 16.0, cc, 1.5)
+	else:
+		var lw := FOOT * 1.3 * z
+		c.draw_texture_rect(lander_top, Rect2(mid - Vector2(lw, lw) * 0.5, Vector2(lw, lw)), false)
+	_tag(c, "Floor")
 
 # --- the descent backdrop: each world's own sky -----------------------------------
 # A world with its own horizon painting (Moon, Mars, Europa, Ceres) shows it whole. Any other
@@ -1855,63 +1891,84 @@ func sky_colours() -> Array:
 	var top := Color(cols[0]).darkened(lerpf(0.75, 0.2, thick))
 	return [top, hz]
 
-func _draw_descent_sky() -> void:
+func _sky_top() -> Color:
+	# the average colour along the top of the horizon painting
+	if sky_top.a == 0.0:
+		var img := horizon.get_image()
+		if img.is_compressed():
+			img.decompress()
+		var sum := Color(0, 0, 0)
+		for i in 32:
+			sum += img.get_pixel(img.get_width() * i / 32, 1)
+		sky_top = Color(sum.r / 32.0, sum.g / 32.0, sum.b / 32.0)
+	return sky_top
+
+func _draw_descent_sky(c: Control) -> void:
+	# into the lander view: only sky up high; the far horizon rises into the picture as you come down
+	var w := LANDER_VIEW.size.x
+	var h := float(st.get("alt", 0.0)) - ref_alt
+	var y_line := lerpf(140.0, 300.0, smoothstep(0.0, 1.0, clampf(h / 1100.0, 0.0, 1.0)))
 	var tint := PlanetArt.ground_tint(b)
+	var tw := float(horizon.get_width())
+	var th := float(horizon.get_height())
+	var pw := maxf(w, 440.0)                      # the painting's width on screen, a little drift across
+	var ph := pw * th / tw
+	var px := -(pw - w) * clampf(cam_x / WORLD_M, 0.0, 1.0)
 	if _own_horizon():
-		draw_texture_rect(horizon, Rect2(0, -70, 640, 360), false, tint)
+		var top := y_line - HORIZON_LINE * ph
+		c.draw_texture_rect(horizon, Rect2(px, top, pw, ph), false, tint)
+		if top > 0.0:                             # above the painting: its own top colour, faded in
+			var tc := _sky_top() * tint
+			c.draw_rect(Rect2(0, 0, w, top + 1.0), tc)
+			c.draw_polygon(PackedVector2Array([Vector2(0, top), Vector2(w, top), Vector2(w, top + 60), Vector2(0, top + 60)]),
+				PackedColorArray([tc, tc, Color(tc, 0.0), Color(tc, 0.0)]))
 		return
 	var sc := sky_colours()
-	var y_line := -70.0 + HORIZON_LINE * 360.0
-	draw_polygon(PackedVector2Array([Vector2(0, 0), Vector2(640, 0), Vector2(640, y_line + 4), Vector2(0, y_line + 4)]),
+	c.draw_polygon(PackedVector2Array([Vector2(0, 0), Vector2(w, 0), Vector2(w, y_line + 4), Vector2(0, y_line + 4)]),
 		PackedColorArray([sc[0], sc[0], sc[1], sc[1]]))
 	var air := float(b.get("pressure_bar", 0.0)) > 0.001
 	if not air:
 		var r := RandomNumberGenerator.new()
 		r.seed = hash(String(b.get("id", "")) + "|stars")
-		for k in 90:
-			draw_circle(Vector2(r.randf() * 640.0, r.randf() * y_line), r.randf_range(0.4, 1.1), Color(1, 1, 1, r.randf_range(0.25, 0.8)))
-		draw_circle(Vector2(560, 40), 4.0, Color(1.0, 0.97, 0.88))           # the Sun, small and hard-edged
+		for k in 60:
+			c.draw_circle(Vector2(r.randf() * w, r.randf() * y_line), r.randf_range(0.4, 1.1), Color(1, 1, 1, r.randf_range(0.25, 0.8)))
+		c.draw_circle(Vector2(w - 60, 40), 4.0, Color(1.0, 0.97, 0.88))           # the Sun, small and hard-edged
 	else:
-		draw_circle(Vector2(560, 60), 7.0, Color(sc[1].lightened(0.5), 0.35))    # the Sun, a pale smudge in the haze
+		c.draw_circle(Vector2(w - 60, 50), 7.0, Color(sc[1].lightened(0.5), 0.35))    # the Sun, a pale smudge in the haze
 	# only the ground band of the borrowed painting, tinted toward this world
-	var tw := float(horizon.get_width())
-	var th := float(horizon.get_height())
-	draw_texture_rect_region(horizon, Rect2(0, y_line, 640, 290.0 - y_line), Rect2(0, th * HORIZON_LINE, tw, th * (1.0 - HORIZON_LINE)), tint)
+	c.draw_texture_rect_region(horizon, Rect2(px, y_line, pw, ph * (1.0 - HORIZON_LINE)), Rect2(0, th * HORIZON_LINE, tw, th * (1.0 - HORIZON_LINE)), tint)
 	if air:
 		# haze over the far ground, fading towards the viewer
-		draw_polygon(PackedVector2Array([Vector2(0, y_line), Vector2(640, y_line), Vector2(640, y_line + 50), Vector2(0, y_line + 50)]),
+		c.draw_polygon(PackedVector2Array([Vector2(0, y_line), Vector2(w, y_line), Vector2(w, y_line + 40), Vector2(0, y_line + 40)]),
 			PackedColorArray([Color(sc[1], 0.75), Color(sc[1], 0.75), Color(sc[1], 0.0), Color(sc[1], 0.0)]))
 
 func _safe_col(v: float, safe: float, bad: float) -> Color:
 	return UI.LOGO if v <= safe else (UI.GOLD if v <= bad else UI.DANGER)
 
-func _draw_pad() -> void:
+func _draw_pad(c: Control) -> void:
 	# the landing pad the radar picked: gold posts at its ends, a line along it and its name;
-	# off screen, an arrow at the edge with the distance
+	# out of the picture, an arrow at the edge with the distance
 	var font := get_theme_default_font()
-	var a := target - target_half
-	var c := target + target_half
-	var y_a := _ground_at(a)
-	var y_c := _ground_at(c)
-	var pa := _w2s(a, y_a)
-	var pc := _w2s(c, y_c)
-	if pc.x < 0.0 or pa.x > 470.0:
-		var right := pa.x > 470.0
-		var d_km := absf(target - float(st.get("x", 0.0))) / 1000.0
-		# up in the sky, on a dark tab, so it reads over any ground
-		var ex := 452.0 if right else 18.0
-		var ty := 96.0
-		draw_rect(Rect2(ex - (66.0 if right else 4.0), ty - 10, 74, 22), Color(UI.INK, 0.75))
-		var tip := Vector2(ex + (8.0 if right else -8.0), ty)
-		draw_colored_polygon(PackedVector2Array([tip, Vector2(ex, ty - 6), Vector2(ex, ty + 6)]), UI.GOLD)
-		draw_string(font, Vector2(ex - (62.0 if right else -6.0), ty + 4), "PAD %.1f km" % d_km, HORIZONTAL_ALIGNMENT_LEFT, -1, 8, UI.GOLD)
+	var w := LANDER_VIEW.size.x
+	var pa := _w2s(target - target_half, _ground_at(target - target_half))
+	var pc := _w2s(target + target_half, _ground_at(target + target_half))
+	if pc.x < 0.0 or pa.x > w or minf(pa.y, pc.y) > LANDER_VIEW.size.y:
+		var off := target - float(st.get("x", 0.0))
+		if absf(off) < target_half:
+			return                             # straight below, out of sight: the floor view shows it
+		var q := signf(off)
+		var tip := Vector2(w - 60.0 if q > 0.0 else 14.0, 60.0)
+		var text := "PAD %d m" % int(absf(off))
+		c.draw_rect(Rect2(tip.x - (54.0 if q > 0.0 else 6.0), tip.y - 9, 68, 18), Color(UI.INK, 0.75))
+		c.draw_colored_polygon(PackedVector2Array([tip + Vector2(8 * q, 0), tip + Vector2(0, -6), tip + Vector2(0, 6)]), UI.GOLD)
+		c.draw_string(font, tip + Vector2(-50 if q > 0.0 else 6, 3), text, HORIZONTAL_ALIGNMENT_LEFT, -1, 8, UI.GOLD)
 		return
 	var pulse := 0.75 + 0.25 * sin(t * 3.0)
-	draw_line(pa + Vector2(0, -3), pc + Vector2(0, -3), Color(UI.GOLD, 0.9 * pulse), 3.0)
+	c.draw_line(pa + Vector2(0, -3), pc + Vector2(0, -3), Color(UI.GOLD, 0.9 * pulse), 3.0)
 	for q in [pa, pc]:
-		draw_line(q, q + Vector2(0, -16), UI.GOLD, 1.5)
-		draw_colored_polygon(PackedVector2Array([q + Vector2(0, -16), q + Vector2(8, -13), q + Vector2(0, -10)]), Color(UI.GOLD, pulse))
-	draw_string(font, (pa + pc) * 0.5 + Vector2(-30, -22), "LANDING PAD", HORIZONTAL_ALIGNMENT_CENTER, 60, 8, UI.GOLD)
+		c.draw_line(q, q + Vector2(0, -16), UI.GOLD, 1.5)
+		c.draw_colored_polygon(PackedVector2Array([q + Vector2(0, -16), q + Vector2(8, -13), q + Vector2(0, -10)]), Color(UI.GOLD, pulse))
+	c.draw_string(font, (pa + pc) * 0.5 + Vector2(-30, 14), "LANDING PAD", HORIZONTAL_ALIGNMENT_CENTER, 60, 8, UI.GOLD)
 
 func smoke_test() -> void:
 	_analyse_mode()
@@ -1919,9 +1976,12 @@ func smoke_test() -> void:
 	site = Vector2(0.4, 0.05)
 	_map_mode()
 	_entry_mode()
-	_auto_plan()
-	_commit_entry()
-	_finish_entry()
+	var way := approach
+	for i in 40:                      # begin, space, the parachute, and the hand-over
+		if mode != "entry":
+			break
+		way.press()
+		way._process(2.0)
 	_process(0.1)
 	mode = "scan"
 	_scan_mode()

@@ -20,7 +20,7 @@ const TIME_SCALE := 9000.0     # ship seconds per real second (2.5 h a second: t
 const PX_PER_KMS := 11.0       # map pixels per second for each km/s
 const ORBIT_SPEED_MAX := 8.0   # km/s
 const BODY_PX := {"sun": 120, "earth": 42, "moon": 17, "mars": 30, "ceres": 16, "jupiter": 84, "europa": 18,
-	"mercury": 20, "venus": 38, "io": 18, "ganymede": 24, "callisto": 22, "saturn": 96, "titan": 24, "enceladus": 12, "neptune": 60, "triton": 16}
+	"mercury": 20, "venus": 38, "io": 18, "ganymede": 24, "callisto": 22, "saturn": 96, "titan": 24, "enceladus": 12, "neptune": 60, "triton": 16, "pluto": 15}
 const SHIP_PX := 30.0          # ship sprite height on the map
 const GRAV_ZOOM := 3.0         # rocky worlds are drawn 3× bigger than their wells
 const GIANT_ZOOM := 6.0        # gas giants 6× (else Jupiter would swallow its moons' visitors)

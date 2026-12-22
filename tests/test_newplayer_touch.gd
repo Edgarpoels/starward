@@ -264,15 +264,14 @@ func _orbit(s: Dictionary, sc: Node) -> void:
 	if t == "Choose a landing site": note("tap the map"); await _tap(sc.global_position + sc.MAP_RECT.position + sc.MAP_RECT.size * Vector2(0.4, 0.42)); await _fr(10); return
 	if t == "Land": await _tapb("LAND"); await _fr(30); return
 	# the landing itself
-	if sc.mode == "entry":
-		if sc.anim_t < 0.0:
-			await _shot("s26-entry")
-			for p in ["COMPUTER", "Computer", "LET THE", "AUTO"]:
-				if await _tapb(p): break
-			await _fr(10)
-			for p in ["START", "ENTER", "COMMIT", "GO", "DROP", "BEGIN", "DEORBIT", "Commit", "Start"]:
-				if await _tapb(p): break
-		await _fr(15); return
+	if sc.mode == "entry":                       # space, then the parachute or the engine, by thumb
+		var a = sc.approach
+		match a.step:
+			"ready": await _shot("s26-entry"); await _padtap("BEGIN")
+			"space": await _stick(Vector2(0, -1 if a.u > 0.3 else (1 if a.u < -0.3 else 0)))
+			"wait": await _stick(Vector2.ZERO); await _shot("s26-open"); await _padtap("CHUTE" if a.canopy else "ENGINE")
+			"chute": await _stick(Vector2(-1 if a.off > 25.0 else (1 if a.off < -25.0 else 0), 0))
+		await _fr(3); return
 	if sc.mode != "descent": await _fr(10); return
 	if sc.guide_box != null: await _shot("s26-guide"); await _tapb("START DESCENT"); await _fr(5); return
 	if sc.landed:

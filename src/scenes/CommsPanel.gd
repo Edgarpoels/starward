@@ -411,7 +411,7 @@ func _draw_where(c: CanvasItem, r: Rect2, where: String) -> void:
 			var b: Dictionary = _sol[id]
 			if String(b.get("parent", "")) != "sun" or float(b.get("orbit_au", 0.0)) <= 0.0:
 				continue
-			var rad := 6.0 + log(float(b["orbit_au"]) * 2.5 + 1.0) / log(76.0) * (r.size.x - 14.0)
+			var rad := 6.0 + log(float(b["orbit_au"]) * 2.5 + 1.0) / log(101.0) * (r.size.x - 14.0)
 			if sun.x + rad > r.end.x - 3.0:
 				continue
 			var span := asin(clampf((r.end.y - 3.0 - sun.y) / rad, 0.0, 1.0))

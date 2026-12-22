@@ -149,9 +149,10 @@ func _process(delta: float) -> void:
 		if root.visible:
 			_hide()
 		return
-	if s.has("away") and bool(s["away"].call(scene)):
+	if scene.has_method("guide_quiet") and scene.guide_quiet():
+		# the landing says what to do in its own top line; the card would cover the views
 		if root.visible:
-			root.visible = false                 # the card would cover the height and speed: step aside
+			_hide()
 		return
 	var w = s["wait"]
 	var reading: bool = w is String and w == "next"
@@ -228,6 +229,10 @@ func _place(r: Rect2) -> void:
 		# (audit P5) on Personnel the card sits just above the bottom buttons, over the race notes
 		# and skill bars, never over the race buttons, the faces or the crew slots
 		panel.position = Vector2(W - PANEL_W - 8.0, 316.0 - ph)
+		return
+	if active() and step_i() < steps.size() and String(steps[step_i()].get("dock", "")) == "over_begin":
+		# at the start of the landing: clear of the top line, the bottom bar and the pad's BEGIN button
+		panel.position = Vector2(W - PANEL_W - 8.0, (276.0 if TouchPad.active else 316.0) - ph)
 		return
 	if active() and step_i() < steps.size() and String(steps[step_i()].get("dock", "")) == "low_left":
 		# over the hangar's numbers, clear of its bay tabs, Back button and part list
@@ -364,7 +369,7 @@ const TOUCH_TEXT := {
 	"Braking": "In space nothing slows you down — there is no air. Hold BRAKE. Speed up a little, then brake.",
 	"To the Moon": "Fly to the Moon. Slow down as you get close, then tap ORBIT.",
 	"Choose a landing site": "Tap the map to choose where to land. Shorelines let you pump fuel, mountains hold richer ore but are steep, valleys hide buried ore. Seas and lava are no good. MINERALS shows where the ore is.",
-	"Touch down gently": "Tap COMPUTER to plan a safe way down, then COMMIT. On the way down, hold BURN to slow your fall and push the stick left or right to tilt. Land on the gold pad, slowly and upright.",
+	"Touch down gently": "Follow the line at the top: it always says what to do next. In space, push the stick up or down to keep the needle in the green. Then open the parachute or start the engine, and line up with the pad. To land, hold BURN to slow down and push the stick left or right to tilt. COMPUTER can fly you down to the last part.",
 	"Driving": "Push the stick: up drives forwards, down goes back, left and right steer. JETS fires the jets for a hop. Drive about a bit.",
 	"Scanner pulse": "Tap SCAN to send a scanner pulse. Ore deposits glint as the ring passes over them.",
 	"Mining": "Drive onto a glinting deposit and tap ACTION to mine it. The ore goes into the TV's bin — and makes it heavier.",
@@ -443,9 +448,8 @@ func _script() -> Array:
 		"text": "Click the map to choose where to land. Hover to read the ground: shorelines let you pump fuel, mountains hold richer ore but are steep, valleys hide buried ore. Seas and lava are no good. MINERALS shows where the ore is."},
 		{"scene": "OrbitalScan", "wait": func(sc): return sc.mode in ["entry", "descent"], "title": "Land", "target": "LAND",
 		"text": "Happy with the site? Press LAND."},
-		{"scene": "OrbitalScan", "wait": "scene:RoverSurface", "title": "Touch down gently",
-		"away": func(sc): return sc.mode == "descent",
-		"text": "Press COMPUTER to plan a safe way down, then COMMIT. On the way down, hold BURN (Space, W, or A on a controller) to slow your fall, and tilt with A/D. Land on the gold pad, slowly and upright."},
+		{"scene": "OrbitalScan", "wait": "scene:RoverSurface", "title": "Touch down gently", "dock": "over_begin",
+		"text": "Follow the line at the top: it always says what to do next. In space keep the needle in the green, then open the parachute or start the engine, line up with the pad, and land. For the landing hold BURN (Space, W, or A on a controller) to slow down and use A/D to tilt. COMPUTER can fly you down to the last part."},
 		# on the surface
 		{"scene": "RoverSurface", "wait": "next", "title": "On the surface",
 		"text": "You've landed. This is your TV, the terrain vehicle. Gravity is weak here, so it bounces further and grips less than on Earth."},

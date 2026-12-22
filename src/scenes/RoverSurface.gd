@@ -1515,7 +1515,7 @@ func ruins_open() -> bool:
 
 func _ruin_prompt() -> void:
 	if ruins_open():
-		_msg("A way in under the carvings. Press E (or ENTER RUINS) to go inside.")
+		_msg("%s %s to go inside." % ["An airlock, half buried." if String(b.get("ruin", "")) == "lost_colony" else "A way in under the carvings.", "Tap ENTER RUINS" if TouchPad.active else "Press E (or ENTER RUINS)"])
 
 func ruin_rooms() -> int:
 	# the same ruin every visit: its size comes from the world
@@ -1523,7 +1523,8 @@ func ruin_rooms() -> int:
 
 func enter_ruins() -> void:
 	# hand over to RuinExplore; it returns with GameState.ctx = {"site": .., "from_ruin": true}
-	GameState.ctx["ruin"] = {"world": String(b["id"]), "kind": "forebear", "rooms": ruin_rooms()}
+	# Mars: the lost colony is the old Federation's work; every other ruin is the Forebears'
+	GameState.ctx["ruin"] = {"world": String(b["id"]), "kind": "federation" if String(b.get("ruin", "")) == "lost_colony" else "forebear", "rooms": ruin_rooms()}
 	GameState.ctx["ruin_return"] = {"scene": "RoverSurface", "site": site, "world": String(b["id"])}
 	GameState.ctx["site"] = site
 	GameState.goto("RuinExplore")
@@ -1549,6 +1550,8 @@ func _find() -> void:
 		_msg("Earth's Science Council wires a 2,000 MU grant for the ruin survey.")
 		_ruin_prompt()
 		match String(b["ruin"]):
+			"lost_colony":
+				_msg("★ The first Mars colony! It went silent when the old Federation fell, two centuries ago. Its archive may still be inside.")
 			"forebears":
 				if st.add_clue("forebears"):
 					_msg("★ New clue: Forebear ruins! Carvings of a ring of machines round a dark star, breathing fire into old suns.")

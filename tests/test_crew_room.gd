@@ -116,5 +116,22 @@ func _ready() -> void:
 			rc._hire(0)
 			await _frames(5)
 			check("a hire walks out through the door", rr.walking_out() or crew_n < s.crew.size(), "")
+	rc.queue_free()
+	await _frames(2)
+	# a new player's first view: the tutorial's card pauses the game, and the front wall must still sink
+	var pr = load("res://src/scenes/CrewRoom3D.gd").new()
+	var holder := Node.new()               # pausable, like the game's own scenes (this test itself keeps running)
+	holder.process_mode = Node.PROCESS_MODE_PAUSABLE
+	add_child(holder)
+	holder.add_child(pr)
+	pr.setup(Rect2(4, 40, 254, 200), "create")
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	get_tree().paused = true
+	await get_tree().create_timer(1.2).timeout
+	var low := 9.0
+	for w in pr.info["walls"]:
+		low = minf(low, float(w["h"]))
+	get_tree().paused = false
+	check("the front wall sinks while a tutorial card pauses the game", absf(low - load("res://src/render/EnvKit.gd").CUT_H) < 0.05, "lowest wall %.2f" % low)
 	print("RESULT passes=%d fails=%d" % [passes, fails])
 	get_tree().quit(1 if fails > 0 else 0)

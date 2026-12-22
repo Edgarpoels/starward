@@ -45,12 +45,12 @@ static func tile(ci: CanvasItem, font: Font, r: Rect2, sym: String, z: int, ar: 
 	ci.draw_rect(Rect2(r.position, Vector2(r.size.x, r.size.y * 0.5)), Color(c.darkened(0.35), 0.6))
 	ci.draw_rect(r, c, false, 1.0 if small else 1.5)
 	var zs := 5 if small else 7
-	ci.draw_string(font, r.position + Vector2(2 if small else 4, zs + 1), str(z), HORIZONTAL_ALIGNMENT_LEFT, -1, zs, Color(1, 1, 1, 0.9))
+	ci.draw_string(font, r.position + Vector2(2 if small else 4, zs + 1), str(z) if z > 0 else "", HORIZONTAL_ALIGNMENT_LEFT, -1, zs, Color(1, 1, 1, 0.9))
 	var fs := int(r.size.y * (0.38 if small else 0.42))
 	ci.draw_string(font, r.position + Vector2(0, r.size.y * (0.66 if small else 0.58)), sym, HORIZONTAL_ALIGNMENT_CENTER, r.size.x, fs, Color.WHITE)
 	if not small and el_name != "":
 		ci.draw_string(font, r.position + Vector2(0, r.size.y - 12), el_name, HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 6, Color(1, 1, 1, 0.85))
-	ci.draw_string(font, r.position + Vector2(0, r.size.y - (1 if small else 3)), "%.2f" % ar if ar < 100.0 else "%.1f" % ar, HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 4 if small else 6, c.lightened(0.5))
+	ci.draw_string(font, r.position + Vector2(0, r.size.y - (1 if small else 3)), "" if z <= 0 else ("%.2f" % ar if ar < 100.0 else "%.1f" % ar), HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 4 if small else 6, c.lightened(0.5))
 
 # --- small helpers ----------------------------------------------------------------
 
