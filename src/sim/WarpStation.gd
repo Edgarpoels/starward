@@ -21,6 +21,8 @@ const TOL := 0.02                     # a setting within 2 % makes the wave stan
 const CRYSTAL_T := 6.0                # rift crystal carried out when the warden falls
 const CRYSTAL_PURITY := 0.95
 const FLAG_OPEN := "pluto_gate_open"
+## the warden's blows by tier: the same warnings and the same maths, softer on Support
+const TIER_DMG := {"support": 0.6, "core": 0.8, "stretch": 1.0}
 const STATE := "pluto_core"           # story.flags[STATE] = {hp, coils: [bool ×3], tries}
 
 static func is_station(world_id: String) -> bool:
@@ -65,6 +67,22 @@ static func working(tier: String, k: int) -> String:
 			return "λ = ring ÷ waves = %.0f m ÷ %d = %.0f m.  f = v ÷ λ = 5.7 km/s = 5,700 m/s ÷ %.0f m = %.0f Hz = %.3f kHz." % [RING_L, n, lam, lam, freq(n), freq(n) / 1000.0]
 		_:
 			return "f = v ÷ λ = %.0f m/s ÷ %.0f m = %.0f Hz." % [V, lam, freq(n)]
+
+static func blow(tier: String, dmg: float) -> float:
+	return dmg * float(TIER_DMG.get(tier, 0.8))
+
+## save now, keeping the trip's place (the save at the ruin's door), so closing the game after the fight
+## keeps the warden's wounds, or its fall
+static func save_keeping_place() -> void:
+	var gs: Node = (Engine.get_main_loop() as SceneTree).root.get_node_or_null("GameState")
+	if gs == null:
+		return
+	var at := {}
+	if gs.has_save(1):
+		var d: Variant = JSON.parse_string(FileAccess.get_file_as_string(gs.save_path(1)))
+		if d is Dictionary:
+			at = (d as Dictionary).get("at", {})
+	gs.save_game(1, at)
 
 # --- kept between visits (in the story's flags, saved with the game) ---------------------------------
 

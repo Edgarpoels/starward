@@ -89,10 +89,10 @@ func _ready() -> void:
 	boss.set_phase(WarpStation.phase(st))
 	_squad()
 	cam = Camera3D.new()
-	cam.fov = 46.0
-	cam.position = Vector3(0, 14.5, 15.5)
+	cam.fov = 44.0
+	cam.far = 300.0
 	world.add_child(cam)
-	cam.look_at(Vector3(0, 0.0, 2.2), Vector3.UP)
+	_place_cam(1.0)
 	hud = Control.new()
 	hud.size = Vector2(W, H)
 	hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -106,6 +106,31 @@ func _ready() -> void:
 		1: _say("The Lattice Brood. Its crystal shell takes almost nothing. Tune the three coils to crack it: tap a pylon.")
 		2: _say("Its shell is cracked. The heart shows on its back: strike from behind.")
 		_: _say("It is unbound and wounded. Finish it.")
+
+## close on the fight: the boss about half the screen tall, the squad big enough on a phone; it eases back
+## only as far as it must to keep everyone (and the boss) in the picture
+var cam_focus := Vector3.ZERO
+var cam_dist := 12.0
+func _place_cam(delta: float) -> void:
+	var pts: Array = [boss_pos]
+	for c in crew:
+		if not c["down"]:
+			pts.append(c["pos"])
+	var mid := Vector3.ZERO
+	for p in pts:
+		mid += p
+	mid /= float(pts.size())
+	var spread := 0.0
+	for p in pts:
+		spread = maxf(spread, (p as Vector3).distance_to(mid))
+	var want_focus := boss_pos.lerp(mid, 0.5) + Vector3(0, 0.6, 0)
+	var want_dist := clampf(10.0 + spread * 0.9, 13.0, 19.0)
+	var k := 1.0 if delta >= 1.0 else 1.0 - exp(-delta * 1.8)
+	cam_focus = cam_focus.lerp(want_focus, k)
+	cam_dist = lerpf(cam_dist, want_dist, k)
+	var pitch := deg_to_rad(57.0)                      # steep enough to see the squad behind the warden
+	cam.position = cam_focus + Vector3(0, sin(pitch), cos(pitch)) * cam_dist
+	cam.look_at(cam_focus, Vector3.UP)
 
 func _environment() -> void:
 	var we := WorldEnvironment.new()
@@ -180,19 +205,85 @@ func _arena() -> void:
 		var lb := Label3D.new()
 		lb.text = "COIL %d" % (i + 1)
 		lb.font_size = 40
-		lb.pixel_size = 0.008
+		lb.pixel_size = 0.0045
 		lb.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 		lb.outline_size = 10
 		lb.position.y = 3.3
 		node.add_child(lb)
 		pylons.append({"pos": p, "glow": glow_m, "node": node, "light": l, "label": lb})
 		_coil_look(i)
+	_outside(trim_m)
+	# a cool rim light from behind the warden, and the heart's glow on the floor round it
+	rim = SpotLight3D.new()
+	rim.light_color = Color(0.55, 0.8, 1.0)
+	rim.light_energy = 6.0
+	rim.spot_range = 20.0
+	rim.spot_angle = 30.0
+	rim.position = Vector3(0, 6.0, -8.0)
+	world.add_child(rim)
+	rim.look_at(Vector3(0, 2.0, 0), Vector3.UP)
+	heart_glow = OmniLight3D.new()
+	heart_glow.light_color = Color(0.95, 0.45, 1.0)
+	heart_glow.omni_range = 7.0
+	heart_glow.position = Vector3(0, 0.6, 0)
+	world.add_child(heart_glow)
 	var ml := OmniLight3D.new()
 	ml.light_color = Color(0.85, 0.75, 1.0)
 	ml.light_energy = 1.2
 	ml.omni_range = 16.0
 	ml.position = Vector3(0, 5.5, 5.0)
 	world.add_child(ml)
+
+var rim: SpotLight3D
+var heart_glow: OmniLight3D
+
+## beyond the wall: the broken segments of the great warp ring drifting in the dark, and the stars
+func _outside(trim_m: Material) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 5700
+	for i in 7:
+		var a0 := TAU * i / 7.0 + rng.randf_range(-0.2, 0.2)
+		var seg := StationRing3D.annulus(15.0, 17.5, a0, a0 + rng.randf_range(0.35, 0.6), 0.0, trim_m)
+		seg.position.y = rng.randf_range(-3.0, 4.0)
+		seg.rotation = Vector3(rng.randf_range(-0.25, 0.25), rng.randf_range(-0.1, 0.1), rng.randf_range(-0.25, 0.25))
+		world.add_child(seg)
+		var edge := StationRing3D.wall_arc(17.5, a0, a0 + 0.35, 1.2, trim_m)
+		edge.position.y = seg.position.y - 0.6
+		edge.rotation = seg.rotation
+		world.add_child(edge)
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	var q := SphereMesh.new()
+	q.radius = 0.18
+	q.height = 0.36
+	q.radial_segments = 4
+	q.rings = 2
+	mm.mesh = q
+	mm.instance_count = 420
+	for k in mm.instance_count:
+		var d := Vector3(rng.randf_range(-1, 1), rng.randf_range(-0.35, 1), rng.randf_range(-1, 1)).normalized()
+		mm.set_instance_transform(k, Transform3D(Basis().scaled(Vector3.ONE * rng.randf_range(0.5, 1.6)), d * rng.randf_range(70.0, 110.0)))
+	var stars := MultiMeshInstance3D.new()
+	stars.multimesh = mm
+	var sm := StandardMaterial3D.new()
+	sm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	sm.albedo_color = Color(0.85, 0.9, 1.0)
+	stars.material_override = sm
+	world.add_child(stars)
+
+func _lights(delta: float) -> void:
+	heart_glow.position = boss_pos + Vector3(0, 0.6, 0)
+	heart_glow.light_energy = [0.0, 1.4, 2.4, 3.2][WarpStation.phase(st)] * (1.0 + 0.15 * sin(t * 2.2))
+	for i in 3:
+		var l: OmniLight3D = pylons[i]["light"]
+		l.light_energy = move_toward(l.light_energy, 3.2 if st["coils"][i] else (1.6 if _tuning(i) else 0.8), delta * 2.0)
+		l.omni_range = 6.5 if st["coils"][i] else 4.5
+
+func _tuning(i: int) -> bool:
+	for c in crew:
+		if int(c["tune"]) == i and not c["down"]:
+			return true
+	return false
 
 func _coil_look(i: int) -> void:
 	var on: bool = st["coils"][i]
@@ -230,10 +321,10 @@ func _squad() -> void:
 		var f = F3.new()
 		f.manual = true
 		f.model_path = CrewRoom3D.model_path(p)
-		var pos := Vector3(-2.5 + k * 1.0, 0, 5.6 - (k % 2) * 0.7)
+		var pos := Vector3(-6.6 + (k % 2) * 0.9, 0, -1.6 + (k / 2) * 1.1)      # to the left of the warden, clear of every pylon
 		f.position = pos
 		world.add_child(f)
-		f.set("heading", PI)
+		f.set("heading", PI * 0.5)
 		var hp := float(c.get("hp", 100.0))
 		var ring := MeshInstance3D.new()
 		var tm := TorusMesh.new()
@@ -383,10 +474,11 @@ func _close_panel() -> void:
 func _coil_done(k: int) -> void:
 	st["coils"][k] = true
 	_coil_look(k)
-	Sound.play("click", -6.0)
+	Sound.play("wc_coil%d" % (k + 1), -2.0)
 	_close_panel()
 	if WarpStation.phase(st) >= 2 and boss.phase == 1:
 		boss.set_phase(2)
+		Sound.play("wc_crack", 0.0)
 		_say("The third coil sings and the shell cracks. The heart shows on its back: strike from behind!")
 	else:
 		_say("Coil %d sings. %d to go." % [k + 1, 3 - (st["coils"] as Array).count(true)])
@@ -412,6 +504,8 @@ func _process(delta: float) -> void:
 	boss.position = boss_pos
 	boss.rotation.y = facing
 	boss.step(delta)
+	_place_cam(delta)
+	_lights(delta)
 	for c in crew:
 		var f = c["fig"]
 		f.position = c["pos"]
@@ -585,7 +679,10 @@ func _step_boss(dt: float) -> void:
 			boss_pos += rel3.normalized() * 0.9 * dt
 			if boss_pos.length() > 4.5:
 				boss_pos = boss_pos.normalized() * 4.5
+		var before := ceili(countdown)
 		countdown -= dt
+		if ceili(countdown) != before and ceili(countdown) <= 10:
+			Sound.play("wc_vent_warn", -4.0)
 		if countdown <= 0.0:
 			_end("vented")
 			return
@@ -641,8 +738,10 @@ func _mark(kind: String, shape: Dictionary, wind: float, dmg: float) -> void:
 			mi = StationRing3D.annulus(0.0, float(shape["r"]), 0.0, TAU, 0.04, tele_mat)
 			mi.position = Vector3((shape["at"] as Vector3).x, 0, (shape["at"] as Vector3).z)
 	world.add_child(mi)
-	marks.append({"kind": kind, "node": mi, "t": 0.0, "T": wind, "shape": shape, "dmg": dmg})
+	marks.append({"kind": kind, "node": mi, "t": 0.0, "T": wind, "shape": shape, "dmg": WarpStation.blow(tier, dmg)})
 	boss.windup(kind, 0.0)
+	if kind != "floor":
+		Sound.play("wc_windup", -6.0, randf_range(0.95, 1.05))
 
 func _step_marks(dt: float) -> void:
 	for m in marks.duplicate():
@@ -655,6 +754,7 @@ func _step_marks(dt: float) -> void:
 			for c in crew:
 				if not c["down"] and inside(m, c["pos"]):
 					_hurt(c, float(m["dmg"]), {"shards": "falling crystal", "sweep": "a limb sweep", "lance": "a crystal lance", "floor": "the floor gave way"}[m["kind"]])
+			Sound.play({"shards": "wc_ring", "sweep": "wc_sweep", "lance": "wc_lance", "floor": "wc_floor"}[m["kind"]], -2.0, randf_range(0.95, 1.05))
 			if String(m["kind"]) != "floor":
 				boss.strike()
 			(m["node"] as Node3D).queue_free()
@@ -717,6 +817,7 @@ func _end(how: String) -> void:
 	if panel:
 		_close_panel()
 	WarpStation.save_state(GameState.story, st)
+	WarpStation.save_keeping_place()
 	var text: String = {"retreat": "The squad pulls back up the lift. The warden stays wounded; the coils stay tuned.",
 		"vented": "The core vents! The squad is thrown clear and drags itself up the lift. The warden is still wounded.",
 		"fallen": "Everyone is down. The suits' emergency winches haul the squad up the lift. The warden is still wounded."}[how]
@@ -728,8 +829,8 @@ func _win() -> void:
 		(m["node"] as Node3D).queue_free()
 	marks.clear()
 	var got: Dictionary = WarpStation.reward(GameState.story, GameState.ship)
-	if GameState.story:
-		GameState.story.add_clue("sol_gate")
+	Sound.play("wc_fall", 0.0)
+	WarpStation.save_keeping_place()
 	boss.visible = false
 	_result("THE WARDEN FALLS", "The crystal goes dark and the great gate hums for the first time in two centuries. Sol's road to the stars is open again: jumps from Sol now cost half the fuel. %.0f t of rift crystal in the hold, and 3,000 MU.\n\n%s" % [float(got["crystal_t"]), WarpStation.ARCHIVE], "Back to the surface")
 
@@ -748,8 +849,10 @@ func _result(title: String, text: String, button: String) -> void:
 	add_child(result_box)
 
 func _leave() -> void:
+	if over == "won" and GameState.story and not GameState.story.has_clue("sol_gate"):
+		GameState.story.add_clue("sol_gate")       # here, not on the card: its bounty toast would sit on the card
 	var wc: Dictionary = GameState.ctx.get("warp_core", {})
-	if "--warpcoredemo" in OS.get_cmdline_user_args() or GameState.test_mode("--ruintest"):
+	if "--warpcoredemo" in OS.get_cmdline_user_args():
 		return
 	var keep: Dictionary = GameState.ctx.get("ruin_return", {})
 	var ruin: Dictionary = (wc.get("ruin", {"world": WarpStation.WORLD, "kind": "federation", "rooms": 10, "theme": "station"}) as Dictionary).duplicate()

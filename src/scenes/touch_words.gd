@@ -28,6 +28,7 @@ const PHRASES := [
 	# the ruins
 	["M: map. Q / E: turn. Wheel: zoom.", "MAP shows it all. TURN turns the view, pinch zooms."], ["Press D to disarm", "Tap DISARM to disarm"],
 	["(D disarms)", "(DISARM clears them)"], ["X brings everyone back to the entrance. M shows the map.", "MAP shows the way back to the entrance."], ["seen (M)", "seen"],
+	["W welds the nearest door shut", "WELD shuts the nearest door"],
 	# the rover and its field guide
 	["Press G: field guide", "GUIDE opens the field guide"], ["Scan first (Q)", "Tap SCAN first"], ["Hold F to charge", "Hold FIRE to charge"],
 	["(hold F to charge)", "(hold FIRE to charge)"], ["(hold F)", "(hold FIRE)"], ["Lander — E to unload", "Lander: ACTION to unload"], ["dig blind (E)", "dig blind (ACTION)"],
