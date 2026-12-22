@@ -305,7 +305,8 @@ func _laser(n: Dictionary) -> Dictionary:
 			"so only part of the power lands: the fraction is (120 ÷ distance)².",
 			"Twice as far → ¼ of the energy. Three times as far → ⅑.",
 			"Now: %s MW × 0.5 s × (120 ÷ %s)² = %s MJ a pulse." % [str(int(p)), str(int(r)), f1(p * 0.5 * frac)],
-			"So close in before firing a laser. Beyond 480 m it does nothing."]}
+			"So close in before firing a laser. Beyond 480 m it does nothing.",
+			"Real space is silent: sound needs air. Your ship's computer makes these gun sounds for you."]}
 
 func _shields(n: Dictionary) -> Dictionary:
 	var mj: float = n["mj"]
