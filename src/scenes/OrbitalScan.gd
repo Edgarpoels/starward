@@ -1088,6 +1088,10 @@ func _card(title: String, lines: Array, buttons: Array, title_col: Color = UI.GO
 var demo_step := 0
 func _demo() -> void:
 	var k := 0.3 if "--quickland" in OS.get_cmdline_user_args() else 1.0   # --quickland: straight to the landing
+	if "--descentnow" in OS.get_cmdline_user_args() and demo_step == 0:     # stills of the descent backdrop
+		demo_step = 5
+		_entry_mode(); _auto_plan(); _commit_entry(); _finish_entry()
+		return
 	if demo_step == 0 and t > 3.0 * k:
 		demo_step = 1; _analyse_mode()
 	elif demo_step == 1 and t > 6.0 * k:
@@ -1683,7 +1687,7 @@ func _draw_deorbit(ci: RID, f: float) -> void:
 	Sizes.draw_bar(self, font, box.position + Vector2(150, 22), 60.0 / Sizes.SHIP_M, 10.0)
 
 func _draw_descent(ci: RID) -> void:
-	draw_texture_rect(horizon, Rect2(0, -70, 640, 360), false, PlanetArt.ground_tint(b))
+	_draw_descent_sky()
 	# wind-blown dust streaks (only where there is air)
 	if absf(wind) > 0.5:
 		for i in 26:
@@ -1811,6 +1815,58 @@ func _draw_descent(ci: RID) -> void:
 		if result != "CRASH":
 			draw_string(font, Vector2(0, 136), "the rover rolls out…", HORIZONTAL_ALIGNMENT_CENTER, 470, 8, UI.CREAM)
 	UI.strip().draw(ci, Rect2(0, 284, 640, 50))
+
+# --- the descent backdrop: each world's own sky -----------------------------------
+# A world with its own horizon painting (Moon, Mars, Europa, Ceres) shows it whole. Any other
+# world borrows only the ground band of a painting and gets its own sky: black and starry
+# without air, a haze in the world's colours with air (Titan's orange smog, Venus's yellow).
+
+const HORIZON_LINE := 0.66        # where the ground starts in the horizon paintings (fraction of height)
+
+func _own_horizon() -> bool:
+	return ResourceLoader.exists("res://assets/surface/%s_horizon.jpg" % PlanetArt.tex_key(b))
+
+func sky_colours() -> Array:
+	# [top, horizon] of the sky; black for an airless world
+	var bar := float(b.get("pressure_bar", 0.0))
+	if bar <= 0.001:
+		return [Color(0, 0, 0), Color(0.02, 0.02, 0.03)]
+	var key := PlanetArt.tex_key(b)
+	var cols: Array = b.get("colours", [])
+	if cols.size() < 2:
+		cols = PlanetArt.STYLE.get(key, PlanetArt.STYLE.get(String(b.get("world", "")), ["#8a8f9a", "#c8d0dc"]))
+	var hz := Color(cols[1]).lerp(Color(0.85, 0.85, 0.9), 0.15)
+	# thin air: a dark sky overhead; thick haze stays bright right up to the top
+	var thick := clampf(log(1.0 + bar) / log(11.0), 0.0, 1.0)
+	var top := Color(cols[0]).darkened(lerpf(0.75, 0.2, thick))
+	return [top, hz]
+
+func _draw_descent_sky() -> void:
+	var tint := PlanetArt.ground_tint(b)
+	if _own_horizon():
+		draw_texture_rect(horizon, Rect2(0, -70, 640, 360), false, tint)
+		return
+	var sc := sky_colours()
+	var y_line := -70.0 + HORIZON_LINE * 360.0
+	draw_polygon(PackedVector2Array([Vector2(0, 0), Vector2(640, 0), Vector2(640, y_line + 4), Vector2(0, y_line + 4)]),
+		PackedColorArray([sc[0], sc[0], sc[1], sc[1]]))
+	var air := float(b.get("pressure_bar", 0.0)) > 0.001
+	if not air:
+		var r := RandomNumberGenerator.new()
+		r.seed = hash(String(b.get("id", "")) + "|stars")
+		for k in 90:
+			draw_circle(Vector2(r.randf() * 640.0, r.randf() * y_line), r.randf_range(0.4, 1.1), Color(1, 1, 1, r.randf_range(0.25, 0.8)))
+		draw_circle(Vector2(560, 40), 4.0, Color(1.0, 0.97, 0.88))           # the Sun, small and hard-edged
+	else:
+		draw_circle(Vector2(560, 60), 7.0, Color(sc[1].lightened(0.5), 0.35))    # the Sun, a pale smudge in the haze
+	# only the ground band of the borrowed painting, tinted toward this world
+	var tw := float(horizon.get_width())
+	var th := float(horizon.get_height())
+	draw_texture_rect_region(horizon, Rect2(0, y_line, 640, 290.0 - y_line), Rect2(0, th * HORIZON_LINE, tw, th * (1.0 - HORIZON_LINE)), tint)
+	if air:
+		# haze over the far ground, fading towards the viewer
+		draw_polygon(PackedVector2Array([Vector2(0, y_line), Vector2(640, y_line), Vector2(640, y_line + 50), Vector2(0, y_line + 50)]),
+			PackedColorArray([Color(sc[1], 0.75), Color(sc[1], 0.75), Color(sc[1], 0.0), Color(sc[1], 0.0)]))
 
 func _safe_col(v: float, safe: float, bad: float) -> Color:
 	return UI.LOGO if v <= safe else (UI.GOLD if v <= bad else UI.DANGER)

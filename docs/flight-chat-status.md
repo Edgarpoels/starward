@@ -68,6 +68,7 @@ Flight / orbit / landing (`SpaceFlight.gd`, `OrbitalScan.gd`, `Main.gd`):
   `--crashdemo` (first descent crashes, the CRASH card shows, RETRY, then a soft landing), `--tier=support|core|stretch`.
 - `--biomes`, `--geomap`, `--classtable`, `--scanner=N` — survey layers and scanner classes.
 - `--noguide` — skip the first-time landing guide; `--aptrace` — print the descent autopilot.
+- `--descentnow` — with `--surfdemo`, straight into the descent (stills of each world's sky).
 
 Rover surface (`RoverSurface.gd`, `Main.gd`):
 - `--roverdemo` with `--body=<id>`, `--findsite=<landform>` (shore, valley, volcano…), `--findbiome=<biome>`.
@@ -87,7 +88,6 @@ Space fights (twin-engines branch, `Encounter.gd`):
 - **Twin-engine balance**: fights flown by the test pilot run about 39% longer than base but are safer
   (more hull left). Accepted for now; the owner decides at merge.
 - **Vanguard pods** (main ±0.27/+0.47, side ±0.43/+0.18) were set by eye; check them on screen in a fight.
-- **Titan descent backdrop** shows a black sky and Moon-like horizon art — the descent backdrop is not per world.
 - **Wet-world river valleys** don't occur (low ground is under the sea), so Earth's rivers only show in deltas.
 - **Plant shadows** are baked into the atlas (one texture, one batch); if a phone still struggles, cull
   low plants beyond the view first.
