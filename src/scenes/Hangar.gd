@@ -381,7 +381,7 @@ func _build_ui() -> void:
 	credits_lbl = UI.label("", UI.CREAM, 10)
 	add_child(_at(credits_lbl, Vector2(x + 2.0, 5)))
 	var back := _top_button("Back (Esc)", _leave, 72.0)
-	add_child(_at(back, Vector2(566, 1)))
+	add_child(_at(back, Vector2(554, 1)))
 	# the bay tabs and Back stay on top of the view and the part panel, which they overlap at
 	# the theme's button height: otherwise those took the clicks and taps (22 Dec sweep)
 	for top in tabs.values() + [back]:
@@ -414,8 +414,8 @@ func _build_ui() -> void:
 	rb.size = Vector2(244, 306)
 	add_child(rb)
 	var dsc := ScrollContainer.new()      # long texts (a locked part's reason) scroll, not spill
-	dsc.position = Vector2(396, 26)
-	dsc.size = Vector2(234, 152)
+	dsc.position = Vector2(396, 40)       # below the bay tabs and Back, which used to cover the part's name
+	dsc.size = Vector2(234, 138)
 	dsc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	add_child(dsc)
 	detail = VBoxContainer.new()
@@ -452,7 +452,7 @@ func _set_bay(b: String, reset_pick: bool) -> void:
 		group = String(cfg["groups"][0])
 		preview = ""
 	for k in tabs:
-		(tabs[k] as Button).text = "%s [%d]" % [BAYS[k]["tab"], ["ship", "lander", "rover"].find(k) + 1]
+		(tabs[k] as Button).text = BAYS[k]["tab"] if TouchPad.active else "%s [%d]" % [BAYS[k]["tab"], ["ship", "lander", "rover"].find(k) + 1]
 		(tabs[k] as Button).modulate = Color(1.25, 1.1, 0.6) if k == b else Color(0.8, 0.8, 0.8)    # the open bay lit gold
 	_refresh()
 

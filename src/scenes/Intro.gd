@@ -73,7 +73,7 @@ func _draw() -> void:
 	draw_rect(Rect2(0, size.y - 78, size.x, 78), Color(0, 0, 0, 0.72))
 	var cap: String = String(SLIDES[idx][1]).replace("%d", str(int(GameState.story.wave_days())))
 	draw_multiline_string(font, Vector2(30, size.y - 56), cap.substr(0, int(t * 55.0)), HORIZONTAL_ALIGNMENT_LEFT, size.x - 60, 10, 5, UI.CREAM)
-	draw_string(font, Vector2(size.x - 150, size.y - 8), "click or Space  (%d / %d)" % [idx + 1, SLIDES.size()], HORIZONTAL_ALIGNMENT_LEFT, -1, 7, UI.PALE)
+	draw_string(font, Vector2(size.x - 150, size.y - 8), UI.words("click or Space  (%d / %d)") % [idx + 1, SLIDES.size()], HORIZONTAL_ALIGNMENT_LEFT, -1, 7, UI.PALE)
 
 func smoke_test() -> void:
 	_next()
