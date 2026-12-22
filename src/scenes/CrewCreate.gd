@@ -268,10 +268,11 @@ func _draw() -> void:
 		draw_string(font, r.position + Vector2(0, 36), ab, HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 6, UI.GOLD if i == sel else col)
 	# the picked one's line under the chips
 	var po: Dictionary = officers[sel]
-	var pline := "%s · %s · %s" % [po["name"], CK.race(po["race"])["short"], CK.SEX_NAME[po["sex"]]]
+	draw_string(font, Vector2(6, 301), "%s · %s" % [_post(po), po["name"]], HORIZONTAL_ALIGNMENT_LEFT, 250, 8, UI.GOLD)
+	var pline := "%s · %s" % [CK.race(po["race"])["short"], CK.SEX_NAME[po["sex"]]]
 	if po["role"] != "Captain":
 		pline += " · can reach %s level %d" % [po["role"], CK.max_level(po["race"], po["role"])]
-	draw_string(font, Vector2(6, 300), pline, HORIZONTAL_ALIGNMENT_LEFT, 250, 7, CK.colour(po["race"]))
+	draw_string(font, Vector2(6, 310), pline, HORIZONTAL_ALIGNMENT_LEFT, 250, 6, CK.colour(po["race"]))
 	# editor for the picked post
 	var o: Dictionary = officers[sel]
 	var rc := CK.colour(o["race"])
@@ -304,7 +305,7 @@ func _draw() -> void:
 		draw_string(font, Vector2(ED_X + 240, y + 7), "learns ×%.1f" % lr, HORIZONTAL_ALIGNMENT_LEFT, -1, 7,
 			UI.LOGO if lr > 1.05 else (UI.DANGER if lr < 0.95 else UI.PALE))
 		y += 12.0
-	draw_string(font, Vector2(6, 311), "Click a figure or a face, then race, female / male / other, face and name.", HORIZONTAL_ALIGNMENT_LEFT, 320, 6, UI.PALE)
+	draw_string(font, Vector2(6, 319), "Click a figure or a face, then race, female / male / other, face and name.", HORIZONTAL_ALIGNMENT_LEFT, 320, 6, UI.PALE)
 
 ## while Random crew swaps them in turn: the figures not yet swapped keep their old look
 func _old_line() -> Array:
@@ -322,11 +323,10 @@ func _draw_tags() -> void:
 		var hp: Vector2 = room.head_point(i)
 		if not ROOM_RECT.grow(-2).has_point(hp):
 			continue
-		var ab := "CAPT" if o["role"] == "Captain" else String(o["role"]).left(4).to_upper()
-		var tx := ab if i != sel else "%s · %s" % [_post(o), o["name"]]
-		var fs := 6 if i != sel else 9
+		var tx := "CAPT" if o["role"] == "Captain" else String(o["role"]).left(4).to_upper()     # post only: tags never collide
+		var fs := 6 if i != sel else 7
 		var w := font.get_string_size(tx, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
-		var pos := Vector2(clampf(hp.x - w * 0.5, ROOM_RECT.position.x + 2, ROOM_RECT.end.x - w - 2), hp.y - (8.0 if i == sel else 0.0))
+		var pos := Vector2(clampf(hp.x - w * 0.5, ROOM_RECT.position.x + 2, ROOM_RECT.end.x - w - 2), hp.y)
 		tags.draw_string_outline(font, pos, tx, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 3, Color(0, 0, 0, 0.85))
 		tags.draw_string(font, pos, tx, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, UI.GOLD if i == sel else Color(CK.colour(o["race"]), 0.95))
 

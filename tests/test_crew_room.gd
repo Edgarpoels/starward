@@ -37,6 +37,11 @@ func _ready() -> void:
 	add_child(cc)
 	await _frames(3)
 	var room = cc.room
+	var R = load("res://src/scenes/CrewRoom3D.gd")
+	for r in ["vaurak", "krellid", "aethel", "oort", "sylvari"]:
+		for sx in ["f", "m", "x"]:
+			for role in ["Captain", "Engineering", "Science", "Fighter"]:
+				print("K %s %s %s -> %s" % [r, sx, role, R.key_for({"race": r, "sex": sx, "role": role, "name": "A"})])
 	check("CrewCreate builds the 3D office with six figures", room != null and room.figs.size() == 6, str(room.figs.size() if room else -1))
 	cc._pick(3)
 	await _frames(40)

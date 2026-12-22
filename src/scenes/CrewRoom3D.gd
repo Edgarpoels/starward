@@ -43,7 +43,7 @@ func setup(r: Rect2, m: String = "create") -> void:
 	if mode == "recruit":
 		room_w = 15                               # wider than the band shows (about 28 m), so no edge is seen
 		room_d = 6                                # deep enough that the front wall falls below the view
-		door_tile = Vector2i(7, 0)
+		door_tile = Vector2i(11, 0)               # off to one side: the hire's walk to it is easy to see
 	position = r.position
 	size = r.size
 	clip_contents = true
@@ -117,7 +117,7 @@ func _room() -> void:
 			EnvKit.put(world, STYLE, "wall_sill", Transform3D(Basis(), Vector3((x + 0.5) * EnvKit.TILE, 0.0, LINE_Z + 0.9)))
 	# a warm spot that follows whoever is picked: a pool of light on the painted floor, no extra model
 	spot = SpotLight3D.new()
-	spot.light_color = Color(1.0, 0.86, 0.55)
+	spot.light_color = Color(1.0, 0.95, 0.85)     # near white: the spot must not recolour a race
 	spot.light_energy = 0.0
 	spot.spot_range = 7.0
 	spot.spot_angle = 22.0
@@ -131,7 +131,7 @@ func _place_cam() -> void:
 	if mode == "recruit":
 		# a long, low band over the cards: an orthographic view, so each figure stands over its card
 		cam.projection = Camera3D.PROJECTION_ORTHOGONAL
-		cam.size = 3.0
+		cam.size = 2.7
 		cam.position = Vector3(cx, 5.6, LINE_Z + 11.0)
 		cam.look_at(Vector3(cx, 0.95, LINE_Z), Vector3.UP)
 		return
@@ -158,6 +158,33 @@ static func key_for(p: Dictionary) -> String:
 			m["model"] = "captain"
 	return Fig3D.model_key(m)
 
+const ENEMY_DIR := "res://assets/models/enemy/%s.glb"
+## the GLB for a person, always of their own race: their own model (race, sex, post colour), else the
+## same race in another sex, else that race's soldier models; a human model only for humans
+static func model_path(p: Dictionary) -> String:
+	var race := String(p.get("race", "terran"))
+	var human := race in ["terran", "human", "sol"]
+	var key := key_for(p)
+	if key != "" and (key.begins_with(race) or (human and (key.begins_with("human") or key == "captain"))):
+		return Fig3D.CREW_DIR % key
+	var tries: Array = []
+	if human:
+		for sx in ["x", "f", "m"]:
+			tries.append(Fig3D.CREW_DIR % ("human_alba_" + sx))
+		tries.append(Fig3D.CREW_DIR % "captain")
+		race = "human"
+	else:
+		var own := String(p.get("sex", "x"))
+		for sx in [own, "x", "f", "m"]:
+			tries.append(Fig3D.CREW_DIR % (race + "_" + sx))
+	for v in ["", "_scout", "_heavy"]:
+		tries.append(ENEMY_DIR % (race + v))
+	tries.append(ENEMY_DIR % ("captain_" + race))
+	for t in tries:
+		if ResourceLoader.exists(t):
+			return t
+	return MANNEQUIN
+
 ## the line-up: one figure per entry; a figure is rebuilt only when its model changes (race, sex, post)
 func set_people(people: Array) -> void:
 	while figs.size() > people.size():
@@ -165,8 +192,7 @@ func set_people(people: Array) -> void:
 		(f["fig"] as Node3D).queue_free()
 	for i in people.size():
 		var p: Dictionary = people[i]
-		var key := key_for(p)
-		var path: String = (Fig3D.CREW_DIR % key) if key != "" else MANNEQUIN
+		var path: String = model_path(p)
 		var home := Vector3(_x_of(i, people.size()), 0.0, LINE_Z - (0.0 if mode == "create" else 0.3))
 		if i < figs.size() and String(figs[i]["key"]) == path:
 			figs[i]["home"] = home
@@ -279,7 +305,7 @@ func _process(delta: float) -> void:
 		spot_k = minf(1.0, spot_k + delta * 2.0)
 		var pp: Vector3 = figs[picked]["home"] + Vector3(0, 0, PICK_STEP)
 		spot.position = pp + Vector3(0, 4.2, 0)
-		spot.light_energy = 12.0 * spot_k
+		spot.light_energy = 7.0 * spot_k
 	else:
 		spot.light_energy = 0.0
 	if not info.is_empty():

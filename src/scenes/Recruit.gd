@@ -9,8 +9,8 @@ signal closed
 const UI = preload("res://src/scenes/ui_kit.gd")
 const CK = preload("res://src/scenes/crew_kit.gd")
 const CrewRoom3D = preload("res://src/scenes/CrewRoom3D.gd")
-const ROOM_RECT := Rect2(8, 66, 624, 70)       # the office in 3D: each applicant stands over their card
-const CARD_Y := 138.0
+const ROOM_RECT := Rect2(8, 66, 624, 92)       # the office in 3D: each applicant stands over their card
+const CARD_Y := 160.0
 
 const W := 640.0
 const H := 334.0
@@ -113,7 +113,7 @@ func _build() -> void:
 		var label: String = "Hire" if why == "" else ("Swap for %s" % String(s.crew[w]["name"]).get_slice(" ", 0) if swap else "Can't hire")
 		var hb := UI.button(label, func(): _swap(k) if swap else _hire(k), CARD_W - 8)
 		hb.add_theme_font_size_override("font_size", 8)
-		hb.position = Vector2(x + 4, 229)
+		hb.position = Vector2(x + 4, CARD_Y + 90.0)
 		hb.disabled = why != "" and not swap
 		hb.tooltip_text = ("Bunks full: %s (your weakest fighter) leaves with a week's pay, %d MU, and the recruit takes the bunk." % [s.crew[w]["name"], int(s.payoff(w))]) if swap else why
 		ui.add_child(hb)
@@ -232,7 +232,7 @@ func _draw_card(font: Font, k: int, r: Rect2) -> void:
 func _draw_sums(font: Font) -> void:
 	var s = GameState.ship
 	var st = GameState.story
-	var r := Rect2(8, 254, 392, 76)
+	var r := Rect2(8, 272, 392, 60)
 	_panel(r, SCREEN)
 	draw_string(font, r.position + Vector2(6, 11), "THE SUMS", HORIZONTAL_ALIGNMENT_LEFT, -1, 7, GLOW)
 	var now: float = s.wages_per_day()
@@ -265,19 +265,19 @@ func _draw_sums(font: Font) -> void:
 				lines.append("Over 30 days: %d × 30 = %d MU for the crew; %s alone: %d × 30 + %d = %d MU" % [int(after), int(after * 30.0), String(m["name"]).split(" ")[0], int(w), int(fee), int(w * 30.0 + fee)])
 			else:
 				lines.append("Fighters cost %d MU a day, officers %d: officers know a post, fighters only fight." % [int(s.WAGE_FIGHTER), int(s.WAGE_OFFICER)])
-	var y := r.position.y + 24.0
+	var y := r.position.y + 22.0
 	for l in lines:
 		draw_string(font, Vector2(r.position.x + 6, y), String(l), HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 12, 7, UI.CREAM)
-		y += 12.0
+		y += 10.0
 
 ## who is in the medbay, and who will not come home
 func _draw_medbay(font: Font) -> void:
 	var s = GameState.ship
 	var st = GameState.story
-	var r := Rect2(406, 254, 226, 76)
+	var r := Rect2(406, 272, 226, 60)
 	_panel(r, Color("#152019"))
 	draw_string(font, r.position + Vector2(6, 11), "MEDBAY", HORIZONTAL_ALIGNMENT_LEFT, -1, 7, UI.DANGER)
-	var y := r.position.y + 21.0
+	var y := r.position.y + 19.0
 	var any := false
 	for c in s.crew:
 		if String(c.get("state", "ok")) == "wounded":
