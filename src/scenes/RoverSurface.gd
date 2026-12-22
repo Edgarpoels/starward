@@ -177,7 +177,12 @@ func _ready() -> void:
 	if not life.artefact.is_empty():
 		life.artefact["p"] = _dry_spot(life.artefact["p"])
 	if not life.critters.is_empty():
-		_msg("Life scanner: %d creatures moving nearby. Drive close to scan them." % life.critters.size())
+		if SurfaceLife.is_sol(b):
+			_msg("Life scanner, PREDICTED life: no life has been found beyond Earth. These %d are what science says could live here. Drive close to scan them." % life.critters.size())
+		else:
+			_msg("Life scanner: %d creatures moving nearby. Drive close to scan them." % life.critters.size())
+	elif SurfaceLife.is_sol(b) and b.has("ocean"):
+		_msg("Life scanner: nothing on the surface. %s" % String(b["ocean"]))
 	if "--roverdemo" in OS.get_cmdline_user_args():
 		var wet := 0
 		for v in grid["h"]:
@@ -1710,7 +1715,7 @@ func _catalogue(sp: String) -> void:
 	s.xp_for("Science", 15.0)
 	s.credits += 400.0
 	_msg("New species: %s (%s)%s! Bestiary %d of %d, +400 MU. Press G: field guide." % [
-		f["name"], f["diet"], " — HYPOTHETICAL, built on a real idea" if f.get("hypothetical", false) else "", st.bestiary.size(), SurfaceLife.data()["fauna"].size()])
+		SurfaceLife.display_name(f, b), f["diet"], (" — PREDICTED: not found yet, built on real science" if SurfaceLife.is_sol(b) else (" — HYPOTHETICAL, built on a real idea" if f.get("hypothetical", false) else "")), st.bestiary.size(), SurfaceLife.data()["fauna"].size()])
 	if f.get("draw", "") == "rockeater":
 		for c in life.critters:
 			if c["sp"] == sp:

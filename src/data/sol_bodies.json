@@ -240,6 +240,7 @@
    "diamond": 1
   },
   "rich": 1.6,
+  "ocean": "Salty water from about 40 km down reached the surface at Occator crater not long ago; some brine may still be there.",
   "real": "The smallest planet. Its iron core fills 85% of its radius, and ice hides in craters at the poles that never see the Sun."
  },
  {
@@ -342,7 +343,8 @@
   },
   "rich": 1.3,
   "ruin": "forebears",
-  "station": {"name": "Ganymede Outpost", "fuel_mu": 40, "repair_x": 1.3, "sell_x": 0.9, "wants": ["water_ice", "natron", "sulfate_salts"], "wants_x": 1.2, "real": "Built on Ganymede because it is the only moon with its own magnetic field, which turns aside some of Jupiter's radiation. Its fuel is made from the moon's own ice by electrolysis."},
+  "station": {"name": "Ganymede Outpost", "fuel_mu": 40, "repair_x": 1.3, "sell_x": 0.9, "wants": ["water_ice", "natron", "sulfate_salts"], "wants_x": 1.2, "ocean": "An ocean may lie about 150 km under the ice, sandwiched between ice layers, so it may never touch rock: a harder place for life to start than Europa.",
+  "real": "Built on Ganymede because it is the only moon with its own magnetic field, which turns aside some of Jupiter's radiation. Its fuel is made from the moon's own ice by electrolysis."},
   "real": "The largest moon in the Solar System, bigger than Mercury, and the only moon with its own magnetic field. A salty ocean may lie under its ice."
  },
  {
@@ -377,6 +379,7 @@
    "platinum": 4
   },
   "rich": 1.7,
+  "ocean": "A salty ocean may lie 100 km or more down. Little heat reaches it, so it is the least likely of Jupiter's big moons to hold life.",
   "real": "The most cratered surface in the Solar System: geologically dead for 4 billion years, so every impact is still there."
  },
  {
@@ -544,6 +547,7 @@
    "ammonia_ice": 1
   },
   "rich": 1.5,
+  "ocean": "Its geysers blow nitrogen, warmed by sunlight. An ocean may lie deep below: out of reach.",
   "real": "Orbits Neptune backwards, so it was probably a captured dwarf planet. Nitrogen geysers shoot dark plumes 8 km high."
  },
  {
@@ -579,6 +583,7 @@
    "rift_crystal": 3
   },
   "rich": 1.6,
+  "ocean": "A slushy ocean may lie under the heart-shaped plain Sputnik Planitia: out of reach.",
   "real": "A dwarf planet with a heart-shaped plain of nitrogen ice, 1,000 km wide, seen by New Horizons in 2015. Its day lasts 6.4 Earth days."
  },
  {
@@ -728,6 +733,7 @@
    "graphite": 1
   },
   "rich": 1.3,
+  "ocean": "Models hint at a thin, cold ocean deep under the ice, far too deep to reach from here.",
   "real": "Uranus's largest moon, cut by canyons up to 1,500 km long. An ocean may hide deep under its ice."
  },
  {
@@ -758,6 +764,7 @@
    "olivine": 1
   },
   "rich": 1.4,
+  "ocean": "There may be a thin, cold ocean far down: out of reach, and very cold for chemistry.",
   "real": "The outermost big moon of Uranus: old, heavily cratered, with a mountain about 6 km high."
  },
  {
@@ -787,6 +794,7 @@
    "olivine": 1
   },
   "rich": 1.3,
+  "ocean": "A young ocean 20 to 30 km under the ice (found in 2024): perhaps too new for life to have begun.",
   "real": "The 'Death Star' moon: the crater Herschel is a third of its width. Its wobble hints at a young ocean under the ice (found in 2024)."
  },
  {
@@ -847,6 +855,7 @@
    "sulfate_salts": 1
   },
   "rich": 1.3,
+  "ocean": "Cassini's gravity data point to an ocean about 100 km down, under the crust: out of reach.",
   "real": "Bright ice cliffs hundreds of metres high. Cassini's gravity data suggest an ocean under its crust, about 100 km down.",
   "atm_note": "a trace of oxygen"
  },

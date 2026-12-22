@@ -959,7 +959,25 @@ func _fauna_art() -> void:
 			painted += 1
 		else:
 			check("%s keeps its drawing" % f["id"], String(f.get("draw", "")) != "")
-	check("every creature is painted", painted == fauna.size(), "%d of %d" % [painted, fauna.size()])
+	var wanted := 0
+	for f in fauna:
+		if String(f.get("art", "")) == "wanted":
+			wanted += 1
+			check("%s waits for its painting and is drawn meanwhile" % f["id"], int(f["cell"]) < 0 and String(f.get("draw", "")) != "")
+	check("every creature is painted (but %d waiting for art)" % wanted, painted == fauna.size() - wanted, "%d of %d" % [painted, fauna.size()])
+	# Sol: only predicted life, on the worlds real science names
+	var sol := {}
+	for f in fauna:
+		for w in f.get("sol", []):
+			sol[w] = sol.get(w, []) + [String(f["id"])]
+	check("Europa and Enceladus: predicted vent life", sol.get("europa", []).size() >= 2 and sol.get("enceladus", []).size() >= 2, str(sol))
+	check("Mars: a predicted brine mat; Titan: methane life; Venus: cloud life", "brinemat" in sol.get("mars", []) and "methanecrawler" in sol.get("titan", []) and "acidmote" in sol.get("venus", []))
+	check("no predicted life on the Moon, Mercury, Callisto or Ganymede's surface", not sol.has("moon") and not sol.has("mercury") and not sol.has("callisto") and not sol.has("ganymede"))
+	var hyp_ok := true
+	for f in fauna:
+		if not (f.get("sol", []) as Array).is_empty() and not f.get("hypothetical", false):
+			hyp_ok = false
+	check("every Sol species is marked hypothetical", hyp_ok)
 	var want := {"canopyglider": 9, "herdrunner": 10, "stiltwader": 11, "burrower": 12, "cliffnester": 13, "ridgestalker": 14,
 		"ventcolony": 15, "driftbladder": 16, "sinkseed": 17, "cloudhunter": 18, "acidmote": 19, "methanecrawler": 20,
 		"spiregrazer": 21, "pancakecrawler": 22, "kitestrider": 23, "twilightgrazer": 24, "rockeater": 25, "thornback": 26, "lurkpit": 27}
