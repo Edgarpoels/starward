@@ -38,6 +38,7 @@ var spot_k := 0.0
 var t := 0.0
 
 func setup(r: Rect2, m: String = "create") -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS      # a tutorial card pauses the game: the front wall must still sink
 	rect = r
 	mode = m
 	if mode == "recruit":
