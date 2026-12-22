@@ -133,6 +133,7 @@ func _ready() -> void:
 	_ground_layers()
 	lander_pos = Vector2(W, W) * 0.5
 	rp = lander_pos + Vector2(1, 1).normalized() * (lander_r() + 6.0)    # the TV rolls off the lander's ramp
+	heading = (rp - lander_pos).angle()          # facing away from the lander: forwards drives off, not into it
 	rz = Terrain.surface(grid, rp)
 	last_dry = rp
 	cam = rp
