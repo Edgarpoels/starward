@@ -63,7 +63,7 @@ static func make_theme() -> Theme:
 
 static func button(text: String, cb: Callable, min_w: float = 0.0) -> Button:
 	var b := Button.new()
-	b.text = text
+	b.text = WORDS.button(text) if on_touch() else text
 	b.focus_mode = Control.FOCUS_NONE
 	if min_w > 0.0:
 		b.custom_minimum_size = Vector2(min_w, 0)
@@ -80,7 +80,7 @@ const SLIM = preload("res://src/scenes/slim_key.gd")
 static func slim(text: String, cb: Callable, min_w: float, lit: bool = false, reach: float = 0.0) -> Button:
 	var b: Button = SLIM.new()
 	b.reach = reach
-	b.text = text
+	b.text = WORDS.button(text) if on_touch() else text
 	b.focus_mode = Control.FOCUS_NONE
 	b.custom_minimum_size = Vector2(min_w, SLIM_H)
 	b.add_theme_font_size_override("font_size", 9)
@@ -95,6 +95,17 @@ static func slim(text: String, cb: Callable, min_w: float, lit: bool = false, re
 	b.pressed.connect(cb)
 	return b
 
+const WORDS = preload("res://src/scenes/touch_words.gd")
+
+## what a hint says: the phone's own buttons and gestures while the touch pad is on
+static func words(text: String) -> String:
+	return WORDS.of(text) if on_touch() else text
+
+static func on_touch() -> bool:
+	var ml := Engine.get_main_loop()
+	var pad: Node = (ml as SceneTree).root.get_node_or_null("TouchPad") if ml is SceneTree else null
+	return pad != null and bool(pad.get("active"))
+
 static func _click() -> void:
 	var ml := Engine.get_main_loop()
 	var snd: Node = (ml as SceneTree).root.get_node_or_null("Sound") if ml is SceneTree else null
@@ -108,7 +119,7 @@ static func help(cb: Callable) -> Button:
 
 static func label(text: String, colour: Color = CREAM, size: int = 10) -> Label:
 	var l := Label.new()
-	l.text = text
+	l.text = words(text)
 	l.add_theme_color_override("font_color", colour)
 	l.add_theme_font_size_override("font_size", size)
 	return l

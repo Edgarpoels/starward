@@ -165,11 +165,16 @@ func _ready() -> void:
 	if drill_demo != "" and GameState.ship.module_table.has(drill_demo) and not drill_demo in GameState.ship.modules:
 		GameState.ship.modules.append(drill_demo)
 	_make_deposits()
+	var trip: Dictionary = GameState.ctx.get("trip", {})
+	var back_again := not trip.is_empty()          # the same trip going on: after Continue, or out of the ruins
+	if back_again:
+		_restore_trip(trip)
 	_rare_sweep()
 	if GameState.ship.survey_mark(b["id"], "land"):
 		GameState.story.note("land_" + String(b["id"]))
 		GameState.story.note("land_" + String(b.get("world", "")))
-	_note_geography()
+	if not back_again:
+		_note_geography()             # once a landing, so contracts do not count it twice
 	ev = SurfaceEvents.new(b, key, Vector2(W, W))
 	var bio: Dictionary = grid.get("biome", {})
 	life = SurfaceLife.new(b, key, GameState.story.artefacts, Vector2(W, W), 0.4, 0.22, {
@@ -216,6 +221,10 @@ func _ready() -> void:
 		if got != "":
 			art = ", artefact recovered: %s" % String(SurfaceLife.artefact_info(got).get("name", got))
 		_msg("Back out of the ruins: %d%% explored%s. The TV waits at the entrance." % [int(round(float(GameState.ctx.get("ruin_explored", 0.0)) * 100.0)), art])
+	elif back_again:
+		find_done = bool(trip.get("find_done", false))
+		overview_t = 0.0
+		_msg("Welcome back, Captain. You are still on %s, where you left off." % String(b["name"]))
 	else:
 		_msg("Landed on %s. %s" % [String(info["name"]).to_lower(), info["text"]])
 	hud = UI.label("", UI.CREAM, 8)
@@ -246,6 +255,38 @@ func _ready() -> void:
 	dialog_box = VBoxContainer.new()
 	dialog.add_child(dialog_box)
 	add_child(dialog)
+	_save_trip()
+
+## what a save needs to put the player back on this spot (owner, 22 Dec: closing the browser on a
+## planet lost the trip). Saved on landing, after each deposit, find and artefact, and at the ruin's door.
+func trip_state() -> Dictionary:
+	var deps := []
+	for d in deposits:
+		if d.get("pump", false):
+			continue
+		var c: Dictionary = (d as Dictionary).duplicate()
+		c["pos"] = [Vector2(d["pos"]).x, Vector2(d["pos"]).y]
+		deps.append(c)
+	return {"world": String(b["id"]), "site": [site.x, site.y], "rp": [last_dry.x, last_dry.y], "heading": heading,
+		"load_t": load_t, "find_done": find_done, "deposits": deps}
+
+func _restore_trip(at: Dictionary) -> void:
+	deposits.clear()
+	for d in at.get("deposits", []):
+		var c: Dictionary = (d as Dictionary).duplicate()
+		c["pos"] = Vector2(float(d["pos"][0]), float(d["pos"][1]))
+		deposits.append(c)
+	load_t = float(at.get("load_t", 0.0))
+	heading = float(at.get("heading", heading))
+	var p := Vector2(float(at["rp"][0]), float(at["rp"][1]))
+	rp = p.clamp(Vector2(20, 20), Vector2(W - 20, W - 20))
+	rz = Terrain.surface(grid, rp)
+	last_dry = rp
+	cam = rp
+	cam_z = rz
+
+func _save_trip() -> void:
+	GameState.save_game(1, trip_state())
 
 func info_name() -> String:
 	return String(grid["info"]["cls"])
@@ -396,7 +437,7 @@ func _draw_overview() -> void:
 		draw_line(q, q + Vector2(14, -18), Color(1, 1, 1, 0.8), 1.0)
 		draw_string(font, q + Vector2(16, -20), nt[1], HORIZONTAL_ALIGNMENT_LEFT, -1, 8, Color.WHITE)
 	draw_rect(Rect2(150, 40, 340, 16), Color(0, 0, 0, 0.6))
-	draw_string(font, Vector2(150, 52), "SITE OVERVIEW — %s, %d m across   (Z: %s)" % [String(info["name"]).to_lower(), int(W), "close view" if overview_on else "keep this view"],
+	draw_string(font, Vector2(150, 52), UI.words("SITE OVERVIEW — %s, %d m across   (Z: %s)") % [String(info["name"]).to_lower(), int(W), "close view" if overview_on else "keep this view"],
 		HORIZONTAL_ALIGNMENT_CENTER, 340, 8, UI.GOLD)
 
 func _iso_raw(x: float, y: float, z: float) -> Vector2:
@@ -982,7 +1023,7 @@ const MSG_W := 620.0
 const MSG_SIZE := 10
 
 func _msg(text: String) -> void:
-	var parts := _split_msg(text)
+	var parts := _split_msg(UI.words(text))
 	if msg_t <= 0.0 and msg_q.is_empty():
 		GameState.say(parts.pop_front())
 		msg_t = 3.0
@@ -1257,6 +1298,7 @@ func _process(delta: float) -> void:
 			said["ruin_in"] = true
 			tv = find_pos + Vector2(6, 6)
 			_find()
+			_save_trip()
 			print("RUIN enter: ", ruins_open(), " rooms ", ruin_rooms())
 			if ruins_open():
 				enter_ruins()
@@ -1589,6 +1631,8 @@ func enter_ruins() -> void:
 	GameState.ctx["ruin"] = {"world": String(b["id"]), "kind": "federation" if String(b.get("ruin", "")) == "lost_colony" else "forebear", "rooms": ruin_rooms()}
 	GameState.ctx["ruin_return"] = {"scene": "RoverSurface", "site": site, "world": String(b["id"])}
 	GameState.ctx["site"] = site
+	GameState.ctx["ruin_return"]["trip"] = trip_state()
+	_save_trip()
 	GameState.goto("RuinExplore")
 
 func _find() -> void:
@@ -1664,6 +1708,7 @@ func _interact() -> void:
 		return
 	if find_kind != "" and not find_done and rp.distance_to(find_pos) < 14.0:
 		_find()
+		_save_trip()
 		return
 	if find_kind == "ruin" and find_done and rp.distance_to(find_pos) < 14.0 and ruins_open():
 		enter_ruins()
@@ -1772,6 +1817,7 @@ func _take_artefact() -> void:
 		if s.design_count(tr) == s.ARTEFACTS_FOR_LICENCE and s.has_licence(tr):
 			_msg("Two designs: the %s is yours." % String(s.LICENCES[tr]["name"]))
 	GameState.show_history(String(a.get("history", "")))
+	_save_trip()
 
 func _dig_mj(d: Dictionary) -> float:
 	if d.get("pump", false):
@@ -1830,6 +1876,7 @@ func _finish_mine() -> void:
 	dug_t = 0.0
 	chunk_acc = 0.0
 	GameState.notify()
+	_save_trip()
 
 func _launch_dialog() -> void:
 	var s = GameState.ship
@@ -2208,7 +2255,7 @@ func _draw_lander(font: Font) -> void:
 	draw_texture_rect(lander_tex, Rect2(top, Vector2(lw, lh)), false, Color(1, 1, 1, 0.45 if see_through else 1.0))
 	if rp.distance_to(lander_pos) < lander_r() + 24.0:
 		var ly := top.y - base.y - 10.0 if top.y > 40.0 else lh * (1.0 - POD_ANCHOR.y) + 10.0     # under the feet when the top would hide under the HUD
-		draw_string(font, base + Vector2(-60, ly), "Lander — E to unload / launch", HORIZONTAL_ALIGNMENT_CENTER, 120, 7, UI.GOLD)
+		draw_string(font, base + Vector2(-60, ly), UI.words("Lander — E to unload / launch"), HORIZONTAL_ALIGNMENT_CENTER, 120, 7, UI.GOLD)
 		draw_string(font, base + Vector2(-60, ly + 9), Sizes.line("lander", "rover"), HORIZONTAL_ALIGNMENT_CENTER, 120, 7, UI.CREAM)
 
 func _draw_find(font: Font) -> void:

@@ -83,7 +83,7 @@ func _gui_input(event: InputEvent) -> void:
 	for i in unplaced.size():
 		if Rect2(408, 203 + i * 14 - 10, 220, 13).has_point(event.position):
 			picked = unplaced[i]
-			note = "Now click the level where %s belongs." % SurfaceLife.species(picked)["name"]
+			note = UI.words("Now click the level where %s belongs.") % SurfaceLife.species(picked)["name"]
 			note_ok = true
 			queue_redraw()
 			return
@@ -255,7 +255,7 @@ func _draw() -> void:
 	# scanned but not yet placed (Core and Stretch)
 	var un := _unplaced()
 	if not un.is_empty():
-		draw_string(font, Vector2(408, 190), "Scanned: where does it sit? Click it, then its level.", HORIZONTAL_ALIGNMENT_LEFT, 224, 7, UI.GOLD)
+		draw_string(font, Vector2(408, 190), UI.words("Scanned: where does it sit? Click it, then its level."), HORIZONTAL_ALIGNMENT_LEFT, 224, 7, UI.GOLD)
 		for i in un.size():
 			var f := SurfaceLife.species(un[i])
 			draw_string(font, Vector2(412, 203 + i * 14), ("▶ " if un[i] == picked else "  ") + "%s (%s)" % [f["name"], f["diet"]], HORIZONTAL_ALIGNMENT_LEFT, 220, 7, Color.WHITE if un[i] == picked else UI.CREAM)

@@ -63,10 +63,15 @@ func _ready() -> void:
 	panel.position = Vector2(70, 12)
 	panel.custom_minimum_size = Vector2(500, 0)
 	panel.visible = false
+	var stack := VBoxContainer.new()
+	stack.add_theme_constant_override("separation", 2)
+	panel.add_child(stack)
+	stack.add_child(UI.button("Back to the deck  (Esc)", _close, 160))     # above the list, so it never scrolls away
+	(stack.get_child(0) as Control).size_flags_horizontal = Control.SIZE_SHRINK_END
 	var scroll := ScrollContainer.new()
-	scroll.custom_minimum_size = Vector2(480, 290)
+	scroll.custom_minimum_size = Vector2(480, 262)
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	panel.add_child(scroll)
+	stack.add_child(scroll)
 	panel_box = VBoxContainer.new()
 	panel_box.add_theme_constant_override("separation", 4)
 	panel_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -377,7 +382,6 @@ func _open(id: String) -> void:
 		"armoury": _armoury()
 		"airlock": _airlock()
 		"quarters": _quarters()
-	panel_box.add_child(UI.button("Back to the deck  (Esc)", _close, 160))
 	panel.visible = not id in ["trade", "foundry", "recruit", "armoury"]
 	GameState.notify()
 
@@ -982,7 +986,7 @@ func _airlock() -> void:
 	j.disabled = s.fuel_t < 1.0
 	panel_box.add_child(j)
 	if GameState.has_save(1):
-		panel_box.add_child(UI.button("Load last autosave", func(): GameState.load_game(1); GameState.goto("StarportDeck")))
+		panel_box.add_child(UI.button("Load last autosave", func(): GameState.load_game(1); GameState.goto(GameState.resume_scene())))
 
 func _demo(_delta: float) -> void:
 	# scripted tour for the recorded clip: walk to the Trade Depot, look in, come out, walk back

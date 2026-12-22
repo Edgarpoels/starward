@@ -186,7 +186,7 @@ func _start(id: String) -> void:
 
 func _continue() -> void:
 	if GameState.load_game(1):
-		GameState.goto("StarportDeck")
+		GameState.goto(GameState.resume_scene())
 
 func _process(delta: float) -> void:
 	t += delta

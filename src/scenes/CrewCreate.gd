@@ -320,7 +320,7 @@ func _draw() -> void:
 		draw_string(font, Vector2(ED_X + 240, y + 7), "learns ×%.1f" % lr, HORIZONTAL_ALIGNMENT_LEFT, -1, 7,
 			UI.LOGO if lr > 1.05 else (UI.DANGER if lr < 0.95 else UI.PALE))
 		y += 12.0
-	draw_string(font, Vector2(6, 319), "Click a figure or a face, then race, female / male / other, face and name.", HORIZONTAL_ALIGNMENT_LEFT, 320, 6, UI.PALE)
+	draw_string(font, Vector2(6, 319), UI.words("Click a figure or a face, then race, female / male / other, face and name."), HORIZONTAL_ALIGNMENT_LEFT, 320, 6, UI.PALE)
 
 ## while Random crew swaps them in turn: the figures not yet swapped keep their old look
 func _old_line() -> Array:

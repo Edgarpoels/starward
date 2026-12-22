@@ -123,12 +123,17 @@ func save_path(slot: int) -> String:
 		return "user://saves/test_slot_%d.json" % slot      # tests never touch real saves
 	return "user://saves/slot_%d.json" % slot
 
-func save_game(slot: int = 1) -> bool:
+## `at`: where on a planet the player is (RoverSurface.trip_state), so Continue puts them back there.
+## A save without it continues at the Spaceport, as before.
+func save_game(slot: int = 1, at: Dictionary = {}) -> bool:
 	DirAccess.make_dir_recursive_absolute("user://saves")
 	var f := FileAccess.open(save_path(slot), FileAccess.WRITE)
 	if f == null:
 		return false
-	f.store_string(JSON.stringify({"version": 1, "seed": galaxy.galaxy_seed, "ship": ship.to_dict(), "story": story.to_dict()}, "\t"))
+	var d := {"version": 1, "seed": galaxy.galaxy_seed, "ship": ship.to_dict(), "story": story.to_dict()}
+	if not at.is_empty():
+		d["at"] = at
+	f.store_string(JSON.stringify(d, "\t"))
 	return true
 
 func has_save(slot: int = 1) -> bool:
@@ -145,5 +150,12 @@ func load_game(slot: int = 1) -> bool:
 	if d.has("story"):
 		story.from_dict(d["story"])
 	apply_difficulty(false)
+	var at: Variant = d.get("at", {})
+	if typeof(at) == TYPE_DICTIONARY and at.has("site") and String(at.get("world", "")) == String(ship.location):
+		ctx = {"site": Vector2(float(at["site"][0]), float(at["site"][1])), "trip": at, "resumed": true}
 	changed.emit()
 	return true
+
+## the scene a loaded game goes on in: the planet you were on, or the Spaceport
+func resume_scene() -> String:
+	return "RoverSurface" if ctx.get("resumed", false) else "StarportDeck"

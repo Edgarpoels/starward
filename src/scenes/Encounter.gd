@@ -2116,6 +2116,7 @@ func _banner(font: Font) -> void:
 		sub = "They are coming aboard: get ready to fight inside."
 	if txt == "":
 		return
+	txt = UI.words(txt)
 	var r := Rect2(VIEW.position.x + 60, VIEW.position.y + 22, VIEW.size.x - 120, 34.0 if bar >= 0.0 else 26.0)
 	draw_rect(r, Color(0, 0, 0, 0.7))
 	draw_rect(r, col, false, 1.0)
@@ -2702,9 +2703,10 @@ func _readout(r: float) -> String:
 		lines.append("or HAIL and talk.")
 	if paused:
 		lines.append("❚❚ PAUSED (P)")
-	return "\n".join(lines)
+	return UI.words("\n".join(lines))
 
 func _say(text: String) -> void:
+	text = UI.words(text)
 	if "--fightdemo" in OS.get_cmdline_user_args():
 		print("%5.1f  %s" % [t, text])
 	log_lines.append(text)
@@ -2907,7 +2909,7 @@ func _draw() -> void:
 		var cr := Rect2(VIEW.get_center().x - 196, HUD_H + 4, 392, 18)
 		draw_rect(cr, Color(UI.INK, 0.88))
 		draw_rect(cr, UI.GOLD, false, 1.0)
-		draw_string(font, cr.position + Vector2(0, 12), COACH[coach], HORIZONTAL_ALIGNMENT_CENTER, 392, 8, UI.GOLD)
+		draw_string(font, cr.position + Vector2(0, 12), UI.words(COACH[coach]), HORIZONTAL_ALIGNMENT_CENTER, 392, 8, UI.GOLD)
 	# message log, bottom left (the [?] cards sit to its right)
 	# on touch it sits between the stick and the thumb buttons; wrapped, whole messages only
 	var box := LOG_TOUCH if TouchPad.active else LOG_BOX
@@ -2927,8 +2929,8 @@ func _draw() -> void:
 	if sheet_open:
 		draw_rect(SHEET, Color(UI.INK, 0.92))
 		draw_rect(SHEET, UI.GOLD, false, 1.0)
-		draw_string(font, SHEET.position + Vector2(8, 10), "CONTACT AND WEAPONS  (Tab / i / Esc to close)", HORIZONTAL_ALIGNMENT_LEFT, SHEET.size.x - 16, 7, UI.GOLD)
-		for i in CONTROLS.size():
+		draw_string(font, SHEET.position + Vector2(8, 10), UI.words("CONTACT AND WEAPONS  (Tab / i / Esc to close)"), HORIZONTAL_ALIGNMENT_LEFT, SHEET.size.x - 16, 7, UI.GOLD)
+		for i in (0 if TouchPad.active else CONTROLS.size()):      # a phone has the pad's own labels
 			draw_string(font, Vector2(SHEET.position.x + 8, SHEET.end.y - 14 + i * 8), CONTROLS[i], HORIZONTAL_ALIGNMENT_LEFT, SHEET.size.x - 16, 6, Color(UI.PALE, 0.9))
 	UI.strip().draw(ci, UI.BAR)
 

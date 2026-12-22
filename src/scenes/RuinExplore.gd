@@ -577,6 +577,7 @@ func dodge() -> void:
 
 var said_t := {}
 func _say(text: String) -> void:
+	text = UI.words(text)
 	if said_t.has(text) and t - float(said_t[text]) < 3.0:
 		return                                   # the same line for each of the party: once is enough
 	said_t[text] = t
@@ -1640,7 +1641,7 @@ func _leave_now() -> void:
 		return
 	if rr.has("world"):
 		GameState.ship.location = String(rr["world"])
-	GameState.ctx = {"site": rr.get("site", Vector2.ZERO), "from_ruin": true, "ruin_world": world,
+	GameState.ctx = {"site": rr.get("site", Vector2.ZERO), "from_ruin": true, "ruin_world": world, "trip": rr.get("trip", {}),
 		"ruin_artefact": String(get_meta("artefact", "")), "ruin_explored": fog.explored_share(L)}
 	GameState.goto(String(rr.get("scene", "RoverSurface")))
 
