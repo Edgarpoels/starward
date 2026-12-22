@@ -3,23 +3,21 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://cff7rb2fypjxw"
-path.s3tc="res://.godot/imported/SYLVARI-DECK-FLOOR.jpg-4d111dd162005bf20367300574a68a53.s3tc.ctex"
-path.etc2="res://.godot/imported/SYLVARI-DECK-FLOOR.jpg-4d111dd162005bf20367300574a68a53.etc2.ctex"
+path="res://.godot/imported/SYLVARI-DECK-FLOOR.jpg-4d111dd162005bf20367300574a68a53.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
-"vram_texture": true
+"vram_texture": false
 }
 
 [deps]
 
 source_file="res://assets/env/tex/SYLVARI-DECK-FLOOR.jpg"
-dest_files=["res://.godot/imported/SYLVARI-DECK-FLOOR.jpg-4d111dd162005bf20367300574a68a53.s3tc.ctex", "res://.godot/imported/SYLVARI-DECK-FLOOR.jpg-4d111dd162005bf20367300574a68a53.etc2.ctex"]
+dest_files=["res://.godot/imported/SYLVARI-DECK-FLOOR.jpg-4d111dd162005bf20367300574a68a53.ctex"]
 
 [params]
 
-compress/mode=2
+compress/mode=1
 compress/high_quality=false
-compress/lossy_quality=0.7
+compress/lossy_quality=0.8
 compress/hdr_compression=1
 compress/normal_map=2
 compress/channel_pack=0

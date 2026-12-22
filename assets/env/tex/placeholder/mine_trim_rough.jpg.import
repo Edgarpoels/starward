@@ -3,23 +3,21 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://eqj555y8d8aw"
-path.s3tc="res://.godot/imported/mine_trim_rough.jpg-547252c1f30b1c1b2938f035e7dae503.s3tc.ctex"
-path.etc2="res://.godot/imported/mine_trim_rough.jpg-547252c1f30b1c1b2938f035e7dae503.etc2.ctex"
+path="res://.godot/imported/mine_trim_rough.jpg-547252c1f30b1c1b2938f035e7dae503.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
-"vram_texture": true
+"vram_texture": false
 }
 
 [deps]
 
 source_file="res://assets/env/tex/placeholder/mine_trim_rough.jpg"
-dest_files=["res://.godot/imported/mine_trim_rough.jpg-547252c1f30b1c1b2938f035e7dae503.s3tc.ctex", "res://.godot/imported/mine_trim_rough.jpg-547252c1f30b1c1b2938f035e7dae503.etc2.ctex"]
+dest_files=["res://.godot/imported/mine_trim_rough.jpg-547252c1f30b1c1b2938f035e7dae503.ctex"]
 
 [params]
 
-compress/mode=2
+compress/mode=1
 compress/high_quality=false
-compress/lossy_quality=0.7
+compress/lossy_quality=0.8
 compress/hdr_compression=1
 compress/normal_map=2
 compress/channel_pack=0

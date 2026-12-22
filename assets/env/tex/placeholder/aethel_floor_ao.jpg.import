@@ -3,23 +3,21 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://c7r6mne4mbc6u"
-path.s3tc="res://.godot/imported/aethel_floor_ao.jpg-5d6559ca1d831f782a9f225512b01073.s3tc.ctex"
-path.etc2="res://.godot/imported/aethel_floor_ao.jpg-5d6559ca1d831f782a9f225512b01073.etc2.ctex"
+path="res://.godot/imported/aethel_floor_ao.jpg-5d6559ca1d831f782a9f225512b01073.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
-"vram_texture": true
+"vram_texture": false
 }
 
 [deps]
 
 source_file="res://assets/env/tex/placeholder/aethel_floor_ao.jpg"
-dest_files=["res://.godot/imported/aethel_floor_ao.jpg-5d6559ca1d831f782a9f225512b01073.s3tc.ctex", "res://.godot/imported/aethel_floor_ao.jpg-5d6559ca1d831f782a9f225512b01073.etc2.ctex"]
+dest_files=["res://.godot/imported/aethel_floor_ao.jpg-5d6559ca1d831f782a9f225512b01073.ctex"]
 
 [params]
 
-compress/mode=2
+compress/mode=1
 compress/high_quality=false
-compress/lossy_quality=0.7
+compress/lossy_quality=0.8
 compress/hdr_compression=1
 compress/normal_map=2
 compress/channel_pack=0

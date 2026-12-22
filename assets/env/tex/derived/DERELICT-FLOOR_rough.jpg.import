@@ -3,23 +3,21 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://b3rrh5iik8cfq"
-path.s3tc="res://.godot/imported/DERELICT-FLOOR_rough.jpg-3d94aa007ede1d300e37a33fe5b2a18b.s3tc.ctex"
-path.etc2="res://.godot/imported/DERELICT-FLOOR_rough.jpg-3d94aa007ede1d300e37a33fe5b2a18b.etc2.ctex"
+path="res://.godot/imported/DERELICT-FLOOR_rough.jpg-3d94aa007ede1d300e37a33fe5b2a18b.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
-"vram_texture": true
+"vram_texture": false
 }
 
 [deps]
 
 source_file="res://assets/env/tex/derived/DERELICT-FLOOR_rough.jpg"
-dest_files=["res://.godot/imported/DERELICT-FLOOR_rough.jpg-3d94aa007ede1d300e37a33fe5b2a18b.s3tc.ctex", "res://.godot/imported/DERELICT-FLOOR_rough.jpg-3d94aa007ede1d300e37a33fe5b2a18b.etc2.ctex"]
+dest_files=["res://.godot/imported/DERELICT-FLOOR_rough.jpg-3d94aa007ede1d300e37a33fe5b2a18b.ctex"]
 
 [params]
 
-compress/mode=2
+compress/mode=1
 compress/high_quality=false
-compress/lossy_quality=0.7
+compress/lossy_quality=0.8
 compress/hdr_compression=1
 compress/normal_map=2
 compress/channel_pack=0

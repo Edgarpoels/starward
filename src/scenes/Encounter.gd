@@ -1584,8 +1584,16 @@ func _process(delta: float) -> void:
 		if Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT): turn -= 1.0
 		if Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT): turn += 1.0
 		me["head"] = float(me["head"]) + turn * deg_to_rad(_my_turn()) * delta
+		# modern touch controls: push the stick the way you want to go; the ship turns at its
+		# own turn rate and burns harder the further you push, but only once the nose is round
+		var ts: Vector2 = TouchPad.stick_vector()
+		if ts != Vector2.ZERO:
+			me["head"] = _turn_to(float(me["head"]), ts.angle(), deg_to_rad(_my_turn()) * delta)
 		fwd = Vector2.from_angle(float(me["head"]))
-		if Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP):
+		if ts != Vector2.ZERO and not TouchPad.held("thrust"):
+			thrust_k = maxf(0.0, fwd.dot(ts.normalized())) * ts.length()
+			me["v"] += fwd * _my_acc() * thrust_k * delta
+		if Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP) or TouchPad.held("thrust"):
 			thrust_k = 1.0
 			me["v"] += fwd * _my_acc() * delta
 		elif Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN):

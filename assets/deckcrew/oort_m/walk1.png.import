@@ -15,9 +15,9 @@ dest_files=["res://.godot/imported/walk1.png-7c6b714a9ca55dc58e33870749c56183.ct
 
 [params]
 
-compress/mode=0
+compress/mode=1
 compress/high_quality=false
-compress/lossy_quality=0.7
+compress/lossy_quality=0.85
 compress/hdr_compression=1
 compress/normal_map=0
 compress/channel_pack=0

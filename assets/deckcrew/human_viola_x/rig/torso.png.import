@@ -15,9 +15,9 @@ dest_files=["res://.godot/imported/torso.png-965479227dd6c177d2b9384dc6db8c63.ct
 
 [params]
 
-compress/mode=0
+compress/mode=1
 compress/high_quality=false
-compress/lossy_quality=0.7
+compress/lossy_quality=0.8
 compress/hdr_compression=1
 compress/normal_map=0
 compress/channel_pack=0

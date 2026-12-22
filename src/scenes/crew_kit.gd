@@ -77,7 +77,10 @@ static func faces(race_id: String, sex: String) -> Array:
 
 static func portrait(race_id: String, idx: int) -> Texture2D:
 	var key := "%s_%d" % [race_id, idx % 4]
-	if idx >= 200:
+	if idx >= 300:
+		# the security crew (ShipState.face_for): fighter_human_0..5 in sheet order f, m, x, f, m, x
+		key = "fighter_human_%d" % ((idx / 10) % 10 % 3 + 3 * (idx % 10 % 2))
+	elif idx >= 200:
 		key = "%s_%s_%d" % [race_id, face_sex(idx), idx % 10]
 	elif idx >= 100:
 		key = "human_%s_%d" % [face_sex(idx), face_skin(idx)]
@@ -85,6 +88,10 @@ static func portrait(race_id: String, idx: int) -> Texture2D:
 		var path := "res://assets/portraits/%s.png" % key
 		_tex[key] = load(path) if ResourceLoader.exists(path) else null
 	return _tex[key]
+
+## a crew member's portrait (the face ShipState.face_for chose for their race, sex and role)
+static func draw_member(ci: CanvasItem, rect: Rect2, m: Dictionary, lit: bool = false) -> void:
+	draw_portrait(ci, rect, String(m.get("race", "terran")), int(m.get("portrait", 0)), lit)
 
 static func max_level(race_id: String, skill: String) -> int:
 	return maxi(1, int(float(race(race_id).get("caps", {}).get(skill, 180)) / 25.0))

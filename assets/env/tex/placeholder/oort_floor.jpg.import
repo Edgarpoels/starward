@@ -3,23 +3,21 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://c3tqu3k0lb76i"
-path.s3tc="res://.godot/imported/oort_floor.jpg-20b4f3605adbd4a70fcdb2d1ed5d0a69.s3tc.ctex"
-path.etc2="res://.godot/imported/oort_floor.jpg-20b4f3605adbd4a70fcdb2d1ed5d0a69.etc2.ctex"
+path="res://.godot/imported/oort_floor.jpg-20b4f3605adbd4a70fcdb2d1ed5d0a69.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
-"vram_texture": true
+"vram_texture": false
 }
 
 [deps]
 
 source_file="res://assets/env/tex/placeholder/oort_floor.jpg"
-dest_files=["res://.godot/imported/oort_floor.jpg-20b4f3605adbd4a70fcdb2d1ed5d0a69.s3tc.ctex", "res://.godot/imported/oort_floor.jpg-20b4f3605adbd4a70fcdb2d1ed5d0a69.etc2.ctex"]
+dest_files=["res://.godot/imported/oort_floor.jpg-20b4f3605adbd4a70fcdb2d1ed5d0a69.ctex"]
 
 [params]
 
-compress/mode=2
+compress/mode=1
 compress/high_quality=false
-compress/lossy_quality=0.7
+compress/lossy_quality=0.8
 compress/hdr_compression=1
 compress/normal_map=2
 compress/channel_pack=0

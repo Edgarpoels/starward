@@ -3,23 +3,21 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://cys1dtcvwi1e7"
-path.s3tc="res://.godot/imported/SCAVENGER-DECK-FLOOR.jpg-b134560076e1a9df5093422a6ac77f43.s3tc.ctex"
-path.etc2="res://.godot/imported/SCAVENGER-DECK-FLOOR.jpg-b134560076e1a9df5093422a6ac77f43.etc2.ctex"
+path="res://.godot/imported/SCAVENGER-DECK-FLOOR.jpg-b134560076e1a9df5093422a6ac77f43.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
-"vram_texture": true
+"vram_texture": false
 }
 
 [deps]
 
 source_file="res://assets/env/tex/SCAVENGER-DECK-FLOOR.jpg"
-dest_files=["res://.godot/imported/SCAVENGER-DECK-FLOOR.jpg-b134560076e1a9df5093422a6ac77f43.s3tc.ctex", "res://.godot/imported/SCAVENGER-DECK-FLOOR.jpg-b134560076e1a9df5093422a6ac77f43.etc2.ctex"]
+dest_files=["res://.godot/imported/SCAVENGER-DECK-FLOOR.jpg-b134560076e1a9df5093422a6ac77f43.ctex"]
 
 [params]
 
-compress/mode=2
+compress/mode=1
 compress/high_quality=false
-compress/lossy_quality=0.7
+compress/lossy_quality=0.8
 compress/hdr_compression=1
 compress/normal_map=2
 compress/channel_pack=0

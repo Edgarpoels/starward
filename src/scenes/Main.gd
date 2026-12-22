@@ -165,7 +165,7 @@ func _ready() -> void:
 				ps.crew[i]["portrait"] = 0
 			_goto("StarportDeck")       # rebuild the deck with the sample crew
 		_toast("")
-	if "--mapdemo" in OS.get_cmdline_user_args():   # recorded flight demo
+	if "--mapdemo" in OS.get_cmdline_user_args() or "--flydemo" in OS.get_cmdline_user_args():   # recorded flight demo (--flydemo: no autopilot)
 		GameState.ship.location = "earth"
 		for a in OS.get_cmdline_user_args():
 			if a.begins_with("--at="):

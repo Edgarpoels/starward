@@ -15,9 +15,9 @@ dest_files=["res://.godot/imported/vaurak_walk.png-9e9ad2d9da0ccaa3a21d0077d22f5
 
 [params]
 
-compress/mode=0
+compress/mode=1
 compress/high_quality=false
-compress/lossy_quality=0.7
+compress/lossy_quality=0.8
 compress/hdr_compression=1
 compress/normal_map=0
 compress/channel_pack=0

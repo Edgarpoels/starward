@@ -3,23 +3,21 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://4kdhdr5ncogr"
-path.s3tc="res://.godot/imported/STATION-FLOOR_rough.jpg-0dc339b2a40912063a737c17f8e69454.s3tc.ctex"
-path.etc2="res://.godot/imported/STATION-FLOOR_rough.jpg-0dc339b2a40912063a737c17f8e69454.etc2.ctex"
+path="res://.godot/imported/STATION-FLOOR_rough.jpg-0dc339b2a40912063a737c17f8e69454.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
-"vram_texture": true
+"vram_texture": false
 }
 
 [deps]
 
 source_file="res://assets/env/tex/derived/STATION-FLOOR_rough.jpg"
-dest_files=["res://.godot/imported/STATION-FLOOR_rough.jpg-0dc339b2a40912063a737c17f8e69454.s3tc.ctex", "res://.godot/imported/STATION-FLOOR_rough.jpg-0dc339b2a40912063a737c17f8e69454.etc2.ctex"]
+dest_files=["res://.godot/imported/STATION-FLOOR_rough.jpg-0dc339b2a40912063a737c17f8e69454.ctex"]
 
 [params]
 
-compress/mode=2
+compress/mode=1
 compress/high_quality=false
-compress/lossy_quality=0.7
+compress/lossy_quality=0.8
 compress/hdr_compression=1
 compress/normal_map=2
 compress/channel_pack=0

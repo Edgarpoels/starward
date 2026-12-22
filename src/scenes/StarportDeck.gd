@@ -516,7 +516,7 @@ func _crew() -> void:
 		f.custom_minimum_size = Vector2(88, 64)
 		f.mouse_filter = Control.MOUSE_FILTER_STOP
 		f.draw.connect(func():
-			CK.draw_portrait(f, Rect2(2, 2, 44, 44), o.get("race", "terran"), int(o.get("portrait", 0)), idx == crew_sel)
+			CK.draw_member(f, Rect2(2, 2, 44, 44), o, idx == crew_sel)
 			var font := f.get_theme_default_font()
 			f.draw_string(font, Vector2(50, 12), CK.POST.get(o["role"], o["role"]).split(" ")[0], HORIZONTAL_ALIGNMENT_LEFT, 40, 6, UI.GOLD)
 			f.draw_string(font, Vector2(50, 22), String(o["name"]).split(" ")[0], HORIZONTAL_ALIGNMENT_LEFT, 40, 7, UI.CREAM)

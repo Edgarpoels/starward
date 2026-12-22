@@ -15,9 +15,9 @@ dest_files=["res://.godot/imported/human_x_1.png-afa4ac9ff16d9532c5e5f2cb9bc4a48
 
 [params]
 
-compress/mode=0
+compress/mode=1
 compress/high_quality=false
-compress/lossy_quality=0.7
+compress/lossy_quality=0.8
 compress/hdr_compression=1
 compress/normal_map=0
 compress/channel_pack=0
