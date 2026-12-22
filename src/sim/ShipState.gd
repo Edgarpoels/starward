@@ -304,8 +304,9 @@ func deep_scan() -> bool: return _mod_sum("deep") > 0.0
 func assay_scan() -> bool: return _mod_sum("assay") > 0.0      # class 4+: reads each deposit's purity before you drill
 func rare_scan() -> bool: return _mod_sum("rare") > 0.0        # class 5: marks rare deposits across the site
 func heat_limit_kw() -> float: return 600.0 + _mod_sum("heat_kw")
-func has_chute() -> bool: return _mod_sum("chute") > 0.0
-func chute_cda() -> float: return _mod_sum("chute")
+const LANDER_CHUTE := 150.0      # m²: every lander carries a small parachute (owner, 22 Dec); the shop sells bigger ones
+func has_chute() -> bool: return chute_cda() > 0.0
+func chute_cda() -> float: return maxf(LANDER_CHUTE, _mod_sum("chute"))
 func radar_m() -> float: return 900.0 + _mod_sum("radar_m")
 func armour() -> float: return _mod_sum("armour")
 func drill_speed() -> float: return 1.0 + _mod_sum("drill_x")
