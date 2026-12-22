@@ -1332,7 +1332,7 @@ func crash_lines(tier: String) -> Array:
 	if tier == "support":
 		# the biggest problem first, in words
 		var worst := [[down / CRASH_DOWN, "You hit the ground at %d m/s. A safe landing is under 4 m/s: hold BURN earlier to slow your fall." % int(round(down))],
-			[side / CRASH_SIDE, "You were sliding sideways at %d m/s (safe is under 3). Tilt against the slide and burn to stop it." % int(round(side))],
+			[side / CRASH_SIDE, "You were sliding sideways at %d m/s (safe is under 3). Tilt against the slide and burn to stop it.%s" % [int(round(side)), " The wind pushes you too: watch the Wind line." if float(b.get("pressure_bar", 0.0)) > 0.0 else ""]],
 			[tilt / CRASH_TILT, "The lander was tipped %d° over (safe is under 12°). Level it with LEFT / RIGHT before you touch down." % int(round(tilt))],
 			[slope / TIP_SLOPE, "The ground was too steep (%d°) and the lander toppled. Land on the gold pad, where the radar is green." % int(round(slope))]]
 		worst.sort_custom(func(a, c): return float(a[0]) > float(c[0]))
@@ -1352,6 +1352,8 @@ func crash_lines(tier: String) -> Array:
 			var s_need := (down * down - 4.0) / (2.0 * a_net)
 			lines.append("v² = u² + 2as: from u = %.1f m/s down to v = 2 m/s, your engine brakes at a = T ÷ m − g = %.2f m/s²," % [down, a_net])
 			lines.append("so s = (u² − v²) ÷ 2a = (%.1f − 4) ÷ %.2f = %d m. Start the burn at least %d m up." % [down * down, 2.0 * a_net, int(ceil(s_need)), int(ceil(s_need))])
+			if rho_now > 0.0:
+				lines.append("The air (%.3f kg/m³) also brakes you with drag, so this is the most burn you need; wind gusts push you sideways." % rho_now)
 		else:
 			lines.append("Here the engine cannot out-push gravity (a = T ÷ m − g ≤ 0): lighten the lander or land somewhere with less gravity.")
 	return lines
@@ -1799,6 +1801,7 @@ func _draw_descent(ci: RID) -> void:
 			var s_need := (vy * vy - 4.0) / (2.0 * a_net)
 			if vy > 3.0 and h_now < s_need * 1.4 + 20.0:
 				var fl := 0.6 + 0.4 * sin(t * 14.0)
+				draw_rect(Rect2(70, 124, 330, 48), Color(UI.INK, 0.7))       # a dark tab so it reads over a bright sky
 				draw_string(font, Vector2(0, 150), "BURN NOW", HORIZONTAL_ALIGNMENT_CENTER, 470, 26, Color(UI.DANGER, fl))
 				draw_string(font, Vector2(0, 166), "hold BURN: you need %d m to slow down and %d m are left" % [int(ceil(s_need)), int(h_now)], HORIZONTAL_ALIGNMENT_CENTER, 470, 8, UI.CREAM)
 	if result != "":
@@ -1825,10 +1828,13 @@ func _draw_pad() -> void:
 	if pc.x < 0.0 or pa.x > 470.0:
 		var right := pa.x > 470.0
 		var d_km := absf(target - float(st.get("x", 0.0))) / 1000.0
+		# up in the sky, on a dark tab, so it reads over any ground
 		var ex := 452.0 if right else 18.0
-		var tip := Vector2(ex + (10.0 if right else -10.0), 200)
-		draw_colored_polygon(PackedVector2Array([tip, Vector2(ex, 194), Vector2(ex, 206)]), UI.GOLD)
-		draw_string(font, Vector2(ex - (60.0 if right else -6.0), 218), "PAD %.1f km" % d_km, HORIZONTAL_ALIGNMENT_LEFT, -1, 8, UI.GOLD)
+		var ty := 96.0
+		draw_rect(Rect2(ex - (66.0 if right else 4.0), ty - 10, 74, 22), Color(UI.INK, 0.75))
+		var tip := Vector2(ex + (8.0 if right else -8.0), ty)
+		draw_colored_polygon(PackedVector2Array([tip, Vector2(ex, ty - 6), Vector2(ex, ty + 6)]), UI.GOLD)
+		draw_string(font, Vector2(ex - (62.0 if right else -6.0), ty + 4), "PAD %.1f km" % d_km, HORIZONTAL_ALIGNMENT_LEFT, -1, 8, UI.GOLD)
 		return
 	var pulse := 0.75 + 0.25 * sin(t * 3.0)
 	draw_line(pa + Vector2(0, -3), pc + Vector2(0, -3), Color(UI.GOLD, 0.9 * pulse), 3.0)

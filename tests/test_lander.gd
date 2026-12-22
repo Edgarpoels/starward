@@ -150,5 +150,28 @@ func _ready() -> void:
 	await _drop(cur, 30.0)
 	await _frames(60)
 	check("a breached hull offers only the tow", cur.crash_box != null and _button(cur.crash_box, "CALL A TOW") != null and _button(cur.crash_box, "RETRY DESCENT") == null)
+	# Mars: thin air and wind; the same crash card, RETRY and soft landing
+	GameState.ship.hull = 100.0
+	GameState.ship.fuel_t = 20.0
+	GameState.ship.location = "mars"
+	cur = await _descent()
+	check("Mars: the descent starts with air", String(cur.mode) == "descent" and float(cur.b["rho"]) > 0.0)
+	await _frames(10)
+	await _drop(cur, 30.0)
+	check("Mars: hitting at 30 m/s is a crash", String(cur.result) == "CRASH", String(cur.result))
+	await _frames(60)
+	check("Mars: the CRASH card is up", cur.crash_box != null and cur.crash_box.is_visible_in_tree())
+	cur.crash_info = {"down": 14.0, "side": 1.0, "tilt": 3.0, "slope": 2.0}
+	check("Mars: Stretch maths mentions the air's drag", "\n".join(cur.crash_lines("stretch")).contains("drag"))
+	cur.crash_info = {"down": 2.0, "side": 9.0, "tilt": 3.0, "slope": 2.0}
+	check("Mars: a sideways crash mentions the wind", String(cur.crash_lines("support")[0]).contains("wind"))
+	var retry2 := _button(cur.crash_box, "RETRY DESCENT")
+	await _tap(retry2.get_global_rect().get_center())
+	await _frames(4)
+	check("Mars: RETRY works", String(cur.result) == "" and cur.crash_box == null)
+	await _drop(cur, 1.0)
+	check("Mars: a 1 m/s touchdown on the pad is soft", String(cur.result) == "SOFT LANDING", String(cur.result))
+	await _frames(90)
+	check("Mars: a soft landing reaches the rover", String(main.current.get_script().resource_path).ends_with("RoverSurface.gd"))
 	print("RESULT passes=%d fails=%d" % [passes, fails])
 	get_tree().quit(1 if fails > 0 else 0)
