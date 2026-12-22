@@ -310,7 +310,7 @@ func _rover(s: Dictionary, sc: Node) -> void:
 		for d in sc.deposits:
 			if d["revealed"] and sc.rp.distance_to(d["pos"]) < bd: bd = sc.rp.distance_to(d["pos"]); goal = d["pos"]
 		reach = 6.0
-		if bd > 1e8: note("no deposit revealed: scan again"); await _padtap("SCAN"); await _fr(60); return
+		if bd > 1e8: note("no deposit revealed: scan again (at %s, %.1f m/s, controls %s, grounded %s, nearest ore %.0f m)" % [str(sc.rp.round()), sc.vel.length(), str(sc._controls()), str(sc.grounded), sc.nearest_r]); await _padtap("SCAN"); await _fr(60); return
 	if sc.rp.distance_to(goal) < reach: await _stick(Vector2.ZERO); await _padtap("ACTION"); await _fr(20); return
 	note("drive to %s" % ("ore" if t == "Mining" else "the lander"))
 	sc.auto_goal = goal; var a: Vector3 = sc._autopilot(); sc.auto_goal = Vector2(-1, -1)

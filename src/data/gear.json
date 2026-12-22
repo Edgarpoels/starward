@@ -1,8 +1,10 @@
 {
  "_about": "Crew gear for boarding fights (docs/boarding-combat-plan.md sections 4-5). Prices in MU. dmg = health per second of fighting; range in tiles; hull = chance per second of firing that a miss holes an outer wall.",
  "slots": [
-  "suit",
+  "head",
   "armour",
+  "legs",
+  "suit",
   "gun",
   "hand"
  ],
@@ -140,6 +142,107 @@
    "name": "Helmet",
    "price": 300,
    "text": "25% less stun, and flash grenades do not blind you."
+  },
+  "greatblade": {
+   "slot": "hand",
+   "name": "Deck cleaver",
+   "price": 700,
+   "dmg": 12,
+   "range": 1,
+   "hull": 0.0,
+   "slow": 0.92,
+   "two": true,
+   "text": "A two-handed sword. Hits hardest of all hand weapons, but it is slow to carry."
+  },
+  "polearm": {
+   "slot": "hand",
+   "name": "Docking pike",
+   "price": 500,
+   "dmg": 10,
+   "range": 1,
+   "hull": 0.0,
+   "two": true,
+   "text": "A two-handed spear: strikes before a sword can reach you."
+  },
+  "gauntlet": {
+   "slot": "hand",
+   "name": "Work gauntlets",
+   "price": 350,
+   "dmg": 8.5,
+   "range": 1,
+   "hull": 0.0,
+   "stun": 0.6,
+   "text": "Powered fists. Light, so you move at full speed, and they stun a little."
+  },
+  "smg": {
+   "slot": "gun",
+   "name": "Bolt sprayer",
+   "price": 1100,
+   "dmg": 13,
+   "range": 3,
+   "hull": 0.05,
+   "recoil": 0.4,
+   "text": "Many quick, light shots. Strong up close."
+  },
+  "marksman": {
+   "slot": "gun",
+   "name": "Long rifle",
+   "price": 2600,
+   "dmg": 14,
+   "range": 9,
+   "hull": 0.05,
+   "recoil": 0.7,
+   "text": "Reaches right across the deck: 9 tiles (18 m)."
+  },
+  "launcher": {
+   "slot": "gun",
+   "name": "Canister launcher",
+   "price": 3400,
+   "dmg": 13,
+   "range": 6,
+   "hull": 0.12,
+   "recoil": 0.9,
+   "aoe": 1.2,
+   "text": "Lobs a canister that bursts: everyone within 1.2 tiles is hit."
+  },
+  "thrown": {
+   "slot": "gun",
+   "name": "Throwing discs",
+   "price": 500,
+   "dmg": 10,
+   "range": 4,
+   "hull": 0.0,
+   "recoil": 0.1,
+   "throw": true,
+   "text": "Thrown by hand. No gun, no hull risk."
+  },
+  "grenadier": {
+   "slot": "gun",
+   "name": "Frag canisters",
+   "price": 1400,
+   "dmg": 11,
+   "range": 4,
+   "hull": 0.06,
+   "recoil": 0.1,
+   "throw": true,
+   "aoe": 1.0,
+   "text": "A belt of canisters to throw: each bursts and hits everyone within 1 tile."
+  },
+  "head": {
+   "slot": "head",
+   "name": "Padded hood",
+   "price": 200,
+   "armour": 0.05,
+   "slow": 1,
+   "text": "Head protection. Armour adds up: head + body + legs."
+  },
+  "legs": {
+   "slot": "legs",
+   "name": "Work trousers",
+   "price": 200,
+   "armour": 0.05,
+   "slow": 1,
+   "text": "Leg protection. Better ones make you faster."
   }
  },
  "kit": {
@@ -207,7 +310,7 @@
    "charges": 1
   },
   "krellid": {
-   "gun": "",
+   "gun": "thrown",
    "hand": "cutter_knife",
    "armour": "armour_2",
    "claws": 1.4
@@ -225,18 +328,18 @@
   },
   "sylvari": {
    "gun": "foam_gun",
-   "hand": "stun_baton",
+   "hand": "polearm",
    "armour": "armour_1"
   },
   "oort": {
    "gun": "foam_gun",
-   "hand": "stun_baton",
+   "hand": "gauntlet",
    "armour": "",
    "suit": "suit_2"
   },
   "pyre": {
    "gun": "foam_gun",
-   "hand": "cutter_knife",
+   "hand": "polearm",
    "armour": "armour_2"
   },
   "gun_up": {
@@ -245,6 +348,86 @@
    "foam_gun": "sidearm",
    "arc_pistol": "carbine",
    "carbine": "carbine"
+  },
+  "mix": {
+   "_about": "Every third foe carries another weapon of their people, so a crew has swords, guns and throwers",
+   "vaurak": [
+    {},
+    {
+     "gun": "",
+     "hand": "greatblade"
+    },
+    {
+     "gun": "breach_shotgun",
+     "hand": "stun_baton"
+    }
+   ],
+   "krellid": [
+    {},
+    {
+     "gun": "",
+     "hand": "gauntlet"
+    },
+    {
+     "gun": "smg"
+    }
+   ],
+   "sylvari": [
+    {},
+    {
+     "gun": "marksman"
+    },
+    {
+     "gun": "thrown"
+    }
+   ],
+   "pyre": [
+    {},
+    {
+     "gun": "grenadier"
+    },
+    {
+     "gun": "",
+     "hand": "greatblade"
+    }
+   ],
+   "terran": [
+    {},
+    {
+     "gun": "smg"
+    },
+    {
+     "gun": "",
+     "hand": "riot_shield"
+    }
+   ],
+   "sol": [
+    {},
+    {
+     "gun": "smg"
+    },
+    {
+     "gun": "marksman"
+    }
+   ],
+   "aethel": [
+    {},
+    {
+     "gun": "thrown"
+    },
+    {
+     "gun": "marksman"
+    }
+   ],
+   "oort": [
+    {},
+    {
+     "gun": "launcher"
+    },
+    {
+     "gun": "arc_pistol"
+    }
+   ]
   }
  },
  "families": {
@@ -470,6 +653,526 @@
     "A powered frame carries the weight for you.",
     "Bends shots away: no weight at all."
    ]
+  },
+  "greatblade": {
+   "t1": "greatblade",
+   "slot": "hand",
+   "names": [
+    "Deck cleaver",
+    "Vibro-claymore",
+    "Mono-edge greatsword",
+    "Thermal greatblade",
+    "Plasma greatsword",
+    "Ion executioner",
+    "Sunforged claymore",
+    "Graviton greatblade"
+   ],
+   "sci": [
+    "A long lever: a longer blade moves faster at the tip (v = ωr).",
+    "It hums at 20,000 Hz and saws as it swings.",
+    "One molecule wide at the edge: pressure P = F ÷ A is enormous.",
+    "Hot enough to glow orange, about 1,500 K.",
+    "Plasma held to the blade by a magnetic field.",
+    "Charge flows into whatever it touches.",
+    "A fusion cell in the hilt heats the edge.",
+    "The blade is light to lift and heavy when it lands."
+   ]
+  },
+  "polearm": {
+   "t1": "polearm",
+   "slot": "hand",
+   "names": [
+    "Docking pike",
+    "Vibro-spear",
+    "Needle lance",
+    "Thermal halberd",
+    "Plasma glaive",
+    "Ion trident",
+    "Star lance",
+    "Graviton halberd"
+   ],
+   "sci": [
+    "Reach wins: the pike arrives first.",
+    "A vibrating tip bites deeper.",
+    "All the force on one tiny point: P = F ÷ A.",
+    "A hot axe head on a long shaft.",
+    "A plasma edge at the end of a 2 m lever.",
+    "Three points, each at a different voltage.",
+    "A thin fusion jet at the tip.",
+    "The head pulls its target in."
+   ]
+  },
+  "gauntlet": {
+   "t1": "gauntlet",
+   "slot": "hand",
+   "names": [
+    "Work gauntlets",
+    "Servo fists",
+    "Shock knuckles",
+    "Pulse fists",
+    "Plasma fists",
+    "Ion claws",
+    "Nova fists",
+    "Graviton fists"
+   ],
+   "sci": [
+    "Built for lifting crates.",
+    "Motors add to your own force: F = F₁ + F₂.",
+    "A small shock with every punch.",
+    "A capacitor dumps its charge on contact.",
+    "Hot plasma vents over the knuckles.",
+    "Claws that carry a charge.",
+    "A tiny fusion pulse behind each blow.",
+    "A pocket of gravity adds weight to the punch (W = mg)."
+   ]
+  },
+  "smg": {
+   "t1": "smg",
+   "slot": "gun",
+   "names": [
+    "Bolt sprayer",
+    "Gauss sprayer",
+    "Laser stutter gun",
+    "Maser sprayer",
+    "Plasma sprayer",
+    "Ion sprayer",
+    "Fusion sprayer",
+    "Graviton sprayer"
+   ],
+   "sci": [
+    "12 light bolts a second.",
+    "Small coils, small slugs, many of them.",
+    "Short pulses of light, 20 a second.",
+    "Pulses of microwaves.",
+    "Beads of plasma.",
+    "A stream of ions.",
+    "Tiny fusion sparks.",
+    "A rattle of small gravity pulses."
+   ]
+  },
+  "marksman": {
+   "t1": "marksman",
+   "slot": "gun",
+   "names": [
+    "Long rifle",
+    "Gauss long rifle",
+    "Laser longshot",
+    "Maser longshot",
+    "Plasma longshot",
+    "Particle longshot",
+    "Fusion longshot",
+    "Graviton longshot"
+   ],
+   "sci": [
+    "A long barrel pushes the shot for longer, so it leaves faster.",
+    "Twice the coils, twice the push time.",
+    "Light spreads very little: still thin at 100 m.",
+    "A narrow beam needs a wide lens.",
+    "A long magnetic bottle keeps the bolt together.",
+    "Protons at 90% of the speed of light.",
+    "A needle of fusion plasma.",
+    "A straight fold in space."
+   ]
+  },
+  "launcher": {
+   "t1": "launcher",
+   "slot": "gun",
+   "names": [
+    "Canister launcher",
+    "Coil launcher",
+    "Flare launcher",
+    "Pulse launcher",
+    "Plasma launcher",
+    "Ion launcher",
+    "Nova launcher",
+    "Singularity launcher"
+   ],
+   "sci": [
+    "It flies in a curve: range = v² sin 2θ ÷ g.",
+    "Coils throw the canister with no smoke.",
+    "Bursts into blinding light.",
+    "A wave of microwaves from the burst.",
+    "Splashes plasma.",
+    "The burst shorts out suits.",
+    "A very small star, for a very short time.",
+    "Pulls everyone in, then lets go."
+   ]
+  },
+  "thrown": {
+   "t1": "thrown",
+   "slot": "gun",
+   "names": [
+    "Throwing discs",
+    "Balanced blades",
+    "Returning stars",
+    "Hot-edge stars",
+    "Plasma discs",
+    "Ion stars",
+    "Sun discs",
+    "Graviton discs"
+   ],
+   "sci": [
+    "Spin keeps a disc steady in flight.",
+    "The balance point is in the middle, so it flies true.",
+    "A guided star comes back to the hand.",
+    "The edge heats as it spins.",
+    "A ring of plasma on a spinning disc.",
+    "It jumps a spark as it lands.",
+    "A disc of trapped fusion light.",
+    "It curves towards its target."
+   ]
+  },
+  "grenadier": {
+   "t1": "grenadier",
+   "slot": "gun",
+   "names": [
+    "Frag canisters",
+    "Shock canisters",
+    "Flash canisters",
+    "Pulse canisters",
+    "Plasma canisters",
+    "Ion canisters",
+    "Nova canisters",
+    "Singularity canisters"
+   ],
+   "sci": [
+    "The blast spreads out: twice as far, a quarter as strong (1 ÷ r²).",
+    "A ring of electric shock.",
+    "More light than anyone can look at.",
+    "A burst of microwaves.",
+    "Plasma fills a sphere: V = 4⁄3 πr³.",
+    "A cloud of charged particles.",
+    "A burst of fusion light.",
+    "For one second, everything falls towards it."
+   ]
+  },
+  "head": {
+   "t1": "head",
+   "slot": "head",
+   "names": [
+    "Padded hood",
+    "Deck helmet",
+    "Combat helmet",
+    "Ceramic helm",
+    "Nanoweave visor",
+    "Reactive helm",
+    "Exo helm",
+    "Crown of Orion"
+   ],
+   "armour": [
+    0.05,
+    0.12,
+    0.2,
+    0.28,
+    0.36,
+    0.45,
+    0.55,
+    0.7
+   ],
+   "slow": [
+    1,
+    1,
+    0.99,
+    0.99,
+    1,
+    1,
+    1,
+    1
+   ],
+   "price": [
+    200,
+    500,
+    1200,
+    2200,
+    3600,
+    5800,
+    9000,
+    14000
+   ],
+   "sci": [
+    "Foam spreads a knock over more time: smaller force.",
+    "A hard shell spreads the force over more area.",
+    "Shell and foam together.",
+    "Ceramic breaks so that you do not.",
+    "Woven carbon, clear as glass.",
+    "Stiffens in a thousandth of a second.",
+    "The frame holds its weight.",
+    "Bends what comes at it."
+   ]
+  },
+  "legs": {
+   "t1": "legs",
+   "slot": "legs",
+   "names": [
+    "Work trousers",
+    "Knee plates",
+    "Combat greaves",
+    "Ceramic greaves",
+    "Nanoweave leggings",
+    "Reactive greaves",
+    "Exo legs",
+    "Stride of Orion"
+   ],
+   "armour": [
+    0.05,
+    0.12,
+    0.2,
+    0.28,
+    0.36,
+    0.45,
+    0.55,
+    0.7
+   ],
+   "slow": [
+    1,
+    0.99,
+    0.98,
+    0.99,
+    1.02,
+    1.02,
+    1.06,
+    1.1
+   ],
+   "price": [
+    200,
+    500,
+    1200,
+    2200,
+    3600,
+    5800,
+    9000,
+    14000
+   ],
+   "sci": [
+    "Tough cloth, many pockets.",
+    "Guards the joint you kneel on.",
+    "Steel shells over padding.",
+    "Light ceramic scales.",
+    "Springy: they give back some of each step.",
+    "Stiffen when struck, soft when you run.",
+    "Motors at the knee add to every stride.",
+    "Each step is longer than the last."
+   ]
+  }
+ },
+ "rarity": [
+  {
+   "id": "common",
+   "name": "Common",
+   "col": "d8d6cc",
+   "k": 1.0,
+   "n": 0,
+   "mu": 1
+  },
+  {
+   "id": "fine",
+   "name": "Fine",
+   "col": "6fcf6a",
+   "k": 1.08,
+   "n": 1,
+   "mu": 1.3
+  },
+  {
+   "id": "rare",
+   "name": "Rare",
+   "col": "5aa9ff",
+   "k": 1.16,
+   "n": 1,
+   "mu": 1.7
+  },
+  {
+   "id": "epic",
+   "name": "Epic",
+   "col": "b979ff",
+   "k": 1.25,
+   "n": 2,
+   "mu": 2.4
+  },
+  {
+   "id": "legendary",
+   "name": "Legendary",
+   "col": "ffb43a",
+   "k": 1.4,
+   "n": 2,
+   "mu": 3.5
+  }
+ ],
+ "abilities": {
+  "_about": "Special abilities on found gear. on: hand, gun or wear (armour). st: added to the fighter stats. Each ability has one short rule with its number in it.",
+  "leech": {
+   "on": [
+    "hand"
+   ],
+   "name": "Leeching",
+   "st": {
+    "leech": 0.15
+   },
+   "text": "Heals you for 15% of the damage you do."
+  },
+  "burn": {
+   "on": [
+    "hand",
+    "gun"
+   ],
+   "name": "Burning",
+   "st": {
+    "burn": 3.0
+   },
+   "text": "Sets the foe alight: 3 damage a second for 4 s."
+  },
+  "frost": {
+   "on": [
+    "hand",
+    "gun"
+   ],
+   "name": "Freezing",
+   "st": {
+    "frost": 0.35
+   },
+   "text": "Slows the foe by 35% for 3 s."
+  },
+  "shock": {
+   "on": [
+    "hand"
+   ],
+   "name": "Shocking",
+   "st": {
+    "stun": 1.0
+   },
+   "text": "Stuns for 1 s longer."
+  },
+  "crit": {
+   "on": [
+    "hand",
+    "gun"
+   ],
+   "name": "Keen",
+   "st": {
+    "crit": 0.2
+   },
+   "text": "1 blow in 5 does double damage: ×1.2 on average."
+  },
+  "pierce": {
+   "on": [
+    "hand",
+    "gun"
+   ],
+   "name": "Piercing",
+   "st": {
+    "pierce": 0.5
+   },
+   "text": "Ignores half of the foe's armour."
+  },
+  "hunter": {
+   "on": [
+    "hand",
+    "gun"
+   ],
+   "name": "Finishing",
+   "st": {
+    "finish": 0.5
+   },
+   "text": "+50% damage to foes under 30 health."
+  },
+  "chain": {
+   "on": [
+    "gun"
+   ],
+   "name": "Chaining",
+   "st": {
+    "chain": 0.4
+   },
+   "text": "40% of the damage jumps to a second foe."
+  },
+  "safe": {
+   "on": [
+    "gun"
+   ],
+   "name": "Hull-safe",
+   "st": {
+    "hull_k": 0.2
+   },
+   "text": "A fifth of the usual risk of holing the hull."
+  },
+  "long": {
+   "on": [
+    "gun"
+   ],
+   "name": "Far-reaching",
+   "st": {
+    "range": 2
+   },
+   "text": "Reaches 2 tiles (4 m) further."
+  },
+  "hard": {
+   "on": [
+    "wear"
+   ],
+   "name": "Hardened",
+   "st": {
+    "armour": 0.2
+   },
+   "text": "+0.2 armour."
+  },
+  "swift": {
+   "on": [
+    "wear"
+   ],
+   "name": "Swift",
+   "st": {
+    "slow_k": 1.1
+   },
+   "text": "You move 10% faster."
+  },
+  "mend": {
+   "on": [
+    "wear"
+   ],
+   "name": "Mending",
+   "st": {
+    "mend": 0.8
+   },
+   "text": "Heals 0.8 health a second in a fight."
+  },
+  "thorns": {
+   "on": [
+    "wear"
+   ],
+   "name": "Thorned",
+   "st": {
+    "thorns": 0.2
+   },
+   "text": "Gives back 20% of each blow you take."
+  },
+  "vital": {
+   "on": [
+    "wear"
+   ],
+   "name": "Vital",
+   "st": {
+    "hp": 15
+   },
+   "text": "+15 health."
+  },
+  "sealed": {
+   "on": [
+    "wear"
+   ],
+   "name": "Sealed",
+   "st": {
+    "air": 60
+   },
+   "text": "60 s more air."
+  },
+  "steady": {
+   "on": [
+    "wear"
+   ],
+   "name": "Steady",
+   "st": {
+    "stun_k": 0.5
+   },
+   "text": "Stuns last half as long on you."
   }
  }
 }

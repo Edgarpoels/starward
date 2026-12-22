@@ -12,6 +12,9 @@ const RuinGen = preload("res://src/sim/RuinGen.gd")
 const RuinRules = preload("res://src/sim/RuinRules.gd")
 const SurfaceLifeData = preload("res://src/scenes/SurfaceLife.gd")
 const Gear = preload("res://src/sim/Gear.gd")
+const LootCard = preload("res://src/scenes/LootCard.gd")
+const ShotFx = preload("res://src/render/ShotFx.gd")
+const GearModel = preload("res://src/render/GearModel.gd")
 const Tactics = preload("res://src/sim/Tactics.gd")
 const Fog = preload("res://src/sim/Fog.gd")
 const Ship3D = preload("res://src/render/Ship3D.gd")
@@ -365,6 +368,8 @@ func _make_party() -> void:
 	var s = GameState.ship
 	var people: Array = []
 	var srcs: Array = []
+	if not GameState.test_mode("--ruintest"):
+		s.arm_crew()
 	if not s.cap.is_empty():
 		srcs.append(s.cap)
 		var cp: Dictionary = s.cap.duplicate()
@@ -402,7 +407,7 @@ func _make_party() -> void:
 		var tl: Vector2i = start[k % start.size()]
 		var src: Dictionary = srcs[k] if k < srcs.size() else {}
 		var rb: Dictionary = Tactics.rank_bonus(int(src.get("missions", 0)))
-		m["hp"] = 100.0 + float(rb["hp"])
+		m["hp"] = 100.0 + float(rb["hp"]) + float(m["st"].get("hp", 0.0))
 		m["rank_dmg"] = float(rb["dmg"])
 		m["missions"] = int(src.get("missions", 0))
 		m["hp_max"] = float(m["hp"])
@@ -1421,11 +1426,26 @@ func _extras() -> void:
 				var v := RuinRules.cache_value(r)
 				GameState.ship.credits += v
 				_say("%s cache: %s" % [String(RuinRules.RARITY[r][0]).capitalize(), "%d MU." % int(v) if r == 0 else "%d × %d = %d MU." % [int(RuinRules.CACHE_MU), int(RuinRules.RARITY[r][1]), int(v)]])
+				# rare caches always hold a piece of gear, common ones about one time in three
+				if r > 0 or hash("%s|cache|%d" % [save_key, k]) % 3 == 0:
+					_found(mini(4, r + 1) if r > 0 else 0, k)
 				_save_state()
 				break
 	if lift_node:
 		lift_node.rotation.y += 0.02
 		lift_node.visible = not _guarded()
+
+## a piece of gear turns up: into the ship's locker, with a card to show it
+func _found(least: int, salt: int) -> void:
+	if GameState.ship == null:
+		return
+	var lr := RandomNumberGenerator.new()
+	lr.seed = hash("%s|loot|%d" % [save_key, salt])
+	var id := Gear.roll(lr, GameState.ship.loot_level(int(_dist_from_sol() / 4.0)), 0.2, least)
+	GameState.ship.add_loot(id)
+	_say("Found: %s (%s)." % [Gear.item(id)["name"], String(Gear.rarity(Gear.rarity_of(id))["name"]).to_lower()])
+	if not GameState.test_mode("--ruintest"):
+		LootCard.show_on(self, [id])
 
 ## L (or standing on the lift): down a level, where it is as hard as 3 ly further out from Sol
 func take_lift() -> void:
@@ -1782,6 +1802,7 @@ func _take_find() -> void:
 		if track != "":
 			_say("It carries old %s designs: +%d %s experience%s." % [track, int(s.ARTEFACT_XP), track, (" — and with it the %s licence!" % track) if s.has_licence(track) else ""])
 		GameState.show_history(String(a.get("history", "")))
+	_found(3, 900)                      # the vault also holds one epic or legendary piece
 	_ruin_clue()
 	_save_state()
 
@@ -1825,11 +1846,12 @@ func _make_foes() -> void:
 		var fd: Dictionary = L["foes"][k]
 		var guardian := String(fd["kind"]) == "guardian"
 		var race := String(fd["race"])
-		var g: Dictionary = Gear.foe_gear("pyre" if guardian else race, bool(fd["elite"]))
+		var g: Dictionary = Gear.foe_gear("pyre" if guardian else race, bool(fd["elite"]), 0, 0 if guardian else k)
 		var m := {"name": ("Warden" if guardian else race.capitalize()) + " %d" % (k + 1), "team": 1, "race": "construct" if guardian else race, "kind": String(fd["kind"]), "kit_role": ["", "heavy", "", "scout"][k % 4],
 			"sex": "x", "role": "boarder", "hp": 120.0 if guardian else 100.0, "col": Color(0.4, 0.9, 1.0) if guardian else Color(0.85, 0.4, 0.3),
 			"face": Vector2(-1, 0), "path": [], "act": "", "stun": 0.0, "stance": "attack", "ship": 0, "move": 0.0, "gear": g}
 		m["st"] = Gear.stats(g, "terran" if guardian else race)
+		Gear.tame(m["st"], g)
 		match String(fd["trait"]):
 			"Shielded": m["st"]["armour"] = float(m["st"]["armour"]) + 0.5
 			"Hard-hitting": m["st"]["melee"] = float(m["st"]["melee"]) * 1.4
@@ -1892,6 +1914,7 @@ func _combat(delta: float) -> void:
 		m["move"] = 0.0 if (u["path"] as Array).is_empty() else 1.0
 	for u in all:
 		var m: Dictionary = u["m"]
+		Gear.tick(m, delta)
 		if float(m["hp"]) <= 0.0 or float(m["stun"]) > 0.0 or bool(m.get("fleeing", false)) or bool(m.get("yield", false)):
 			continue
 		if m["act"] in ["fight", "close_in"]:
@@ -1943,8 +1966,13 @@ func _combat(delta: float) -> void:
 		var ei: int = fighters.find(e2)
 		var hp_before := float(e2["hp"])
 		if use_gun:
-			var dmg := Tactics.dps(m, e2, use_gun, false, mods) * delta
+			var dmg := Tactics.dps(m, e2, use_gun, false, mods) * delta * Gear.hit_k(st, e2, true)
 			e2["hp"] = float(e2["hp"]) - dmg
+			Gear.on_hit(m, e2, dmg, true)
+			for sp in Gear.splash(m, e2, fighters):
+				var e4: Dictionary = sp[0]
+				e4["hp"] = float(e4["hp"]) - dmg * float(sp[1])
+				dmg_acc[fighters.find(e4)] = float(dmg_acc.get(fighters.find(e4), 0.0)) + dmg * float(sp[1])
 			dmg_acc[ei] = float(dmg_acc.get(ei, 0.0)) + dmg
 			Tactics.melee_reset(m)
 			m["strike"] = null
@@ -1957,8 +1985,9 @@ func _combat(delta: float) -> void:
 					"lock":
 						Tactics.push_ev(m, {"ev": "lock", "foe": ei})
 					"hit":
-						var hit := float(ev["dmg"])
+						var hit := float(ev["dmg"]) * Gear.hit_k(st, e2, false, randf())
 						e2["hp"] = float(e2["hp"]) - hit
+						Gear.on_hit(m, e2, hit, false)
 						Tactics.push_ev(e2, {"ev": "hurt", "dmg": hit, "from": fighters.find(m), "mult": ev["mult"], "stagger": ev["stagger"]})
 						var note := "" if float(ev["mult"]) <= 1.0 else (" ×2" if bool(ev["behind"]) else " ×1.6")
 						pops.append({"at": best["spr"].position + Vector3(0, 2.4, 0), "text": "-%d%s" % [roundi(hit), note], "col": Color(1, 0.6, 0.4) if int(e2["team"]) == 0 else Color(1, 0.95, 0.75), "life": 1.0})
@@ -1979,6 +2008,11 @@ func _combat(delta: float) -> void:
 				_say("%s is down." % e2["name"])
 			if int(e2["team"]) == 1:
 				foes_beaten += 1
+				var fk := foes.find(best)
+				if bool((L["foes"][int(best.get("i", 0))] as Dictionary).get("elite", false)):
+					_found(2, 500 + fk)            # their leader carries something good
+				elif hash("%s|drop|%d" % [save_key, fk]) % 3 == 0:
+					_found(0, 600 + fk)
 				_save_state()
 	# damage numbers every half second
 	if int(t * 2.0) != int((t - delta) * 2.0):
@@ -2002,7 +2036,7 @@ func _combat(delta: float) -> void:
 		if ps.shots > 0:
 			ps.shots = 0
 			if fi >= 0:
-				_bolt(ps.muzzle(), _spr_of(fighters[fi]).chest(), Color(1.0, 0.85, 0.4) if int(m["team"]) == 0 else Color(0.5, 0.9, 1.0))
+				_bolt(ps.muzzle(), _spr_of(fighters[fi]).chest(), GearModel.glow_colour(String(m["gear"].get("gun", ""))), String(m["gear"].get("gun", "")))
 		for stk in ps.strikes:
 			if fi >= 0:
 				var vs = _spr_of(fighters[fi])
@@ -2073,7 +2107,7 @@ func _walk_unit(u: Dictionary, delta: float, _speed: float) -> void:
 	var m: Dictionary = u["m"]
 	_under_fire(m, delta)
 	m["run"] = bool(u.get("aggro", false))
-	_move_unit(u, delta, Locomotion.top_ms(m) * (1.2 if bool(u.get("swarm", false)) else 1.0))      # swarmers scuttle a little faster
+	_move_unit(u, delta, Locomotion.top_ms(m) * Gear.speed_k(m) * (1.2 if bool(u.get("swarm", false)) else 1.0))      # swarmers scuttle a little faster
 
 ## one figure along its path: ramped speed, turning before going (Locomotion). Returns true if a tile was reached.
 func _move_unit(u: Dictionary, delta: float, top_ms: float) -> bool:
@@ -2198,7 +2232,10 @@ func _threat_seen() -> bool:
 	return false
 
 ## a tracer from shooter to target, chest high
-func _bolt(a: Vector3, b: Vector3, col: Color) -> void:
+func _bolt(a: Vector3, b: Vector3, col: Color, gun := "") -> void:
+	if ShotFx.lobbed(gun):
+		ShotFx.throw(vp, a, b, gun)
+		return
 	var mi := MeshInstance3D.new()
 	var bm := BoxMesh.new()
 	bm.size = Vector3(0.06, 0.06, 0.9)
