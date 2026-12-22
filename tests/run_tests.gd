@@ -1577,19 +1577,33 @@ func _twin_engines() -> void:
 	check("RCS damps a spin; more on the Support tier", TE.damping(3, "core") > TE.damping(0, "core") and TE.damping(3, "support") > TE.damping(3, "core"))
 	# facing a direction: never so fast that it cannot stop in time (v² = 2 a s)
 	var a: float = TE.alpha_max(wm, "core") * TE.BRAKE
-	check("the turn slows near the target", absf(TE.want_rate(0.05, wm, "core") - sqrt(2.0 * a * 0.05)) < 1e-4 and TE.want_rate(2.0, wm, "core") == wm)
+	check("the turn slows near the target", absf(TE.want_rate(0.05, wm, "core", 1.0) - minf(sqrt(2.0 * a * 0.05), 0.05)) < 1e-4 and TE.want_rate(2.0, wm, "core") == wm)
+	check("one tick never carries the nose past the target", TE.want_rate(0.01, wm, "core", 1.0 / 30.0) * (1.0 / 30.0) <= 0.01 + 1e-6)
 	# the card's numbers: τ = (F_L − F_R) × r and α = τ ÷ I
 	var s2 := {"L": 1.0, "R": 0.25, "w": 0.0}
 	var n: Dictionary = TE.numbers(s2, 400.0, 10.0, wm, "core")
 	check("torque τ = (F_L − F_R) × r", near(float(n["tau"]), (200.0 - 50.0) * 10.0, 1e-3), str(n["tau"]))
 	check("α = τ ÷ I", near(float(n["alpha"]), float(n["tau"]) / float(n["I"]), 1e-6))
 	check("full split gives the rated α", near(TE.numbers({"L": 1.0, "R": 0.0}, 400.0, 10.0, wm, "core")["alpha"], TE.alpha_max(wm, "core"), 1e-3))
-	# the engine pods: one pair per ship sprite, the scout's at its back corners
+	# side thrusters: the pod on the far side from the move fires; they ease off a slide (a = F ÷ m)
+	var s3: Dictionary = TE.new_state()
+	var dv: float = TE.side_pods(s3, 10.0, 50.0, "core", 0.1)
+	check("sliding right: the right side pod fires and pushes left", float(s3["SR"]) > 0.0 and float(s3["SL"]) == 0.0 and dv < 0.0, str(s3))
+	check("side thrusters push at most 12% of the main a", absf(dv) <= TE.side_acc(50.0) * 0.1 + 1e-6)
+	var s4: Dictionary = TE.new_state()
+	check("Support eases a slide off harder", absf(TE.side_pods(s4, 10.0, 50.0, "support", 0.1)) > absf(TE.side_pods(TE.new_state(), 10.0, 50.0, "stretch", 0.1)))
+	var s5: Dictionary = TE.new_state()
+	TE.step(s5, -wm, 0.0, wm, 0, "core", 1.0 / 30.0)
+	TE.side_pods(s5, 0.0, 50.0, "core", 1.0 / 30.0)
+	check("turning left: the right side pod puffs", float(s5["SR"]) > 0.0 and float(s5["SL"]) == 0.0)
+	# the engine pods: main engines and side thrusters per ship sprite
 	var pods: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://src/data/engine_pods.json"))
-	check("engine pods for the scout at its back corners", pods.has("res://assets/map/ship.png") and absf(float(pods["res://assets/map/ship.png"][0]) - 0.42) < 0.01)
+	var scout: Dictionary = pods.get("res://assets/map/ship.png", {})
+	check("scout: main engines at its back corners, side pods at mid-height", absf(float(scout["main"][0]) - 0.42) < 0.01 and absf(float(scout["side"][0]) - 0.44) < 0.01 and absf(float(scout["side"][1])) < 0.01)
 	var all_ok := true
 	for k in pods:
-		var pp: Array = pods[k]
-		if float(pp[0]) < 0.05 or float(pp[0]) > 0.5 or float(pp[1]) < 0.2 or float(pp[1]) > 0.52:
+		var mp: Array = pods[k]["main"]
+		var sp: Array = pods[k]["side"]
+		if float(mp[0]) < 0.05 or float(mp[0]) > 0.5 or float(mp[1]) < 0.2 or float(mp[1]) > 0.52 or float(sp[0]) < 0.1 or absf(float(sp[1])) > 0.2:
 			all_ok = false
-	check("every ship sprite has its engine pods behind the middle (%d sprites)" % pods.size(), all_ok and pods.size() >= 40)
+	check("every ship sprite has main engines behind the middle and side pods near it (%d sprites)" % pods.size(), all_ok and pods.size() >= 40)
