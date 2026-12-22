@@ -32,6 +32,12 @@ const BOOST_S := 2.5           # seconds of boost in a full tank
 const BOOST_FILL_S := 5.0
 const SMASH_R := 1.7           # m: rocks up to this size burst when hit fast enough
 const SMASH_V := 12.0
+# tiny worlds (Phobos, Deimos): gravity too weak for wheels to grip (friction = μ m g ≈ 0).
+# Like real small-body landers, the TV runs on spiked wheels on a winched anchor line from the
+# lander: the line presses it down, its jets only puff, and the winch reels it back after a hop.
+const MICRO_G := 0.05          # m/s²: below this the anchor line is needed
+const ANCHOR_N := 2500.0       # how hard the winched line presses the TV down (N)
+const MICRO_JET := 0.05        # share of the jets' thrust a micro-gravity puff uses
 const DRILL_KW := 450.0        # the stock drill: 450 kW. Upgrades multiply it (class 2 ×1.6 … class 5 ×6)
 # energy to break and lift one tonne (MJ/t): ices are soft, rock ores hard, liquids just pumped
 const DIG_MJ_T := {"water_ice": 0.5, "ammonia_ice": 0.45, "nitrogen_ice": 0.4, "hydrocarbons": 0.5, "sulfur": 0.6,
@@ -189,7 +195,12 @@ func _ready() -> void:
 	if not life.artefact.is_empty():
 		life.artefact["p"] = _dry_spot(life.artefact["p"])
 	if not life.critters.is_empty():
-		_msg("Life scanner: %d creatures moving nearby. Drive close to scan them." % life.critters.size())
+		if SurfaceLife.is_sol(b):
+			_msg("Life scanner, PREDICTED life: no life has been found beyond Earth. These %d are what science says could live here. Drive close to scan them." % life.critters.size())
+		else:
+			_msg("Life scanner: %d creatures moving nearby. Drive close to scan them." % life.critters.size())
+	elif SurfaceLife.is_sol(b) and b.has("ocean"):
+		_msg("Life scanner: nothing on the surface. %s" % String(b["ocean"]))
 	if "--roverdemo" in OS.get_cmdline_user_args():
 		var wet := 0
 		for v in grid["h"]:
@@ -227,6 +238,8 @@ func _ready() -> void:
 		_msg("Welcome back, Captain. You are still on %s, where you left off." % String(b["name"]))
 	else:
 		_msg("Landed on %s. %s" % [String(info["name"]).to_lower(), info["text"]])
+		if micro_g():
+			_msg("%s: gravity %.4f m/s², so friction μ m g is almost nothing. The downthrusters and an anchor line from the lander press the TV down instead (+%.1f kN). Jump jets only puff: escape speed is %.1f m/s." % [String(b["name"]), _g(), (_down_n() + ANCHOR_N) / 1000.0, escape_ms()])
 	hud = UI.label("", UI.CREAM, 8)
 	hud.position = Vector2(12, 292)
 	add_child(hud)
@@ -720,6 +733,21 @@ func _mass_kg() -> float:
 func _g() -> float:
 	return float(b["g_ms2"])
 
+func micro_g() -> bool:
+	return _g() < MICRO_G
+
+func _press_n(m: float, cos_t: float = 1.0) -> float:
+	# what presses the wheels on the ground: weight, plus the anchor line on a tiny world
+	return m * _g() * cos_t + (ANCHOR_N if micro_g() and not jets_on else 0.0)
+
+func _g_down() -> float:
+	# what pulls the TV back down: gravity, plus the winch on a tiny world
+	return _g() + (ANCHOR_N / _mass_kg() if micro_g() and not jets_on else 0.0)
+
+func escape_ms() -> float:
+	# v = √(2 g R): faster than this and the TV never comes back
+	return sqrt(2.0 * _g() * float(b["radius_m"]))
+
 func _rho() -> float:
 	return float(b.get("rho", 0.0))
 
@@ -738,7 +766,7 @@ func _down_n() -> float:
 	return 0.0 if jets_on else GameState.ship.rover_down_kn() * 1000.0
 
 func _grip_n(cos_t := 1.0) -> float:
-	return _surface_mu() * (_mass_kg() * _g() * cos_t + _down_n())
+	return _surface_mu() * (_press_n(_mass_kg(), cos_t) + _down_n())
 
 func _lava() -> bool:
 	return String(grid["liquid"].get("kind", "")) == "lava"
@@ -887,7 +915,7 @@ func _physics(delta: float) -> void:
 	_events(wx, delta)
 	# jump jets
 	jets_on = false
-	var jet_n: float = s.rover_jet_kn() * 1000.0
+	var jet_n: float = s.rover_jet_kn() * 1000.0 * (MICRO_JET if micro_g() else 1.0)
 	if c.z > 0.0 and jet_fuel > 0.0:
 		jets_on = true
 		jet_fuel = maxf(0.0, jet_fuel - delta * 0.45)
@@ -901,6 +929,9 @@ func _physics(delta: float) -> void:
 		if not grounded:
 			vz += jet_n / m * delta
 			vel += fwd * jet_n * 0.25 / m * delta     # the nozzles tilt back a little
+			if micro_g() and vz > escape_ms() * 0.35:
+				vz = escape_ms() * 0.35          # the anchor line pays out no faster than this
+				_say_once("escape", "Gentle! Escape speed here is only v = √(2gR) = %.1f m/s: a full burn would throw the TV into space. The anchor line holds it." % escape_ms())
 	elif grounded:
 		jet_fuel = minf(1.0, jet_fuel + delta * 0.12)
 	# move
@@ -942,19 +973,19 @@ func _physics(delta: float) -> void:
 	var gh := _stand_h(np)
 	if grounded:
 		var follow := (gh - rz) / delta        # vertical speed needed to stay on the ground
-		var g_down := g + _down_n() / m * 2.0      # the downthrusters hold it on over small bumps
+		var g_down := _g_down() + _down_n() / m * 2.0      # the downthrusters hold it on over small bumps
 		if follow < vz - g_down * delta * 1.5 and vel.length() > 2.0:
 			grounded = false                   # the ground drops away faster than gravity pulls: airborne!
 			hop_peak = rz
 			air_t = 0.0
-			vz -= g * delta
+			vz -= _g_down() * delta
 			rz += vz * delta
 		else:
 			vz = clampf(follow, -30.0, 30.0)
 			rz = gh
 	else:
 		air_t += delta
-		vz -= (g + _down_n() / m * 0.9) * delta    # and bring it back down sooner
+		vz -= (_g_down() + _down_n() / m * 0.9) * delta    # and bring it back down sooner
 		if _rho() > 0.0:
 			vz -= signf(vz) * minf(0.5 * _rho() * vz * vz * CD_A / m * delta, absf(vz))
 		rz += vz * delta
@@ -1492,6 +1523,8 @@ func _hud() -> void:
 	var g := _g()
 	var wpn := _weapon()
 	var lift: String = "lifts" if s.rover_jet_kn() * 1000.0 > m * g else "too weak"
+	if micro_g():
+		lift = "puffs %d%%, escape %.1f m/s" % [int(MICRO_JET * 100.0), escape_ms()]
 	hud.text = ("" if TouchPad.active else "W/S A/D drive  Shift boost  Space jets  Q scan  F fire  R weapon  E use   ") + "Hull %d%%  Cargo %.1f/%d t %s\n%s   %.0f m/s   boost %d%%   slope %d°   %s%s" % [
 		int(s.hull), s.cargo_mass_t(), int(s.cargo_cap_t()), " DRILLING…" if mining >= 0 else (" WHEELSPIN" if wheelspin else ""),
 		ev.hud(), vel.length(), int(boost * 100.0), int(rad_to_deg(atan(Terrain.slope_vec(grid, rp).length()))), wpn.to_upper(),
@@ -1505,6 +1538,8 @@ func _hud() -> void:
 		return
 	hud2.text = "TV %.1f t (bin %.1f t)  weight %.1f kN  grip %.1f kN  motor %d kN  jets %d kN (%s) %d%%  g %.2f m/s²  %s" % [
 		m / 1000.0, load_t, m * g / 1000.0, _grip_n() / 1000.0, int(s.rover_motor_kn()), int(s.rover_jet_kn()), lift, int(jet_fuel * 100.0), g, hud_hop]
+	if micro_g():
+		hud2.text += "   ANCHOR LINE +%.1f kN: grip = μ (m g + D + F)" % (ANCHOR_N / 1000.0)
 
 func _drive_demo() -> void:
 	overview_t = 0.0
@@ -1787,7 +1822,7 @@ func _catalogue(sp: String) -> void:
 	s.xp_for("Science", 15.0)
 	s.credits += 400.0
 	_msg("New species: %s (%s)%s! Bestiary %d of %d, +400 MU. Press G: field guide." % [
-		f["name"], f["diet"], " — HYPOTHETICAL, built on a real idea" if f.get("hypothetical", false) else "", st.bestiary.size(), SurfaceLife.data()["fauna"].size()])
+		SurfaceLife.display_name(f, b), f["diet"], (" — PREDICTED: not found yet, built on real science" if SurfaceLife.is_sol(b) else (" — HYPOTHETICAL, built on a real idea" if f.get("hypothetical", false) else "")), st.bestiary.size(), SurfaceLife.data()["fauna"].size()])
 	if f.get("draw", "") == "rockeater":
 		for c in life.critters:
 			if c["sp"] == sp:

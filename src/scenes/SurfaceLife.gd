@@ -58,6 +58,16 @@ func _init(body: Dictionary, seed_key: String, found: Array, world_area := Vecto
 	var world := String(b.get("world", ""))
 	var biome := String(env.get("biome", ""))
 	var cls := String(env.get("cls", ""))
+	if is_sol(b):
+		# our own Solar System: no life has been found anywhere but Earth. Only the life real
+		# science predicts for this world appears (each species lists its Sol worlds), labelled
+		# "predicted"; everywhere else in Sol stays empty
+		var sol_fit := sol_species(b)
+		var ns := rng.randi_range(2, 4) if not sol_fit.is_empty() else 0
+		for k in ns:
+			_spawn(sol_fit[rng.randi() % sol_fit.size()], Vector2(rng.randf_range(0.1, 0.9) * area.x, rng.randf_range(0.1, 0.9) * area.y))
+		_place_artefact(found)
+		return
 	var fit := []
 	var local := []               # those that fit this biome or landform, not just the world
 	for f in data()["fauna"]:
@@ -107,9 +117,30 @@ static func orbit_life(body: Dictionary) -> Array:
 	# hypothetical cloud life for a gas giant or a Venus-like world (scanned from orbit)
 	var out := []
 	for f in data()["fauna"]:
-		if f.get("orbit", false) and String(body.get("world", "")) in f["worlds"]:
+		if not f.get("orbit", false):
+			continue
+		if (is_sol(body) and String(body.get("id", "")) in f.get("sol", [])) or (not is_sol(body) and String(body.get("world", "")) in f["worlds"]):
 			out.append(f)
 	return out
+
+static func is_sol(body: Dictionary) -> bool:
+	# the Sol system's bodies come from sol_bodies.json and carry no "star"
+	return not body.has("star") or String(body.get("star", "")) == "sol"
+
+static func sol_species(body: Dictionary) -> Array:
+	# the surface life real science predicts for this Sol world
+	var out := []
+	for f in data()["fauna"]:
+		if not f.get("orbit", false) and String(body.get("id", "")) in f.get("sol", []):
+			out.append(f)
+	return out
+
+static func display_name(f: Dictionary, body: Dictionary) -> String:
+	# in our own Solar System every creature is a prediction: say so
+	var nm := String(f["name"])
+	if is_sol(body) and not nm.contains("predicted"):
+		nm += " (predicted)"
+	return nm
 
 func _spawn(f: Dictionary, p: Vector2) -> void:
 	if f.get("temperament", "") == "predatory":
@@ -461,6 +492,13 @@ static func draw_shape(ci: CanvasItem, kind: String, sz: float, leg: float, limb
 			ci.draw_colored_polygon(PackedVector2Array([Vector2(0, -r * 0.2), Vector2(spread, r * 0.25), Vector2(r * 0.2, r * 0.2)]), c3)
 			_ellipse(ci, Vector2.ZERO, Vector2(r * 0.18, r * 0.5), c3.lightened(0.15))
 			ci.draw_colored_polygon(PackedVector2Array([Vector2(-r * 0.06, -r * 0.5), Vector2(r * 0.06, -r * 0.5), Vector2(0, -r * 0.72)]), Color(0.9, 0.75, 0.3) * tint)
+		"mat":
+			# a crust of salt and microbe mat over a brine seep: dark patches, white salt rim
+			var mc := Color(0.32, 0.26, 0.2) * tint
+			for k in 6:
+				var a := k * TAU / 6.0 + 0.3
+				ci.draw_circle(Vector2.from_angle(a) * r * 0.35, r * (0.3 + 0.06 * (k % 3)), mc.lerp(Color(0.25, 0.35, 0.22) * tint, 0.15 * (k % 2)))
+			ci.draw_arc(Vector2.ZERO, r * 0.78, 0, TAU, 24, Color(0.95, 0.93, 0.88, 0.85) * tint, maxf(0.3, r * 0.08))
 		"vent":
 			for k in 7:
 				var a := k * TAU / 7.0
