@@ -589,6 +589,7 @@ func _scan_result() -> void:
 
 func _toggle_shields() -> void:
 	me["up"] = not me["up"]
+	Sound.play("sp_shield_up" if me["up"] else "sp_shield_down", -3.0)
 	if me["up"] and fired_first == "" and bool(c["talks"]) and not hostile:
 		trust -= 15.0
 		_say("They see your shields go up. Trust falls.")
@@ -598,6 +599,8 @@ func _toggle_shields() -> void:
 
 func _toggle_arm() -> void:
 	me["armed"] = not me["armed"]
+	if me["armed"]:
+		Sound.play("sp_guns_hot", -6.0)
 	if me["armed"] and fired_first == "" and bool(c["talks"]) and not hostile:
 		trust -= 20.0
 		_say("They detect your weapons powering up. Trust falls.")
@@ -656,6 +659,7 @@ func _fire_one_laser(slot: int) -> void:
 	me[cdk] = LASER_CD * s.laser_cd_x() * float(POWER[power]["cd"]) * (1.0 if _sys_ok("weapons") else 1.8)
 	if not me["armed"]:
 		_toggle_arm()
+	Sound.play_var("sp_laser", 3, 3.0)
 	var rel := _rel(me["p"], them["p"])
 	var r: float = rel.length()
 	var off := absf(wrapf(rel.angle() - float(me["head"]), -PI, PI))
@@ -680,6 +684,15 @@ func _fire_one_laser(slot: int) -> void:
 	st_out += mj
 	_hit_them(mj, "Laser %d hit at %d m: %.1f MJ" % [slot + 1, int(r), mj])
 
+## a shot from further away is quieter: 0 dB beside you, about -12 dB at 600 m
+func _far_db(r: float) -> float:
+	return -clampf(r / 50.0, 0.0, 14.0)
+
+## every race's gun has its own voice, so you can tell who is shooting without looking
+const GUN_VOICES := ["sol", "terran", "krellid", "sylvari", "vaurak", "aethel", "oort", "pyre"]
+func _foe_gun_sound(race: String, r: float) -> void:
+	Sound.play_var("sp_gun_" + (race if race in GUN_VOICES else "sol"), 1, 2.0 + _far_db(r), 0.05)
+
 func _fire_missile(slot: int = -1) -> void:
 	var s = GameState.ship
 	if s.missiles <= 0 or outcome != "":
@@ -698,6 +711,7 @@ func _fire_missile(slot: int = -1) -> void:
 	if not me["armed"]:
 		_toggle_arm()
 	var dir: Vector2 = Vector2.from_angle(float(me["head"]))
+	Sound.play_var("sp_missile_go", 1, 2.0)
 	missiles.append({"p": me["p"], "v": me["v"] + dir * 60.0, "dv": s.slot_missile(slot, "missile_dv"), "mine": true, "mj": s.slot_missile(slot, "missile_mj")})
 	_first_shot("me")
 	_keys()
@@ -930,6 +944,11 @@ func _fx_muzzle(p: Vector2, ang: float, col: Color) -> void:
 ## sparks for hull damage, flying debris for a heavy blow
 func _fx_impact(who: Dictionary, from: Vector2, soak: float, hull_mj: float, rad: float) -> void:
 	var dir: Vector2 = _rel(who["p"], from).normalized()
+	var loud: float = clampf((soak + hull_mj) * 0.4, 0.0, 6.0) - (3.0 if who == me else 5.0)     # a bigger hit is louder; ours is closer
+	if soak > 0.3:
+		Sound.play_var("sp_shield", 2, loud - 1.0, 0.07)
+	if hull_mj > 0.3:
+		Sound.play_var("sp_hull", 3, loud, 0.07)
 	if soak > 0.0:
 		fx.append({"kind": "shield", "p": who["p"], "a": dir.angle(), "life": 0.35, "max": 0.35, "col": Color(0.5, 0.85, 1.0), "size": rad * 1.15, "v": who["v"]})
 	if hull_mj > 0.0:
@@ -956,6 +975,7 @@ func _fx_debris(p: Vector2, v: Vector2, n: int, speed: float) -> void:
 
 ## the moment a ship is destroyed or disabled: a chain of explosions, debris, shake and a beat of slow motion
 func _fx_kill(destroyed: bool) -> void:
+	Sound.play("sp_kill" if destroyed else "sp_powerdown", 4.0)
 	var p: Vector2 = them["p"]
 	for k in 5:
 		booms.append({"p": p + Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(5.0, 30.0), "life": 0.6 + k * 0.25, "size": 30.0 + k * 12.0})
@@ -1059,6 +1079,7 @@ func _ally_step(delta: float) -> void:
 	ally["cd"] = float(ally["cd"]) - delta
 	if fighting and float(ally["cd"]) <= 0.0 and r < 420.0:
 		ally["cd"] = ALLY_CD
+		_foe_gun_sound(String(ally["race"]), _rel(me["p"], ally["p"]).length())
 		beams.append({"a": ally["p"], "b": them["p"], "life": PULSE_S, "mine": true})
 		var mj := _laser_hit_mj(ALLY_MW, r)
 		if mj > 0.05:
@@ -1164,6 +1185,7 @@ func _combat_xp(won: bool) -> void:
 
 func _lose() -> void:
 	outcome = "lost"
+	Sound.play("sp_kill", 4.0)
 	_combat_xp(false)
 	booms.append({"p": me["p"], "life": 1.6, "size": 70.0})
 	_say("Hull breached! Emergency beacon on...")
@@ -1529,6 +1551,8 @@ func _ship_collide(delta: float) -> void:
 	var e: float = res["e_mj"]
 	booms.append({"p": Vector2(me["p"]) + n * _my_radius_m(), "life": 0.7, "size": 30.0 + e * 0.5})
 	shake = maxf(shake, clampf(e / 40.0, 0.3, 1.0))
+	Sound.play_var("sp_boom", 2, 1.0)
+	Sound.play_var("sp_hull", 3, 3.0)
 	_first_shot("me" if Vector2(me["v"]).length() > Vector2(them["v"]).length() else "them")
 	# both ships take the same energy; shields soak first and are mostly wiped out
 	var mine: Dictionary = Collide.soak(float(me["shield"]) if me["up"] else 0.0, e)
@@ -1726,10 +1750,12 @@ func _process(delta: float) -> void:
 			if warp_t <= 0.0:
 				_say("Warp drive charging — hold G for %d s." % int(WARP_S))
 			warp_t += delta
+			Sound.loop("sp_warp_loop", 0.3 + 0.7 * warp_t / WARP_S, 0.7 + 0.9 * warp_t / WARP_S, -4.0)
 			if warp_t >= WARP_S:
 				s.fuel_t = maxf(0.0, s.fuel_t - 0.5)
 				outcome = "fled" if hostile else "parted"
 				booms.append({"p": me["p"], "life": 0.8, "size": 60.0})
+				Sound.play("sp_warp_go", 2.0)
 				_say("Warp jump! You are clear of them.")
 				warp_t = 0.0
 				_keys()
@@ -1740,6 +1766,10 @@ func _process(delta: float) -> void:
 	if "--rangelog" in OS.get_cmdline_user_args() and hostile and outcome == "":
 		var rl: Vector2 = _rel(me["p"], them["p"])
 		print("RL %.0f %.3f %.0f %.2f" % [rl.length(), absf(angle_difference(float(me["head"]), rl.angle())), Vector2(me["v"]).length(), thrust_k])
+	# your engines: a low idle, a roar with the throttle, and a softer push when they only turn you
+	if my_dead_t <= 0.0 and outcome != "lost":
+		var eng_k := clampf(maxf(thrust_k, 0.5 * maxf(float(eng_me["L"]), float(eng_me["R"]))), 0.0, 1.0)
+		Sound.loop("sp_engine_loop", 0.16 + 0.84 * eng_k, 0.8 + 0.35 * eng_k, -2.0)
 	thrusting = thrust_k > 0.0           # pushing along the nose (a steering burn alone does not count)
 	# the world in the middle pulls on everything; above top speed only after a slingshot
 	me["v"] += _gravity(me["p"]) * delta
@@ -1938,7 +1968,6 @@ func _go_dead() -> void:
 	burn_t = 0.0
 	_fx_kill(false)
 	booms.append({"p": them["p"], "life": 0.9, "size": 40.0})
-	Sound.play("explosion", -6.0)
 	_say("%s is DEAD IN SPACE: reactor down, lights out, crew shaken. Board her (B) for double the loot, or fire again to scuttle her. Her engineer restarts the reactor in %d s." % [c["name"], int(DEAD_S)])
 	_keys()
 
@@ -2142,6 +2171,7 @@ func _my_hull_zero() -> bool:
 	GameState.ship.hull = 1.0
 	me["up"] = false
 	me["shield"] = 0.0
+	Sound.play("sp_powerdown", 4.0)
 	booms.append({"p": me["p"], "life": 0.9, "size": 40.0})
 	# they want the ship, not a wreck: their guns go quiet and shots in flight are wasted
 	bolts = bolts.filter(func(b): return bool(b["mine"]))
@@ -2548,15 +2578,18 @@ func _their_ai(delta: float) -> void:
 	if c["special"] == "afterburner" and r > 250.0 and spec_cd <= 0.0:
 		spec_cd = 10.0
 		burn_t = 2.0
+		Sound.play_var("sp_burner", 1, _far_db(r))
 		_say("They light the afterburners! (×3 push for 2 s)")
 	if c["special"] == "flare" and r < 120.0 and spec_cd <= 0.0:
 		spec_cd = 6.0
 		booms.append({"p": them["p"], "life": 0.9, "size": 110.0})
+		Sound.play_var("sp_flare", 1, 2.0)
 		_hit_me(6.0 + float(c["mass_t"]) / 100.0, "Plasma flare at %d m" % int(r))
 	them["cd"] = float(them["cd"]) - delta
 	var off := absf(wrapf(aim - float(them["head"]), -PI, PI))
 	if String(w["kind"]) != "none" and float(them["cd"]) <= 0.0 and my_dead_t <= 0.0 and r < float(w["range_m"]) and off < deg_to_rad(float(w["arc"])) * 0.5:
 		them["cd"] = float(w["cd"])
+		_foe_gun_sound(String(c.get("race", "")), r)
 		if fired_first == "":
 			fired_first = "them"
 			first_shot_t = t if first_shot_t < 0.0 else first_shot_t
@@ -2580,6 +2613,8 @@ func _their_ai(delta: float) -> void:
 		them["mcd"] = 7.0
 		them["missiles"] = int(them["missiles"]) - 1
 		missiles.append({"p": them["p"], "v": them["v"] + to.normalized() * 50.0, "dv": 450.0, "mine": false, "mj": float(c["missile_mj"])})
+		Sound.play_var("sp_missile_go", 1, _far_db(r))
+		Sound.play("sp_missile_warn", -5.0)
 		_say("Missile launch detected!")
 		if fired_first == "":
 			fired_first = "them"
@@ -2627,6 +2662,7 @@ func _missiles_step(delta: float) -> void:
 			if c["special"] == "point_defence" and rng.randf() < 0.5:
 				m["hit"] = true
 				booms.append({"p": m["p"], "life": 0.5, "size": 16.0})
+				Sound.play_var("sp_boom", 2, -5.0)
 				_say("Their point-defence guns shot down your missile.")
 				continue
 			if c["special"] == "decoy" and rng.randf() < 0.5:
@@ -2637,12 +2673,14 @@ func _missiles_step(delta: float) -> void:
 		if rel.length() < 14.0 and lantern != null:
 			m["hit"] = true
 			booms.append({"p": tgt["p"], "life": 0.6, "size": 22.0})
+			Sound.play_var("sp_boom", 2, -4.0)
 			spm.kill(lantern)
 			_say("Your missile chased a lantern: the seeker locks on the hottest thing it sees.")
 			continue
 		if rel.length() < 14.0:
 			m["hit"] = true
 			booms.append({"p": tgt["p"], "life": 0.7, "size": 28.0})
+			Sound.play_var("sp_boom", 2, 3.0)
 			if m["mine"]:
 				_hit_them(float(m["mj"]), "Missile hit: %.1f MJ" % float(m["mj"]))
 			else:
