@@ -122,7 +122,20 @@ func setup(m: Dictionary, colours: Dictionary) -> void:
 		var fc: Color = FACTION.get(race if race != "terran" else "human", FACTION["human"])
 		_rim(Color(1.0, 0.85, 0.6) if team == 0 else (fc.lightened(0.55) if own_outfit != "" else fc.lightened(0.3)), 0.18 if (team != 0 and own_outfit != "") else 0.07)
 	_contact_shadow()
+	_wear(m)
 	atk_t = 0.4 + float(absi(String(m["name"]).hash()) % 10) * 0.12
+
+var worn := ""
+## the weapons in their hands and (ours) the armour on them, whenever it changes. Foes already wear their
+## people's painted armour, so they only take the weapons.
+func _wear(m: Dictionary) -> void:
+	var g: Dictionary = m.get("gear", {})
+	var now := str(g)
+	if now == worn or fig == null or fig.model == null:
+		return
+	worn = now
+	fig.weapon_scale = 1.25
+	fig.wear(g if team == 0 else {"gun": g.get("gun", ""), "hand": g.get("hand", "")})
 
 ## fighters above the local noise (Rain Hollow): a restrained rim of light on every edge, warm for
 ## ours and in the faction colour for theirs, so faces and silhouettes read on a dark deck
@@ -184,7 +197,7 @@ func chest() -> Vector3:
 
 func muzzle() -> Vector3:
 	if fig and fig.model and fig.bone.has("hand_r"):
-		return fig.hand_world_position()
+		return fig.muzzle_position()
 	return chest() + face3 * 0.45
 
 func step(m: Dictionary, delta: float, pos: Vector3, _cam: Camera3D) -> void:
@@ -215,6 +228,14 @@ func step(m: Dictionary, delta: float, pos: Vector3, _cam: Camera3D) -> void:
 		fig.get_up()
 	was_down = down
 	fig.set_ground_speed(0.0 if down else spd)
+	_wear(m)
+	# the gun is out whenever they have one, unless they are fighting hand to hand
+	var fighting := String(m.get("act", "")) in ["fight", "close_in", "held_ground"]
+	var gun_up := fighting and bool(m.get("gun_on", false)) and not down
+	var want := "gun" if String(m.get("st", {}).get("gun", "")) != "" and not (fighting and not gun_up) else "hand"
+	if fig.using != want:
+		fig.use(want)
+	fig.aiming = gun_up
 	_events(m)
 	# guns: a shot every second or so while fighting at range (the view draws the bolt)
 	if String(m.get("act", "")) == "fight" and bool(m.get("gun_on", false)) and not down:
@@ -222,6 +243,7 @@ func step(m: Dictionary, delta: float, pos: Vector3, _cam: Camera3D) -> void:
 		if gun_t <= 0.0:
 			gun_t = 0.8 + float(absi(String(m["name"]).hash()) % 5) * 0.1
 			shots += 1
+			fig.fire()
 	knock *= exp(-delta * 7.0)
 	position = pos + knock
 	visible = beam > 0.05

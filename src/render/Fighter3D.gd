@@ -724,9 +724,274 @@ func _life() -> void:
 		_twist(_x("forearm.L"), Vector3.RIGHT, -maxf(0.0, -s) * 0.22)
 		_twist(_x("forearm.R"), Vector3.RIGHT, -maxf(0.0, s) * 0.22)
 
+# --- weapons in the hands and armour on the body (GearModel builds the pieces) ----------------------
+
+const GearModel = preload("res://src/render/GearModel.gd")
 var _hold_kind := ""                # how the weapon in use is carried ("" = nothing in hand)
+var using := "hand"                 # which weapon is out: "gun" or "hand"
+var aiming := false                 # gun up at the shoulder (else carried low)
+var gear := {}
+var weapon_scale := 1.0             # drawn bigger in the fights, where people are small on the screen
+var _gun: MeshInstance3D            # placed by us each frame; both hands are brought to it
+var _gun_hold := {}
+var _gun_rel := Transform3D()       # the gun seen from the right hand, kept through falls and rolls
+var _aim_w := 0.0
+var _kick := 0.0
+var _hand_ms: Array = []            # hand weapon pieces, hung on the hand bones
+var _hand_kind := ""
+var _weapon_meshes: Array = []
+var _worn: Array = []               # bone attachments of the armour
+var _stowed: MeshInstance3D         # the weapon not in use, on the back
+static var _bodies := {}            # model path -> measurements
+
+## put on this gear ({gun, hand, head, armour, legs}: item ids); call again after a change
+func wear(g: Dictionary) -> void:
+	if skeleton == null or rig != "quaternius":
+		return
+	gear = g.duplicate()
+	for n in _worn + _hand_ms:
+		(n as Node).get_parent().remove_child(n)
+		(n as Node).queue_free()
+	_worn.clear()
+	_hand_ms.clear()
+	if _gun:
+		_gun.queue_free()
+		_gun = null
+	if _stowed:
+		_stowed.queue_free()
+		_stowed = null
+	var body := measure_body()
+	for slot in ["head", "armour", "legs"]:
+		var id := String(g.get(slot, ""))
+		if slot == "head" and id == "" and bool(g.get("helmet", false)):
+			id = "head_t2"
+		if id == "":
+			continue
+		var pieces: Dictionary = GearModel.armour(slot, id, body)
+		for part in pieces:
+			_worn.append(_hang({"head": bone["head"], "chest": _x("spine.003"), "upper_arm_l": _x("upper_arm.L"), "upper_arm_r": _x("upper_arm.R"),
+				"shin_l": bone["shin_l"], "shin_r": bone["shin_r"], "thigh_l": bone["thigh_l"], "thigh_r": bone["thigh_r"]}[part], pieces[part], Transform3D()))
+	var hand := String(g.get("hand", ""))
+	_hand_kind = String(GearModel.hold(hand).get("kind", ""))
+	var hm: ArrayMesh = GearModel.weapon(hand)
+	_weapon_meshes = [hm, GearModel.weapon(String(g.get("gun", "")))]
+	if hm:
+		match _hand_kind:
+			"fist":
+				for sd in ["l", "r"]:
+					_hand_ms.append(_hang(bone["hand_" + sd], hm, _palm(sd, 0.075, true)))
+			"shield":
+				_hand_ms.append(_hang(bone["hand_l"], hm, _palm("l", 0.02, false, Vector3(0, 0, 0.1))))
+			_:
+				_hand_ms.append(_hang(bone["hand_r"], hm, _palm("r", 0.075, false)))
+	var gun := String(g.get("gun", ""))
+	_gun_hold = GearModel.hold(gun)
+	var gm: ArrayMesh = GearModel.weapon(gun)
+	if gm:
+		if String(_gun_hold["kind"]) == "thrown":
+			_gun = _hang(bone["hand_r"], gm, _palm("r", 0.075, false)).get_child(0)
+		else:
+			_gun = MeshInstance3D.new()
+			_gun.mesh = gm
+			add_child(_gun)
+		if String(_gun_hold["kind"]) == "long":
+			_stowed = _hang(_x("spine.003"), gm, _on_back(body)).get_child(0)
+	use(using)
+
+## which weapon is in the hands: "gun" or "hand" (someone with only one keeps that one out), "" = none
+func use(which: String) -> void:
+	using = which
+	var gun_out := which == "gun" and _gun != null
+	if _gun:
+		_gun.visible = gun_out
+	if _stowed:
+		_stowed.visible = _gun != null and not gun_out
+	for n in _hand_ms:
+		n.visible = which == "hand" or (which == "gun" and (not gun_out or _hand_kind == "fist"))
+	_hold_kind = ""
+	if gun_out:
+		_hold_kind = String(_gun_hold["kind"])
+	elif which != "" and not _hand_ms.is_empty():
+		_hold_kind = _hand_kind
+
+## one shot: the gun kicks back; someone with throwing weapons swings their arm
+func fire() -> void:
+	_kick = 1.0
+	if _hold_kind == "thrown" and act.is_empty():
+		play("hook", maxf(0.0, float(info["contact"].get("hook", 0.4)) - 0.18), false, 0.05)
+
+## where shots leave from, in the world
+func muzzle_position() -> Vector3:
+	if _gun and _gun.visible:
+		return _gun.global_transform * Vector3(0, 0.04, float(_gun_hold.get("muzzle", 0.3)))
+	return hand_world_position()
+
+## a piece modelled in this node's space at rest, carried by a bone
+func _hang(b: int, mesh: ArrayMesh, at: Transform3D) -> BoneAttachment3D:
+	var ba := BoneAttachment3D.new()
+	ba.bone_name = skeleton.get_bone_name(b)
+	skeleton.add_child(ba)
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.transform = (_sk_to_local * skeleton.get_bone_global_rest(b)).affine_inverse() * at
+	if mesh in _weapon_meshes:
+		mi.transform = mi.transform * Transform3D(Basis.from_scale(Vector3.ONE * weapon_scale), Vector3.ZERO)
+	ba.add_child(mi)
+	return ba
+
+func _rest_local(b: int) -> Vector3:
+	return _sk_to_local * skeleton.get_bone_global_rest(b).origin
+
+## which way the arm points at rest (elbow to wrist)
+func _arm_dir(sd: String) -> Vector3:
+	return (_rest_local(bone["hand_" + sd]) - _rest_local(_x("forearm." + sd.to_upper()))).normalized()
+
+## the middle of the palm at rest: a grip lies across it, thumb side ahead (+Z); `along` turns the piece to
+## point down the arm instead (power gloves)
+func _palm(sd: String, out: float, along: bool, off := Vector3.ZERO) -> Transform3D:
+	var d := _arm_dir(sd)
+	var at := _rest_local(bone["hand_" + sd]) + d * out + off
+	if along:
+		return Transform3D(Basis.looking_at(-d, Vector3.UP if absf(d.y) < 0.9 else Vector3.BACK), at)
+	if off != Vector3.ZERO:                                     # a shield: its height runs up the forearm
+		var up := -d
+		var z := Vector3(0, 0, 1)
+		return Transform3D(Basis(up.cross(z).normalized(), up, z), at)
+	return Transform3D(Basis(), at)
+
+func _on_back(body: Dictionary) -> Transform3D:
+	var ch: AABB = body.get("chest", AABB(Vector3(-0.2, 1.0, -0.12), Vector3(0.4, 0.45, 0.24)))
+	var at := Vector3(0.08, ch.position.y + ch.size.y * 0.62, ch.position.z - 0.07)
+	return Transform3D(Basis(Vector3(0, 0, 1), 0.6) * Basis(Vector3.RIGHT, PI * 0.5), at) * Transform3D(Basis(), Vector3(0, 0, -0.2))
+
+## the body's boxes at rest, from the skin's own vertices sorted by the bone that moves them most:
+## armour is cut to fit each people, big or small
+func measure_body() -> Dictionary:
+	if _bodies.has(model_path):
+		return _bodies[model_path]
+	var part := {}
+	var names := {"head": ["head"], "chest": ["spine_001", "spine_002", "spine_003"], "shin_l": ["shin_l"], "shin_r": ["shin_r"], "thigh_l": ["thigh_l"], "thigh_r": ["thigh_r"]}
+	for key in names:
+		for nm in names[key]:
+			part["def-" + String(nm)] = key
+	var pts := {}
+	for n in model.find_children("*", "MeshInstance3D", true, false):
+		var mi := n as MeshInstance3D
+		if mi.mesh == null or mi.skin == null:
+			continue
+		var xf := _rel(mi, pivot)
+		xf = pivot.transform * xf
+		var bind := []
+		for i in mi.skin.get_bind_count():
+			var bn := mi.skin.get_bind_name(i)
+			if bn == "":
+				bn = skeleton.get_bone_name(mi.skin.get_bind_bone(i))
+			bind.append(part.get(_norm(bn), ""))
+		for sf in mi.mesh.get_surface_count():
+			var a := mi.mesh.surface_get_arrays(sf)
+			var vs: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+			if a[Mesh.ARRAY_BONES] == null or vs.is_empty():
+				continue
+			var bs: PackedInt32Array = a[Mesh.ARRAY_BONES]
+			var ws: PackedFloat32Array = a[Mesh.ARRAY_WEIGHTS]
+			var per := bs.size() / vs.size()
+			for i in vs.size():
+				var top := 0
+				for j in range(1, per):
+					if ws[i * per + j] > ws[i * per + top]:
+						top = j
+				var bi := bs[i * per + top]
+				if bi < bind.size() and bind[bi] != "":
+					if not pts.has(bind[bi]):
+						pts[bind[bi]] = []
+					pts[bind[bi]].append(xf * vs[i])
+	var out := {"key": model_path}
+	for key in names:
+		if not pts.has(key) or (pts[key] as Array).size() < 8:
+			_bodies[model_path] = {}
+			return {}
+		# leave out the outermost few points each way: a stray horn, tail or leaf must not blow up a helmet
+		var lo := Vector3.ZERO
+		var hi := Vector3.ZERO
+		for ax in 3:
+			var xs: Array = (pts[key] as Array).map(func(q): return q[ax])
+			xs.sort()
+			var cut := 0.012 if key == "head" else 0.03
+			lo[ax] = xs[int(xs.size() * cut)]
+			hi[ax] = xs[int(xs.size() * (1.0 - cut))]
+		out[key] = AABB(lo, hi - lo)
+	out["shoulder_l"] = _rest_local(_x("upper_arm.L"))
+	out["shoulder_r"] = _rest_local(_x("upper_arm.R"))
+	_bodies[model_path] = out
+	return out
+
+## Guns are carried in both hands. The gun is placed in front of the chest (low when walking about, up
+## at the shoulder when aiming) and the arms are bent to reach its grip and fore-end.
 func _hold_weapon() -> void:
-	pass
+	_kick = maxf(0.0, _kick - _dt * 6.0)
+	_aim_w = move_toward(_aim_w, 1.0 if aiming else 0.0, _dt * 6.0)
+	if not (_hold_kind in ["long", "pistol"]) or _gun == null:
+		return
+	var hr: int = bone["hand_r"]
+	if _act_w > 0.35:                                # falling, rolling, flinching: it stays in the right hand
+		_gun.transform = _sk_to_local * skeleton.get_bone_global_pose(hr) * _gun_rel
+		return
+	var a := smoothstep(0.0, 1.0, _aim_w)
+	var long := _hold_kind == "long"
+	var chest := _local_point(_x("spine.003")) - _rest_local(_x("spine.003"))
+	var sh := _local_point(_x("upper_arm.R"))
+	var low := Vector3(sh.x + 0.07, sh.y - 0.3, sh.z + (0.24 if long else 0.32))
+	var high := Vector3(sh.x + (0.03 if long else 0.1), sh.y + 0.03, sh.z + (0.24 if long else 0.46))
+	var at := low.lerp(high, a) - Vector3(0, 0, 0.05 * _kick)
+	var pitch := lerpf(0.5, -0.02, a) - 0.12 * _kick
+	var yaw := lerpf(0.55, 0.0, a) if long else lerpf(0.25, 0.0, a)
+	var gb := Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, pitch)
+	var ws := weapon_scale
+	var gx := Transform3D(gb.scaled(Vector3.ONE * ws), at)
+	var F := gb.z
+	var U := gb.y
+	var left := gb.x
+	var w := 1.0 - _act_w / 0.35
+	# right hand on the grip: fingers ahead and down, palm to the left
+	_reach("r", gx * Vector3(-0.012, -0.05, -0.085), (F - U * 0.25).normalized(), left, w)
+	# left hand: under the fore-end, palm up; or wrapped round the pistol's grip
+	if long:
+		_reach("l", gx * Vector3(0.05, -0.035, float(_gun_hold.get("fore", 0.3)) - 0.07), (F - left * 0.45).normalized(), (U - left * 0.35).normalized(), w)
+	else:
+		_reach("l", gx * Vector3(0.05, -0.075, -0.07), (F - left * 0.5 - U * 0.2).normalized(), -left, w)
+	_gun.transform = gx
+	_gun_rel = (_sk_to_local * skeleton.get_bone_global_pose(hr)).affine_inverse() * gx
+
+## bring a wrist to `at` with the fingers along `dir` and the palm facing `palm` (all in this node's space)
+func _reach(sd: String, at: Vector3, dir: Vector3, palm: Vector3, w: float) -> void:
+	var S := sd.to_upper()
+	var ua := _x("upper_arm." + S)
+	var fa := _x("forearm." + S)
+	var ha: int = bone["hand_" + sd]
+	for b in [ua, fa, ha]:
+		_base(b)
+	var cur := _local_point(ha)
+	_two_bone(ua, fa, ha, global_transform * cur.lerp(at, w))
+	# elbows hang down and out
+	var h := _local_point(ua)
+	var ax := (_local_point(ha) - h).normalized()
+	var e := _local_point(fa) - h
+	var out := e - ax * e.dot(ax)
+	var want := Vector3(0.55 if sd == "l" else -0.55, -1.0, -0.1)
+	want -= ax * want.dot(ax)
+	if out.length() > 0.004 and want.length() > 0.01:
+		_twist(ua, ax, out.signed_angle_to(want, ax) * w)
+	# turn the hand from how it lies at rest (arm out, palm down, thumb ahead) to how it grips
+	var d0 := _arm_dir(sd)
+	var p0 := (Vector3.DOWN - d0 * Vector3.DOWN.dot(d0)).normalized()
+	var from := Basis(d0, p0, d0.cross(p0))
+	palm = (palm - dir * palm.dot(dir)).normalized()
+	var to := Basis(dir, palm, dir.cross(palm))
+	var turn := (to * from.inverse()).get_rotation_quaternion()
+	var lq := _sk_to_local.basis.get_rotation_quaternion()
+	var goal := lq.inverse() * turn * lq * skeleton.get_bone_global_rest(ha).basis.get_rotation_quaternion()
+	var par := skeleton.get_bone_global_pose(skeleton.get_bone_parent(ha)).basis.get_rotation_quaternion()
+	skeleton.set_bone_pose_rotation(ha, skeleton.get_bone_pose_rotation(ha).slerp(par.inverse() * goal, w))
 
 # --- foot lock: pin a planted foot and bend the leg to keep it there ------------------------------
 

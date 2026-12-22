@@ -12,6 +12,8 @@ const PixelSprite3D = preload("res://src/render/PixelSprite3D.gd")
 const FighterSprites = preload("res://src/render/FighterSprites.gd")
 const Locomotion = preload("res://src/sim/Locomotion.gd")
 const Fog = preload("res://src/sim/Fog.gd")
+const ShotFx = preload("res://src/render/ShotFx.gd")
+const GearModel = preload("res://src/render/GearModel.gd")
 const SpaceMood = preload("res://src/render/SpaceMood.gd")
 const ShipLayout = preload("res://src/sim/ShipLayout.gd")
 const RuinStone = preload("res://src/render/RuinStone.gd")
@@ -1055,7 +1057,10 @@ func _beam_fx(i: int, side: int, p: Vector3, fly: float) -> void:
 ## A tracer from shooter to target: a bright streak at chest height that crosses at 45 m/s,
 ## a muzzle flare where it leaves and sparks where it lands. Tier 1 is a yellow tracer.
 var bolts: Array = []           # {node, a, b, t, life, col, side}
-func _bolt(side: int, a: Vector3, b: Vector3, col: Color, victim: int = -1) -> void:
+func _bolt(side: int, a: Vector3, b: Vector3, col: Color, victim: int = -1, gun := "") -> void:
+	if ShotFx.lobbed(gun):
+		ShotFx.throw(vp, a, b, gun)
+		return
 	if bolts.size() > 24:
 		return
 	var mi := MeshInstance3D.new()
@@ -1215,7 +1220,7 @@ func _update_crew(delta: float) -> void:
 			ps.shots = 0
 			if m.has("foe_at") and bool(m.get("gun_on", false)):
 				var target: Vector3 = crew_spr[fi].chest() if fi >= 0 and crew_spr.has(fi) else w3(int(m["ship"]), Vector2(m["foe_at"])) + Vector3(0, 1.0, 0)
-				_bolt(side, ps.muzzle(), target, FightAnim.TIER_COL[clampi(ps.tier, 1, 8) - 1] if ps.tier > 1 else Color(1.0, 0.85, 0.4), fi)
+				_bolt(side, ps.muzzle(), target, GearModel.glow_colour(String(m.get("gear", {}).get("gun", ""))), fi, String(m.get("gear", {}).get("gun", "")))
 		for at in ps.blows:
 			spark(at, Color(1.0, 0.92, 0.6), 8)
 		ps.blows.clear()

@@ -73,11 +73,11 @@ const LAYOUTS := {
 	# long-press = right-click: move or attack with the squad you picked; pinch zooms, two fingers pan
 	"CloseCombat": {"top": [["FLASH", KEY_F], ["SEAL", KEY_D]], "long_press": true},
 	# these have their own buttons or drag controls
-	"OrbitalScan": {}, "Hangar": {}, "Recruit": {}, "Depot": {}, "TalkPanel": {}, "LockPanel": {},
+	"OrbitalScan": {}, "Hangar": {}, "Recruit": {}, "Armoury": {}, "Depot": {}, "TalkPanel": {}, "LockPanel": {},
 	"Title": {}, "CrewCreate": {}, "Intro": {}, "StarMap": {}, "Ending": {},
 }
 ## Overlays found inside the current scene that change the layout while they are shown.
-const OVERLAYS := ["CloseCombat", "Hangar", "Recruit", "Depot", "TalkPanel", "LockPanel"]
+const OVERLAYS := ["CloseCombat", "Hangar", "Recruit", "Armoury", "Depot", "TalkPanel", "LockPanel"]
 
 var mode := "auto"
 var active := false

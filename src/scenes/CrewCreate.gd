@@ -239,6 +239,7 @@ func _launch() -> void:
 		crew.append(m)
 	s.crew = crew
 	s.add_starting_fighters()          # three marines join the five officers (bunks: scout 8)
+	s.arm_crew()
 	for i in s.crew.size():
 		s._sync(i)
 	GameState.story_start()

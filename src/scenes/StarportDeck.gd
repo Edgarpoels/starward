@@ -374,10 +374,11 @@ func _open(id: String) -> void:
 		"trade": _trade()
 		"foundry": _trade("refinery")
 		"recruit": _recruit()
+		"armoury": _armoury()
 		"airlock": _airlock()
 		"quarters": _quarters()
 	panel_box.add_child(UI.button("Back to the deck  (Esc)", _close, 160))
-	panel.visible = not id in ["trade", "foundry", "recruit"]
+	panel.visible = not id in ["trade", "foundry", "recruit", "armoury"]
 	GameState.notify()
 
 func _refresh() -> void:
@@ -529,7 +530,8 @@ var crew_sel := 0
 func _crew() -> void:
 	var s = GameState.ship
 	_title("Personnel — the captain, five officers and the fighters")
-	panel_box.add_child(UI.button("Recruitment office: hire fighters and officers", func(): _open("recruit"), 300))
+	panel_box.add_child(UI.row([UI.button("Armoury: weapons, armour, finds (%d)" % s.locker.size(), func(): _open("armoury"), 220),
+		UI.button("Recruitment office: hire crew", func(): _open("recruit"), 190)]))
 	# faces along the top: click one to see their skills
 	var faces := GridContainer.new()
 	faces.columns = 5
@@ -605,9 +607,10 @@ func _outfitter(i: int) -> void:
 		", helmet" if g["helmet"] else "", st["armour"], 1.0 + st["armour"], int(st["air"]),
 		"hull risk %d%% a second" % int(st["hull"] * 100.0) if st["gun"] != "" else "no gun"], UI.PALE)
 	var items: Dictionary = Gear.data()["items"]
+	panel_box.add_child(UI.button("Choose weapons and armour in the Armoury", func(): _open("armoury"), 260))
 	var top := Gear.max_tier()
 	_text("Weapon tiers: each family has 8, from chemical to gravity. Outfitters here sell up to tier %d; learn more (clues) to unlock better. Tiers 4-5 need Combat tier 2 (%s), tiers 6-8 need Combat tier 3 and the %s. You are %s." % [top, s.TRACKS["combat"]["tiers"][1], s.LICENCES["combat"]["name"], s.tier_name("combat")], UI.PALE)
-	for slot in ["hand", "gun", "suit", "armour", "armour_extra"]:
+	for slot in ["suit"]:                       # weapons and armour have their own room now: the Armoury
 		var row := []
 		var offer := []
 		var seen_fam := {}
@@ -908,6 +911,12 @@ func _quarters() -> void:
 
 func _recruit() -> void:
 	depot = preload("res://src/scenes/Recruit.gd").new()
+	depot.closed.connect(func(): _open("crew"))
+	add_child(depot)
+
+## weapons, armour and the locker of finds (src/scenes/Armoury.gd)
+func _armoury() -> void:
+	depot = preload("res://src/scenes/Armoury.gd").new()
 	depot.closed.connect(func(): _open("crew"))
 	add_child(depot)
 

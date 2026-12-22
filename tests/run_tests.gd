@@ -377,6 +377,63 @@ func _story() -> void:
 	sb.unlock_all()   # tiers and licences have their own tests
 	sb.credits = 1e6
 	check("buy a tier-4 rifle", sb.buy_gear(0, "rifle_t4") and String(sb.crew[0]["gear"]["gun"]) == "rifle_t4")
+	# found gear (22 Dec): one string carries rarity and abilities, and every rule reads it
+	var fid: String = GearT.make_id("rifle_t4", 3, ["burn", "long"])
+	var fit: Dictionary = GearT.item(fid)
+	check("a find is its plain item × its rarity", near(float(fit["dmg"]), float(GearT.item("rifle_t4")["dmg"]) * 1.25, 1e-6), str(fit))
+	check("a find keeps its family and tier", GearT.family_of(fid) == ["rifle", 4] and GearT.abilities_of(fid) == ["burn", "long"] and GearT.rarity_of(fid) == 3)
+	var fst: Dictionary = GearT.stats({"hand": "stun_baton", "gun": fid}, "terran")
+	check("Far-reaching adds 2 tiles", int(fst["range"]) == int(GearT.item("rifle_t4")["range"]) + 2)
+	check("head, body and legs armour add up", near(float(GearT.stats({"armour": "armour_1", "head": "head_t3", "legs": "legs_t2"}, "terran")["armour"]), 0.3 + 0.2 + 0.12, 1e-6))
+	var pst: Dictionary = GearT.stats({"hand": "blade_t2~2.pierce"}, "terran")
+	var tough: Dictionary = GearT.stats({"armour": "armour_3"}, "terran")
+	check("Piercing ignores half the armour", near(GearT.dps(pst, tough, false, false), float(pst["melee"]) / 1.5, 1e-6))
+	var lm := {"st": GearT.stats({"hand": "blade~2.leech"}, "terran"), "hp": 50.0, "hp_max": 100.0}
+	var lf := {"st": GearT.stats({}, "terran"), "hp": 100.0}
+	GearT.on_hit(lm, lf, 20.0, false)
+	check("Leeching heals 15% of the damage", near(float(lm["hp"]), 53.0, 1e-6))
+	lf["burn"] = 3.0
+	lf["burn_t"] = 4.0
+	for bk in 50:
+		GearT.tick(lf, 0.1)
+	check("burning does 3 a second for 4 s", near(float(lf["hp"]), 88.0, 0.35), str(lf["hp"]))
+	var od: Array = GearT.rarity_odds(0.0)
+	check("rarity odds add up to 1 and fall", near(float(od[0]) + float(od[1]) + float(od[2]) + float(od[3]) + float(od[4]), 1.0, 1e-9) and float(od[0]) > float(od[1]) and float(od[3]) > float(od[4]))
+	var lr := RandomNumberGenerator.new()
+	lr.seed = 5
+	var kinds := {}
+	var ok_all := true
+	var gm = load("res://src/render/GearModel.gd")
+	for k in 400:
+		var gid: String = GearT.roll(lr, 1 + k % 8, 0.5)
+		var gi: Dictionary = GearT.item(gid)
+		ok_all = ok_all and not gi.is_empty() and GearT.abilities_of(gid).size() == int(GearT.rarity(GearT.rarity_of(gid))["n"])
+		if not GearT.wearable(String(gi["slot"])):
+			ok_all = ok_all and gm.weapon(gid) != null
+		kinds[GearT.family_of(gid)[0]] = true
+	check("400 random finds are all real items with the right number of abilities, and every weapon has a model", ok_all)
+	check("finds come from every family", kinds.size() == GearT.data()["families"].size() - 1, str(kinds.size()))
+	check("every weapon family and tier has a model and a picture", _gear_art(GearT, gm))
+	var sl := ShipScript.new()
+	sl.add_loot("rifle_t2~4.burn.crit")
+	sl.add_loot("head_t2~1.vital")
+	var bf: Array = sl.best_for("rifle_t2~4.burn.crit")
+	check("the locker says who gains most", not bf.is_empty())
+	check("equipping moves it out of the locker", sl.equip_loot(sl.crew[0], 0) and String(sl.crew[0]["gear"]["gun"]) == "rifle_t2~4.burn.crit" and sl.locker.size() == 1)
+	sl.take_off(sl.crew[0], "gun")
+	check("taking it off puts it back", sl.locker.size() == 2 and String(sl.crew[0]["gear"]["gun"]) == "")
+	var cr0: float = sl.credits
+	var got: float = sl.sell_loot(0)
+	check("selling a find pays its value", got > 0.0 and near(sl.credits, cr0 + got, 1e-6) and sl.locker.size() == 1)
+	var sl2 := ShipScript.new()
+	sl2.from_dict(sl.to_dict())
+	check("the locker is saved", sl2.locker.size() == 1)
+	check("an older save's crew is armed on loading, each with something", sl2.crew.all(func(c): return String(c["gear"]["gun"]) != "" or String(c["gear"]["hand"]) != "stun_baton"))
+	# the rover is quick everywhere (22 Dec): even on the Moon the downthrusters give it grip
+	var moon_m: float = sl.rover_mass_t() * 1000.0
+	var moon_grip: float = sl.rover_grip() * (moon_m * 1.62 + sl.rover_down_kn() * 1000.0)
+	check("rover: 0 to 20 m/s in under 3 s on the Moon", 20.0 * moon_m / minf(moon_grip, sl.rover_motor_kn() * 1000.0) < 3.0)
+	check("rover: top speed at least 30 m/s", sl.rover_vmax() >= 30.0)
 	# handling is a = F ÷ m (owner, 18 Dec): mass and upgrades must be felt
 	var hs := ShipScript.new()
 	hs.unlock_all()   # tiers and licences have their own tests
@@ -1636,3 +1693,16 @@ func _twin_engines() -> void:
 		if float(mp[0]) < 0.05 or float(mp[0]) > 0.5 or float(mp[1]) < 0.2 or float(mp[1]) > 0.52 or float(sp[0]) < 0.1 or absf(float(sp[1])) > 0.2:
 			all_ok = false
 	check("every ship sprite has main engines behind the middle and side pods near it (%d sprites)" % pods.size(), all_ok and pods.size() >= 40)
+
+func _gear_art(GearT, gm) -> bool:
+	for f in GearT.data()["families"]:
+		if String(f).begins_with("_"):
+			continue
+		for t in range(1, 9):
+			if not GearT.wearable(String(GearT.data()["families"][f]["slot"])) and gm.weapon(GearT.tier_id(f, t)) == null:
+				return false
+		for l in range(1, 5):
+			if not ResourceLoader.exists("res://assets/gear/%s_%d.png" % [f, l]):
+				print("no picture for ", f, " ", l)
+				return false
+	return true

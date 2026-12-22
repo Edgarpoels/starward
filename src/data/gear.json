@@ -323,7 +323,7 @@
   },
   "vaurak": {
    "gun": "sidearm",
-   "hand": "greatblade",
+   "hand": "riot_shield",
    "armour": "armour_3"
   },
   "sylvari": {
@@ -354,12 +354,12 @@
    "vaurak": [
     {},
     {
-     "gun": "breach_shotgun",
-     "hand": "stun_baton"
+     "gun": "",
+     "hand": "greatblade"
     },
     {
-     "gun": "",
-     "hand": "riot_shield"
+     "gun": "breach_shotgun",
+     "hand": "stun_baton"
     }
    ],
    "krellid": [
@@ -962,7 +962,7 @@
    "col": "d8d6cc",
    "k": 1.0,
    "n": 0,
-   "mu": 1.0
+   "mu": 1
   },
   {
    "id": "fine",
@@ -970,7 +970,7 @@
    "col": "6fcf6a",
    "k": 1.08,
    "n": 1,
-   "mu": 1.5
+   "mu": 1.3
   },
   {
    "id": "rare",
@@ -978,7 +978,7 @@
    "col": "5aa9ff",
    "k": 1.16,
    "n": 1,
-   "mu": 2.2
+   "mu": 1.7
   },
   {
    "id": "epic",
@@ -986,7 +986,7 @@
    "col": "b979ff",
    "k": 1.25,
    "n": 2,
-   "mu": 3.5
+   "mu": 2.4
   },
   {
    "id": "legendary",
@@ -994,7 +994,7 @@
    "col": "ffb43a",
    "k": 1.4,
    "n": 2,
-   "mu": 6.0
+   "mu": 3.5
   }
  ],
  "abilities": {

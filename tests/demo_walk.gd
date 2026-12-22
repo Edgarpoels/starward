@@ -41,6 +41,8 @@ func _ready() -> void:
 	f.heading = PI * 0.5
 	if f.has_method("wear"):
 		f.wear({"gun": _arg("gun", ""), "hand": _arg("hand", ""), "armour": _arg("armour", ""), "head": _arg("head", ""), "legs": _arg("legs", "")})
+		f.use(_arg("use", "gun" if _arg("gun", "") != "" else ("hand" if _arg("hand", "") != "" else "")))
+		f.aiming = "--aim" in OS.get_cmdline_user_args()
 	add_child(cam)
 	cam.fov = 30
 func _process(delta: float) -> void:
@@ -49,6 +51,8 @@ func _process(delta: float) -> void:
 	f.set_ground_speed(v)
 	x += v * delta
 	f.position.x = x
+	if "--swing" in OS.get_cmdline_user_args() and not f.is_busy():
+		f.attack(preload("res://src/sim/StrikeClock.gd").move(_arg("move", "blade"), "core"))
 	f.step(delta)
 	cam.position = Vector3(x, 1.3, 4.6) if not "--front" in OS.get_cmdline_user_args() else Vector3(x + 4.4, 1.5, 1.4)
 	cam.look_at(Vector3(x, 0.95, 0))
