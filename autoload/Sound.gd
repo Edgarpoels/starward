@@ -18,7 +18,7 @@ func _ready() -> void:
 	player = AudioStreamPlayer.new()
 	player.volume_db = -13.0
 	add_child(player)
-	for i in 6:
+	for i in 14:                                      # a fight has guns, hits and blasts at once
 		var p := AudioStreamPlayer.new()
 		p.volume_db = -9.0
 		add_child(p)
@@ -96,6 +96,7 @@ func _play_track(name: String, file: String) -> void:
 	now = ""                                          # the generative moods rest while a track plays
 
 func _process(delta: float) -> void:
+	_loops_step(delta)
 	if quiet or not music_on or now == "":
 		return
 	var m: Dictionary = MOODS[now]
@@ -156,7 +157,61 @@ func play_gap(name: String, gap: float, vol_db: float = 0.0) -> void:
 	last_at[name] = now_s
 	play(name, vol_db)
 
-func play(name: String, vol_db: float = 0.0) -> void:
+## steady sounds (engines, a charging warp drive): call loop() every frame while it should run, with
+## k = 0..1 for how hard. It swells and fades by itself, and stops when nobody asks for it any more
+## (a pause, a menu, the scene ending), so no engine is ever left running.
+var loops := {}                                       # name -> {p, k, want, pitch, at}
+func loop(name: String, k: float, pitch: float = 1.0, vol_db: float = 0.0) -> void:
+	asked[name] = int(asked.get(name, 0)) + 1
+	if quiet:
+		return
+	if not loops.has(name):
+		var w := _load("res://assets/audio/sfx/%s.wav" % name)
+		if w == null:
+			return
+		w.loop_mode = AudioStreamWAV.LOOP_FORWARD
+		w.loop_begin = 0
+		w.loop_end = int(round(w.get_length() * w.mix_rate))
+		var p := AudioStreamPlayer.new()
+		p.stream = w
+		add_child(p)
+		loops[name] = {"p": p, "k": 0.0}
+	var l: Dictionary = loops[name]
+	l["want"] = clampf(k, 0.0, 1.0) if sfx_on else 0.0
+	l["pitch"] = pitch
+	l["db"] = vol_db
+	l["at"] = Time.get_ticks_msec()
+
+func _loops_step(delta: float) -> void:
+	var real := delta / maxf(Engine.time_scale, 0.05)
+	for name in loops:
+		var l: Dictionary = loops[name]
+		var p: AudioStreamPlayer = l["p"]
+		if Time.get_ticks_msec() - int(l["at"]) > 250:
+			l["want"] = 0.0
+		l["k"] = move_toward(float(l["k"]), float(l["want"]), real * 5.0)
+		var k: float = l["k"]
+		if k <= 0.001:
+			if p.playing:
+				p.stop()
+			continue
+		p.volume_db = -9.0 + float(l["db"]) + linear_to_db(k)
+		p.pitch_scale = maxf(0.1, lerpf(p.pitch_scale, float(l["pitch"]), minf(1.0, real * 6.0)))
+		if not p.playing:
+			p.play()
+
+## one of `n` takes (sp_hull1..n), a touch higher or lower each time, so repeats never sound the same
+func play_var(name: String, n: int, vol_db: float = 0.0, gap: float = 0.0) -> void:
+	var now_s := Time.get_ticks_msec() / 1000.0
+	if gap > 0.0 and now_s - float(last_at.get(name, -99.0)) < gap and not quiet:
+		return
+	last_at[name] = now_s
+	play(name if n <= 1 else "%s%d" % [name, 1 + rng.randi() % n], vol_db, rng.randf_range(0.94, 1.06))
+
+## how often each sound was asked for (counted even without a speaker, so the tests can listen)
+var asked := {}
+func play(name: String, vol_db: float = 0.0, pitch: float = 1.0) -> void:
+	asked[name] = int(asked.get(name, 0)) + 1
 	if quiet or not sfx_on:
 		return
 	var w := _load("res://assets/audio/sfx/%s.wav" % name)
@@ -166,5 +221,6 @@ func play(name: String, vol_db: float = 0.0) -> void:
 		if not p.playing:
 			p.stream = w
 			p.volume_db = -9.0 + vol_db
+			p.pitch_scale = pitch
 			p.play()
 			return

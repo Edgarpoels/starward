@@ -116,6 +116,7 @@ func _fire() -> void:
 					"life": enc._rel(tp, aim).length() / float(spec()["speed"]) * 1.8, "name": "Salvo missile"})
 			enc._say("Salvo away: %d missiles at %d m/s along the locked line." % [n, int(spec()["speed"])])
 			Sound.play("zz_salvo")
+			Sound.play_var("sp_missile_go", 1, 2.0)
 		"pods", "embers":
 			Sound.play("zz_pod_launch" if kind == "pods" else "zz_ember_drone")
 			var n := int(spec()["n"])
@@ -186,6 +187,7 @@ func laser_shot(from: Vector2, dir: Vector2, reach: float) -> int:
 			dr["life"] = 0.0
 			n += 1
 			enc.booms.append({"p": dr["p"], "life": 0.4, "size": 14.0})
+			Sound.play_var("sp_boom", 2, -5.0, 0.06)
 	if n > 0:
 		drones = drones.filter(func(x): return float(x["life"]) > 0.0)
 		enc._say("Your beam burns %d %s out of the sky." % [n, "drone" if n == 1 else "drones"])
