@@ -15,9 +15,9 @@ dest_files=["res://.godot/imported/shrub_7.png-0b4bb378d876b80d2439b1a77dd7610f.
 
 [params]
 
-compress/mode=0
+compress/mode=1
 compress/high_quality=false
-compress/lossy_quality=0.7
+compress/lossy_quality=0.8
 compress/hdr_compression=1
 compress/normal_map=0
 compress/channel_pack=0

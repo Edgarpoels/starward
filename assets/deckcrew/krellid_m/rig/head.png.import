@@ -15,9 +15,9 @@ dest_files=["res://.godot/imported/head.png-3ae6a1a29ad2d21ec4835e826b92dab5.cte
 
 [params]
 
-compress/mode=0
+compress/mode=1
 compress/high_quality=false
-compress/lossy_quality=0.7
+compress/lossy_quality=0.85
 compress/hdr_compression=1
 compress/normal_map=0
 compress/channel_pack=0
