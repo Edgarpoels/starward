@@ -38,8 +38,22 @@ func _ready() -> void:
 	name_edit.position = Vector2(ED_X + 84, 140)
 	name_edit.size = Vector2(150, 18)
 	name_edit.add_theme_font_size_override("font_size", 9)
+	# a compact box: the theme's padding made it 56 px tall, over the race heading (audit P10)
+	for st_name in ["normal", "focus", "read_only"]:
+		var bx := StyleBoxFlat.new()
+		bx.bg_color = Color(0.03, 0.05, 0.06, 0.9)
+		bx.border_color = Color(UI.GOLD, 0.8 if st_name == "focus" else 0.45)
+		bx.set_border_width_all(1)
+		bx.set_corner_radius_all(2)
+		bx.content_margin_left = 4
+		bx.content_margin_right = 4
+		bx.content_margin_top = 1
+		bx.content_margin_bottom = 1
+		name_edit.add_theme_stylebox_override(st_name, bx)
+	name_edit.custom_minimum_size = Vector2(150, 18)
 	name_edit.text_changed.connect(func(tx): officers[sel]["name"] = tx; queue_redraw())
 	add_child(name_edit)
+	name_edit.reset_size()
 	var rnd := UI.button("Random name", func():
 		var taken := officers.map(func(o): return o["name"])
 		officers[sel]["name"] = CK.random_name(officers[sel]["race"], rng, taken)
