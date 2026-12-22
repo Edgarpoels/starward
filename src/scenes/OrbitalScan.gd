@@ -1016,6 +1016,14 @@ func _descent_mode() -> void:
 	if _want_guide():
 		_show_guide()
 
+## Touch, on the way down: a stick to tilt and a big BURN, because both thumbs work at once there.
+## (Two of the scene's own buttons cannot be held together by touch: the second finger let go of the
+## first, so BURN died whenever you tilted. 22 Dec audit.)
+func touch_controls() -> Dictionary:
+	if mode == "descent" and not landed and guide_box == null and crash_box == null:
+		return {"stick": "h", "primary": ["BURN", KEY_SPACE]}
+	return {}
+
 func _descent_controls() -> void:
 	# the buttons say what they do: hold LEFT / RIGHT to tilt, hold BURN to fire the engine
 	var left := UI.button("◀ LEFT", func(): pass, 58)
@@ -1027,11 +1035,14 @@ func _descent_controls() -> void:
 	var right := UI.button("RIGHT ▶", func(): pass, 58)
 	right.button_down.connect(func(): rot_hold = 1)
 	right.button_up.connect(func(): rot_hold = 0)
+	for k in [left, hold, right]:
+		k.visible = not TouchPad.active      # the pad has them
 	_place(UI.row([left, hold, right,
 		UI.help(func(): TelemetryExplain.show_card("descent", {"rho": rho_now, "v": float(st["vy"]), "mass_kg": float(st["mass_kg"]), "g_ms2": float(b["g_ms2"])})),
 		UI.help(func(): TelemetryExplain.show_card("twr", {"thrust_kn": GameState.ship.retro_thrust_kn(), "mass_t": float(st["mass_kg"]) / 1000.0, "g_ms2": float(b["g_ms2"])})),
 		UI.help(func(): TelemetryExplain.show_card("radar", {"foot": FOOT}))]), Vector2(14, 292))
-	_place(UI.label("LEFT / RIGHT (A, D) tilt   BURN (▲, W, Space) fires the engine\nLand on the gold PAD: under 4 m/s down, 3 m/s sideways, 12° tilt", UI.PALE, 8), Vector2(352, 292))
+	var how := "Stick: tilt   BURN: fires the engine" if TouchPad.active else "LEFT / RIGHT (A, D) tilt   BURN (▲, W, Space) fires the engine"
+	_place(UI.label(how + "\nLand on the gold PAD: under 4 m/s down, 3 m/s sideways, 12° tilt", UI.PALE, 8), Vector2(230 if TouchPad.active else 352, 292))
 	info = UI.label("", UI.CREAM, 8)
 	info.visible = false                 # the readout is drawn, coloured against the safe limits
 	_place(info, Vector2(482, 16))
@@ -1058,6 +1069,9 @@ func _show_guide() -> void:
 		lines.append("When BURN NOW flashes, hold BURN until you are slow.")
 	else:
 		lines.append("A burn slows you when engine/weight is above 1: a = T ÷ m − g (%.2f m/s² here)." % maxf(0.0, GameState.ship.retro_thrust_kn() * 1000.0 / (GameState.ship.total_mass_t() * 1000.0) - float(b["g_ms2"])))
+	if TouchPad.active:
+		lines[0] = "BURN (hold): fires the engine. It pushes up through the lander's legs,"
+		lines[2] = "The stick (push left or right): tilts the lander. Tilted, a burn also pushes you sideways:"
 	guide_box = _card("LANDING THE LANDER", lines, [["START DESCENT", func():
 		GameState.story.flags["seen_lander_guide"] = true
 		if guide_box:

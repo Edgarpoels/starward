@@ -88,28 +88,42 @@ func _ready() -> void:
 	await _frames(20)
 	check("the lander waits while the guide is up", absf(float(cur.st["alt"]) - alt0) < 0.01)
 	var go := _button(cur.guide_box, "START DESCENT")
-	check("the guide names the controls", _text(cur.guide_box).contains("BURN") and _text(cur.guide_box).contains("LEFT"))
+	check("the guide names the controls", _text(cur.guide_box).contains("BURN") and _text(cur.guide_box).to_lower().contains("stick"))
 	await _tap(go.get_global_rect().get_center())
 	await _frames(4)
 	check("a tap on START DESCENT closes the guide", cur.guide_box == null and GameState.story.flags.has("seen_lander_guide"))
-	check("the touch buttons say what they do", _button(cur, "BURN") != null and _button(cur, "◀ LEFT") != null and _button(cur, "RIGHT ▶") != null)
-	# holding BURN or LEFT with a finger holds the engine or the tilt until the finger lifts
-	for pair in [["BURN", "burn_hold", true], ["◀ LEFT", "rot_hold", -1]]:
-		var at: Vector2 = _button(cur, String(pair[0])).get_global_rect().get_center()
+	# by touch the pad has BURN and a tilt stick, and both thumbs work at once
+	# (22 Dec: two scene buttons could not be held together, so BURN died when you tilted)
+	TouchPad._rebuild()
+	var burn: Array = TouchPad.buttons.filter(func(q): return q["label"] == "BURN")
+	check("the pad has BURN and a tilt stick", burn.size() == 1 and TouchPad.stick_mode == "h")
+	check("the scene's own BURN and LEFT step aside for the pad", not _button(cur, "BURN").is_visible_in_tree() and not _button(cur, "◀ LEFT").is_visible_in_tree())
+	var xf := get_viewport().get_final_transform()
+	var stick_at := Vector2(95, 255)
+	for f in [[0, burn[0]["centre"]], [1, stick_at]]:
 		var ev := InputEventScreenTouch.new()
-		ev.index = 0
+		ev.index = f[0]
 		ev.pressed = true
-		ev.position = get_viewport().get_final_transform() * at
+		ev.position = xf * (f[1] as Vector2)
 		Input.parse_input_event(ev)
 		await _frames(3)
-		check("holding %s by touch holds it" % pair[0], cur.get(String(pair[1])) == pair[2], str(cur.get(String(pair[1]))))
+	check("a thumb on BURN fires the engine", cur._keys_burn())
+	var dr := InputEventScreenDrag.new()
+	dr.index = 1
+	dr.position = xf * (stick_at - Vector2(60, 0))
+	Input.parse_input_event(dr)
+	var a0: float = float(cur.st["angle"])
+	await _frames(6)
+	check("the other thumb tilts it left at the same time", float(cur.st["angle"]) < a0, "%.3f -> %.3f" % [a0, float(cur.st["angle"])])
+	check("and BURN is still firing", cur._keys_burn())
+	for f in [[1, stick_at], [0, burn[0]["centre"]]]:
 		var up := InputEventScreenTouch.new()
-		up.index = 0
+		up.index = f[0]
 		up.pressed = false
-		up.position = ev.position
+		up.position = xf * (f[1] as Vector2)
 		Input.parse_input_event(up)
 		await _frames(3)
-		check("lifting the finger lets %s go" % pair[0], cur.get(String(pair[1])) != pair[2])
+	check("lifting both thumbs lets go", not cur._keys_burn() and not Input.is_key_pressed(KEY_LEFT))
 
 	# a crash: no jump to the rover, the CRASH card says why and offers RETRY and the rover
 	GameState.ship.hull = 100.0
