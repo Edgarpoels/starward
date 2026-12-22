@@ -303,6 +303,8 @@ func _squad() -> void:
 		cp["role"] = "Captain"
 		cp["name"] = String(s.captain).split(" ")[-1]
 		people.append(cp)
+	if s and s.has_method("arm_crew"):
+		s.arm_crew()                                  # everyone carries their own kit (Gear)
 	if s:
 		for m in s.crew:
 			if people.size() >= 6:
@@ -325,6 +327,9 @@ func _squad() -> void:
 		f.position = pos
 		world.add_child(f)
 		f.set("heading", PI * 0.5)
+		if p.get("gear") is Dictionary and f.has_method("wear"):
+			f.call("wear", p["gear"])                  # their weapons in hand (the depot chat's Fighter3D.wear)
+			f.call("use", "gun")
 		var hp := float(c.get("hp", 100.0))
 		var ring := MeshInstance3D.new()
 		var tm := TorusMesh.new()
