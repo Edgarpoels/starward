@@ -1,4 +1,4 @@
-# Pluto warp station: short design for the owner (please say yes, no or change)
+# Pluto warp station: design (approved by the owner with the story below, 22 December)
 
 Built on `docs/pluto-warp-station.md`. Your requirement: an infested FTL warp station on Pluto, the first big boss.
 Nothing below is built yet.
@@ -13,6 +13,16 @@ There are three short levels:
 3. **Warp core:** a round chamber with three coil pylons on the ring wall and the boss in the middle.
 
 The game warns you on the rover before you go in: "Meant for crews with class 2 parts and a few Sol trips behind them."
+
+## The story (owner, 22 December)
+"The boss is an ancient, meant to not allow the Sol system to go back to the stars."
+
+- The Lattice Brood is not just vermin in a dead station. It is an ancient warden. When the Federation fell, it woke in Sol's gate
+  and grew the rift crystal through it to choke the warp ring shut, so that Sol could never go back out to the stars.
+- Everything in the station points to this: logs from the last Federation crew, crystal grown along the coils (not at random), and
+  swarmers that only guard the ring.
+- Who set it there, and why, stays a clue for later. The archive entry ends on that question.
+- Beating it reopens Sol's road to the stars. That is why the reward is the warp station itself (half-fuel jumps from Pluto).
 
 ## The boss: the Lattice Brood
 - **Its look:** a crystal-grown creature about 5 m tall, fused into the dead warp core. It has a soft, glowing violet heart inside a
