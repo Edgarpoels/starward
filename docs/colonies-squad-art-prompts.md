@@ -88,7 +88,7 @@ Files: cut to `assets/portraits/fighter_human_0.png` … `_5.png` and `fighter_<
 > writing), a small eternal flame in a glass lamp, a folded green flag on a shelf, and soft warm light. Calm and
 > respectful, not sad or gory. Plain enough that names can be written over the plates.
 
-File: `assets/depot/memorial.png`
+File: `assets/colonies/memorial.png` (the station's Crew Quarters reads it from this exact path)
 
 ---
 
