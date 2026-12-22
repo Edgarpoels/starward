@@ -105,9 +105,12 @@ func _build() -> void:
 		# (audit P8) two distances for one star: say which is which. The real one is in 3D space; the
 		# chart is a flat picture spread out so the stars don't overlap, and jumps follow the chart.
 		var real: String = String(target["real"])
-		var m := RegEx.create_from_string("^([0-9.]+) ly[ .:]*").search(real)
+		var m := RegEx.create_from_string("^([0-9.]+) ly( away)?[ .:]*").search(real)
 		if m and chart.star("sol").size() > 0:
-			_line("From the Sun: %s ly (real, in 3D space). %s" % [m.get_string(1), real.substr(m.get_end()).strip_edges()], UI.CREAM, 7)
+			var rest := real.substr(m.get_end()).strip_edges()
+			if rest != "":
+				rest = rest.left(1).to_upper() + rest.substr(1)
+			_line("From the Sun: %s ly (real, in 3D space). %s" % [m.get_string(1), rest], UI.CREAM, 7)
 			_line("The chart is flat, so it shows %.1f ly from Sol (a flat map can't keep every 3D distance). Jumps go from where you are now, by chart distance." % chart.dist_ly("sol", sel), UI.PALE, 7)
 		else:
 			_line(real, UI.CREAM, 7)
@@ -634,11 +637,11 @@ func _draw() -> void:
 	var hp := _to_px(chart.pos(here))
 	if chart.star(here).get("region", "") == region:
 		var rr: float = chart.jump_range(s.skill("Navigation")) * _fit_s
-		draw_circle(hp, rr, Color(0.25, 0.65, 0.4, 0.08))
-		draw_arc(hp, rr, 0, TAU, 64, Color(UI.LOGO, 0.6), 1.0)
+		# clipped to the chart frame, so it never spills over the galaxy inset (audit P11)
+		_sphere(hp, rr, Color(0.25, 0.65, 0.4, 0.08), Color(UI.LOGO, 0.6))
 		var fr: float = minf(chart.jump_range(s.skill("Navigation")), s.fuel_t / chart.FUEL_PER_LY) * _fit_s
 		if fr < rr:
-			draw_arc(hp, fr, 0, TAU, 64, Color(UI.GOLD, 0.6), 1.0)
+			_sphere(hp, fr, Color(0, 0, 0, 0), Color(UI.GOLD, 0.6))
 	# wormhole links leaving the region
 	for w in chart.wormholes:
 		for end in [w["a"], w["b"]]:
@@ -647,7 +650,8 @@ func _draw() -> void:
 				for k in 3:
 					draw_arc(p, 9.0 + k * 3.0 + fmod(t * 6.0, 3.0), t * 2.0 + k, t * 2.0 + k + 4.0, 12, Color(0.6, 0.5, 1.0, 0.6 - k * 0.15), 1.0)
 				var other: String = chart.wormhole_other(w, end)
-				draw_string(font, p + Vector2(10, 14), "→ " + chart.regions[chart.star(other)["region"]]["name"].split(" ")[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 6, Color(0.75, 0.65, 1.0))
+				# above the star, centred, clear of its own name on the right and of neighbours below (audit P11)
+				draw_string(font, p + Vector2(-40, -17), "wormhole → " + chart.regions[chart.star(other)["region"]]["name"].split(" ")[0], HORIZONTAL_ALIGNMENT_CENTER, 80, 6, Color(0.75, 0.65, 1.0))
 	_draw_colonies(font)
 	# stars
 	for id in chart.in_region(region):
@@ -781,15 +785,18 @@ func _seed_colony_map() -> void:
 	GameState.ship.star = "sol"
 
 ## a sphere of influence, clipped to the map frame
-func _sphere(c: Vector2, r: float) -> void:
+func _sphere(c: Vector2, r: float, fill: Color = Color(0.35, 0.6, 1.0, 0.07), line: Color = Color(0.45, 0.7, 1.0, 0.45)) -> void:
+	if r <= 0.5:
+		return
 	var ring := PackedVector2Array()
 	for i in 64:
 		ring.append(c + Vector2(cos(TAU * i / 64.0), sin(TAU * i / 64.0)) * r)
 	var frame := PackedVector2Array([MAP.position + Vector2(0, 28), Vector2(MAP.end.x, MAP.position.y + 28), MAP.end, Vector2(MAP.position.x, MAP.end.y)])
-	for poly in Geometry2D.intersect_polygons(ring, frame):
-		draw_colored_polygon(poly, Color(0.35, 0.6, 1.0, 0.07))
+	if fill.a > 0.0:
+		for poly in Geometry2D.intersect_polygons(ring, frame):
+			draw_colored_polygon(poly, fill)
 	for i in 64:
 		var a := ring[i]
 		var b := ring[(i + 1) % 64]
 		if MAP.has_point(a) and MAP.has_point(b) and a.y > MAP.position.y + 28 and b.y > MAP.position.y + 28:
-			draw_line(a, b, Color(0.45, 0.7, 1.0, 0.45), 1.0, true)
+			draw_line(a, b, line, 1.0, true)
