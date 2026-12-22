@@ -452,6 +452,10 @@ func _keys() -> void:
 
 ## On a phone the touch pad has FIRE, FIRE 2, SHIELDS, WARP and POWER, so the bar keeps
 ## only SCAN and HAIL (or BOARD), made finger-sized, in the middle between the thumbs.
+## once it is over there is nothing to fly or fire: no pad, so FIRE 2 cannot lie over CONTINUE
+func touch_controls() -> Dictionary:
+	return {} if outcome != "" else TouchPad.LAYOUTS["Encounter"]
+
 func _touch_keys(done: bool) -> void:
 	var h := TouchPad.px(48.0)
 	var ks: Array = [_key("SCAN", scanned, _scan, 64, not done),
@@ -1593,7 +1597,13 @@ func _input(event: InputEvent) -> void:
 			if GameState.ship.shield_mj() > 0.0 and outcome == "":
 				_toggle_shields()
 
+## the outcome the buttons were last drawn for
+var keys_outcome := ""
+
 func _process(delta: float) -> void:
+	if outcome != keys_outcome and cc == null:
+		keys_outcome = outcome
+		_keys()                              # however the meeting ended, CONTINUE must appear (22 Dec audit)
 	if cc:
 		info.text = ""
 		cc_t += delta
