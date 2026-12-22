@@ -139,6 +139,32 @@ func _key(k: Key) -> void:
 		Input.parse_input_event(ev)
 		await get_tree().process_frame
 
+## two fingers on the scene: from a gap to another gap around a centre
+func _pinch(c: Vector2, from_gap: float, to_gap: float) -> void:
+	var f := get_viewport().get_final_transform()
+	for k in 2:
+		var ev := InputEventScreenTouch.new()
+		ev.index = 4 + k
+		ev.pressed = true
+		ev.position = f * (c + Vector2((-0.5 if k == 0 else 0.5) * from_gap, 0))
+		Input.parse_input_event(ev)
+		await _frames(1)
+	for step in range(1, 7):
+		var g: float = lerpf(from_gap, to_gap, step / 6.0)
+		for k in 2:
+			var dv := InputEventScreenDrag.new()
+			dv.index = 4 + k
+			dv.position = f * (c + Vector2((-0.5 if k == 0 else 0.5) * g, 0))
+			Input.parse_input_event(dv)
+		await _frames(1)
+	for k in 2:
+		var up := InputEventScreenTouch.new()
+		up.index = 4 + k
+		up.pressed = false
+		up.position = f * (c + Vector2((-0.5 if k == 0 else 0.5) * to_gap, 0))
+		Input.parse_input_event(up)
+	await _frames(3)
+
 func _goto(scene: String) -> void:
 	GameState.goto(scene)
 	await _frames(20)
@@ -192,6 +218,18 @@ func _ready() -> void:
 				_ev_touch(at, false)
 				await _frames(40)
 				check("hangar: a tap on the %s tab opens that bay" % bay.to_upper(), h.bay == bay, h.bay)
+			var y0: float = h.yaw
+			_ev_touch(Vector2(196, 120), true)
+			await _frames()
+			for k in 6:
+				_ev_drag(Vector2(196 + 12 * (k + 1), 120))
+				await _frames(1)
+			_ev_touch(Vector2(268, 120), false)
+			await _frames(2)
+			check("hangar: dragging a finger on the view turns the ship", absf(h.yaw - y0) > 0.05, "%.2f -> %.2f" % [y0, h.yaw])
+			var d0: float = h.dist
+			await _pinch(Vector2(196, 120), 40.0, 120.0)
+			check("hangar: spreading two fingers brings the ship closer", h.dist < d0 - 1.0, "%.1f -> %.1f" % [d0, h.dist])
 		if deck.has_method("_close"):
 			deck._close()
 		if deck.get("hangar") and is_instance_valid(deck.hangar):
@@ -239,6 +277,28 @@ func _ready() -> void:
 				await _frames(10)
 				check("boarding: a tap on BEGIN starts the fight", cc.briefing == null)
 		await _sweep("Boarding")
+		if cc and cc.get("v3"):
+			var z0: float = cc.v3.zoom_to
+			await _pinch(Vector2(320, 150), 50.0, 110.0)
+			check("boarding: a pinch zooms the 3D view", cc.v3.zoom_to > z0 + 0.05, "%.2f -> %.2f" % [z0, cc.v3.zoom_to])
+			# long-press = right-click: pick Rin, then hold a finger on the deck to send her there
+			cc._select(0)
+			cc.paused = true                    # orders still work while paused, and nothing else moves
+			await _frames(2)
+			var before := str(cc.crew[0])
+			var spot := Vector2(-1, -1)
+			for y in range(120, 240, 12):
+				for x in range(140, 520, 16):
+					var st: Array = cc.v3.screen_to_tile(Vector2(x, y))
+					if int(st[0]) >= 0 and spot.x < 0 and TouchPad._button_at(Vector2(x, y)) < 0:
+						spot = Vector2(x, y)
+			if spot.x >= 0:
+				_ev_touch(spot, true)
+				await _frames(22)
+				_ev_touch(spot, false)
+				await _frames(3)
+			check("boarding: a long-press on the deck gives a move order", spot.x >= 0 and str(cc.crew[0]) != before, str(spot))
+			cc.paused = false
 	# the rover on the Moon, and a ruin
 	GameState.ship.location = "moon"
 	GameState.ctx = {"site": Vector2(0.42, 0.4)}
@@ -249,6 +309,10 @@ func _ready() -> void:
 	await _goto("RuinExplore")
 	await _frames(40)
 	await _sweep("RuinExplore")
+	var ru: Node = main.current
+	var rz: float = ru.zoom_to
+	await _pinch(Vector2(300, 150), 50.0, 110.0)
+	check("ruin: a pinch zooms in", ru.zoom_to > rz + 0.05, "%.2f -> %.2f" % [rz, ru.zoom_to])
 
 	print("covered by the pad on purpose: ", covered.size(), " ", covered)
 	print("under another panel for the mouse too (not a touch fault): ", hidden.size(), " ", hidden)
