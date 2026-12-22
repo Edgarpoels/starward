@@ -15,9 +15,9 @@ dest_files=["res://.godot/imported/cab_side.jpg-73b526cf3c19f91b5f28718d6baa0df9
 
 [params]
 
-compress/mode=0
+compress/mode=1
 compress/high_quality=false
-compress/lossy_quality=0.7
+compress/lossy_quality=0.8
 compress/hdr_compression=1
 compress/normal_map=0
 compress/channel_pack=0

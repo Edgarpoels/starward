@@ -3,23 +3,21 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://ulrtio71nr71"
-path.s3tc="res://.godot/imported/derelict_trim_ao.jpg-6a8db0352d07f2faa3d9c78b3bcbb088.s3tc.ctex"
-path.etc2="res://.godot/imported/derelict_trim_ao.jpg-6a8db0352d07f2faa3d9c78b3bcbb088.etc2.ctex"
+path="res://.godot/imported/derelict_trim_ao.jpg-6a8db0352d07f2faa3d9c78b3bcbb088.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
-"vram_texture": true
+"vram_texture": false
 }
 
 [deps]
 
 source_file="res://assets/env/tex/placeholder/derelict_trim_ao.jpg"
-dest_files=["res://.godot/imported/derelict_trim_ao.jpg-6a8db0352d07f2faa3d9c78b3bcbb088.s3tc.ctex", "res://.godot/imported/derelict_trim_ao.jpg-6a8db0352d07f2faa3d9c78b3bcbb088.etc2.ctex"]
+dest_files=["res://.godot/imported/derelict_trim_ao.jpg-6a8db0352d07f2faa3d9c78b3bcbb088.ctex"]
 
 [params]
 
-compress/mode=2
+compress/mode=1
 compress/high_quality=false
-compress/lossy_quality=0.7
+compress/lossy_quality=0.8
 compress/hdr_compression=1
 compress/normal_map=2
 compress/channel_pack=0

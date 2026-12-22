@@ -75,9 +75,13 @@ func _init() -> void:
 
 ## Faces carry the sex shown on the card (audit P4): humans 100 + sex×10 + skin tone (6 tones),
 ## other races 200 + sex×10 + k (2 faces per sex). `k` picks within the set.
+## Human fighters wear the painted security-crew faces: 300 + sex×10 + k (2 per sex), which
+## crew_kit.portrait() maps to assets/portraits/fighter_human_(sex + 3k).png.
 const SEXES := ["f", "m", "x"]
-static func face_for(race: String, sex: String, k: int) -> int:
+static func face_for(race: String, sex: String, k: int, role: String = "") -> int:
 	var si := maxi(0, SEXES.find(sex))
+	if race == "terran" and role == "Fighter":
+		return 300 + si * 10 + posmod(k, 2)
 	if race == "terran":
 		return 100 + si * 10 + posmod(k, 6)
 	return 200 + si * 10 + posmod(k, 2)
@@ -89,6 +93,18 @@ const OLD_TERRAN_SEX := ["f", "m", "f", "m"]
 static func fix_face(c: Dictionary) -> void:
 	var race := String(c.get("race", "terran"))
 	var p := int(c.get("portrait", 0))
+	if race == "terran" and String(c.get("role", "")) == "Fighter" and p < 300:
+		# a human fighter: onto the security-crew faces, keeping the sex shown
+		if not c.has("sex"):
+			c["sex"] = SEXES[(p / 10) % 10 % 3] if p >= 100 else OLD_TERRAN_SEX[posmod(p, 4)]
+		c["portrait"] = face_for(race, String(c["sex"]), p % 10, "Fighter")
+		return
+	if p >= 300:
+		if not c.has("sex"):
+			c["sex"] = SEXES[(p / 10) % 10 % 3]
+		elif SEXES[(p / 10) % 10 % 3] != String(c["sex"]):
+			c["portrait"] = 300 + maxi(0, SEXES.find(String(c["sex"]))) * 10 + posmod(p % 10, 2)
+		return
 	if p >= 100:
 		if not c.has("sex"):
 			c["sex"] = SEXES[(p / 10) % 10 % 3]
@@ -107,7 +123,7 @@ func make_officer(nm: String, race: String, portrait: int, role: String, sex: St
 		"state": "ok", "hp_max": HP_BASE, "hp": HP_BASE, "recover_days": 0.0, "wage": WAGE_OFFICER, "hired_day": 0.0, "missions": 0}
 	if sex != "":
 		o["sex"] = sex
-		o["portrait"] = face_for(race, sex, portrait)
+		o["portrait"] = face_for(race, sex, portrait, role)
 	return o
 
 func max_level(race: String, skill_name: String) -> int:
@@ -1043,8 +1059,9 @@ func bunks() -> int:
 
 ## a new career: three marines join the five officers
 func add_starting_fighters() -> void:
-	for f in [["Sam Okafor", "terran", 1, 3, "m"], ["Lena Brandt", "terran", 4, 2, "f"], ["Kofi Mensah", "terran", 0, 2, "m"]]:
-		crew.append(make_fighter(f[0], f[1], f[2], f[3], f[4]))
+	# the security crew, with painted faces fighter_human_0..2 (face_for picks them for human fighters)
+	for f in [["Ama Okafor", "f", 3], ["Jonas Brandt", "m", 2], ["Kai Tanaka", "x", 2]]:
+		crew.append(make_fighter(f[0], "terran", 0, f[2], f[1]))
 
 func make_fighter(nm: String, race: String, portrait: int, combat_lv: int, sex: String = "") -> Dictionary:
 	var o := make_officer(nm, race, portrait, "Fighter", sex)

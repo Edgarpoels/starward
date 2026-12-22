@@ -3,23 +3,21 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://cmg7thp6mytbj"
-path.s3tc="res://.godot/imported/aethel_wall.jpg-5bab5e4cab504c3d2e44b34fe157e182.s3tc.ctex"
-path.etc2="res://.godot/imported/aethel_wall.jpg-5bab5e4cab504c3d2e44b34fe157e182.etc2.ctex"
+path="res://.godot/imported/aethel_wall.jpg-5bab5e4cab504c3d2e44b34fe157e182.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
-"vram_texture": true
+"vram_texture": false
 }
 
 [deps]
 
 source_file="res://assets/env/tex/placeholder/aethel_wall.jpg"
-dest_files=["res://.godot/imported/aethel_wall.jpg-5bab5e4cab504c3d2e44b34fe157e182.s3tc.ctex", "res://.godot/imported/aethel_wall.jpg-5bab5e4cab504c3d2e44b34fe157e182.etc2.ctex"]
+dest_files=["res://.godot/imported/aethel_wall.jpg-5bab5e4cab504c3d2e44b34fe157e182.ctex"]
 
 [params]
 
-compress/mode=2
+compress/mode=1
 compress/high_quality=false
-compress/lossy_quality=0.7
+compress/lossy_quality=0.8
 compress/hdr_compression=1
 compress/normal_map=2
 compress/channel_pack=0

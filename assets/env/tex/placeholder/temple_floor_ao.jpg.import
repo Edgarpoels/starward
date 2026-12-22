@@ -3,23 +3,21 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://b2e3t5wa8omot"
-path.s3tc="res://.godot/imported/temple_floor_ao.jpg-061265c16e6289a2c72d96b3176e9b93.s3tc.ctex"
-path.etc2="res://.godot/imported/temple_floor_ao.jpg-061265c16e6289a2c72d96b3176e9b93.etc2.ctex"
+path="res://.godot/imported/temple_floor_ao.jpg-061265c16e6289a2c72d96b3176e9b93.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
-"vram_texture": true
+"vram_texture": false
 }
 
 [deps]
 
 source_file="res://assets/env/tex/placeholder/temple_floor_ao.jpg"
-dest_files=["res://.godot/imported/temple_floor_ao.jpg-061265c16e6289a2c72d96b3176e9b93.s3tc.ctex", "res://.godot/imported/temple_floor_ao.jpg-061265c16e6289a2c72d96b3176e9b93.etc2.ctex"]
+dest_files=["res://.godot/imported/temple_floor_ao.jpg-061265c16e6289a2c72d96b3176e9b93.ctex"]
 
 [params]
 
-compress/mode=2
+compress/mode=1
 compress/high_quality=false
-compress/lossy_quality=0.7
+compress/lossy_quality=0.8
 compress/hdr_compression=1
 compress/normal_map=2
 compress/channel_pack=0

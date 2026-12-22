@@ -51,7 +51,7 @@ func _draw() -> void:
 	# the crew, in their race colours
 	for i in s.crew.size():
 		var o: Dictionary = s.crew[i]
-		CK.draw_portrait(self, Rect2(350 + i * 56, 250, 48, 48), o.get("race", "terran"), int(o.get("portrait", 0)))
+		CK.draw_member(self, Rect2(350 + i * 56, 250, 48, 48), o)
 
 func smoke_test() -> void:
 	queue_redraw()

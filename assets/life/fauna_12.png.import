@@ -15,9 +15,9 @@ dest_files=["res://.godot/imported/fauna_12.png-bbc17b4b50f2514b9c6a2ec90a989cbd
 
 [params]
 
-compress/mode=0
+compress/mode=1
 compress/high_quality=false
-compress/lossy_quality=0.7
+compress/lossy_quality=0.8
 compress/hdr_compression=1
 compress/normal_map=0
 compress/channel_pack=0

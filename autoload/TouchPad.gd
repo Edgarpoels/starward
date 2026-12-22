@@ -2,11 +2,13 @@ extends CanvasLayer
 ## Touch controls for phones and tablets, built for each scene.
 ##
 ## Each scene gets only what it needs (LAYOUTS below):
-##   stick     a floating stick on the left that sends the arrow keys ("all" or "h" for left/right only)
+##   stick     a floating stick on the left: "all" or "h" (left/right only) send the arrow keys;
+##             "analog" sends no keys, the scene reads stick_vector() (modern flight controls)
+## A button's key may be a name such as "thrust" instead of a key: the scene asks held("thrust").
 ##   primary   one big button (72 dp) under the right thumb
 ##   secondary one 56 dp button beside it
 ##   context   up to three 48 dp buttons above them
-##   top       up to three 48 dp buttons down one edge ("top_side": "left" or "right", under COMMS)
+##   top       up to four 48 dp buttons down one edge ("top_side": "left" or "right", under COMMS)
 ## Menus, talk panels and shop screens get no pad at all.
 ## A scene or overlay can declare its own layout with func touch_controls() -> Dictionary.
 ##
@@ -42,17 +44,18 @@ const FILL_DOWN := Color(0.3, 0.6, 0.45, 0.7)
 
 ## Each button: [label, key, hold seconds (0 = none)].
 const LAYOUTS := {
-	"Encounter": {"stick": "all",
-		"primary": ["FIRE", KEY_SPACE], "secondary": ["FIRE 2", KEY_E],
-		"context": [["SHIELDS", KEY_F], ["WARP", KEY_G, 3.0], ["POWER", KEY_R]],
-		"top": [["PAUSE", KEY_P], ["SHIP", KEY_TAB], ["BRAKE", KEY_X]], "top_side": "left"},
+	# modern controls in space: push the stick the way you want to go, THRUST burns along the nose
+	"Encounter": {"stick": "analog",
+		"primary": ["FIRE", KEY_SPACE], "secondary": ["THRUST", "thrust"],
+		"context": [["SHIELDS", KEY_F], ["WARP", KEY_G, 3.0], ["FIRE 2", KEY_E]],
+		"top": [["PAUSE", KEY_P], ["SHIP", KEY_TAB], ["BRAKE", KEY_X], ["POWER", KEY_R]], "top_side": "left"},
 	"RoverSurface": {"stick": "all",
 		"primary": ["FIRE", KEY_F], "secondary": ["JETS", KEY_SPACE],
 		"context": [["SCAN", KEY_Q], ["WEAPON", KEY_R], ["ACTION", KEY_E]],
 		"top": [["GUIDE", KEY_G], ["MAP", KEY_Z]], "top_side": "left"},
-	"SpaceFlight": {"stick": "all",
-		"primary": ["ORBIT", KEY_E], "secondary": ["BRAKE", KEY_X],
-		"context": [["VIEW", KEY_V]], "top": [["MAP", KEY_M]]},
+	"SpaceFlight": {"stick": "analog",
+		"primary": ["THRUST", "thrust"], "secondary": ["BRAKE", KEY_X],
+		"context": [["ORBIT", KEY_E], ["VIEW", KEY_V]], "top": [["MAP", KEY_M]]},
 	"StarportDeck": {"stick": "h", "primary": ["ENTER", KEY_E], "secondary": ["RUN", KEY_SHIFT]},
 	# the ruin is played by tapping tiles and the scene's own buttons; only the camera turn is added
 	"RuinExplore": {"context": [["TURN ⟲", KEY_Q], ["TURN ⟳", KEY_E]]},
@@ -83,6 +86,8 @@ var sent: Array = []            # last keys sent, for tests
 var draw_node: Node2D
 var portrait: Control
 var scan_t := 0.0
+var demo_steer := "--touchsteer" in OS.get_cmdline_user_args()
+var demo_t := 0.0
 var last_sig := ""
 const SYNTH_DEVICE := 77     # marks the mouse events the pad makes, so it never eats its own
 
@@ -160,9 +165,14 @@ func on_scene(node: Node, name: String) -> void:
 
 ## Kept for scenes written for the old pad (the round station): off = tap to walk, only BACK (Esc).
 ## New scenes should declare func touch_controls() -> Dictionary instead.
+## The owner is the scene asking: a scene rebuilt before the old one leaves cannot be undone by the old one.
 var dpad_on := true
-func set_dpad(on: bool) -> void:
+var dpad_owner: Object = null
+func set_dpad(on: bool, owner: Object = null) -> void:
+	if on and owner != null and dpad_owner != null and is_instance_valid(dpad_owner) and owner != dpad_owner:
+		return
 	dpad_on = on
+	dpad_owner = null if on else owner
 	_rebuild()
 
 func _find_layout() -> Array:
@@ -237,12 +247,16 @@ func _rebuild() -> void:
 	# the top column runs down the right edge, under the COMMS button
 	var top: Array = layout.get("top", [])
 	var tx := m * 0.5 + C if str(layout.get("top_side", "right")) == "left" else W - m * 0.5 - C
-	for i in mini(top.size(), 3):
-		_add(top[i], Vector2(tx, 40.0 + C + i * (2 * C + gap)), C)
+	var n_top := mini(top.size(), 4)
+	var pitch := 2 * C + gap
+	if n_top > 1:
+		pitch = minf(pitch, (H - m - 40.0 - 2 * C) / float(n_top - 1))   # big buttons on a small screen: close up
+	for i in n_top:
+		_add(top[i], Vector2(tx, 40.0 + C + i * pitch), C)
 	draw_node.queue_redraw()
 
 func _add(spec: Array, centre: Vector2, r: float) -> void:
-	buttons.append({"label": String(spec[0]), "key": int(spec[1]), "hold": float(spec[2]) if spec.size() > 2 else 0.0,
+	buttons.append({"label": String(spec[0]), "key": spec[1], "hold": float(spec[2]) if spec.size() > 2 else 0.0,
 		"centre": centre, "r": r, "down_by": -1, "t": 0.0})
 
 ## Where the pad sits, for scenes that want to keep their own buttons clear of it.
@@ -267,9 +281,36 @@ func _process(delta: float) -> void:
 			held = true
 	if held or not stick.is_empty():
 		draw_node.queue_redraw()
+	if demo_steer:
+		_demo_thumb(delta)
 	# a finger resting in the stick zone with no movement becomes a stick after a moment
 	if not stick.is_empty() and not stick["engaged"]:
 		stick["t"] += delta
+
+## --touchsteer: a pretend left thumb sweeps the analog stick round, and the right thumb
+## holds THRUST now and then and taps FIRE, so a recording shows the modern controls at work.
+func _demo_thumb(delta: float) -> void:
+	if stick_mode != "analog":
+		return
+	demo_t += delta
+	if demo_t < 1.0:
+		return
+	var R := px(STICK_DP)
+	var home := Vector2(px(EDGE_DP) + R, get_viewport().get_visible_rect().size.y - px(EDGE_DP) - R)
+	var a := -0.6 + (demo_t - 1.0) * 0.55
+	var reach := 0.55 + 0.4 * (0.5 + 0.5 * sin(demo_t * 0.9))
+	stick = {"idx": 90, "origin": home, "pos": home + Vector2.from_angle(a) * R * reach, "engaged": true, "t": 1.0, "keys": []}
+	for i in buttons.size():
+		var b: Dictionary = buttons[i]
+		var want := false
+		if b["key"] is String and b["key"] == "thrust":
+			want = fmod(demo_t, 5.0) > 3.2
+		elif b["label"] == "FIRE":
+			want = fmod(demo_t, 2.0) < 0.5
+		if want and b["down_by"] == -1:
+			_press(i, 91 + i)
+		elif not want and b["down_by"] == 91 + i:
+			_unpress(91 + i)
 
 func _input(event: InputEvent) -> void:
 	if not active:
@@ -324,7 +365,10 @@ func _drag(idx: int, pos: Vector2) -> void:
 		if not stick["engaged"] and pos.distance_to(stick["origin"]) > px(TAP_MOVE_DP):
 			stick["engaged"] = true
 		if stick["engaged"]:
-			_stick_keys(_stick_dirs())
+			if stick_mode == "analog":
+				_stick_dirs()          # only keeps the base under the finger
+			else:
+				_stick_keys(_stick_dirs())
 	elif pad_touches.has(idx):
 		# sliding off a button lets it go; sliding onto another presses that one
 		var hit := _button_at(pos)
@@ -340,6 +384,24 @@ func _drag(idx: int, pos: Vector2) -> void:
 		ev.button_mask = MOUSE_BUTTON_MASK_LEFT
 		mouse_at = pos
 		_parse(ev)
+
+## The analog stick: x and y from -1 to 1, zero inside the dead zone, rescaled so the push
+## grows smoothly from the dead zone to the rim. Zero when no finger is on it.
+func stick_vector() -> Vector2:
+	if not active or stick.is_empty() or not stick["engaged"]:
+		return Vector2.ZERO
+	var v: Vector2 = (stick["pos"] - stick["origin"]) / px(STICK_DP)
+	var l := minf(v.length(), 1.0)
+	if l < DEAD * 0.6:
+		return Vector2.ZERO
+	return v.normalized() * clampf((l - DEAD * 0.6) / (1.0 - DEAD * 0.6), 0.0, 1.0)
+
+## Is a named pad button (such as "thrust") held down?
+func held(id: String) -> bool:
+	for b in buttons:
+		if b["key"] is String and b["key"] == id and b["down_by"] != -1:
+			return true
+	return false
 
 func _stick_dirs() -> Array:
 	var r := px(STICK_DP)
@@ -372,7 +434,8 @@ func _press(i: int, idx: int) -> void:
 	pad_touches[idx] = i
 	if b["down_by"] == -1:
 		b["t"] = 0.0
-		_send(b["key"], true)
+		if b["key"] is int:
+			_send(b["key"], true)
 	b["down_by"] = idx
 	draw_node.queue_redraw()
 
@@ -384,7 +447,8 @@ func _unpress(idx: int) -> void:
 	var b: Dictionary = buttons[i]
 	if b["down_by"] == idx and not i in pad_touches.values():
 		b["down_by"] = -1
-		_send(b["key"], false)
+		if b["key"] is int:
+			_send(b["key"], false)
 	draw_node.queue_redraw()
 
 func _release_all() -> void:
@@ -483,7 +547,7 @@ func _draw_pad() -> void:
 		var vr := get_viewport().get_visible_rect()
 		var home := Vector2(px(EDGE_DP) + R, vr.size.y - px(EDGE_DP) - R)
 		draw_node.draw_arc(home, R, 0, TAU, 48, Color(GOLD, 0.35), 1.0, true)
-		var t := "MOVE" if stick_mode == "all" else "◀ WALK ▶"
+		var t: String = {"all": "MOVE", "analog": "STEER"}.get(stick_mode, "◀ WALK ▶")
 		var tw := font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, 9).x
 		draw_node.draw_string(font, home + Vector2(-tw * 0.5, 3), t, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color(CREAM, 0.45))
 		return

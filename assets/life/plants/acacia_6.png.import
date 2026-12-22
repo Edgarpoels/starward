@@ -15,9 +15,9 @@ dest_files=["res://.godot/imported/acacia_6.png-f9430b03d759c94a273b6de76292dc46
 
 [params]
 
-compress/mode=0
+compress/mode=1
 compress/high_quality=false
-compress/lossy_quality=0.7
+compress/lossy_quality=0.8
 compress/hdr_compression=1
 compress/normal_map=0
 compress/channel_pack=0

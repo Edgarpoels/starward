@@ -3,23 +3,21 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://55rhgp5q87l0"
-path.s3tc="res://.godot/imported/vaurak_wall_rough.jpg-72bac62c708868e93e7f980904202b7c.s3tc.ctex"
-path.etc2="res://.godot/imported/vaurak_wall_rough.jpg-72bac62c708868e93e7f980904202b7c.etc2.ctex"
+path="res://.godot/imported/vaurak_wall_rough.jpg-72bac62c708868e93e7f980904202b7c.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
-"vram_texture": true
+"vram_texture": false
 }
 
 [deps]
 
 source_file="res://assets/env/tex/placeholder/vaurak_wall_rough.jpg"
-dest_files=["res://.godot/imported/vaurak_wall_rough.jpg-72bac62c708868e93e7f980904202b7c.s3tc.ctex", "res://.godot/imported/vaurak_wall_rough.jpg-72bac62c708868e93e7f980904202b7c.etc2.ctex"]
+dest_files=["res://.godot/imported/vaurak_wall_rough.jpg-72bac62c708868e93e7f980904202b7c.ctex"]
 
 [params]
 
-compress/mode=2
+compress/mode=1
 compress/high_quality=false
-compress/lossy_quality=0.7
+compress/lossy_quality=0.8
 compress/hdr_compression=1
 compress/normal_map=2
 compress/channel_pack=0

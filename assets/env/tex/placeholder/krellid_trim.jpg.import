@@ -3,23 +3,21 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://c125jvfqesnpr"
-path.s3tc="res://.godot/imported/krellid_trim.jpg-20f3f9fc64696005494406c8bb1235f1.s3tc.ctex"
-path.etc2="res://.godot/imported/krellid_trim.jpg-20f3f9fc64696005494406c8bb1235f1.etc2.ctex"
+path="res://.godot/imported/krellid_trim.jpg-20f3f9fc64696005494406c8bb1235f1.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
-"vram_texture": true
+"vram_texture": false
 }
 
 [deps]
 
 source_file="res://assets/env/tex/placeholder/krellid_trim.jpg"
-dest_files=["res://.godot/imported/krellid_trim.jpg-20f3f9fc64696005494406c8bb1235f1.s3tc.ctex", "res://.godot/imported/krellid_trim.jpg-20f3f9fc64696005494406c8bb1235f1.etc2.ctex"]
+dest_files=["res://.godot/imported/krellid_trim.jpg-20f3f9fc64696005494406c8bb1235f1.ctex"]
 
 [params]
 
-compress/mode=2
+compress/mode=1
 compress/high_quality=false
-compress/lossy_quality=0.7
+compress/lossy_quality=0.8
 compress/hdr_compression=1
 compress/normal_map=2
 compress/channel_pack=0

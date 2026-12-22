@@ -154,7 +154,20 @@ func _process(delta: float) -> void:
 	var stick := Vector2(Input.get_joy_axis(0, JOY_AXIS_LEFT_X), Input.get_joy_axis(0, JOY_AXIS_LEFT_Y))
 	if stick.length() < 0.3:
 		stick = Vector2.ZERO
-	if GameState.flight_mode == "rotate":
+	# modern touch controls: the stick points the way to go and pushes as hard as it is pushed;
+	# THRUST burns full along the nose
+	var touch: Vector2 = TouchPad.stick_vector()
+	if TouchPad.active and (touch != Vector2.ZERO or TouchPad.held("thrust")):
+		if touch != Vector2.ZERO:
+			heading = _turn_to(heading, touch.angle(), TURN_RATE * 1.4 * delta)
+			var along := cos(wrapf(touch.angle() - heading, -PI, PI))
+			if along > 0.0:
+				dir = Vector2.from_angle(heading)
+				power = along * touch.length()
+		if TouchPad.held("thrust"):
+			dir = Vector2.from_angle(heading)
+			power = 1.0
+	elif GameState.flight_mode == "rotate":
 		# steer and thrust: left/right turn the ship, up pushes forwards, down pushes backwards
 		var turn := keys.x if keys.x != 0.0 else stick.x
 		heading += turn * TURN_RATE * delta
