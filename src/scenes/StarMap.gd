@@ -200,12 +200,21 @@ func _at_star() -> void:
 	var owner: String = star.get("owner", "terran")
 	if here != "sol" and owner != "pyre" and s.fuel_t < s.fuel_cap_t() - 0.5:
 		var price := fuel_price(owner)
-		var want: float = minf(s.fuel_cap_t() - s.fuel_t, floorf(s.credits / price))
-		var fb := UI.button("Buy %.0f t of fuel from the %s (%d MU/t)" % [want, CK.race(owner)["short"], int(price)], func(): _buy_fuel(want, price), 172)
+		var want: float = fuel_to_buy(owner)
+		var fb := UI.button("Buy %.0f t of fuel from the %s (%d MU/t)" % [want, CK.race(owner)["short"], int(price)] if want >= 1.0
+			else "Not enough MU for fuel (%d MU a tonne)" % int(price), func(): _buy_fuel(want, price), 172)
 		fb.add_theme_font_size_override("font_size", 7)
 		fb.disabled = want < 1.0
 		side.add_child(fb)
 		_line("Fuel: " + Prices.note(st, owner, Prices.FUEL_BASE, "MU a tonne"), UI.PALE, 6)
+	if stranded():
+		_line("You cannot reach any star with the fuel you have or can buy. A rescue ship can tow you home to Earth.", UI.GOLD, 7)
+		var tb := UI.button("Call a rescue tow (%d MU%s)" % [int(s.TOW_COST), "" if s.credits >= s.TOW_COST else ", added to your loan"], func():
+			s.rescue_tow()
+			GameState.say("Towed home to Earth. The bill has been charged.")
+			GameState.goto("StarportDeck"), 172)
+		tb.add_theme_font_size_override("font_size", 7)
+		side.add_child(tb)
 	if here != "sol" and owner != "pyre" and s.hull < 99.5:
 		# an alien yard can weld plate too, at a mark-up (their plate, their rules); friends pay less
 		var rc := alien_repair_cost(owner)
@@ -311,6 +320,30 @@ func _mend_row() -> void:
 	else:
 		_line("Hull %d%%. Mine iron oxide, nickel-iron or ilmenite and you can mend it yourself." % roundi(s.hull), UI.PALE, 7)
 
+## how many tonnes the captain can pay for here (never below none: wages can put the purse in debt)
+func fuel_to_buy(owner: String) -> float:
+	var s = GameState.ship
+	if owner == "pyre":
+		return 0.0
+	return maxf(0.0, minf(s.fuel_cap_t() - s.fuel_t, floorf(s.credits / fuel_price(owner))))
+
+## away from Sol with no jump and no wormhole in reach, even after buying all the fuel they can pay for
+func stranded() -> bool:
+	var s = GameState.ship
+	var here := _here()
+	if here == "sol":
+		return false
+	var have: float = s.fuel_t + fuel_to_buy(chart.star(here).get("owner", "terran"))
+	var nav: int = s.skill("Navigation")
+	for id in chart.stars:
+		if id == here:
+			continue
+		var c: Dictionary = chart.jump_cost(here, id, nav)
+		if float(c["ly"]) <= chart.jump_range(nav) and float(c["fuel"]) <= have:
+			return false
+	var w: Dictionary = chart.wormhole_at(here)
+	return w.is_empty() or float(w["fuel"]) > have or (w.has("needs_clue") and not GameState.story.has_clue(w["needs_clue"]))
+
 func _buy_fuel(t_: float, price: float) -> void:
 	var s = GameState.ship
 	s.fuel_t += t_
@@ -349,8 +382,7 @@ func _contact_choice() -> void:
 		GameState.ctx = pending
 		pending = {}
 		GameState.goto("Encounter"), 172))
-	side.add_child(UI.button("Steer clear (0.2 t fuel)", func():
-		GameState.ship.fuel_t = maxf(0.0, GameState.ship.fuel_t - 0.2)
+	side.add_child(UI.button("Steer clear", func():
 		GameState.say("You keep your distance. They do not follow.")
 		pending = {}
 		if _here() == "sol":

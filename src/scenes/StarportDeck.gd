@@ -428,7 +428,7 @@ func _prospects() -> void:
 			rows.append([home.distance_to(g.map_pos(id)), id, p])
 	rows.sort_custom(func(a, b): return a[0] < b[0])
 	_title("Operations — where to mine")
-	_text("Nearest first. Full hold = %d t × the average ore price × its purity. Rich, far worlds pay more, but the trip burns more fuel." % int(cap), UI.PALE)
+	_text("Nearest first. Full hold = %d t × the average ore price × its purity. Rich, far worlds pay more, but take longer to reach." % int(cap), UI.PALE)
 	var grid := GridContainer.new()
 	grid.columns = 5
 	grid.add_theme_constant_override("h_separation", 10)
@@ -713,7 +713,7 @@ func _yard() -> void:
 		load("res://src/render/ShipParts.gd").draw(pv, s.modules, s.module_table, w, h, 0.0)
 		pv.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE))
 	panel_box.add_child(pv)
-	panel_box.add_child(UI.row([UI.label("Mass, thrust and fuel"), UI.help(func(): TelemetryExplain.show_card("rocketry", {"mass_t": s.total_mass_t(), "fuel_t": s.fuel_t, "thrust_kn": s.CRUISE_THRUST_KN, "ve": s.CRUISE_VE}))]))
+	panel_box.add_child(UI.row([UI.label("Mass, thrust and fuel"), UI.help(func(): TelemetryExplain.show_card("rocketry", {"mass_t": s.total_mass_t(), "fuel_t": s.fuel_t, "thrust_kn": s.retro_thrust_kn(), "ve": s.RETRO_VE}))]))
 	# taken prisoner: you fly the Federation skiff until you buy your ship back or buy a new one
 	if s.hull_id == "skiff":
 		var sk: Dictionary = s.HULLS["skiff"]
@@ -971,14 +971,15 @@ func sell_survey() -> float:
 func _airlock() -> void:
 	var s = GameState.ship
 	_title("Airlock — launch")
-	_text("Ship mass %.1f t with %.1f t of fuel. Speed change in the tank: %.1f km/s." % [s.total_mass_t(), s.fuel_t, s.cruise_delta_v_ms() / 1000.0])
+	_text("Ship mass %.1f t with %.1f t of fuel. The reactor flies you round the Sol system without using any. Fuel is for landings, take-offs and jumps to other stars." % [s.total_mass_t(), s.fuel_t])
+	if s.fuel_t < 10.0:
+		_text("Your tank is low. Fill it at the Trade Depot before you try to land.", UI.GOLD)
 	if s.loan > 0.0:
 		_text("Launching adds 2%% to your loan (%s owed)." % TelemetryExplain.mu(s.loan), UI.GOLD)
 	var b := UI.button("Launch into the Sol System", func():
 		s.start_trip()
 		GameState.ctx = {"from": "earth"}
 		GameState.goto("SpaceFlight"), 220)
-	b.disabled = s.fuel_t < 1.0
 	panel_box.add_child(b)
 	var j := UI.button("Open the star map (FTL jumps)", func():
 		s.start_trip()

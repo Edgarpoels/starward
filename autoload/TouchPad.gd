@@ -67,7 +67,7 @@ const LAYOUTS := {
 		"context": [["ORBIT", KEY_E], ["VIEW", KEY_V]], "top": [["MAP", KEY_M]]},
 	"StarportDeck": {"stick": "h", "primary": ["ENTER", KEY_E], "secondary": ["RUN", KEY_SHIFT]},
 	# the ruin is played by tapping tiles and the scene's own buttons; only the camera turn is added
-	"RuinExplore": {"context": [["TURN ⟲", KEY_Q], ["TURN ⟳", KEY_E]]},
+	"RuinExplore": {"context": [["TURN ↺", KEY_Q], ["TURN ↻", KEY_E]]},
 	# boarding: orders are the scene's own buttons; no arrows, so the camera never pans by surprise
 	# PAUSE, STANCE and the orders are already on its bar; only FLASH and SEAL are added, up the right edge
 	# long-press = right-click: move or attack with the squad you picked; pinch zooms, two fingers pan

@@ -518,7 +518,7 @@ func _fighter(path: String, tint: Color) -> Node3D:
 	f.model_path = path if path != "" and ResourceLoader.exists(path) else "res://assets/models/base/mannequin.glb"
 	f.tint = tint
 	world.add_child(f)
-	Fig3D.contact_shadow(f, 0.5)
+	Fig3D.contact_shadow(f, 0.7)
 	return f
 
 func _people() -> void:
@@ -552,7 +552,7 @@ func _people() -> void:
 ## people strolling the ring in two lanes (one each way, everyone in a lane at one pace so nobody bumps),
 ## a porter robot and a cleaning robot among them, a keeper in every shop and customers at the counters
 const LOOKS := ["human_ochre_f", "oort_m", "human_aurel_x", "sylvari_f", "human_cerul_m", "vaurak_m", "human_viola_f", "krellid_x", "human_alba_m", "aethel_f"]
-const LANES := [{"r": 11.85, "dir": -1.0, "ms": 0.85}, {"r": 10.15, "dir": 1.0, "ms": 0.75}]
+const LANES := [{"r": 11.85, "dir": -1.0, "ms": 1.2}, {"r": 10.15, "dir": 1.0, "ms": 1.05}]
 const SEEN := 1.05             # rad: people further round the ring than this are off screen and rest
 var walkers: Array = []        # {fig, ang, r, dir, ms}
 var folk: Array = []           # {fig, ang}: standing at the shops
@@ -562,6 +562,7 @@ func _walkers() -> void:
 	for k in 9:
 		var ln: Dictionary = LANES[k % 2]
 		var f := _fighter(Fig3D.CREW_DIR % LOOKS[k % LOOKS.size()], Color(0.5, 0.55, 0.6))
+		f.set("loco_phase", fposmod(k * 0.37, 1.0))      # nobody marches in step
 		var pair := 0.11 if k % 4 >= 2 else 0.0      # some walk in twos, one a step behind the other
 		walkers.append({"fig": f, "ang": TAU * float(k / 2) / 5.0 + 0.5 * (k % 2) - pair, "r": ln["r"], "dir": ln["dir"], "ms": ln["ms"]})
 	for k in 2:

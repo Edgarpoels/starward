@@ -27,6 +27,18 @@ const BANDS := [["walk", WALK_SPEED], ["run", RUN_SPEED], ["sprint", SPRINT_SPEE
 const LOCK_H := 0.04
 const UNLOCK_H := 0.055
 const MAX_PULL := 0.35
+## Real steps at every speed (owner, 23 Dec: strollers at 0.8 m/s hovered on stiff legs, half standing
+## still and half walking). The walk is fully in from a slow shuffle upwards; what changes with speed is
+## how long the steps are and how often they come, as in real walking and in stride warping in games.
+const WALK_FULL := 0.35             # m/s: at and above this the legs really walk
+const RUN_FROM := 1.95              # people break from a walk into a run at about 2 m/s
+const RUN_FULL := 2.9
+## Real people put their feet 10 to 13 cm apart, nearly on one line, with the toes a few degrees out. The
+## clips are drawn for wide game figures: 26 to 33 cm, like a cowboy (owner, 23 Dec: "close them").
+const TRACK := 0.063                # m from the middle line to each ankle, walking and running
+const TRACK_STAND := 0.085          # standing at ease
+const TRACK_BROAD := {"vaurak": 0.045, "krellid": 0.02}      # m more for the thick-legged species, or their boots cross
+const TOE_OUT := 0.1                # rad, about 6 degrees
 const CREW_HEIGHT := 1.8            # m, feet to the top of the head
 
 ## Each skeleton we know, the first that fits wins.
@@ -480,11 +492,26 @@ func _measure() -> Dictionary:
 		for n in loops:
 			if best == "" or absf(m["stride"][n] - bd[1]) < absf(m["stride"][best] - bd[1]):
 				best = n
-		if bd[0] == "walk" and clips.has("walk"):
-			best = clips["walk"][0][0]                    # the walk band always walks
+		if bd[0] in ["walk", "run"] and clips.has(bd[0]):
+			best = clips[bd[0]][0][0]                     # walking always walks and running always runs (the captain ran on a sped-up walk)
 		if best != "":
 			m["band"][bd[0]] = best
 			m["length"]["band_" + bd[0]] = player.get_animation(best).length
+	# when in each loop the left foot is highest above the right, and furthest ahead of it: the hips, shoulders
+	# and arms keep time with these, as smooth waves
+	m["beat"] = {}
+	for bd in ["walk", "run"]:
+		if not m["band"].has(bd):
+			continue
+		var n: String = m["band"][bd]
+		var L: float = m["length"]["band_" + bd]
+		var up := Vector2.ZERO
+		var fwd := Vector2.ZERO
+		for i in 48:
+			var d := bone_point(n, L * i / 48.0, bone["foot_l"]) - bone_point(n, L * i / 48.0, bone["foot_r"])
+			up += Vector2.from_angle(TAU * i / 48.0) * d.y
+			fwd += Vector2.from_angle(TAU * i / 48.0) * d.z
+		m["beat"][bd] = [up.angle(), fwd.angle()]
 	for role in ["hook", "blade", "jab", "maul", "lunge"]:
 		if clips.has(role):
 			m["contact"][role] = _contact(role)
@@ -541,7 +568,18 @@ func band_clip(band: String) -> String:
 	return info["band"].get(band, "")
 
 func band_rate(band: String) -> float:
-	return speed / float(info["stride"].get(band_clip(band), WALK_SPEED))
+	return speed / float(info["stride"].get(band_clip(band), WALK_SPEED)) / stride_scale()
+
+## how long the steps are against the ones the clip was drawn with: walking faster is shared between
+## longer steps and quicker ones; a slow run takes shorter steps, never slow-motion bounds
+func stride_scale() -> float:
+	if speed < 0.01:
+		return 1.0
+	var nat := float(info["stride"].get(band_clip("walk"), WALK_SPEED))
+	nat = lerpf(nat, float(info["stride"].get(band_clip("run"), RUN_SPEED)), band_w["run"])
+	nat = lerpf(nat, float(info["stride"].get(band_clip("sprint"), SPRINT_SPEED)), band_w["sprint"])
+	# the walk clip strides out (0.71 m at a slow 1.07 m/s): a little shorter and quicker is how people walk
+	return clampf(pow(speed / nat, lerpf(0.35, 0.85, band_w["run"])) * lerpf(0.92, 1.0, band_w["run"]), 0.55, 1.2)
 
 func walk_playback_rate() -> float:
 	return band_rate("walk")
@@ -558,18 +596,17 @@ func step(delta: float) -> void:
 		return
 	clock += delta
 	_dt = delta
-	# idle -> walk over 0..1.4 m/s, walk -> run over 1.4..3.5, run -> sprint over 3.5..6
-	var lo := 0.0
-	for bd in BANDS:
-		band_w[bd[0]] = clampf((speed - lo) / (float(bd[1]) - lo), 0.0, 1.0)
-		lo = bd[1]
+	# idle -> walk by 0.35 m/s, walk -> run over 1.95..2.9, run -> sprint over 3.5..6
+	band_w["walk"] = smoothstep(0.0, WALK_FULL, speed)
+	band_w["run"] = smoothstep(RUN_FROM, RUN_FULL, speed)
+	band_w["sprint"] = clampf((speed - RUN_SPEED) / (SPRINT_SPEED - RUN_SPEED), 0.0, 1.0)
 	# One phase for all loops, moved on by the distance covered over the blended cycle length:
 	# on its own each loop then plays at speed / its stride speed and the planted foot stays put.
 	var cycle := _band_cycle("walk")
 	cycle = lerpf(cycle, _band_cycle("run"), band_w["run"])
 	cycle = lerpf(cycle, _band_cycle("sprint"), band_w["sprint"])
 	if speed > 0.0:
-		loco_phase = fposmod(loco_phase + speed * delta / maxf(cycle, 0.01), 1.0)
+		loco_phase = fposmod(loco_phase + speed * delta / maxf(cycle * stride_scale(), 0.01), 1.0)
 	_apply()
 
 func _apply() -> void:
@@ -599,7 +636,9 @@ func _apply() -> void:
 	tree.set("parameters/mix/blend_amount", w)
 	tree.advance(0.0)
 	_untwist()
+	_build()
 	_life()
+	_stride()
 	_hold_weapon()
 	for b in _touched:
 		_touched[b][1] = skeleton.get_bone_pose_rotation(b)
@@ -651,6 +690,23 @@ func _base(b: int) -> Quaternion:
 		_touched[b] = [skeleton.get_bone_pose_rotation(b), Quaternion.IDENTITY]
 	return _touched[b][0]
 
+## The figures' build (owner, 23 Dec: "the shoulders a bit higher, the arms a tiny bit shorter"): the
+## collarbones lift a few degrees and the arm bones and hands are a little shorter than modelled.
+const SHOULDER_UP := 0.09           # rad, about 5 degrees = 1.5 cm at the shoulder joint
+const ARM_LEN := 0.95
+const HAND_LEN := 0.95
+func _build() -> void:
+	if not living or rig != "quaternius":
+		return
+	for sd in ["L", "R"]:
+		var lift := SHOULDER_UP if sd == "L" else -SHOULDER_UP
+		_twist(_x("shoulder." + sd), Vector3.BACK, lift)
+		_twist(_x("upper_arm." + sd), Vector3.BACK, -lift)     # the arm still hangs straight down
+		for b in [_x("forearm." + sd), bone["hand_" + sd.to_lower()]]:
+			if b >= 0:
+				skeleton.set_bone_pose_position(b, skeleton.get_bone_rest(b).origin * ARM_LEN)
+		skeleton.set_bone_pose_scale(bone["hand_" + sd.to_lower()], Vector3.ONE * HAND_LEN)
+
 var _easy := 0.0
 var _hips_was := Vector3.ZERO
 var _hips_set := Vector3.INF
@@ -679,7 +735,7 @@ func _life() -> void:
 	_last_heading = heading
 	if k < 0.01:
 		return
-	var go := clampf(speed / WALK_SPEED, 0.0, 1.0)
+	var go: float = band_w["walk"]
 	_easy = (1.0 - go) * k if _hold_kind == "" else 0.0       # standing at ease (no weapon out)
 	if _easy > 0.01:
 		# the clip's idle is a fighter's stance, side on and crouched. At ease people stand up
@@ -695,34 +751,66 @@ func _life() -> void:
 		skeleton.set_bone_pose_position(hb, _hips_set)
 	var fast := clampf((speed - WALK_SPEED) / (RUN_SPEED - WALK_SPEED), 0.0, 1.0)
 	# where in the step: +1 = left foot right ahead, −1 = right foot ahead
-	var step_len := lerpf(0.62, 0.9, fast)
-	var s := clampf((_local_point(bone["foot_l"]).z - _local_point(bone["foot_r"]).z) / step_len, -1.0, 1.0) * go * k
-	# which foot is lifted: +1 = the left one is in the air
-	var u := clampf((_local_point(bone["foot_l"]).y - _local_point(bone["foot_r"]).y) / 0.12, -1.0, 1.0) * go * k
-	# hips: about 7° of swing either way, and a 3° dip on the side of the lifted foot
-	_twist(bone["hips"], Vector3.UP, -s * 0.12)
-	_twist(bone["hips"], Vector3.BACK, -u * 0.05)
+	var s := _beat(1) * go * k
+	# hips: they turn a little with the leading leg. The side-to-side shift is in _stride; the dip is the clip's own
+	_twist(bone["hips"], Vector3.UP, -s * 0.085 * (1.0 - fast))
 	# spine: undoes the hips and turns the shoulders the other way; stands taller than the clip's stoop
-	var up := (0.1 * go * (1.0 - fast * 0.6) - _lean - 0.05 * fast) * k 
-	_twist(_x("spine.001"), Vector3.UP, s * 0.12)
-	_twist(_x("spine.001"), Vector3.BACK, u * 0.04 + _bank * k)
-	_twist(_x("spine.002"), Vector3.UP, s * 0.09)
+	var up := (0.15 * go * (1.0 - fast * 0.6) - _lean - 0.05 * fast) * k 
+	_twist(_x("spine.001"), Vector3.UP, s * TURN_BACK * (1.0 - fast))
+	# the clip tips the whole body from side to side; people keep their heads steady over their hips
+	var top := _local_point(bone["head"]) - _local_point(bone["hips"])
+	_twist(_x("spine.001"), Vector3.BACK, (atan2(top.x, top.y) * 0.75 * go + _bank) * k)
 	_twist(_x("spine.002"), Vector3.RIGHT, -up * 0.6)
-	_twist(_x("spine.003"), Vector3.UP, s * 0.07)
 	_twist(_x("spine.003"), Vector3.RIGHT, -up * 0.4 - 0.012 * sin(clock * 1.9) * (1.0 - go) * k)
 	# the head looks where they are going: the turn and most of the lean are taken out again
-	_twist(bone["head"], Vector3.UP, -s * 0.14)
 	_twist(bone["head"], Vector3.RIGHT, up * 0.8)
 	# standing: the eyes wander, slowly, each figure in its own time
 	var own := float(get_instance_id() % 97)
 	_twist(bone["head"], Vector3.UP, (0.22 * sin(clock * 0.43 + own) * sin(clock * 0.19 + own * 0.7)) * (1.0 - go) * k)
 	# arms swing against the legs from the shoulder, the elbows give a little at the front of the swing
-	var sw := s * lerpf(0.13, 0.24, fast)
+	var sw := s * lerpf(-0.14, 0.2, clampf((speed - 0.9) / 2.2, 0.0, 1.0))      # a stroll barely moves the arms; hurrying swings them
 	if _hold_kind == "":
-		_twist(_x("upper_arm.L"), Vector3.RIGHT, sw)
-		_twist(_x("upper_arm.R"), Vector3.RIGHT, -sw)
-		_twist(_x("forearm.L"), Vector3.RIGHT, -maxf(0.0, -s) * 0.22)
-		_twist(_x("forearm.R"), Vector3.RIGHT, -maxf(0.0, s) * 0.22)
+		# loose arms: the clip holds them out and bent like a boxer's. They hang closer to the body, a little
+		# further back, and the elbow opens as the arm swings behind and closes as it comes forward
+		var loose := k * (1.0 - fast)
+		_twist(_x("upper_arm.L"), Vector3.RIGHT, sw + 0.11 * loose * go)
+		_twist(_x("upper_arm.R"), Vector3.RIGHT, -sw + 0.11 * loose * go)
+		var tuck := ARM_IN * loose + 0.32 * fast * k         # running: elbows in at the sides, not flapping
+		_twist(_x("upper_arm.L"), Vector3.BACK, -tuck)
+		_twist(_x("upper_arm.R"), Vector3.BACK, tuck)
+		_open_elbow("L", "l", loose * clampf(0.5 + 0.2 * s, 0.0, 0.8))
+		_open_elbow("R", "r", loose * clampf(0.5 - 0.2 * s, 0.0, 0.8))
+		_twist(_x("forearm.L"), Vector3.RIGHT, -maxf(0.0, -s) * 0.22 * fast)
+		_twist(_x("forearm.R"), Vector3.RIGHT, -maxf(0.0, s) * 0.22 * fast)
+
+const ARM_IN := 0.12
+const TURN_BACK := 0.03             # rad: the shoulders end up about 6° each way against the hips
+## the hips shift over the foot that carries the weight: 4 cm from side to side in real walking (Michaud,
+## Gard and Childress: 40.8 mm). The clip moved them 7 cm, which on close feet swung like a catwalk.
+const HIP_SHIFT := 0.014              # a little under life: seen from above it reads bigger
+
+## a smooth wave through the step: 0 = +1 when the left foot is highest, 1 = +1 when it is furthest ahead
+func _beat(which: int) -> float:
+	var bt: Dictionary = info.get("beat", {})
+	var out := 0.0
+	var w: float = band_w["run"]
+	for bd in [["walk", 1.0 - w], ["run", w]]:
+		if bt.has(bd[0]):
+			out += cos(TAU * loco_phase - float(bt[bd[0]][which])) * float(bd[1])
+	return out
+
+## straighten an elbow by part of its bend
+func _open_elbow(up_side: String, side: String, part: float) -> void:
+	var a := _x("upper_arm." + up_side)
+	var b := _x("forearm." + up_side)
+	if a < 0 or b < 0 or part < 0.01:
+		return
+	var e := _local_point(b)
+	var upper := e - _local_point(a)
+	var fore := _local_point(bone["hand_" + side]) - e
+	var ax := fore.cross(upper)
+	if ax.length() > 1e-5:
+		_twist(b, ax.normalized(), fore.angle_to(upper) * part)
 
 # --- weapons in the hands and armour on the body (GearModel builds the pieces) ----------------------
 
@@ -1029,6 +1117,69 @@ func _lock_feet() -> void:
 		if st["off"].length() > 1e-4:
 			var ankle := bone_world_position("foot_" + side)
 			_two_bone(bone["thigh_" + side], bone["shin_" + side], bone["foot_" + side], ankle + st["off"])
+
+## Longer or shorter steps than the clip's (stride_scale), then the body raised or lowered so the lower
+## foot stands exactly on the floor. Walking always has a foot down; running may leave the floor but
+## never sinks into it.
+var _base_y := INF                  # the pivot's own height
+var _broad := 0.0
+var _toe_rest := {}                 # side -> how far the toes point out as the figure was built (rad)
+var _soles := {}                    # side -> [[bone role, point in that bone's space], …] heel, ball, toe tip
+func _stride() -> void:
+	if rig != "quaternius" or not is_inside_tree():
+		return
+	if _base_y == INF:
+		_base_y = pivot.position.y
+		for k in TRACK_BROAD:
+			if model_path.get_file().contains(k):
+				_broad = TRACK_BROAD[k]
+		var inv := _sk_to_local.affine_inverse()
+		for side in ["l", "r"]:
+			var ank := _sk_to_local * skeleton.get_bone_global_rest(bone["foot_" + side]).origin
+			var toe := _sk_to_local * skeleton.get_bone_global_rest(bone["toe_" + side]).origin
+			var out := []
+			for p in [["foot_" + side, Vector3(ank.x, 0, ank.z - 0.05)], ["toe_" + side, Vector3(toe.x, 0, toe.z)], ["toe_" + side, Vector3(toe.x, 0, toe.z + 0.05)]]:
+				out.append([p[0], skeleton.get_bone_global_rest(bone[p[0]]).affine_inverse() * (inv * p[1])])
+			_soles[side] = out
+			_toe_rest[side] = absf(atan2(toe.x - ank.x, toe.z - ank.z))
+	pivot.position.y = _base_y
+	pivot.position.x = 0.0
+	var k := 1.0 - _act_w
+	if k < 0.01:
+		return
+	var go: float = float(band_w["walk"])
+	var sc := lerpf(1.0, stride_scale(), go * k)
+	# how much the feet are brought in: fully when walking, standing only at ease (a fighter's stance stays wide)
+	var near := k * maxf(go, _easy)
+	# the left foot in the air = the weight on the right one (−x)
+	var hip_x := (global_transform.affine_inverse() * bone_world_position("hips")).x
+	pivot.position.x = (-_beat(0) * HIP_SHIFT * go - hip_x) * near
+	var hip := bone_world_position("hips")
+	var ahead := global_transform.basis.z.normalized()
+	var out := global_transform.basis.x.normalized()
+	var floor_y := global_position.y
+	for side in ["l", "r"]:
+		var sg := 1.0 if side == "l" else -1.0
+		_twist(bone["foot_" + side], Vector3.UP, -sg * (float(_toe_rest[side]) - TOE_OUT) * near)
+		var ank := bone_world_position("foot_" + side)
+		var wide := (ank - global_position).dot(out) * sg
+		# the foot in the air swings past a little wider than the one it passes
+		var air := clampf((ank.y - floor_y - 0.12) / 0.15, 0.0, 1.0)
+		var track := lerpf(TRACK_STAND, TRACK + 0.02 * air, go) + _broad
+		var to := ank + ahead * (ank - hip).dot(ahead) * (sc - 1.0) + out * sg * (track - wide) * near * (1.0 - 0.85 * air * float(band_w["run"]))
+		if to.distance_to(ank) > 0.002:
+			_two_bone(bone["thigh_" + side], bone["shin_" + side], bone["foot_" + side], to)
+	var low := minf(sole_height("l"), sole_height("r"))
+	if low > 0.0:
+		low *= 1.0 - 0.55 * float(band_w["run"])             # the clip's run bounds 23 cm high: about half that reads as a run
+	pivot.position.y = _base_y - low * k * global_transform.basis.get_scale().y
+
+## how far the lowest point of a foot is above the floor this figure stands on (m)
+func sole_height(side: String) -> float:
+	var h := INF
+	for p in _soles.get(side, []):
+		h = minf(h, (skeleton.global_transform * (skeleton.get_bone_global_pose(bone[p[0]]) * (p[1] as Vector3))).y)
+	return h - global_position.y
 
 ## Analytic two-bone IK on the skeleton's pose: thigh a, shin b, foot c; the ankle goes to `target`
 ## (world). The knee stays in the plane it bends in now; the foot keeps its world orientation.

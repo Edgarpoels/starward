@@ -329,7 +329,7 @@ func _draw_panel(font: Font, s: Array) -> void:
 	draw_string(font, Vector2(px, y), stage, HORIZONTAL_ALIGNMENT_LEFT, 152, 8, UI.GOLD)
 	if boosted:
 		draw_string(font, Vector2(px, y + 12), "(engine too weak here: shown boosted)", HORIZONTAL_ALIGNMENT_LEFT, 152, 6, UI.DANGER)
-	draw_string(font, Vector2(px, 203), "Booster's fuel, not yours: launch is free", HORIZONTAL_ALIGNMENT_LEFT, 152, 6, UI.PALE)
+	draw_string(font, Vector2(px, 203), "Booster: first ¾ of the speed. You: the last ¼", HORIZONTAL_ALIGNMENT_LEFT, 152, 6, UI.PALE)
 	draw_string(font, Vector2(px, 214), "Any key: skip", HORIZONTAL_ALIGNMENT_LEFT, 152, 7, UI.PALE)
 
 func _dust_col() -> Color:

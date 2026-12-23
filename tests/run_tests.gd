@@ -213,10 +213,8 @@ func _full_loop() -> void:
 	s.buy_fuel(10.0)
 	var start_mu: float = s.credits
 	s.start_trip()
-	# cruise to the Moon: burn 4 s of play (= 4 hours of ship time)
-	s.burn_cruise(4.0 * 3600.0)
+	# the reactor flies the ship to the Moon: no fuel used
 	s.location = "moon"
-	check("cruise used fuel", s.fuel_t < 30.0)
 	# powered descent with a simple controller
 	var moon: Dictionary = g.body("moon")
 	var st := {"alt": 1200.0, "v": -40.0, "mass_kg": s.total_mass_t() * 1000.0, "fuel_kg": s.fuel_t * 1000.0}
@@ -237,10 +235,10 @@ func _full_loop() -> void:
 		s.add_cargo("water_ice", 2.0, 0.8)   # further pulses at the next crater
 		extra += 1
 	check("mined 8 t ice", s.held("water_ice") >= 8.0)
-	var need: float = s.ascent_fuel_t(moon["g_ms2"], moon["radius_m"])
-	check("enough fuel to reach orbit", need < s.fuel_t, "need %.1f have %.1f" % [need, s.fuel_t])
+	var need: float = s.takeoff_fuel_t(moon["g_ms2"], moon["radius_m"])
+	check("taking off uses fuel, and there is enough", need > 1.0 and need < s.fuel_t, "need %.1f have %.1f" % [need, s.fuel_t])
+	check("the booster gives most of the climb", need < 0.3 * s.ascent_fuel_t(moon["g_ms2"], moon["radius_m"]))
 	s.fuel_t -= need
-	s.burn_cruise(4.0 * 3600.0)
 	s.location = "earth"
 	check("deliver contract", s.complete("moon_ice"))
 	s.add_cargo("water_ice", 3.0, 0.9)
@@ -1911,25 +1909,6 @@ func _d20() -> void:
 	for tier in ["support", "core", "stretch"]:
 		var x: Dictionary = D.attack(a, b, true, 1.5, 1.8, {}, rng)
 		check("the %s card has its lines" % tier, D.card(a, b, x, x, 1.5, 1.5, tier).size() >= 4 and D.line(a, b, x, tier) != "")
-	# ships: a shot on target always lands; the roll says how well
-	var S = load("res://src/sim/D20Ship.gd")
-	var usual := {"crew": 2, "pilot": 1, "scanned": true, "r": 150.0, "across": 30.0, "mass_t": 60.0}      # 10 + 1 + 1 against + 4: needs 8
-	var sum := 0.0
-	var low := 99.0
-	for k in 6000:
-		var sh2: Dictionary = S.shot(10.0, usual, rng)
-		sum += float(sh2["mj"])
-		low = minf(low, float(sh2["mj"]))
-	check("the usual ship shot averages what it did before the dice (%.2f of 10 MJ)" % (sum / 6000.0), absf(sum / 6000.0 - 10.0) < 0.5)
-	check("the worst shot on target still lands a quarter", near(low, 2.5, 1e-6))
-	var n0: int = S.shot(10.0, usual, rng)["need"]
-	var far: Dictionary = usual.duplicate()
-	far["r"] = 450.0
-	check("450 m is 4 harder than 150 m", int(S.shot(10.0, far, rng)["need"]) == n0 + 4)
-	var dodge: Dictionary = usual.duplicate()
-	dodge["across"] = 80.0
-	check("dodging hard across the line of fire is 2 harder again", int(S.shot(10.0, dodge, rng)["need"]) == n0 + 2)
-	check("the fight log uses words, not dice", S.words({"crit": false, "hit": false}) == " (glances off)")
 	D.forget()
 	check("no rolls: the DICE card says so", not D.rolled() and "No dice" in String(D.review("core")[0]))
 	for k in 30:

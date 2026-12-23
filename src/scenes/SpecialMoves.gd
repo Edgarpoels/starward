@@ -113,7 +113,7 @@ func _fire() -> void:
 			for i in n:
 				var d := dir.rotated(deg_to_rad(float(spec()["spread_deg"]) * (i - (n - 1) * 0.5)))
 				enc.bolts.append({"p": tp + d * 20.0, "v": tv + d * float(spec()["speed"]), "mj": float(spec()["mj"]), "mine": false,
-					"life": enc._rel(tp, aim).length() / float(spec()["speed"]) * 1.8, "name": "Salvo missile", "sure": true})
+					"life": enc._rel(tp, aim).length() / float(spec()["speed"]) * 1.8, "name": "Salvo missile"})
 			enc._say("Salvo away: %d missiles at %d m/s along the locked line." % [n, int(spec()["speed"])])
 			Sound.play("zz_salvo")
 			Sound.play_var("sp_missile_go", 1, 2.0)

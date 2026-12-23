@@ -1,11 +1,13 @@
 extends Control
-## Top-down Sol System flight. WASD / arrows fire the cruise drive in that
+## Top-down Sol System flight. WASD / arrows fire the reactor drive in that
 ## direction (Newtonian: you keep drifting). X or Shift burns against your
 ## motion to brake. Slow down near a world and press E to enter orbit.
 ## 1 second of play = 2.5 hours of ship time.
+## Fuel (owner, 23 Dec): the nuclear reactor drives the ship inside a star system, so flying here uses
+## none. Fuel is for jumps to other stars, landings, take-offs and warping out of a fight.
 ## Gravity: every world pulls with a = GM ÷ r² (patched conics: inside a world's
 ## sphere of influence, the faint ring, only that world pulls; outside them all,
-## the Sun). Worlds are drawn bigger than true scale (rocky worlds 3×, giants 6×),
+## the Sun). Worlds are drawn bigger than true scale (rocky worlds 9.5×, giants 17×),
 ## so r is measured from the drawing in true kilometres for that world.
 
 const ShipParts = preload("res://src/render/ShipParts.gd")
@@ -14,6 +16,7 @@ const UI = preload("res://src/scenes/ui_kit.gd")
 const ART = preload("res://src/render/PixelArtGen.gd")
 const PE = preload("res://src/sim/PhysicsEconomy.gd")
 const GalaxyGen = preload("res://src/sim/GalaxyGenerator.gd")
+const MiniMap = preload("res://src/scenes/MiniMap.gd")
 const OrbitInsertion = preload("res://src/scenes/OrbitInsertion.gd")
 
 const TIME_SCALE := 9000.0     # ship seconds per real second (2.5 h a second: travel stays brisk)
@@ -24,8 +27,12 @@ const BODY_PX := {"sun": 120, "earth": 42, "moon": 17, "mars": 30, "ceres": 16, 
 	"uranus": 62, "miranda": 10, "ariel": 14, "umbriel": 14, "titania": 16, "oberon": 16,
 	"mimas": 10, "tethys": 14, "dione": 14, "rhea": 16, "iapetus": 14, "phobos": 8, "deimos": 7, "charon": 12}
 const SHIP_PX := 30.0          # ship sprite height on the map
-const GRAV_ZOOM := 3.0         # rocky worlds are drawn 3× bigger than their wells
-const GIANT_ZOOM := 6.0        # gas giants 6× (else Jupiter would swallow its moons' visitors)
+## How many times too big the worlds are drawn for their wells. It sets how hard they pull on the map:
+## with 9.5 even low over Earth (0.11 m/s²) the pull is under half the engine's push (0.2 to 0.36), so you can
+## always fly away. (With 3 it was 1.1 m/s²: more than the engine, and flying was a fight. Owner, 23 Dec.)
+const GRAV_ZOOM := 9.5
+const GIANT_ZOOM := 17.0
+const EDGE := 2000.0           # px: the map ends past Pluto (it was 1400, short of Uranus, Neptune and Pluto)
 const AU_M := 1.496e11
 const G := 6.674e-11
 const PREDICT_STEPS := 140
@@ -49,7 +56,7 @@ var flame_tex: Texture2D
 var t := 0.0
 var tex := {}
 var near_id := ""
-var out_of_fuel_btn: Button
+var minimap: Control           # the tilted system map in the corner
 var hud: Label
 var grav_label: Label
 var pull := {}                 # the strongest pull right now: {id, a, r_m, gm, dir}
@@ -110,7 +117,7 @@ func _ready() -> void:
 	# the slim bar (owner, 22 Dec): readout, controls, star map, fuel, [?] in one 25 px row
 	var ky := UI.BAR.position.y + (UI.BAR.size.y - UI.SLIM_H) * 0.5
 	var reach := maxf(0.0, TouchPad.px(48.0) - UI.SLIM_H - 4.0) if TouchPad.active else 0.0
-	var hb := UI.slim("?", func(): var s = GameState.ship; TelemetryExplain.show_card("rocketry", {"mass_t": s.total_mass_t(), "fuel_t": s.fuel_t, "thrust_kn": s.CRUISE_THRUST_KN, "ve": s.CRUISE_VE}), 22, false, reach)
+	var hb := UI.slim("?", _drive_card, 22, false, reach)
 	hb.tooltip_text = "How this works"
 	hb.position = Vector2(474 if TouchPad.active else 612, ky)
 	add_child(hb)
@@ -124,13 +131,22 @@ func _ready() -> void:
 	sm.visible = not TouchPad.active                # the pad has MAP
 	add_child(sm)
 	_mend_button()
-	out_of_fuel_btn = UI.button("Out of fuel — call a rescue tow (900 MU)", func():
-		GameState.ship.rescue_tow()
-		GameState.say("Towed back to Earth. The bill has been charged.")
-		GameState.goto("StarportDeck"), 260)
-	out_of_fuel_btn.position = Vector2(190, 150)
-	out_of_fuel_btn.visible = false
-	add_child(out_of_fuel_btn)
+	minimap = MiniMap.new()
+	minimap.flight = self
+	add_child(minimap)
+
+func _drive_card() -> void:
+	var s = GameState.ship
+	var m: float = s.total_mass_t()
+	var f: float = s.CRUISE_THRUST_KN
+	var well: Dictionary = pull if not pull.is_empty() else gravity_at(pos)
+	TelemetryExplain.show_custom("The reactor drive", "a = F ÷ m      P = ½ × F × ve", [
+		"Push: %d kN ÷ %.1f t = %.2f m/s². With 20 t more cargo: %.2f m/s²." % [int(f), m, f / m, f / (m + 20.0)],
+		"The nuclear reactor powers it: ½ × %d 000 N × %d 000 m/s = %d million watts." % [int(f), int(s.CRUISE_VE / 1000.0), int(0.5 * f * 1000.0 * s.CRUISE_VE / 1.0e6)],
+		"So flying inside a star system uses no fuel. (A real one still throws out a little gas to push against. The game leaves that out.)",
+		"Fuel is for the hard work: jumps to other stars, landings, take-offs and warping out of a fight.",
+		"Pull here: %.3f m/s². Your push is %s." % [float(well["a"]), "%d times stronger" % int(f / m / float(well["a"])) if f / m > 2.0 * float(well["a"]) else "a little stronger"],
+		"The worlds are drawn far too big, or you could not see them. At the edge of a rocky world on this map you are really 9.5 of its radii out, so the pull is 9.5² ≈ 90 times weaker than on its ground."])
 
 ## the hull mended on the way with metal you mined (owner, 23 Dec; src/sim/FieldRepair.gd)
 const FieldRepair = preload("res://src/sim/FieldRepair.gd")
@@ -239,20 +255,18 @@ func _process(delta: float) -> void:
 			power = 1.0
 		elif t > 9.0 and vel.length() > 0.3: dir = -vel.normalized()
 		if t > 12.0: get_tree().quit()
-	thrusting = dir != Vector2.ZERO and s.fuel_t > 0.0
+	thrusting = dir != Vector2.ZERO
 	if thrusting:
 		dir = dir.normalized() * power
 		var m_kg: float = s.total_mass_t() * 1000.0
 		var a: float = PE.acceleration(s.CRUISE_THRUST_KN * 1000.0, m_kg)   # m/s^2
 		vel += dir * a * delta * TIME_SCALE / 1000.0
-		s.burn_cruise(delta * TIME_SCALE * power)
-		GameState.notify()
 	# gravity: a = GM ÷ r² towards the world whose well you are in
 	pull = gravity_at(pos)
 	vel += pull["dir"] * float(pull["a"]) * delta * TIME_SCALE / 1000.0
 	pos += vel * PX_PER_KMS * delta
 	_collide()
-	pos = pos.clamp(Vector2(-1400, -1400), Vector2(1400, 1400))
+	pos = pos.clamp(Vector2(-EDGE, -EDGE), Vector2(EDGE, EDGE))
 	predict = predict_path(pos, vel)
 	for ct in contacts:
 		var d: float = pos.distance_to(ct["p"])
@@ -273,11 +287,9 @@ func _process(delta: float) -> void:
 			continue
 		if pos.distance_to(g.map_pos(id)) < BODY_PX[id] * 0.5 + 18.0:
 			near_id = id
-	out_of_fuel_btn.visible = s.fuel_t <= 0.001 and near_id == ""
 	grav_label.text = _grav_text()
-	hud.text = "Speed %.1f km/s   Push %.2f m/s²   Δv left %.1f km/s" % [
-		vel.length(), PE.acceleration(s.CRUISE_THRUST_KN * 1000.0, s.total_mass_t() * 1000.0),
-		s.cruise_delta_v_ms() / 1000.0]
+	hud.text = "Speed %.1f km/s   Push %.2f m/s²   Fuel use: 0 t" % [
+		vel.length(), PE.acceleration(s.CRUISE_THRUST_KN * 1000.0, s.total_mass_t() * 1000.0)]
 	var pr := _prompt()
 	prompt_label.text = "ORBIT: " + pr.substr(3) if TouchPad.active and pr.begins_with("E: ") else pr
 	if back != null:
@@ -294,7 +306,7 @@ func soi_px(id: String) -> float:
 	var b: Dictionary = GameState.galaxy.body(id)
 	if b["type"] == "gas_giant":
 		return BODY_PX[id] * 2.2
-	return BODY_PX[id] * (1.7 if b["parent"] != "sun" else 2.4)
+	return BODY_PX[id] * (1.4 if b["parent"] != "sun" else 2.4)     # (1.7 let the Moon bend your parking orbit round Earth)
 
 func metres_per_px(id: String) -> float:
 	return float(GameState.galaxy.body(id)["radius_m"]) / (BODY_PX[id] * 0.5) * _zoom(id)
@@ -388,7 +400,7 @@ func _grav_text() -> String:
 		return ""
 	var nm: String = GameState.galaxy.body(pull["id"])["name"]
 	return "PULL  %s   a = GM ÷ r² = %s ÷ (%s)² = %s m/s²" % [nm, _sci(float(pull["gm"])), _km(float(pull["r_m"])) + ("" if float(pull["r_m"]) >= 1.0e10 else " km"),
-		("%.3f" % float(pull["a"])) if float(pull["a"]) < 0.1 else "%.2f" % float(pull["a"])]
+		_sci(float(pull["a"])) if float(pull["a"]) < 0.001 else ("%.3f" % float(pull["a"])) if float(pull["a"]) < 0.1 else "%.2f" % float(pull["a"])]
 
 func _prompt() -> String:
 	var p := _prompt_keys()
@@ -430,6 +442,9 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_V:
 		_toggle_mode()
 		return
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_N:
+		minimap.toggle()
+		return
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode in [KEY_E, KEY_ENTER]:
 		_enter()
 	elif event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_M:
@@ -446,10 +461,11 @@ func _enter() -> void:
 	GameState.ship.location = near_id
 	# a short cut-in: fall in, braking burn, the orbit closes, then the ship circles
 	var ins = OrbitInsertion.new()
+	minimap.visible = false
 	ins.setup(b, vel.length(), ship_tex, _arrived.bind(near_id))
 	add_child(ins)
 	if "--orbitdemo" in OS.get_cmdline_user_args():
-		print("ORBIT %s v_inf %.2f km/s v_p %.2f v_c %.2f e %.2f fuel %.2f t" % [near_id, ins.v_inf / 1000.0, ins.v_p / 1000.0, ins.v_c / 1000.0, ins.e_in, ins.fuel_t])
+		print("ORBIT %s v_inf %.2f km/s v_p %.2f v_c %.2f e %.2f" % [near_id, ins.v_inf / 1000.0, ins.v_p / 1000.0, ins.v_c / 1000.0, ins.e_in])
 
 func _arrived(id: String) -> void:
 	if id == "earth":

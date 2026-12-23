@@ -625,7 +625,7 @@ func touch_controls() -> Dictionary:
 	var hist = main.get("history") if main and main != self else null
 	if briefing != null or map_open or (hist is CanvasItem and (hist as CanvasItem).visible):
 		return {}
-	return {"top": [["TURN ⟲", KEY_Q], ["TURN ⟳", KEY_E]], "top_side": "left"}
+	return {"top": [["TURN ↺", KEY_Q], ["TURN ↻", KEY_E]], "top_side": "left"}
 
 func _say(text: String) -> void:
 	text = UI.words(text)
