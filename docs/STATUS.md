@@ -8,8 +8,10 @@ Older plans and notes in `docs/` are history; where they disagree with this page
   <https://edgarpoels.github.io/starward/>
 - Work branch: `claude/continue-build`. It holds everything. `master` is the live site.
 - Live now: master `8e7ddb0` = `claude/depot-comms` `a31d2cd`.
-- Ready but **not live**: the smaller download (new art stored as lossy pictures, about 8 MB less) and these notes.
-  Publish only when the owner says so.
+- Ready but **not live**, each waiting for the owner's yes:
+  - `claude/continue-build`: the smaller download (new art stored as lossy pictures, about 8 MB less) and these notes;
+  - `claude/depot-comms` `77b8776`: a fuller starport (seven shops to look at, more people, robots, a closer camera). **Not merged.**
+    It conflicts only in `tools/dev/suites.sh` (keep continue-build's), and adds `docs/station-full.mp4`.
 - The owner is not a programmer: short, plain answers in UK English, one question at a time, pictures or a short clip
   of anything visual.
 
@@ -19,6 +21,9 @@ git fetch origin && git checkout claude/continue-build
 tools/dev/setup.sh                                                  # Godot if missing, then import (about a minute)
 nohup tools/dev/suites.sh > /tmp/starward/suites.out 2>&1 &         # every suite, about 2.5 to 5 minutes
 ```
+That is the quick set. Before a publish, run `tools/check/run_suites.sh` instead: 26 suites, about 8 minutes, with the
+tutorial on all three tiers and a whole career on autopilot.
+
 Good = 23 lines, each `fails=0 script-errors=0` (smoke prints no RESULT). Last full run, 23 December: all passed.
 
 | Need | Command |
@@ -35,11 +40,9 @@ Demo flags: `--stationdemo --createdemo --recruitdemo --surfdemo --roverdemo --d
 After every merge: import, then every suite. Any flag turns the tutorial off, so tutorial tests run without one.
 
 ## Publishing
-1. The owner says yes to this version. Every suite passes, and a full autoplay career finishes.
-2. Push the branch's files to `master` as one commit called "Publish <branch> <hash>: what is new". Never merge the
-   other way, and never drop what is live: the new version must contain the last published head.
-3. GitHub Actions (`.github/workflows/publish.yml`) runs the unit tests, builds the web version and publishes it.
-4. Open the live site in a browser at phone size and check it. Then tell the owner what was not checked.
+Every step, with commands: **`docs/publishing.md`**. In short: test the exact commit, get the owner's yes, put its files on
+`master` as one "Publish ..." commit, let GitHub Actions build it, then look at the live page with `tools/check/live_check.sh`.
+The new version must contain the one that is live. Only one chat publishes at a time.
 
 The Android app and the PC version are built only on the owner's PC.
 
@@ -80,6 +83,16 @@ The Android app and the PC version are built only on the owner's PC.
 - The first trip can lose money (audit B1). Sol mining is richer now; the owner has not said whether that is enough.
 - Fights are about 40 % longer since twin engines, but safer. Balance is the owner's call.
 
+- Do the new gun, engine and warp sounds feel right?
+- Two weapon picture sets exist: the one in use, and an army-style one in the Drive folder.
+- Chemistry idea (freeze lines and a scoop, or collecting elements), and caves to explore on foot: ideas only, nothing built.
+
+**Waiting for the owner's art and music** (Drive folder "Starward Gemini art"; prompts are Google Docs there)
+- Set E, station props: `docs/station-props-art-prompts.md`. When the pictures arrive, cut them to `assets/port/props/` and
+  swap them into the shops in `PortProps.gd` (on `claude/depot-comms`). Promised to the owner.
+- Music: `docs/music-prompts.md`. None received yet, so the station plays a stand-in.
+- Then a new gameplay video: the old one (`claude/gameplay-video`) is out of date and has 9 seconds of silence.
+
 **Small faults, nobody on them**
 - The rover's message at Pluto's ruin still says "A way in under the carvings".
 - Low over Earth, gravity about equals the engine: the tutorial should say "speed up sideways first" (audit B3).
@@ -87,11 +100,16 @@ The Android app and the PC version are built only on the owner's PC.
 - A dark smoky band on Europa's canyon walls. Gas-giant moons do not show their planet in the sky.
 - Some crew models are missing for a race, sex and post; the game uses another of the same race.
 
+- Armoured gloves show in the Armoury but the hand wears a plain one. Leg armour looks like tubes from the side.
+- Not looked at on screen yet: the memorial, the colony kit, the alien fighters' new faces.
+- `test_ruins` runs 95 checks where it once ran 96; no failures, cause not looked into.
+
 **Look, to improve one day**
 - The recruit room's small figures and counter; the station's plain areas.
-- The brinemat (predicted Mars life) is a drawn stand-in. There is no station music yet: `docs/music-prompts.md`.
+- The brinemat (predicted Mars life) is a drawn stand-in.
 
-**Never tested by any chat:** a real phone, iPhone Safari, the Android app, frame rate, gamepads.
+**Never tested by any chat:** a real phone, iPhone Safari, the Android app, frame rate, gamepads, how the sounds sound,
+or the whole Pluto boss fight in a browser.
 
 ## Branches
 Everything useful is merged into `claude/continue-build`. Left out on purpose: old previews and plans
