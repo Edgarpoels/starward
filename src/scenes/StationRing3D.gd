@@ -15,6 +15,7 @@ const EnvMaterials = preload("res://src/render/EnvMaterials.gd")
 const EnvKit = preload("res://src/render/EnvKit.gd")
 const F3 = preload("res://src/render/Fighter3D.gd")
 const PortProps = preload("res://src/render/PortProps.gd")
+const PortArt = preload("res://src/render/PortArt.gd")        # the owner's set E pictures
 const Fig3D = preload("res://src/render/Fig3D.gd")
 
 const R_IN := 9.0           # the atrium's glass edge (a low rail)
@@ -271,18 +272,17 @@ func _build() -> void:
 	below.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
 	world.add_child(annulus(R_IN - 1.2, R_IN, 0.0, TAU, -0.05, below))
 
-## a shop in every space between two doors, planters at their corners, benches along the glass
+## a shop in every space between two doors, lamp posts at their corners, benches along the glass, and
+## something to see in each corridor
 func _furnish() -> void:
 	var by := doors.duplicate()
 	by.sort_custom(func(x, y): return float(x["ang"]) < float(y["ang"]))
+	var art := PortArt.new()
+	var pictures: Array = []
 	for k in by.size():
 		var a := deg_to_rad(float(by[k]["ang"]) + 180.0 / by.size())
 		var shop: Dictionary = PortProps.BAYS[k % PortProps.BAYS.size()]
 		var p := PortProps.new()
-		p.bay(String(shop["id"]))
-		for x in [-3.05, 3.05]:                      # a planter at each corner of the front
-			p.at(x, -0.1)
-			p.plant(0.7)
 		p.at(0.0, -(R_OUT - R_IN - 0.42))
 		p.bench()
 		p.at(0.0, 0.0)
@@ -291,6 +291,11 @@ func _furnish() -> void:
 		mi.position = ring_xf(a, R_OUT)
 		mi.rotation.y = PI * 0.5 - a
 		shops.append({"ang": a, "shop": shop, "node": mi})
+		for e in shop["props"] + [["lamp", -3.9, 0.3, 0.5], ["lamp", 3.9, 0.3, 0.5]]:
+			art.stand(String(e[0]), mi.transform * Vector3(-float(e[1]), 0, float(e[2])), float(e[3]))
+		for e in shop["walls"]:
+			var wa := a + float(e[1]) / R_SHOP
+			pictures.append([e[0], ring_xf(wa, R_SHOP - 0.06, 0.95), Vector3(-sin(wa), 0, cos(wa)), 1.95])
 		var lb := Label3D.new()
 		lb.text = String(shop["sign"])
 		lb.font_size = 40
@@ -301,12 +306,12 @@ func _furnish() -> void:
 		lb.outline_modulate = Color(0.05, 0.05, 0.05, 0.9)
 		lb.position = Vector3(0, WALL_H + 0.25, PortProps.DEPTH - 0.1)
 		mi.add_child(lb)
-		if String(shop["id"]) == "info":
-			var g := PortProps.new()
-			g.galaxy()
-			holo_spin = _prop(g)
-			holo_spin.reparent(mi, false)
-			holo_spin.position = Vector3(0, 1.55, 1.75)
+	for d in doors:
+		var da := deg_to_rad(float(d["ang"]))
+		for e in PortProps.LANDMARKS.get(String(d["id"]), []):
+			art.stand(String(e[0]), ring_xf(da, R_OUT + float(e[2])) + Vector3(-sin(da), 0, cos(da)) * float(e[1]), float(e[3]))
+	art.finish(world)
+	world.add_child(PortArt.wall_pictures(pictures))
 
 func _prop(p: RefCounted) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
@@ -480,8 +485,6 @@ func _memorial_wall(da: float, r_end: float) -> void:
 	ml.rotation.y = -da - PI * 0.5
 	world.add_child(ml)
 
-var holo_spin: MeshInstance3D
-
 # --- the backdrop: stars and Earth under the glass ---------------------------------------------------
 
 func _backdrop() -> void:
@@ -563,12 +566,10 @@ func _walkers() -> void:
 		walkers.append({"fig": f, "ang": TAU * float(k / 2) / 5.0 + 0.5 * (k % 2) - pair, "r": ln["r"], "dir": ln["dir"], "ms": ln["ms"]})
 	for k in 2:
 		var ln: Dictionary = LANES[k]
-		var p := PortProps.new()
-		if k == 0:
-			p.robot(PortProps.OLIVE, true)
-		else:
-			p.cleaner()
-		robots.append({"node": _prop(p), "ang": 5.75 + 0.5 * k, "r": ln["r"], "dir": ln["dir"], "ms": ln["ms"]})
+		var node := PortArt.mover("porter" if k == 0 else "cleaner", 0.95 if k == 0 else 0.85)
+		world.add_child(node)
+		Fig3D.contact_shadow(node, 0.45)
+		robots.append({"node": node, "ang": 5.75 + 0.5 * k, "r": ln["r"], "dir": ln["dir"], "ms": ln["ms"]})
 	var n := 3
 	for s in shops:
 		var spots: Array = [s["shop"]["keeper"]]
@@ -577,8 +578,8 @@ func _walkers() -> void:
 			var f := _fighter(Fig3D.CREW_DIR % LOOKS[n % LOOKS.size()], Color(0.5, 0.55, 0.6))
 			n += 1
 			var node: Node3D = s["node"]
-			f.position = node.transform * Vector3(float(sp[0]), 0, float(sp[1]))
-			var face := node.transform.basis * Vector3(0, 0, -1).rotated(Vector3.UP, deg_to_rad(float(sp[2])))
+			f.position = node.transform * Vector3(-float(sp[0]), 0, float(sp[1]))      # x grows to the right, seen from the ring
+			var face := node.transform.basis * Vector3(0, 0, -1).rotated(Vector3.UP, deg_to_rad(-float(sp[2])))
 			f.set("heading", atan2(face.x, face.z))
 			f.call("set_ground_speed", 0.0)
 			f.call("step", 0.03 * n)                  # each at their own moment of the idle loop
@@ -593,7 +594,6 @@ func _step_walkers(delta: float) -> void:
 		f.position = ring_xf(float(w["ang"]), float(w["r"]))
 		var tg := Vector3(-sin(float(w["ang"])), 0, cos(float(w["ang"]))) * float(w["dir"])
 		if not w.has("fig"):
-			f.rotation.y = atan2(-tg.x, -tg.z)
 			continue
 		if not f.visible:
 			continue
@@ -733,8 +733,6 @@ func step(delta: float) -> void:
 		f.set("heading", h + _wrap(want - h) * (1.0 - exp(-delta * 5.0)))
 		f.call("set_ground_speed", 0.0)
 		f.call("step", delta)
-	if holo_spin:
-		holo_spin.rotation.y += delta * 0.4
 	_step_walkers(delta)
 	if earth:
 		earth_spin += delta * 0.01

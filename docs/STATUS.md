@@ -8,10 +8,7 @@ Older plans and notes in `docs/` are history; where they disagree with this page
   <https://edgarpoels.github.io/starward/>
 - Work branch: `claude/continue-build`. It holds everything. `master` is the live site.
 - Live now: master `8e7ddb0` = `claude/depot-comms` `a31d2cd`.
-- Ready but **not live**, each waiting for the owner's yes:
-  - `claude/continue-build`: the smaller download (new art stored as lossy pictures, about 8 MB less) and these notes;
-  - `claude/depot-comms` `77b8776`: a fuller starport (seven shops to look at, more people, robots, a closer camera). **Not merged.**
-    It conflicts only in `tools/dev/suites.sh` (keep continue-build's), and adds `docs/station-full.mp4`.
+- On its way to the site, 23 December: the full starport with the owner's set E pictures, and the smaller download.
 - The owner is not a programmer: short, plain answers in UK English, one question at a time, pictures or a short clip
   of anything visual.
 
@@ -50,7 +47,7 @@ The Android app and the PC version are built only on the owner's PC.
 | Part | Main files | Test |
 |---|---|---|
 | Title, crew creation and recruiting in a 3D room | `CrewCreate`, `Recruit`, `CrewRoom3D` | `test_crew_room` |
-| Round starport, seven doors | `StarportDeck`, `StationRing3D` | `test_station_ring` |
+| Round starport: seven doors, seven shops to look at (owner's set E pictures) | `StarportDeck`, `StationRing3D`, `PortProps`, `PortArt` | `test_station_ring` |
 | Hangar, Trade Depot, Foundry | `Hangar`, `Depot` | `test_hangar` |
 | Armoury: 15 weapon families, armour, loot with abilities | `Armoury`, `LootCard`, `Gear`, `data/gear.json` | `run_tests` |
 | Flying in Sol, star map | `SpaceFlight`, `StarMap` | `run_tests` |
@@ -85,11 +82,10 @@ The Android app and the PC version are built only on the owner's PC.
 
 - Do the new gun, engine and warp sounds feel right?
 - Two weapon picture sets exist: the one in use, and an army-style one in the Drive folder.
+- The starport's shops are only for looking at: going in or buying is not built.
 - Chemistry idea (freeze lines and a scoop, or collecting elements), and caves to explore on foot: ideas only, nothing built.
 
 **Waiting for the owner's art and music** (Drive folder "Starward Gemini art"; prompts are Google Docs there)
-- Set E, station props: `docs/station-props-art-prompts.md`. When the pictures arrive, cut them to `assets/port/props/` and
-  swap them into the shops in `PortProps.gd` (on `claude/depot-comms`). Promised to the owner.
 - Music: `docs/music-prompts.md`. None received yet, so the station plays a stand-in.
 - Then a new gameplay video: the old one (`claude/gameplay-video`) is out of date and has 9 seconds of silence.
 
