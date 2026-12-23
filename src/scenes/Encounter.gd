@@ -1062,24 +1062,110 @@ func _ally_setup(contact_id: String) -> void:
 			ally_tex = load(StarChartS.contact_sprite(d))
 			ally = {"p": Vector2(me["p"]) + Vector2(-70, 60), "v": Vector2(me["v"]), "head": 0.0, "cd": 1.5, "name": String(d["name"]), "race": race}
 
+const Mind = preload("res://src/sim/Mind.gd")
+const WING_STOP_M := 16.0        # a bolt passing this close to an escort that is covering you hits them instead
+
+func _wing_say(what: String) -> void:
+	var pool: Array = Mind.data()["wing"][what]
+	if t - float(ally.get("say_at", -99.0)) < 6.0:
+		return
+	ally["say_at"] = t
+	ally["said"] = pool[rng.randi() % pool.size()]
+	ally["said_t"] = 2.2
+
+## the escort's own plan (docs/fighter-minds.md): a run at them, a turn out, round behind them, or between you and them
+## when you are in trouble. Each is kept for a few seconds; how bold or loyal they are decides which comes next.
+func _wing_want(delta: float, foe: Vector2, r: float) -> Vector2:
+	var who := {"name": String(ally["name"]), "race": String(ally["race"]), "role": "Tactical"}
+	var ch: Dictionary = ally.get("mind", {})
+	if ch.is_empty():
+		ch = Mind.character(who["name"], who["race"], who["role"])
+		ally["mind"] = ch
+	var s = GameState.ship
+	var weak: bool = my_dead_t > 0.0 or s.hull < 35.0 or (s.hull < 70.0 and float(me["shield"]) < 0.25 * maxf(1.0, s.shield_mj()))
+	ally["plan_t"] = float(ally.get("plan_t", 0.0)) - delta
+	var plan := String(ally.get("plan", ""))
+	if plan == "attack" and r < 110.0:
+		plan = "break"
+		ally["plan_t"] = 1.8
+		ally["side"] = 1.0 if rng.randf() < 0.5 else -1.0
+		_wing_say("break")
+	elif float(ally["plan_t"]) <= 0.0:
+		var was := plan
+		if weak and float(ch["loyal"]) > 0.35 and was != "cover":
+			plan = "cover"
+		else:
+			plan = "attack" if was == "break" or rng.randf() < 0.35 + 0.5 * float(ch["bold"]) else "behind"
+		ally["plan_t"] = rng.randf_range(4.0, 6.5)
+		if plan != was:
+			_wing_say(plan)
+	ally["plan"] = plan
+	match plan:
+		"break":
+			return -foe.normalized() * 90.0 + foe.normalized().orthogonal() * 110.0 * float(ally.get("side", 1.0))
+		"cover":
+			var line: Vector2 = _rel(me["p"], them["p"])
+			var post: Vector2 = _rel(ally["p"], _wrap(Vector2(me["p"]) + line.normalized() * minf(70.0, line.length() * 0.5)))
+			return post * 1.6 + Vector2(me["v"])
+		"behind":
+			var tail: Vector2 = _rel(ally["p"], _wrap(Vector2(them["p"]) - Vector2.from_angle(float(them["head"])) * 170.0))
+			return tail.limit_length(150.0) + Vector2(them["v"]) * 0.8
+	return foe.normalized() * 150.0 + foe.normalized().orthogonal() * 20.0 + Vector2(them["v"]) * 0.6
+
+## the pilot over there is a person too: they see your turn a moment late and their aim wanders, less as it settles
+const PILOT_LAG := {"support": 0.6, "core": 0.4, "stretch": 0.25}      # s behind your real course
+const PILOT_WANDER := {"support": 4.5, "core": 2.8, "stretch": 1.6}    # degrees
+var pilot_v := Vector2.INF        # your course as they see it
+var dart_t := 0.0
+var dart_cd := 2.0
+var dart_side := 1.0
+var dart_hull := -1.0
+
+func _pilot_step(delta: float) -> void:
+	if pilot_v == Vector2.INF:
+		pilot_v = me["v"]
+	pilot_v = pilot_v.lerp(me["v"], 1.0 - exp(-delta / float(PILOT_LAG[_tier()])))
+	dart_t -= delta
+	dart_cd -= delta
+	var h := float(them["hull"]) + float(them["shield"])
+	if dart_hull >= 0.0 and h < dart_hull - 3.0 and dart_cd <= 0.0:      # hit: a sharp sidestep, not every time
+		var ch := Mind.character(String(c["name"]), String(c.get("race", "")), "Tactical")
+		dart_cd = 4.0
+		if rng.randf() < 0.3 + 0.5 * float(ch["care"]):
+			dart_t = 0.7
+			dart_side = 1.0 if rng.randf() < 0.5 else -1.0
+	dart_hull = h
+
+func _pilot_wander() -> float:
+	return deg_to_rad(float(PILOT_WANDER[_tier()])) * (0.65 * sin(t * 1.7 + 1.3) + 0.35 * sin(t * 3.9))
+
 func _ally_step(delta: float) -> void:
 	if ally.is_empty():
 		return
 	var fighting := hostile and outcome == ""
-	var goal: Vector2 = them["p"] if fighting else me["p"]
-	var to: Vector2 = _rel(ally["p"], goal)
-	var r := to.length()
-	var hold := 170.0 if fighting else 90.0
-	var want: Vector2 = to.normalized() * clampf((r - hold) * 0.6, -40.0, 150.0) + to.normalized().orthogonal() * (25.0 if fighting else 0.0)
-	want += (them["v"] if fighting else me["v"]) * 0.6
+	var foe: Vector2 = _rel(ally["p"], them["p"])
+	var r := foe.length()
+	ally["said_t"] = maxf(0.0, float(ally.get("said_t", 0.0)) - delta)
+	var want: Vector2
+	var nose := foe.angle()
+	if fighting:
+		want = _wing_want(delta, foe, r)
+		if String(ally["plan"]) == "break":
+			nose = Vector2(ally["v"]).angle()                 # turning out: the nose follows the course
+	else:
+		ally.erase("plan")
+		var to: Vector2 = _rel(ally["p"], me["p"])
+		want = to.normalized() * clampf((to.length() - 90.0) * 0.6, -40.0, 150.0) + Vector2(me["v"]) * 0.6
+		nose = float(me["head"]) if to.length() < 140.0 else to.angle()      # flying in company: the same way as we do
 	var dv: Vector2 = want - ally["v"]
 	ally["v"] += dv.limit_length(110.0 * delta) + _gravity(ally["p"]) * delta
 	if has_planet and (ally["p"] as Vector2).length() < PLANET_R * 2.6:
 		ally["v"] += (ally["p"] as Vector2).normalized() * 260.0 * delta      # keep clear of the world
 	ally["p"] = _wrap(ally["p"] + ally["v"] * delta)
-	ally["head"] = _turn_to(float(ally["head"]), to.angle(), deg_to_rad(200.0) * delta)
+	ally["head"] = _turn_to(float(ally["head"]), nose, deg_to_rad(150.0) * delta)
 	ally["cd"] = float(ally["cd"]) - delta
-	if fighting and float(ally["cd"]) <= 0.0 and r < 420.0:
+	var on := absf(wrapf(foe.angle() - float(ally["head"]), -PI, PI)) < deg_to_rad(20.0)
+	if fighting and on and float(ally["cd"]) <= 0.0 and r < 420.0:
 		ally["cd"] = ALLY_CD
 		_foe_gun_sound(String(ally["race"]), _rel(me["p"], ally["p"]).length())
 		beams.append({"a": ally["p"], "b": them["p"], "life": PULSE_S, "mine": true})
@@ -2608,6 +2694,8 @@ func _their_ai(delta: float) -> void:
 	var want: Vector2
 	var grappling := false
 	stun_t -= delta
+	if hostile and outcome == "":
+		_pilot_step(delta)
 	if stun_t > 0.0:
 		want = Vector2.ZERO              # drifting, dead in space
 	elif outcome in ["left", "parted", "fled"]:
@@ -2662,6 +2750,8 @@ func _their_ai(delta: float) -> void:
 	if grab_t < 0.0 and (_crash_coming(to, Vector2(me["v"]) - Vector2(them["v"]), touch_m, float(c["turn_dps"]) * ENEMY_TURN_K, acc) or (closing_v > 5.0 and r < touch_m * 1.3)):
 		# rule of the road: each ship turns to its own right, so a head-on pair passes side by side
 		want = to.normalized().orthogonal() * top - to.normalized() * closing_v
+	if dart_t > 0.0 and stun_t <= 0.0 and not grappling:
+		want += to.normalized().orthogonal() * dart_side * top * 0.8
 	want = want.limit_length(top)
 	var dv: Vector2 = want - them["v"]
 	var w: Dictionary = c["weapon"]
@@ -2720,7 +2810,7 @@ func _their_ai(delta: float) -> void:
 			var n := int(w.get("n", 1))
 			# lead the target: aim where you will be when the bolt arrives, so you have to dodge
 			var tt := r / maxf(60.0, float(w["speed"]))
-			var lead: Vector2 = to + (Vector2(me["v"]) - Vector2(them["v"])) * tt
+			var lead: Vector2 = (to + (pilot_v - Vector2(them["v"])) * tt).rotated(_pilot_wander())
 			_fx_muzzle(them["p"], lead.angle(), Color(1.0, 0.6, 0.3))
 			for i in n:
 				var d := Vector2.from_angle(lead.angle() + (i - (n - 1) / 2.0) * 0.12)
@@ -2743,6 +2833,11 @@ func _bolts_step(delta: float) -> void:
 		b["life"] = float(b["life"]) - delta
 		var tgt: Dictionary = them if b["mine"] else me
 		var rad := (them_h if b["mine"] else 30.0) * 0.4 / PX_PER_M
+		if not b["mine"] and String(ally.get("plan", "")) == "cover" and _rel(b["p"], ally["p"]).length() < WING_STOP_M and float(b["life"]) > 0.0:
+			b["life"] = 0.0                                # they said they would cover you, and they do
+			booms.append({"p": b["p"], "life": 0.5, "size": 22.0})
+			_say("Your %s escort takes that one for you." % String(ally["race"]).capitalize())
+			continue
 		if _rel(b["p"], tgt["p"]).length() < rad and outcome == "":
 			b["life"] = 0.0
 			booms.append({"p": b["p"], "life": 0.5, "size": 22.0})
@@ -2939,6 +3034,8 @@ func _draw() -> void:
 		var ap := _w2s(ally["p"], cam)
 		_draw_ship(ally_tex, ap, float(ally["head"]), Color(0.85, 1.0, 0.88), false, maxf(8.0, 22.0 / PX_PER_M * zoom))
 		draw_string(font, ap + Vector2(-10, -12), "ally", HORIZONTAL_ALIGNMENT_LEFT, -1, 6, UI.LOGO)
+		if float(ally.get("said_t", 0.0)) > 0.0 and VIEW.grow(-10.0).has_point(ap):
+			UI.speech(self, font, ap + Vector2(0, -20), String(ally["said"]), true, float(ally["said_t"]))
 	var their_px := maxf(15.0, them_h / PX_PER_M * zoom)
 	if outcome != "won":
 		var tp := _w2s(them["p"], cam)

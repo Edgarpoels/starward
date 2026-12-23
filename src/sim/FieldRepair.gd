@@ -103,7 +103,7 @@ static func card(s, tier: String) -> Array:
 			out.append("%s: %.2f t used, +%d%%." % [String(u["metal"]).capitalize(), u["use_t"], roundi(float(u["pct"]))])
 	if tier == "stretch" and not (p["uses"] as Array).is_empty():
 		var u0: Dictionary = p["uses"][0]
-		out.append("Tonnes needed = damage ÷ (% a tonne × skill): e.g. %.1f ÷ (%.0f × %.2f) = %.2f t." % [u0["pct"], PCT_PER_T[u0["metal"]], skill_x(s), u0["use_t"]])
+		out.append("Tonnes needed = damage ÷ (%% a tonne × skill): e.g. %.1f ÷ (%.0f × %.2f) = %.2f t." % [u0["pct"], PCT_PER_T[u0["metal"]], skill_x(s), u0["use_t"]])
 	if (p["uses"] as Array).is_empty():
 		out.append("No metal aboard. Mine iron oxide, nickel-iron or ilmenite.")
 	out.append("The Workshop's hull patch gets more from each tonne, and metal for an accepted contract is left alone.")
