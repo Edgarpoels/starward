@@ -415,11 +415,11 @@ static func hatches(L: Dictionary) -> void:
 		L["hatches"].append({"x": maxi(ed[0].x, ed[1].x), "frame": maxi(frame_at(L, ed[0].x), frame_at(L, ed[1].x)), "edges": [ed], "strength": 1.0, "engines": true})
 
 # --- locks -------------------------------------------------------------------------------------------
-## Locked doors, three card colours (clearance) and a code lock. The bridge door takes the GOLD card,
+## Locked doors, three card colours (clearance) and a puzzle lock. The bridge door takes the GOLD card,
 ## which their captain carries (if he runs for the pod he drops it at the pod bay). RED and BLUE each
 ## lock one more room; a crewman posted in another room (chosen by the seed) carries each of those
-## cards and drops it when beaten. One door has a code lock: its code is another room's compartment
-## code, read off that room's door sign. Every lock can also be cut through (slow), so nothing ever
+## cards and drops it when beaten. One door has a puzzle lock (DoorPuzzles), worked
+## where it stands. Every lock can also be cut through (slow), so nothing ever
 ## softlocks; verify() checks that without cutting, every key is reachable before its door.
 const CARDS := ["RED", "BLUE", "GOLD"]
 const CARD_COL := {"RED": Color(1.0, 0.3, 0.25), "BLUE": Color(0.35, 0.6, 1.0), "GOLD": Color(1.0, 0.8, 0.25)}
@@ -453,14 +453,13 @@ static func locks(L: Dictionary, rng: RandomNumberGenerator) -> void:
 	var picks: Array = []
 	while picks.size() < 3 and not pool.is_empty():
 		picks.append(pool.pop_back())
-	# RED and BLUE on the first two, the code lock on the third
+	# RED and BLUE on the first two, a puzzle lock (DoorPuzzles) on the third
 	for k in picks.size():
 		var rn: String = picks[k]
 		if k < 2:
 			L["locks"][door_of[rn]] = {"kind": "card", "colour": CARDS[k], "room": rn}
 		else:
-			var ref := "REACTOR" if rn != "REACTOR" else "SHIELDS"
-			L["locks"][door_of[rn]] = {"kind": "code", "ref": ref, "room": rn}
+			L["locks"][door_of[rn]] = {"kind": "puzzle", "room": rn, "seed": posmod(rng.state, 100000)}
 	# who carries RED and BLUE: posted in a room that is not locked, not the bridge, not the airlock
 	var posts: Array = []
 	for rn in L["rooms"]:
@@ -472,16 +471,11 @@ static func locks(L: Dictionary, rng: RandomNumberGenerator) -> void:
 			break
 		L["card_room"][CARDS[k]] = posts.pop_at(rng.randi() % posts.size())
 
-## the code a code lock wants: the reference room's compartment code (on its door sign)
-static func lock_code(L: Dictionary, lk: Dictionary) -> String:
-	return code(L, String(lk.get("ref", "")))
-
 ## Walk the deck from an entry without cutting anything: doors with a card lock open once that card's
-## room has been reached, a code lock once its reference room's door has been reached. Returns
+## room has been reached; a puzzle lock can always be worked where it stands. Returns
 ## {ok: every room and the bridge reached, rooms: reached, order: keys in the order they were got}.
 static func verify(L: Dictionary, from: Vector2i) -> Dictionary:
 	var cards := {}
-	var codes_seen := {}
 	var seen := {from: true}
 	var order: Array = []
 	var changed := true
@@ -499,8 +493,6 @@ static func verify(L: Dictionary, from: Vector2i) -> Dictionary:
 				if not lk.is_empty() and String(L["walk"].get(n, "")) == String(lk["room"]):     # a lock only stops you going in
 					if String(lk["kind"]) == "card" and not cards.has(String(lk["colour"])):
 						continue
-					if String(lk["kind"]) == "code" and not codes_seen.has(String(lk["ref"])):
-						continue
 				seen[n] = true
 				q.append(n)
 				changed = true
@@ -511,14 +503,6 @@ static func verify(L: Dictionary, from: Vector2i) -> Dictionary:
 				cards[col] = true
 				order.append(col)
 				changed = true
-		for rn in L["rooms"]:
-			if codes_seen.has(rn):
-				continue
-			for d in L["doors"]:
-				if (L["walk"].get(d[0], "") == rn and seen.has(d[1])) or (L["walk"].get(d[1], "") == rn and seen.has(d[0])):
-					codes_seen[rn] = true
-					changed = true
-					break
 	var rooms := {}
 	for rn in L["rooms"]:
 		if _room_reached(L, rn, seen):

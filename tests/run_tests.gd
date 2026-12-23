@@ -12,6 +12,8 @@ const ChartScript = preload("res://src/sim/StarChart.gd")
 var passes := 0
 var fails := 0
 
+const DPz = preload("res://src/sim/DoorPuzzles.gd")
+
 func _init() -> void:
 	_physics()
 	_galaxy()
@@ -1144,6 +1146,7 @@ func _ruin_rules() -> void:
 			if not RR.all_reachable_when_open(L):
 				open_ok = false
 			var got: Dictionary = RG.reachable(L, L["console"]["R1"])
+			var kinds_here := {}
 			for lk in L["locks"]:
 				if not got.has(lk["door"][0]):
 					near_ok = false            # the near side of every lock can be reached with all locks shut
@@ -1153,22 +1156,14 @@ func _ruin_rules() -> void:
 						key_ok = false
 				if lk.has("puzzle"):
 					var pz: Dictionary = lk["puzzle"]
-					if int(pz["answer"]) < 0 or not RR.check(pz, int(pz["answer"])):
+					if not DPz.INFO.has(pz["kind"]) or kinds_here.has(pz["kind"]):
 						puz_ok = false
-					for i in pz["options"].size():
-						if i != int(pz["answer"]) and RR.check(pz, i):
-							wrong_ok = false
-					for tier in ["support", "core", "stretch"]:
-						var shown: Array = RR.options_for(pz, tier)
-						if not shown.has(int(pz["answer"])) or shown.size() != {"support": 2, "core": 3, "stretch": 4}[tier]:
-							tier_ok = false
+					kinds_here[pz["kind"]] = true
 	check("every ruin has at least one locked door", has_lock)
 	check("each lock can be reached before it is opened", near_ok)
 	check("each key lies where the party can reach it", key_ok)
 	check("with the locks open, every room can be reached", open_ok)
-	check("every puzzle has its answer among the options", puz_ok)
-	check("wrong answers do not open the door", wrong_ok)
-	check("Support shows 2 options, Core 3, Stretch 4, always with the answer", tier_ok)
+	check("no two puzzle doors in a ruin are the same kind", puz_ok)
 	var L2: Dictionary = RG.generate("tau_ceti_2", 12, "forebear")
 	RR.dress(L2)
 	var L3: Dictionary = RG.generate("tau_ceti_2", 12, "forebear")
@@ -1190,35 +1185,45 @@ func _ruin_rules() -> void:
 	check("suit air: 60 s − 2 × 10 s = 40 s", is_equal_approx(RR.air_left(60.0, 10.0), 40.0) and RR.air_left(60.0, 40.0) == 0.0)
 	check("radiation dose = 4 mSv/s × 25 s = 100 mSv", is_equal_approx(RR.dose(25.0), 100.0))
 
-## (audit P3) every lock is an instrument: it starts wrong, and reads right at exactly its setting
+## every door puzzle (DoorPuzzles.gd): the same each visit, never solved at the start, always solvable, and the
+## hints alone lead home, even after the player has made a mess of it
 func _lock_instruments() -> void:
-	var RR2 = load("res://src/sim/RuinRules.gd")
-	var LP = load("res://src/scenes/LockPanel.gd")
-	var seen := {}
-	for k in 120:
-		var rg := RandomNumberGenerator.new()
-		rg.seed = k
-		var pz: Dictionary = RR2.make_puzzle("forebear" if k % 2 == 0 else "federation", rg)
-		var kd := String(pz["kind"])
-		seen[kd] = true
-		var lp = LP.new()
-		lp.setup(pz, "core")
-		var start_ok: bool = not lp.is_right()
-		var d: Dictionary = pz["data"]
-		match kd:
-			"binary":
-				var v := int(d["target"])
-				for i in 5:
-					lp.bits[i] = (v >> (4 - i)) & 1 == 1
-			"power":
-				for i in int(d["target"]) / int(d["per"]):
-					lp.bits[i] = true
-			_:
-				lp.value = float(d["target"])
-		if not (start_ok and lp.is_right() and not String(pz["q"]).ends_with("?")):
-			check("lock instrument %s (seed %d)" % [kd, k], false, str(d))
-		lp.free()
-	check("locks: beam, number, balance, power and binary are all instruments that start wrong and open at their setting", seen.size() == 5, str(seen.keys()))
+	for kd in DPz.INFO:
+		for lv in 3:
+			var bad := ""
+			for sd in 12:
+				var s: Dictionary = DPz.make(kd, lv, sd)
+				if str(s) != str(DPz.make(kd, lv, sd)):
+					bad += " %d:differs" % sd
+				if s.size() < 4 or DPz.solved(s):
+					bad += " %d:no puzzle" % sd
+					continue
+				var rg := RandomNumberGenerator.new()
+				rg.seed = sd
+				for k in 6:                                   # a few wild moves first
+					if not DPz.solved(s):
+						DPz.apply(s, _wild(s, rg))
+				var n := 0
+				while not DPz.solved(s) and n < 90:
+					var mv = DPz.next_move(s)
+					if mv == null or not DPz.apply(s, mv):
+						break
+					n += 1
+				if not DPz.solved(s):
+					bad += " %d:stuck" % sd
+			check("door puzzle %s, level %d: fair, and the hints solve it" % [kd, lv], bad == "", bad)
+	check("the first door is a step easier, and the tiers differ", DPz.level_for("stretch", 0) == 1 and DPz.level_for("stretch", 1) == 2 and DPz.level_for("support", 2) == 0)
+
+func _wild(s: Dictionary, rg: RandomNumberGenerator):
+	match String(s["kind"]):
+		"light": return s["mir"].keys()[rg.randi() % s["mir"].size()]
+		"grid": return s["mask"].keys()[rg.randi() % s["mask"].size()]
+		"wheels": return [rg.randi() % s["at"].size(), 1 if rg.randf() < 0.5 else -1]
+		"glyphs": return s["bank"][rg.randi() % s["bank"].size()]
+		"glide": return rg.randi() % 4
+		"pour": return DPz.POURS[rg.randi() % 6]
+	var mv: Array = DPz._crate_moves(s, s["at"])
+	return mv[rg.randi() % mv.size()]
 
 func _station_prices() -> void:
 	# alien stations: base price × Diplomacy.price_factor (allied 0.85 … aggressive 1.2); selling ÷ the factor

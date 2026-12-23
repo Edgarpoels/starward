@@ -624,7 +624,7 @@ func _step_doors() -> void:
 			if not lk.is_empty() and String(lk["room"]) == String(sg["room"]) and not bool(lst.get("open", false)):
 				var is_card := String(lk["kind"]) == "card"
 				lock_col = ShipLayout.CARD_COL[lk["colour"]] if is_card else Color(0.75, 0.45, 1.0)
-				(sg["label"] as Label3D).text = "%s · %s" % [sg["code"], ("%s CARD" % lk["colour"]) if is_card else "CODE: %s No." % String(cc.lay[side].get("names", {}).get(lk["ref"], lk["ref"]))]
+				(sg["label"] as Label3D).text = "%s · %s" % [sg["code"], ("%s CARD" % lk["colour"]) if is_card else "PUZZLE LOCK"]
 				(sg["label"] as Label3D).modulate = lock_col.lightened(0.25)
 			else:
 				(sg["label"] as Label3D).text = sg["code"]
@@ -641,7 +641,7 @@ func _step_doors() -> void:
 				heavy = true
 		var col := Color(1.0, 0.2, 0.15) if sealed else (Color(0.35, 1.0, 0.55) if cc._door_open(side, d["a"], d["b"]) else (Color(0.45, 0.62, 1.0) if heavy else Color(1.0, 0.72, 0.22)))
 		if lock_col.a > 0.0 and not sealed:
-			col = lock_col                           # locked: the card's colour (violet for a code lock)
+			col = lock_col                           # locked: the card's colour (violet for a puzzle lock)
 		var m: StandardMaterial3D = d["mat"]
 		m.albedo_color = col
 		m.emission = col
