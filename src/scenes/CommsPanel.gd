@@ -677,8 +677,22 @@ func _colonies() -> void:
 		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		l.custom_minimum_size = Vector2(500, 0)
 		list.add_child(l)
+		var both := HBoxContainer.new()                  # what the two kinds of colony look like
+		both.add_theme_constant_override("separation", 6)
+		for kind in ["dome", "open"]:
+			var tr := TextureRect.new()
+			tr.texture = _colony_art(kind)
+			tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+			tr.custom_minimum_size = Vector2(240, 130)
+			tr.tooltip_text = "A domed colony" if kind == "dome" else "An open-air colony"
+			both.add_child(tr)
+		list.add_child(both)
 	for i in range(st.colonies.size() - 1, -1, -1):     # newest first
 		list.add_child(_colony_card(st.colonies[i]))
+
+func _colony_art(kind: String) -> Texture2D:
+	return _tex_once("res://assets/colonies/%s.jpg" % ("open" if kind == "open" else "dome"))
 
 func _draw_found(c: Control, b: Dictionary, su: Dictionary) -> void:
 	var font := _font()
@@ -733,7 +747,11 @@ func _draw_colony(card: Control, c: Dictionary) -> void:
 	var st = GameState.story
 	var day: float = st.day
 	var r := Rect2(Vector2.ZERO, card.size)
+	# the place itself, dimmed, behind the figures
+	var art := _colony_art(String(c["kind"]))
 	card.draw_rect(r, Color("#0e2028"))
+	card.draw_texture_rect_region(art, r, Rect2(0, art.get_height() * 0.5, art.get_width(), art.get_width() * r.size.y / r.size.x), Color(0.5, 0.53, 0.58))
+	card.draw_rect(Rect2(60, 0, r.size.x - 60, r.size.y), Color(0.03, 0.08, 0.1, 0.55))
 	card.draw_rect(r, BRASS, false, 1.0)
 	card.draw_circle(Vector2(30, 32), 25.0, Color(OK, 0.08 + 0.04 * sin(t * 2.0)))
 	var p: float = Col.population(c, day)

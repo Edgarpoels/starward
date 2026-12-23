@@ -1724,6 +1724,14 @@ func _gear_art(GearT, gm) -> bool:
 			if not ResourceLoader.exists("res://assets/gear/%s_%d.png" % [f, l]):
 				print("no picture for ", f, " ", l)
 				return false
+			if gm.PAINTED.has(f) and gm.art("hand", f, l - 1) == null:
+				print("no hand picture for ", f, " ", l)
+				return false
+	for part in ["helm", "torso", "shoulder", "thigh", "shin"]:
+		for l in 4:
+			if gm.art("worn", part, l) == null:
+				print("no worn picture for ", part, " ", l + 1)
+				return false
 	return true
 
 func _sol_moons() -> void:

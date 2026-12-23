@@ -4,8 +4,8 @@ extends Control
 const UI = preload("res://src/scenes/ui_kit.gd")
 
 const SLIDES := [
-	["res://art/gemini/history/hist_forebears.jpg", "Long ago the old races (the Aethel, the Sylvari, the Oort, the Krellid and others) formed a Galactic Federation. They shared what they learned from the ruins of the Forebears, and they kept the peace. Sol was its youngest and most distant member."],
-	["res://art/gemini/history/hist_clans.jpg", "Two centuries ago the Federation broke apart. Its members fought over Forebear relics: the Vaurak and the Pyre wanted the power of a lost Forebear machine. Trust failed, the trade routes went dark, and every race drew back behind its own frontier. Sol was cut off. The Union is what is left of our Federation government."],
+	["res://art/gemini/intro/federation.jpg", "Long ago the old races (the Aethel, the Sylvari, the Oort, the Krellid and others) formed a Galactic Federation. They shared what they learned from the ruins of the Forebears, and they kept the peace. Sol was its youngest and most distant member."],
+	["res://art/gemini/intro/federation_fall.jpg", "Two centuries ago the Federation broke apart. Its members fought over Forebear relics: the Vaurak and the Pyre wanted the power of a lost Forebear machine. Trust failed, the trade routes went dark, and every race drew back behind its own frontier. Sol was cut off. The Union is what is left of our Federation government."],
 	["res://art/gemini/intro/intro1.jpg", "The Union had only just begun to reach out again when the stars began to flare: one after another, in a wave of fire spreading out from the heart of the galaxy. Each flare strips the air from every world round that star."],
 	["res://art/gemini/intro/intro2.jpg", "Earth's scientists have done the sums. At this speed the wave reaches the Sun on day %d. The Union can spare one ship, five officers, and you, Captain."],
 	["res://art/gemini/intro/intro3.jpg", "Beyond Neptune, the Continuum Flux opens a path to the stars. Out there are old allies who no longer trust us, ruins older than any of them, and the Federation's lost archives. Find out why the stars are burning. Then stop it."],

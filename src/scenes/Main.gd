@@ -28,6 +28,8 @@ var card_eq: Label
 var card_body: Label
 var toast_label: Label
 var toast_panel: PanelContainer
+const TOAST_COMMS := 347.0       # the foot of the comms console
+var toast_home := 0.0
 const TOAST_BOTTOM := 286.0      # above the bottom bars of the fight, the rover and the deck
 var toast_time := 0.0
 var current: Node
@@ -420,8 +422,11 @@ func _toast(text: String) -> void:
 	toast_panel.position = Vector2(roundf((640.0 - toast_panel.size.x) * 0.5), TOAST_BOTTOM - toast_panel.size.y)
 	if area.has_area():
 		toast_panel.position = Vector2(roundf(area.get_center().x - toast_panel.size.x * 0.5), area.position.y)
+	toast_home = toast_panel.position.y
 
 func _process(delta: float) -> void:
+	if toast_panel.visible:      # over the comms console: down on its bottom frame, clear of the screen's sums
+		toast_panel.position.y = TOAST_COMMS - toast_panel.size.y if comms.visible else toast_home
 	if toast_time > 0.0:
 		toast_time -= delta
 		if toast_time <= 0.0:

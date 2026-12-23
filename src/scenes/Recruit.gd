@@ -9,6 +9,7 @@ signal closed
 const UI = preload("res://src/scenes/ui_kit.gd")
 const CK = preload("res://src/scenes/crew_kit.gd")
 const CrewRoom3D = preload("res://src/scenes/CrewRoom3D.gd")
+const OFFICE = preload("res://assets/depot/recruit_office.jpg")
 const ROOM_RECT := Rect2(8, 66, 624, 92)       # the office in 3D: each applicant stands over their card
 const CARD_Y := 160.0
 
@@ -163,8 +164,7 @@ func _draw() -> void:
 	var s = GameState.ship
 	var st = GameState.story
 	draw_rect(Rect2(0, 0, W, H), OLIVE_D)
-	for i in 8:
-		draw_rect(Rect2(i * 80.0 + 1, 24, 78, H - 26), OLIVE if i % 2 == 0 else OLIVE.darkened(0.06))
+	draw_texture_rect_region(OFFICE, Rect2(0, 24, W, H - 24), Rect2(0, 40, OFFICE.get_width(), OFFICE.get_width() * (H - 24) / W), Color(0.75, 0.75, 0.75))
 	draw_rect(Rect2(0, 0, W, 24), Color("#1a2216"))
 	draw_line(Vector2(0, 24), Vector2(W, 24), BRASS, 1.5)
 	draw_string(font, Vector2(10, 16), "RECRUITMENT OFFICE", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, UI.GOLD)

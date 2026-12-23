@@ -896,7 +896,7 @@ func _hardpoints_section(s) -> void:
 ## the Recruitment office is a graphical room too (src/scenes/Recruit.gd)
 ## Crew quarters (new with the round station, for the mood): the bunks, and the memorial wall
 ## CREW QUARTERS: the memorial wall. The fallen crew, each with their post and where and when they fell.
-const MEMORIAL_ART := "res://assets/colonies/memorial.png"
+const MEMORIAL_ART := "res://assets/colonies/memorial.jpg"
 func _quarters() -> void:
 	var s = GameState.ship
 	_title("MEMORIAL WALL — in memory")

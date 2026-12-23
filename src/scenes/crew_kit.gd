@@ -91,16 +91,33 @@ static func portrait(race_id: String, idx: int) -> Texture2D:
 
 ## a crew member's portrait (the face ShipState.face_for chose for their race, sex and role)
 static func draw_member(ci: CanvasItem, rect: Rect2, m: Dictionary, lit: bool = false) -> void:
-	draw_portrait(ci, rect, String(m.get("race", "terran")), int(m.get("portrait", 0)), lit)
+	draw_portrait(ci, rect, String(m.get("race", "terran")), int(m.get("portrait", 0)), lit, fighter_face(m))
+
+## the other races' security crew in their kit (assets/portraits/fighter_<race>.png); the two painted with a
+## woman's or a man's face are only for those they suit
+static func fighter_face(m: Dictionary) -> Texture2D:
+	var rc := String(m.get("race", "terran"))
+	if String(m.get("role", "")) != "Fighter" or rc == "terran":
+		return null
+	var sex := String(m.get("sex", "x"))
+	if (rc == "sylvari" and sex == "m") or (rc == "aethel" and sex == "f"):
+		return null
+	var key := "fighter_" + rc
+	if rc == "krellid" and int(m.get("portrait", 0)) % 2 == 1:
+		key = "fighter_krellid_2"
+	if not _tex.has(key):
+		var path := "res://assets/portraits/%s.png" % key
+		_tex[key] = load(path) if ResourceLoader.exists(path) else null
+	return _tex[key]
 
 static func max_level(race_id: String, skill: String) -> int:
 	return maxi(1, int(float(race(race_id).get("caps", {}).get(skill, 180)) / 25.0))
 
-static func draw_portrait(ci: CanvasItem, rect: Rect2, race_id: String, idx: int, lit: bool = false) -> void:
+static func draw_portrait(ci: CanvasItem, rect: Rect2, race_id: String, idx: int, lit: bool = false, face: Texture2D = null) -> void:
 	var col := colour(race_id)
 	ci.draw_rect(rect.grow(2.0), Color(col, 0.9 if lit else 0.55))
 	ci.draw_rect(rect, Color(col.darkened(0.75), 1.0))
-	var tx := portrait(race_id, idx)
+	var tx := face if face != null else portrait(race_id, idx)
 	if tx:
 		ci.draw_texture_rect(tx, rect, false)
 	else:

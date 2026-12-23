@@ -24,6 +24,16 @@ Godot: `E:\Tools\Godot\Godot_v4.3-stable_win64.exe` (console build alongside for
 - [x] tests/run_tests.gd: Earth 1.00 g, Moon 0.165 g, fuel vs mass, electrolysis, descent,
       determinism, save round trip, Earth → Moon ice → refine → sell → upgrade loop
 
+## The owner's Gemini pictures are in (23 Dec, picture: docs/art-in-game.jpg)
+- Station floor, wall, trim and roof (D1-D4); weapons in the hand and in the Armoury (D5-D8); armour on the body (D9);
+  the two Federation halls in the intro, recruitment office, colony pictures, memorial, alien fighters' faces (set C).
+- `tools/gear/cut_sheets.py SHEETDIR [--v2]` cuts the weapon and armour sheets; `tools/gear/place_art.py SHEETDIR` places
+  the rest. The first versions are used (science-fiction look, one colour per grade); `--v2` swaps in the army-style ones,
+  but the grips and armour wrapping are tuned to the first set, so check them again after a swap.
+- GearModel stands each weapon picture up as a thin solid cut-out and wraps the armour pictures round measured shells.
+  The hand-built 3D pieces stay as the fallback.
+- Still to come: set E (things to fill the station). No pictures for it yet.
+
 ## Not done yet / known gaps
 - Crew in the 3D fight are painted bone-rig fighters now (18 Dec), but only the gold human uniform and six alien races
   have rigs; other human uniforms and the Pyre still use the Blender sprites.
