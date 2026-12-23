@@ -632,7 +632,7 @@ func _vents_step(delta: float) -> void:
 				_hint("vents", "Heat vents flare every %d s for %.1f s; the floor between them stays cool. Vent to vent is 4 m: 4 ÷ 3.5 m/s = %.1f s, well inside the %.1f s of cool. Cross between bursts." % [int(VENT_CYCLE), VENT_BURN,
 					4.0 / 3.5, VENT_CYCLE - VENT_BURN])
 
-# --- keycards and locks (ShipLayout.locks): three card colours and a code lock on their ship ---------
+# --- keycards and locks (ShipLayout.locks): three card colours and a puzzle lock on their ship -------
 var cards := {}                  # colour -> true: the cards our party holds
 var card_drops: Array = []       # {colour, side, tile}: cards on the floor, picked up by walking over them
 
@@ -690,18 +690,48 @@ func _cards_step() -> void:
 				card_drops.remove_at(k)
 				break
 
-## the code a code lock wants is another room's compartment code, on that room's door sign: once any
-## of ours has seen that sign (the floor in front of it), they know it
-func _code_known(side: int, ref: String) -> bool:
-	if v3 == null or v3.fog == null or one_ship != side:
-		return bool(get_meta("codes_known", {}).get(ref, false))
-	for d in lay[side]["doors"]:
-		for e in [0, 1]:
-			if String(lay[side]["walk"].get(d[e], "")) == ref and v3.fog.seen.has(d[1 - e]):
-				return true
-	return false
+## a puzzle lock on their ship (DoorPuzzles): the fight stops while you work it. Solved, the door opens at once
+## and quietly; left, the crew cut it instead, which takes time.
+const PuzzlePanel = preload("res://src/scenes/PuzzlePanel.gd")
+const DoorPuzzles = preload("res://src/sim/DoorPuzzles.gd")
+var puzzle: Control = null
+static var last_kind := ""             # not the same puzzle two ships running
+func open_puzzle(side: int, dk, lk: Dictionary) -> void:
+	if puzzle != null:
+		return
+	var rng := RandomNumberGenerator.new()
+	rng.seed = int(lk.get("seed", 1)) + int(GameState.story.day if GameState.story else 0)
+	var kinds: Array = DoorPuzzles.pick_kinds(DoorPuzzles.SHIP, 2, rng)
+	var kd: String = kinds[1] if kinds[0] == last_kind else kinds[0]
+	last_kind = kd
+	var tier := String(GameState.story.difficulty) if GameState.story else "core"
+	var was := paused
+	paused = true
+	puzzle = PuzzlePanel.new()
+	puzzle.setup(kd, DoorPuzzles.level_for(tier, 0), int(rng.randi() % 100000), "ship", tier)
+	puzzle.solved.connect(func(_clean): _puzzle_end(side, dk, lk, true, was))
+	puzzle.closed.connect(func(): _puzzle_end(side, dk, lk, false, was))
+	add_child(puzzle)
 
-## a locked door in the way (going in only): a card swipes it, a known code keys it, anything else is cut
+func _puzzle_end(side: int, dk, lk: Dictionary, ok: bool, was_paused: bool) -> void:
+	puzzle.queue_free()
+	puzzle = null
+	paused = was_paused
+	_build_keys()
+	var where := _where(side, String(lk["room"]), String(lk["room"]))
+	if ok:
+		sides[side]["locks"][dk]["open"] = true
+		Sound.play("zz_keycard", -4.0)
+		_say("The lock gives: %s opens without a sound." % where)
+	else:
+		_say("Leaving the lock on %s: cutting through instead." % where)
+
+## recordings and tests play themselves, so they cut puzzle locks rather than wait for a player
+func _puzzles_on() -> bool:
+	var args := OS.get_cmdline_user_args()
+	return one_ship >= 0 and not (GameState.test_mode("--boardtest") or "--smoke" in args or "--shots" in args or (enc and enc.autopilot))
+
+## a locked door in the way (going in only): a card swipes it, a puzzle lock is worked (once), anything else is cut
 func _locked_for(m: Dictionary, a: Vector2i, b: Vector2i, delta: float) -> bool:
 	var side: int = int(m["ship"])
 	var dk := ShipLayout.dkey(a, b)
@@ -717,16 +747,14 @@ func _locked_for(m: Dictionary, a: Vector2i, b: Vector2i, delta: float) -> bool:
 		_say("%s swipes the %s card: %s opens." % [m["name"], lk["colour"], where])
 		Sound.play("zz_keycard", -4.0)
 		return false
-	if String(lk["kind"]) == "code" and _code_known(side, String(lk["ref"])):
-		st["open"] = true
-		Sound.play("zz_code_beep")
-		_say("%s keys in %s, the %s's compartment code read off its door: %s opens." % [m["name"], ShipLayout.lock_code(lay[side], lk),
-			String(lay[side].get("names", {}).get(lk["ref"], lk["ref"])).to_lower(), where])
-		return false
+	if String(lk["kind"]) == "puzzle" and int(m["team"]) == 0 and not bool(st.get("tried", false)) and _puzzles_on():
+		st["tried"] = true
+		open_puzzle(side, dk, lk)
+		return true
 	var rate := 2.0 if bool(m["st"]["cuts"]) else 1.0
 	if not bool(st["told"]):
 		st["told"] = true
-		var need := ("a %s card" % lk["colour"]) if String(lk["kind"]) == "card" else ("the %s's compartment code (on its door)" % String(lay[side].get("names", {}).get(lk["ref"], lk["ref"])).to_lower())
+		var need := ("a %s card" % lk["colour"]) if String(lk["kind"]) == "card" else "its puzzle solved"
 		_say("%s is locked: it wants %s. Cutting it instead: %d ÷ %d a second = %d s." % [where, need, int(LOCK_CUT), int(rate), int(LOCK_CUT / rate)])
 		Sound.play("zz_card_denied")
 	if _may_cut("lock|%d|%s" % [side, dk]):

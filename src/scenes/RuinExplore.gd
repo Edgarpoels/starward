@@ -7,7 +7,8 @@ extends Control
 ## or -- --ruindemo [--ruinkind=federation] [--ruinworld=<id>].
 ## Steps 6–7 add traps, hazards, puzzles, artefacts and archives on top of this.
 
-const LockPanelS = preload("res://src/scenes/LockPanel.gd")
+const PuzzlePanel = preload("res://src/scenes/PuzzlePanel.gd")
+const DoorPuzzles = preload("res://src/sim/DoorPuzzles.gd")
 const RuinGen = preload("res://src/sim/RuinGen.gd")
 const RuinRules = preload("res://src/sim/RuinRules.gd")
 const SurfaceLifeData = preload("res://src/scenes/SurfaceLife.gd")
@@ -66,7 +67,7 @@ var keys_held: Array = []                  # keys the party carries
 var pops: Array = []                       # floating numbers: {at (Vector3), text, col, life}
 var puzzle_lock := {}                      # the lock whose puzzle is on screen
 var puzzle_box: Control
-var puzzle_wait := 0.0                     # a wrong answer: the mechanism resets for a moment
+var puzzle_wait := 0.0                     # after leaving a puzzle: a moment before it comes up again
 var trap_nodes := {}                       # tile -> MeshInstance3D (spotted traps)
 var lock_nodes: Array = []                 # [lock, glow material]
 var disarm := {}                           # {tile, who, left}
@@ -613,6 +614,10 @@ func _process(delta: float) -> void:
 		t += delta
 		return
 	t += delta
+	if puzzle_box != null:                         # the ruin waits while a door puzzle is up: no air used, nobody hurt
+		if "--ruindemo" in OS.get_cmdline_user_args():
+			_demo(delta)
+		return
 	var moved := false
 	var threat := _threat_seen()
 	_slots()
@@ -840,51 +845,39 @@ func _locks_near() -> void:
 					elif not lk.has("told"):
 						lk["told"] = true
 						_say("Locked. The door wants a key: search the rooms you can reach.")
-				else:
+				elif not _threat_seen():               # not with something bearing down on them
 					_open_puzzle(lk)
 				return
 
 func _open_puzzle(lk: Dictionary) -> void:
 	puzzle_lock = lk
-	if puzzle_box:
-		puzzle_box.queue_free()
+	_shut_puzzle()
+	puzzle_lock = lk
 	var pz: Dictionary = lk["puzzle"]
-	if not pz.has("data"):
-		pz = RuinRules.make_puzzle(kind, RandomNumberGenerator.new())     # an old save's lock: make it an instrument
-		lk["puzzle"] = pz
-	# (audit P3) the lock is an instrument: turn, slide or switch it until it works; no answer buttons
-	var lp = LockPanelS.new()
-	var shown := pz.duplicate()
-	shown["title"] = "LOCKED DOOR — %s" % {"beam": "the light lock", "sequence": "the number lock", "lever": "the balance beam", "power": "the power lock", "binary": "the binary lock"}.get(pz["kind"], "puzzle")
-	lp.setup(shown, _tier())
-	lp.solved.connect(func():
-		await get_tree().create_timer(0.8).timeout
-		answer(int(pz["answer"])))
-	lp.closed.connect(func():
-		puzzle_lock = {}
-		puzzle_wait = 3.0                     # step away; it comes up again when you return
-		if puzzle_box:
-			puzzle_box.queue_free()
-			puzzle_box = null)
-	lp.position = Vector2(110, 40)
-	add_child(lp)
-	puzzle_box = lp
+	var pp := PuzzlePanel.new()
+	pp.setup(String(pz["kind"]), DoorPuzzles.level_for(_tier(), int(pz["nth"])), int(pz["seed"]), kind, _tier())
+	pp.solved.connect(_puzzle_done)
+	pp.closed.connect(func():
+		_shut_puzzle()
+		puzzle_wait = 3.0)                    # step away; it comes up again when you stand there
+	add_child(pp)
+	puzzle_box = pp
 
-## an answer: right opens the door (and shows the working), wrong resets the lock for a moment
-func answer(choice: int) -> void:
-	if puzzle_lock.is_empty():
-		return
-	var pz: Dictionary = puzzle_lock["puzzle"]
-	if RuinRules.check(pz, choice):
-		RuinRules.open_lock(L, puzzle_lock)
-		_say("Right: %s The door grinds open." % String(pz["working"]))
-	else:
-		_say("Nothing happens. The lock resets: try again.")
-		puzzle_wait = 3.0
+func _shut_puzzle() -> void:
 	puzzle_lock = {}
 	if puzzle_box:
 		puzzle_box.queue_free()
 		puzzle_box = null
+
+## solved: the door opens; with no hints there was something behind the panel worth having
+const CLEAN_MU := 75.0
+func _puzzle_done(clean: bool) -> void:
+	RuinRules.open_lock(L, puzzle_lock)
+	_shut_puzzle()
+	Sound.play("door", -4.0)
+	_say("The door grinds open." if not clean else "The door grinds open. Solved without a hint: %d MU of old coin behind the panel." % int(CLEAN_MU))
+	if clean and GameState.ship:
+		GameState.ship.credits += CLEAN_MU
 
 ## how far this ruin is from Sol (ly): the further out, the tougher the guardians
 func _dist_from_sol() -> float:
@@ -2579,16 +2572,18 @@ func attack(fi: int) -> void:
 ## the recorded demo: walk to the nearest room not yet seen, open the map now and then
 func _demo(delta: float) -> void:
 	demo_t -= delta
-	if not puzzle_lock.is_empty():
-		# think for a moment, get the first one wrong (to show the lock resetting), then solve it
-		if not has_meta("pz_t"):
-			set_meta("pz_t", t)
-		elif t - float(get_meta("pz_t")) > 2.5:
-			remove_meta("pz_t")
-			var pz: Dictionary = puzzle_lock["puzzle"]
-			var wrong: int = (int(pz["answer"]) + 1) % pz["options"].size()
-			answer(int(pz["answer"]) if has_meta("pz_once") else wrong)
-			set_meta("pz_once", true)
+	if "--doordemo" in OS.get_cmdline_user_args() and not has_meta("at_door"):      # recordings: straight to a puzzle door
+		set_meta("at_door", true)
+		for lk in L["locks"]:
+			if lk.has("puzzle"):
+				party[0]["tile"] = lk["door"][0]
+				party[0]["pos"] = Vector2(lk["door"][0])
+				party[0]["path"] = []
+				return
+	if puzzle_box != null:                        # play it through, a move at a time
+		if demo_t <= 0.0:
+			demo_t = 0.7
+			puzzle_box.play(puzzle_box.DP.next_move(puzzle_box.s))
 		return
 	# hostiles in sight: set the sentry, lob a grenade at the leader, then fight
 	for k in foes.size():

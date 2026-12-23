@@ -119,7 +119,7 @@ func _ready() -> void:
 			GameState.story.flags["tut"] = n
 			var sc: String = Guide.steps[n]["scene"]
 			_goto("StarportDeck" if sc == "any" else sc)
-	for a4 in args:                                  # --lockdemo=beam|sequence|lever|power|binary|resonance
+	for a4 in args:                                  # --lockdemo=sequence|binary|resonance
 		if a4.begins_with("--lockdemo="):
 			_lock_demo.call_deferred(a4.substr(11))
 	if "--createdemo" in args:
@@ -531,22 +531,11 @@ func _smoke() -> void:
 	print("SMOKE_DONE")
 	get_tree().quit(0)
 
-## a lock instrument on its own, for screenshots (audit P3)
+## a signal instrument on its own, for screenshots (audit P3)
 func _lock_demo(kind: String) -> void:
-	var pz: Dictionary = {}
-	if kind == "resonance":
-		var rg := RandomNumberGenerator.new()
-		rg.seed = 3
-		pz = load("res://src/sim/StoryState.gd").cipher("resonance", rg)
-	else:
-		for k in 200:
-			var rg := RandomNumberGenerator.new()
-			rg.seed = k
-			var p2: Dictionary = load("res://src/sim/RuinRules.gd").make_puzzle("forebear" if kind in ["beam", "sequence", "lever"] else "federation", rg)
-			if String(p2["kind"]) == kind:
-				pz = p2
-				break
-	pz["title"] = "LOCKED DOOR"
+	var rg := RandomNumberGenerator.new()
+	rg.seed = 3
+	var pz: Dictionary = load("res://src/sim/StoryState.gd").cipher(kind, rg)
 	var lp = load("res://src/scenes/LockPanel.gd").new()
 	lp.setup(pz, "core")
 	lp.position = Vector2(110, 30)
