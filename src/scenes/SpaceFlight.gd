@@ -22,17 +22,17 @@ const OrbitInsertion = preload("res://src/scenes/OrbitInsertion.gd")
 const TIME_SCALE := 9000.0     # ship seconds per real second (2.5 h a second: travel stays brisk)
 const PX_PER_KMS := 11.0       # map pixels per second for each km/s
 const ORBIT_SPEED_MAX := 8.0   # km/s
-const BODY_PX := {"sun": 120, "earth": 42, "moon": 17, "mars": 30, "ceres": 16, "jupiter": 84, "europa": 18,
-	"mercury": 20, "venus": 38, "io": 18, "ganymede": 24, "callisto": 22, "saturn": 96, "titan": 24, "enceladus": 12, "neptune": 60, "triton": 16, "pluto": 15,
-	"uranus": 62, "miranda": 10, "ariel": 14, "umbriel": 14, "titania": 16, "oberon": 16,
-	"mimas": 10, "tethys": 14, "dione": 14, "rhea": 16, "iapetus": 14, "phobos": 8, "deimos": 7, "charon": 12}
+## drawn widths, in the true order of size (Saturn's includes its rings)
+const BODY_PX := {"sun": 120, "earth": 42, "venus": 38, "mars": 30, "mercury": 23, "jupiter": 84, "saturn": 96, "uranus": 62, "neptune": 60,
+	"ganymede": 24, "titan": 24, "callisto": 22, "io": 19, "moon": 17, "europa": 16, "triton": 15, "pluto": 14, "titania": 13, "rhea": 13, "oberon": 13,
+	"iapetus": 13, "charon": 12, "umbriel": 12, "ariel": 12, "dione": 12, "tethys": 12, "ceres": 12, "enceladus": 10, "miranda": 10, "mimas": 9, "phobos": 7, "deimos": 6}
 const SHIP_PX := 30.0          # ship sprite height on the map
 ## How many times too big the worlds are drawn for their wells. It sets how hard they pull on the map:
 ## with 9.5 even low over Earth (0.11 m/s²) the pull is under half the engine's push (0.2 to 0.36), so you can
 ## always fly away. (With 3 it was 1.1 m/s²: more than the engine, and flying was a fight. Owner, 23 Dec.)
 const GRAV_ZOOM := 9.5
 const GIANT_ZOOM := 17.0
-const EDGE := 2000.0           # px: the map ends past Pluto (it was 1400, short of Uranus, Neptune and Pluto)
+const EDGE := 2700.0           # px: the map ends past Pluto, wherever it is on its orbit
 const AU_M := 1.496e11
 const G := 6.674e-11
 const PREDICT_STEPS := 140
@@ -44,6 +44,18 @@ var heading := -PI / 2.0
 const TURN_RATE := 3.2         # radians a second
 var mode_btn: Button
 var prompt_label: Label
+## rocks of the asteroid belt, 2.1 to 3.3 AU: [place, size, colour] (drawn only, far apart as they really are)
+static func belt_rocks(n: int) -> Array:
+	var r := RandomNumberGenerator.new()
+	r.seed = 1801                      # the year Ceres was found
+	var out := []
+	for i in n:
+		var au := clampf(r.randfn(2.7, 0.27), 2.1, 3.3)
+		var g := r.randf_range(0.35, 0.62)
+		out.append([Vector2.from_angle(r.randf() * TAU) * GalaxyGen.MAP_SCALE * sqrt(au), r.randf_range(0.5, 1.5), Color(g * 1.1, g, g * 0.88, 0.8)])
+	return out
+
+var belt := belt_rocks(900)
 var back: Control                # backdrop, orbits and the Sun's halo (drawn behind the worlds)
 var sprites := {}                # body id -> Sprite2D with its shader
 const SUN_SHADER := preload("res://src/render/sun.gdshader")
@@ -89,6 +101,10 @@ func _ready() -> void:
 		pos = g.map_pos("mars") + Vector2(-230, -52)
 		vel = Vector2(2.5, 0.0)
 		heading = 0.0
+	for a in OS.get_cmdline_user_args():       # recordings: start beside any world (--near=ceres), --bigmap for the large map
+		if a.begins_with("--near=") and g.bodies.has(a.substr(7)):
+			pos = g.map_pos(a.substr(7)) + Vector2(-70, 26)
+			vel = Vector2.ZERO
 	var met: Array = GameState.ctx.get("met", [])
 	if not "--mapdemo" in OS.get_cmdline_user_args():
 		for cp in CONTACT_PLAN:
@@ -133,6 +149,7 @@ func _ready() -> void:
 	_mend_button()
 	minimap = MiniMap.new()
 	minimap.flight = self
+	minimap.big = "--bigmap" in OS.get_cmdline_user_args()
 	add_child(minimap)
 
 func _drive_card() -> void:
@@ -523,12 +540,16 @@ func _draw_back() -> void:
 	var cam := pos - size * 0.5
 	var bw := 940.0
 	var bh := bw * 9.0 / 16.0
-	var off := Vector2(-(bw - size.x) * 0.5, -(bh - size.y) * 0.5) - cam * 0.05
+	var off := Vector2(-(bw - size.x) * 0.5, -(bh - size.y) * 0.5) - cam * 0.035
 	back.draw_texture_rect(backdrop, Rect2(off, Vector2(bw, bh)), false)
 	for id in g.order:
 		var b: Dictionary = g.body(id)
 		if b["type"] != "star" and b["parent"] == "sun":
 			back.draw_arc(-cam, g.map_pos(id).length(), 0, TAU, 256, Color(UI.GOLD, 0.16), 1.0, true)
+	for r in belt:                        # the asteroid belt: Ceres's own neighbourhood
+		var q: Vector2 = r[0] - cam
+		if q.x > -4.0 and q.y > -4.0 and q.x < size.x + 4.0 and q.y < size.y + 4.0:
+			back.draw_circle(q, r[1], r[2])
 	var sp: Vector2 = g.map_pos("sun") - cam
 	var halo := BODY_PX["sun"] * (2.6 + 0.06 * sin(t * 1.3))
 	back.draw_texture_rect(glow_tex, Rect2(sp - Vector2(halo, halo) * 0.5, Vector2(halo, halo)), false)
@@ -558,7 +579,7 @@ func _draw() -> void:
 	# deep-space backdrop with a slow parallax
 	var bw := 940.0
 	var bh := bw * 9.0 / 16.0
-	var off := Vector2(-(bw - size.x) * 0.5, -(bh - size.y) * 0.5) - cam * 0.05
+	var off := Vector2(-(bw - size.x) * 0.5, -(bh - size.y) * 0.5) - cam * 0.035
 	draw_texture_rect(backdrop, Rect2(off, Vector2(bw, bh)), false)
 	var font := get_theme_default_font()
 	for id in g.order:
@@ -590,7 +611,16 @@ func _draw_labels(g, cam: Vector2) -> void:
 		if id == near_id:
 			draw_arc(p, sz * 0.5 + 6.0 + sin(t * 4.0), 0, TAU, 64, Color(UI.GOLD, 0.8), 1.0, true)
 		draw_string(font, p + Vector2(-30, sz * 0.5 + 10), g.body(id)["name"], HORIZONTAL_ALIGNMENT_CENTER, 60, 8, col)
+		if kind_of(id) != "" and pos.distance_to(g.map_pos(id)) < 190.0 and (id == near_id or g.body(id)["parent"] == "sun"):
+			draw_string(font, p + Vector2(-50, sz * 0.5 + 18), kind_of(id), HORIZONTAL_ALIGNMENT_CENTER, 100, 6, Color(col, 0.7))
 	_draw_ship()
+
+## what sort of world it is, when that is not plain to see: "dwarf planet", "moon of Saturn"
+static func kind_of(id: String) -> String:
+	var b: Dictionary = GameState.galaxy.body(id)
+	if b["type"] == "dwarf":
+		return "dwarf planet"
+	return "moon of %s" % GameState.galaxy.body(b["parent"])["name"] if b["type"] == "moon" else ""
 
 func _draw_ship() -> void:
 	# ship: engine flame behind it, sprite nose along the heading

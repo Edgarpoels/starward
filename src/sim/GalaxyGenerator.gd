@@ -24,6 +24,11 @@ func _init(p_seed: int = 1991) -> void:
 		d["g"] = PE.surface_gravity_g(float(d["mass_kg"]), float(d["radius_m"]))
 		d["g_ms2"] = PE.surface_gravity_ms2(float(d["mass_kg"]), float(d["radius_m"]))
 		d["angle"] = rng.randf_range(0.0, TAU)
+		if d.has("lon_deg"):
+			# the worlds that go round the Sun stand where they will really be on 1 January 2251, worked out
+			# from their orbits (they were scattered by chance, and Ceres came out beside Earth like a second
+			# moon: owner, 23 Dec). Seen from the north they go round anticlockwise; y points down here.
+			d["angle"] = -deg_to_rad(float(d["lon_deg"]))
 		bodies[d["id"]] = d
 		order.append(d["id"])
 	# moons: spread evenly round their planet, in order outwards, so none sits on top of another

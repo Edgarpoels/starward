@@ -126,7 +126,7 @@ func _galaxy() -> void:
 	var b := GalaxyScript.new(1991)
 	var c := GalaxyScript.new(7)
 	check("same seed same map", a.map_pos("mars") == b.map_pos("mars"))
-	check("other seed other map", a.map_pos("mars") != c.map_pos("mars"))
+	check("other seed: the planets stand where they really do, the moons elsewhere on their rings", a.map_pos("mars") == c.map_pos("mars") and a.map_pos("titan") != c.map_pos("titan"))
 	check("moon sits near Earth", a.map_pos("moon").distance_to(a.map_pos("earth")) < 80.0)
 	var d1: Array = a.site_deposits("moon", Vector2(0.4, 0.05), 640, 334)
 	var d2: Array = b.site_deposits("moon", Vector2(0.4, 0.05), 640, 334)

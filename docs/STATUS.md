@@ -7,14 +7,20 @@ Older plans and notes in `docs/` are history; where they disagree with this page
 - Starward is a space STEM game by DNEP Education, made in Godot 4.3. It plays in the browser:
   <https://edgarpoels.github.io/starward/>
 - Work branch: `claude/continue-build`. It holds everything. `master` is the live site.
-- Live now: master `e3a288f` = `claude/continue-build` `7e73a5b` (23 December; the live page was checked). To go back: `bce6fbc` = `ff1a177`.
+- Live now: master `5a4b9c1` = `claude/continue-build` `15f6af5` (23 December; the live page was checked). To go back: `e3a288f` = `7e73a5b`.
 - New in it (owner's points, 23 December): people really walk (feet 12 cm apart, quiet hips, loose arms, a foot always on the floor; the numbers
   are `TRACK`, `HIP_SHIFT`, `ARM_IN`, `ARM_LEN`, `SHOULDER_UP`, `stride_scale` in `Fighter3D`); flying inside a star system uses no fuel (the
   reactor drives the ship; fuel is for jumps, landings, take-offs and warping out of a fight); the worlds pull about ten times less on the
   flight map; an isometric system map in the corner (N, click or tap makes it big); Uranus, Neptune and Pluto can be reached by flying;
   ship-to-ship fights are as they were before the dice.
-- **On the work branch, not published:** the ruins' TURN buttons use arrows our own fonts have (empty boxes on the web before; `test_flight` now
+- Also live: the ruins' TURN buttons use arrows our own fonts have (empty boxes on the web before; `test_flight` now
   checks every letter); no "Buy -25 t of fuel" when in debt; a rescue tow (900 MU, or on the loan) on the star map when no star is in reach.
+- **On `claude/worlds-and-maps`, tested, not merged and not live (needs the owner's yes), 23 December:**
+  every world of our system stands where it really will on 1 January 2251 (`lon_deg` in `sol_bodies.json`), Ceres on its own in a drawn asteroid
+  belt, sizes in true order; two sorts of mining map (`Terrain.site_grid`): worlds under 1000 km radius are drawn whole, 640 m round, and join up
+  east to west (`round_world`, `_rewrap` in `RoverSurface`), bigger worlds keep the 512 m landing area with cliffs behind and a drop in front
+  (`Terrain.RIM`); the walk follows measured human legs (`GAIT_*` in `Fighter3D`), the captain stops before turning round, people step aside.
+  Test: `test_maps`. Demos: `--mapdemo --near=ceres --bigmap`, `--roverdemo --drivedemo --body=ceres --go=east`.
 - Not merged and not live: `claude/depot-comms` `11b7774` (light halls and Forebear signs). Publishing needs the owner's yes.
 - The owner is not a programmer: short, plain answers in UK English, one question at a time, pictures or a short clip
   of anything visual.
@@ -25,7 +31,7 @@ git fetch origin && git checkout claude/continue-build
 tools/dev/setup.sh                                                  # Godot if missing, then import (about a minute)
 nohup tools/dev/suites.sh > /tmp/starward/suites.out 2>&1 &         # every suite, about 2.5 to 5 minutes
 ```
-That is the quick set. Before a publish, run `tools/check/run_suites.sh` instead: 28 suites, about 8 minutes, with the
+That is the quick set. Before a publish, run `tools/check/run_suites.sh` instead: 29 suites, about 8 minutes, with the
 tutorial on all three tiers and a whole career on autopilot.
 
 Good = 25 lines, each `fails=0 script-errors=0` (smoke prints no RESULT). Last full run, 23 December: all passed.

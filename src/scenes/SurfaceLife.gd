@@ -42,6 +42,7 @@ static func sprite(kind: String, cell: int) -> Texture2D:
 	return _tex[key]
 
 var area := Vector2(640, 300)
+var round_world := false      # the map joins up east to west (Terrain.world_grid)
 var kd := 1.0     # distance scale (world units per old screen pixel)
 var ks := 1.0     # speed scale
 
@@ -333,7 +334,8 @@ func update(delta: float, rover: Vector2) -> Dictionary:
 		var v: Vector2 = c["v"]
 		v = v.lerp(want, clampf(delta * 2.0, 0.0, 1.0))
 		c["v"] = v
-		p = (p + v * delta).clamp(area * 0.03, area * 0.97)
+		p += v * delta
+		p = p.clamp(Vector2(-1.0e9 if round_world else area.x * 0.065, area.y * 0.065), Vector2(1.0e9 if round_world else area.x * 0.935, area.y * 0.935))
 		c["p"] = p
 		if v.length() > 2.0:
 			c["a"] = v.angle()

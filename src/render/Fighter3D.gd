@@ -582,7 +582,7 @@ func stride_scale() -> float:
 	return clampf(pow(speed / nat, lerpf(0.35, 0.85, band_w["run"])) * lerpf(0.92, 1.0, band_w["run"]), 0.55, 1.2)
 
 func walk_playback_rate() -> float:
-	return band_rate("walk")
+	return speed / (gait_stride() / float(info["length"].get("band_walk", 1.0))) if gait_on() else band_rate("walk")
 
 func run_playback_rate() -> float:
 	return band_rate("run")
@@ -605,8 +605,11 @@ func step(delta: float) -> void:
 	var cycle := _band_cycle("walk")
 	cycle = lerpf(cycle, _band_cycle("run"), band_w["run"])
 	cycle = lerpf(cycle, _band_cycle("sprint"), band_w["sprint"])
+	cycle *= stride_scale()
+	if gait_on():
+		cycle = lerpf(gait_stride(), cycle, band_w["run"])
 	if speed > 0.0:
-		loco_phase = fposmod(loco_phase + speed * delta / maxf(cycle * stride_scale(), 0.01), 1.0)
+		loco_phase = fposmod(loco_phase + speed * delta / maxf(cycle, 0.01), 1.0)
 	_apply()
 
 func _apply() -> void:
@@ -753,17 +756,21 @@ func _life() -> void:
 	# where in the step: +1 = left foot right ahead, −1 = right foot ahead
 	var s := _beat(1) * go * k
 	# hips: they turn a little with the leading leg. The side-to-side shift is in _stride; the dip is the clip's own
-	_twist(bone["hips"], Vector3.UP, -s * 0.085 * (1.0 - fast))
+	_twist(bone["hips"], Vector3.UP, -s * (0.13 if gait_on() else 0.085) * (1.0 - fast))
+	if gait_on():      # and drop about 3° on the side whose foot is in the air
+		var lp := loco_phase - float(info.get("beat", {}).get("walk", [0.0, 0.0])[1]) / TAU + GAIT_LEAD
+		_twist(bone["hips"], Vector3.BACK, 0.05 * cos(TAU * (lp - 0.2)) * go * k * (1.0 - float(band_w["run"])))
 	# spine: undoes the hips and turns the shoulders the other way; stands taller than the clip's stoop
 	var up := (0.15 * go * (1.0 - fast * 0.6) - _lean - 0.05 * fast) * k 
-	_twist(_x("spine.001"), Vector3.UP, s * TURN_BACK * (1.0 - fast))
+	_twist(_x("spine.001"), Vector3.UP, s * (TURN_BACK + (0.045 if gait_on() else 0.0)) * (1.0 - fast))
 	# the clip tips the whole body from side to side; people keep their heads steady over their hips
 	var top := _local_point(bone["head"]) - _local_point(bone["hips"])
 	_twist(_x("spine.001"), Vector3.BACK, (atan2(top.x, top.y) * 0.75 * go + _bank) * k)
 	_twist(_x("spine.002"), Vector3.RIGHT, -up * 0.6)
 	_twist(_x("spine.003"), Vector3.RIGHT, -up * 0.4 - 0.012 * sin(clock * 1.9) * (1.0 - go) * k)
 	# the head looks where they are going: the turn and most of the lean are taken out again
-	_twist(bone["head"], Vector3.RIGHT, up * 0.8)
+	# (and up from the floor: the walk clip hangs its chin on its chest)
+	_twist(bone["head"], Vector3.RIGHT, up * 0.8 - (0.24 * go * (1.0 - fast) * k if _hold_kind == "" else 0.0))
 	# standing: the eyes wander, slowly, each figure in its own time
 	var own := float(get_instance_id() % 97)
 	_twist(bone["head"], Vector3.UP, (0.22 * sin(clock * 0.43 + own) * sin(clock * 0.19 + own * 0.7)) * (1.0 - go) * k)
@@ -1097,7 +1104,7 @@ func _lock_feet() -> void:
 		if _dt > 0.0 and st["last"] != Vector3.INF:
 			moving = Vector2(toe.x - st["last"].x, toe.z - st["last"].z).length() / _dt
 		st["last"] = toe
-		var down := foot_lock and _act_w < 0.01 and _easy < 0.6 and h < (UNLOCK_H if st["locked"] else LOCK_H)
+		var down := foot_lock and _act_w < 0.01 and not _gait_holds and _easy < 0.6 and h < (UNLOCK_H if st["locked"] else LOCK_H)
 		if down and not st["locked"] and moving > maxf(2.0, speed):
 			down = false                                    # skimming the floor mid-swing
 		if down:
@@ -1142,8 +1149,10 @@ func _stride() -> void:
 				out.append([p[0], skeleton.get_bone_global_rest(bone[p[0]]).affine_inverse() * (inv * p[1])])
 			_soles[side] = out
 			_toe_rest[side] = absf(atan2(toe.x - ank.x, toe.z - ank.z))
+		_measure_leg()
 	pivot.position.y = _base_y
 	pivot.position.x = 0.0
+	_gait_holds = false
 	var k := 1.0 - _act_w
 	if k < 0.01:
 		return
@@ -1158,6 +1167,21 @@ func _stride() -> void:
 	var ahead := global_transform.basis.z.normalized()
 	var out := global_transform.basis.x.normalized()
 	var floor_y := global_position.y
+	# walking: the legs follow a real walk (see gait), the hips riding as high as the standing leg lets them
+	var gw := go * k * (1.0 - float(band_w["run"])) if gait_on() else 0.0
+	var gs := global_transform.basis.get_scale().y
+	var bt: float = float(info.get("beat", {}).get("walk", [0.0, 0.0])[1]) / TAU
+	_gait_holds = gw > 0.6          # the walk itself keeps the foot still on the floor
+	if gw > 0.0:
+		var hy := gait_hip(loco_phase - bt + GAIT_LEAD) * gs + floor_y
+		var hj := (bone_world_position("thigh_l").y + bone_world_position("thigh_r").y) * 0.5
+		pivot.position.y += (hy - hj) * gw / gs
+	var joint := (bone_world_position("thigh_l") + bone_world_position("thigh_r")) * 0.5
+	if gw > 0.0:
+		# the clip rocks the hips fore and aft; the feet stand on the floor, so they are measured from the middle of that
+		var fore := (joint - global_position).dot(ahead)
+		_joint_fore = fore if _joint_fore == INF else lerpf(_joint_fore, fore, 1.0 - exp(-_dt / 0.5))
+		joint += ahead * (_joint_fore - fore)
 	for side in ["l", "r"]:
 		var sg := 1.0 if side == "l" else -1.0
 		_twist(bone["foot_" + side], Vector3.UP, -sg * (float(_toe_rest[side]) - TOE_OUT) * near)
@@ -1167,12 +1191,126 @@ func _stride() -> void:
 		var air := clampf((ank.y - floor_y - 0.12) / 0.15, 0.0, 1.0)
 		var track := lerpf(TRACK_STAND, TRACK + 0.02 * air, go) + _broad
 		var to := ank + ahead * (ank - hip).dot(ahead) * (sc - 1.0) + out * sg * (track - wide) * near * (1.0 - 0.85 * air * float(band_w["run"]))
+		var ph := fposmod(loco_phase - bt + GAIT_LEAD + (0.0 if side == "l" else 0.5), 1.0)
+		if gw > 0.0:
+			var gp := gait_ankle(ph)
+			var want := to + ahead * (gp.x * gs - (to - joint).dot(ahead))
+			want.y = floor_y + gp.y * gs
+			# side to side: still while it stands, 2 cm wider as it swings past the other
+			var over := sin(PI * clampf((ph - GAIT_OFF) / (1.0 - GAIT_OFF), 0.0, 1.0))
+			want += out * (sg * (TRACK + 0.02 * over + _broad) * gs - (want - global_position).dot(out))
+			to = to.lerp(want, gw)
 		if to.distance_to(ank) > 0.002:
 			_two_bone(bone["thigh_" + side], bone["shin_" + side], bone["foot_" + side], to)
+		if gw > 0.0:
+			# the foot: lands on the heel with the toes up, lies flat, then peels off the floor over the toes
+			var av := _local_point(bone["toe_" + side]) - _local_point(bone["foot_" + side])
+			if Vector2(av.x, av.z).length() > 0.03 and av.z > 0.0:      # points the same way all through the step: a planted foot does not swivel
+				_twist(bone["foot_" + side], Vector3.UP, wrapf(sg * TOE_OUT - atan2(av.x, av.z), -0.5, 0.5) * gw)
+				av = _local_point(bone["toe_" + side]) - _local_point(bone["foot_" + side])
+			var tilt := _curve(GAIT_FOOT, ph)
+			_twist(bone["foot_" + side], Vector3.RIGHT, -wrapf(float(_leg["pitch"]) + deg_to_rad(tilt) - atan2(av.y, av.z), -PI, PI) * gw)
 	var low := minf(sole_height("l"), sole_height("r"))
 	if low > 0.0:
 		low *= 1.0 - 0.55 * float(band_w["run"])             # the clip's run bounds 23 cm high: about half that reads as a run
-	pivot.position.y = _base_y - low * k * global_transform.basis.get_scale().y
+	pivot.position.y -= low * k * global_transform.basis.get_scale().y
+
+# --- a real walk, in numbers ------------------------------------------------------------------------
+# The clip's walk kept the back leg locked straight on tiptoe, then snapped the knee up in a tenth of a second
+# (owner, 23 Dec: "the walking is still a little bit off"). These are the angles measured on people walking
+# (Winter; Perry): x = how far through the step (0 = this heel lands, 1 = it lands again), y = degrees.
+const GAIT_FOOT := [[-0.07, 16], [0.0, 17], [0.08, 1], [0.12, 0], [0.33, 0], [0.42, -9], [0.5, -26], [0.57, -52], [0.62, -60], [0.7, -48], [0.82, -12], [0.92, 13], [1.0, 17], [1.08, 1]]
+const GAIT_KNEE := [[-0.1, 16], [0.0, 7], [0.12, 20], [0.28, 10], [0.38, 8], [0.5, 20], [0.62, 42]]
+const GAIT_LEAD := 0.02            # sets the heel landing against the clip, so the arms keep time with the legs
+const GAIT_OFF := 0.57              # the toes leave the floor
+const GAIT_MID := 0.232             # the hips pass over the ankle
+const GAIT_STRIDE := 1.42           # m for two steps at 1.7 m/s, on a leg of GAIT_LEG
+const GAIT_LEG := 0.765
+@export var real_gait := true
+var _gait_holds := false
+var _joint_fore := INF
+var _leg := {"thigh": 0.385, "shin": 0.38, "ankle": 0.1, "ball": 0.11, "toe_h": 0.0, "heel": 0.05, "pitch": -1.0}
+
+func gait_on() -> bool:
+	return real_gait and rig == "quaternius"
+
+## m covered in two steps: longer when walking faster, and on longer legs
+func gait_stride() -> float:
+	return GAIT_STRIDE * sqrt(maxf(speed, 0.15) / 1.7) * (float(_leg["thigh"]) + float(_leg["shin"])) / GAIT_LEG
+
+func _measure_leg() -> void:
+	var o := {}
+	for b in ["thigh_l", "shin_l", "foot_l", "toe_l"]:
+		o[b] = _sk_to_local * skeleton.get_bone_global_rest(bone[b]).origin
+	var av: Vector3 = o["toe_l"] - o["foot_l"]
+	_leg = {"thigh": (o["shin_l"] - o["thigh_l"]).length(), "shin": (o["foot_l"] - o["shin_l"]).length(), "ankle": o["foot_l"].y,
+		"ball": Vector2(av.x, av.z).length() + 0.05, "toe_h": 0.0, "heel": 0.05, "pitch": atan2(av.y, Vector2(av.x, av.z).length())}
+
+## a smooth curve through [x, y] points
+static func _curve(c: Array, x: float) -> float:
+	var i := 1
+	while i < c.size() - 1 and float(c[i][0]) <= x:
+		i += 1
+	var h := float(c[i][0]) - float(c[i - 1][0])
+	var u := clampf((x - float(c[i - 1][0])) / h, 0.0, 1.0)
+	var m := []
+	for j in [i - 1, i]:
+		var a := maxi(j - 1, 0)
+		var b := mini(j + 1, c.size() - 1)
+		m.append((float(c[b][1]) - float(c[a][1])) / (float(c[b][0]) - float(c[a][0])))
+	return _ease_to(float(c[i - 1][1]), float(c[i][1]), m[0] * h, m[1] * h, u)
+
+static func _ease_to(a: float, b: float, va: float, vb: float, u: float) -> float:
+	var u2 := u * u
+	var u3 := u2 * u
+	return (2.0 * u3 - 3.0 * u2 + 1.0) * a + (u3 - 2.0 * u2 + u) * va + (3.0 * u2 - 2.0 * u3) * b + (u3 - u2) * vb
+
+## the ankle of a foot on the floor: m ahead of the hips, m above the floor. It turns over the heel, then the ball
+func _gait_down(ph: float) -> Vector2:
+	var f := deg_to_rad(_curve(GAIT_FOOT, ph))
+	var x := gait_stride() * (GAIT_MID - ph)
+	var a: float = _leg["ankle"]
+	if f >= 0.0:
+		var hl: float = _leg["heel"]
+		return Vector2(x - hl + hl * cos(f) - a * sin(f), hl * sin(f) + a * cos(f))
+	var bl: float = _leg["ball"]
+	var up: float = a - float(_leg["toe_h"])
+	return Vector2(x + bl - bl * cos(f) - up * sin(f), float(_leg["toe_h"]) - bl * sin(f) + up * cos(f))
+
+func gait_ankle(ph: float) -> Vector2:
+	if ph < GAIT_OFF:
+		return _gait_down(ph)
+	# the swing: from where the toes left the floor to where the heel lands, lifting clear on the way
+	var e := 0.004
+	var p0 := _gait_down(GAIT_OFF)
+	var v0 := (p0 - _gait_down(GAIT_OFF - e)) / e
+	var p1 := _gait_down(0.0)
+	var w := 1.0 - GAIT_OFF
+	var u := (ph - GAIT_OFF) / w
+	return Vector2(_ease_to(p0.x, p1.x, v0.x * 0.35 * w, -gait_stride() * 0.12 * w, u),
+		_ease_to(p0.y, p1.y, (v0.y + 0.1) * w, -0.15 * w, u) + 0.035 * pow(sin(PI * u), 2.0))
+
+## how high the hips ride (m): as high as the leg that carries them allows with its knee bent as people bend it
+func gait_hip(ph: float) -> float:
+	ph = fposmod(ph, 0.5)
+	var hs := []
+	var most := INF
+	for p in [ph, ph + 0.5]:
+		if p > GAIT_OFF + 0.05:        # (a little past push-off, so the weight passes over smoothly)
+			continue
+		var an := _gait_down(p)
+		var t: float = _leg["thigh"]
+		var sh: float = _leg["shin"]
+		var d2 := t * t + sh * sh + 2.0 * t * sh * cos(deg_to_rad(_curve(GAIT_KNEE, p)))
+		hs.append(an.y + sqrt(maxf(d2 - an.x * an.x, 0.01)))
+		most = minf(most, an.y + sqrt(maxf(pow((t + sh) * 0.998, 2.0) - an.x * an.x, 0.01)))
+	if ph > 0.35:                       # the other foot is about to land: come down to meet the floor in good time
+		var an := _gait_down(0.0)
+		most = minf(most, an.y + sqrt(maxf(pow((float(_leg["thigh"]) + float(_leg["shin"])) * 0.998, 2.0) - an.x * an.x, 0.01)) + (0.5 - ph) * 0.3)
+	var out: float = hs[0]
+	if hs.size() > 1:
+		out = lerpf(hs[1], hs[0], smoothstep(0.0, 0.11, ph))
+	return minf(out, most)
 
 ## how far the lowest point of a foot is above the floor this figure stands on (m)
 func sole_height(side: String) -> float:
