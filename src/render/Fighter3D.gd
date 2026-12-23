@@ -636,6 +636,7 @@ func _apply() -> void:
 	tree.set("parameters/mix/blend_amount", w)
 	tree.advance(0.0)
 	_untwist()
+	_build()
 	_life()
 	_stride()
 	_hold_weapon()
@@ -688,6 +689,23 @@ func _base(b: int) -> Quaternion:
 	if not _touched.has(b):
 		_touched[b] = [skeleton.get_bone_pose_rotation(b), Quaternion.IDENTITY]
 	return _touched[b][0]
+
+## The figures' build (owner, 23 Dec: "the shoulders a bit higher, the arms a tiny bit shorter"): the
+## collarbones lift a few degrees and the arm bones and hands are a little shorter than modelled.
+const SHOULDER_UP := 0.09           # rad, about 5 degrees = 1.5 cm at the shoulder joint
+const ARM_LEN := 0.95
+const HAND_LEN := 0.95
+func _build() -> void:
+	if not living or rig != "quaternius":
+		return
+	for sd in ["L", "R"]:
+		var lift := SHOULDER_UP if sd == "L" else -SHOULDER_UP
+		_twist(_x("shoulder." + sd), Vector3.BACK, lift)
+		_twist(_x("upper_arm." + sd), Vector3.BACK, -lift)     # the arm still hangs straight down
+		for b in [_x("forearm." + sd), bone["hand_" + sd.to_lower()]]:
+			if b >= 0:
+				skeleton.set_bone_pose_position(b, skeleton.get_bone_rest(b).origin * ARM_LEN)
+		skeleton.set_bone_pose_scale(bone["hand_" + sd.to_lower()], Vector3.ONE * HAND_LEN)
 
 var _easy := 0.0
 var _hips_was := Vector3.ZERO
