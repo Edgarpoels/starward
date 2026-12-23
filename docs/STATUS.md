@@ -8,8 +8,9 @@ Older plans and notes in `docs/` are history; where they disagree with this page
   <https://edgarpoels.github.io/starward/>
 - Work branch: `claude/continue-build`. It holds everything. `master` is the live site.
 - Live now: master `daa5b55` = `claude/continue-build` `3912110` (23 December). To go back: `8e7ddb0` = `a31d2cd`.
-- **Finished on the work branch, not published (23 December, the owner has not said yes yet):** fighters who decide for
-  themselves, the ship flown across the star map, the ship speeding away after a fight, and the hull mended with mined metal.
+- **Finished on the work branch, being published (23 December, the owner said yes):** fighters who decide for
+  themselves, the ship flown across the star map, the ship speeding away after a fight, the hull mended with mined metal, and
+  real puzzles on locked doors (`docs/door-puzzles.md`).
 - The owner is not a programmer: short, plain answers in UK English, one question at a time, pictures or a short clip
   of anything visual.
 
