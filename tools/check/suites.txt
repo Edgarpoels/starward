@@ -1,5 +1,6 @@
 autoplay -- --autoplay
 boarding --fixed-fps 30 res://tests/test_boarding.tscn -- --boardtest
+flight --fixed-fps 30 res://tests/test_flight.tscn
 lander --fixed-fps 30 res://tests/test_lander.tscn
 layout --script tests/test_ship_layout.gd
 flow --fixed-fps 30 res://tests/test_fight_flow.tscn -- --boardtest

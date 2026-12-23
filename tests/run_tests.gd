@@ -211,10 +211,8 @@ func _full_loop() -> void:
 	s.buy_fuel(10.0)
 	var start_mu: float = s.credits
 	s.start_trip()
-	# cruise to the Moon: burn 4 s of play (= 4 hours of ship time)
-	s.burn_cruise(4.0 * 3600.0)
+	# the reactor flies the ship to the Moon: no fuel used
 	s.location = "moon"
-	check("cruise used fuel", s.fuel_t < 30.0)
 	# powered descent with a simple controller
 	var moon: Dictionary = g.body("moon")
 	var st := {"alt": 1200.0, "v": -40.0, "mass_kg": s.total_mass_t() * 1000.0, "fuel_kg": s.fuel_t * 1000.0}
@@ -235,10 +233,10 @@ func _full_loop() -> void:
 		s.add_cargo("water_ice", 2.0, 0.8)   # further pulses at the next crater
 		extra += 1
 	check("mined 8 t ice", s.held("water_ice") >= 8.0)
-	var need: float = s.ascent_fuel_t(moon["g_ms2"], moon["radius_m"])
-	check("enough fuel to reach orbit", need < s.fuel_t, "need %.1f have %.1f" % [need, s.fuel_t])
+	var need: float = s.takeoff_fuel_t(moon["g_ms2"], moon["radius_m"])
+	check("taking off uses fuel, and there is enough", need > 1.0 and need < s.fuel_t, "need %.1f have %.1f" % [need, s.fuel_t])
+	check("the booster gives most of the climb", need < 0.3 * s.ascent_fuel_t(moon["g_ms2"], moon["radius_m"]))
 	s.fuel_t -= need
-	s.burn_cruise(4.0 * 3600.0)
 	s.location = "earth"
 	check("deliver contract", s.complete("moon_ice"))
 	s.add_cargo("water_ice", 3.0, 0.9)

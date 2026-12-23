@@ -244,6 +244,9 @@ func _place(r: Rect2) -> void:
 	var x := W - PANEL_W - 8.0
 	if r.size != Vector2.ZERO and r.get_center().x > W * 0.55 and r.get_center().y < y + ph + 10.0 and r.end.y > y:
 		x = 8.0
+	if scene_name == "SpaceFlight":
+		x = 8.0                                # the system map has the right-hand corner
+		y = 34.0
 	panel.position = _clear_corner(Vector2(x, y), r)
 
 ## While the player has something to do, the card must not lie over a button they may need
@@ -365,7 +368,8 @@ const TOUCH_TEXT := {
 	"Back to the deck": "Tap BACK to close a room.",
 	"The yard": "Tap 'Back to the deck', then walk round to the SHIP & TV YARD.",
 	"The airlock": "Tap Back to close the hangar, then BACK to leave the yard, and walk round to the AIRLOCK. Time for your first flight.",
-	"Engines": "Push the stick on the left the way you want to go: the ship turns to face it and fires. Push it right to the edge, or hold THRUST, for a full burn. The flame shows the power, and the fuel number falls. Give it a push now.",
+	"The Sol system": "This is your ship, just above Earth. The planets are where they really are around the Sun, only scaled down. The Moon is the small world right next to Earth. The little map shows the whole system, with you as the green arrow: tap it to make it bigger.",
+	"Engines": "Push the stick on the left the way you want to go: the ship turns to face it and fires. Push it right to the edge, or hold THRUST, for a full burn. The flame shows the power. The nuclear reactor drives the ship, so flying here uses no fuel. Give it a push now.",
 	"Braking": "In space nothing slows you down — there is no air. Hold BRAKE. Speed up a little, then brake.",
 	"To the Moon": "Fly to the Moon. Slow down as you get close, then tap ORBIT.",
 	"Choose a landing site": "Tap the map to choose where to land. Shorelines let you pump fuel, mountains hold richer ore but are steep, valleys hide buried ore. Seas and lava are no good. MINERALS shows where the ore is.",
@@ -428,9 +432,10 @@ func _script() -> Array:
 		"text": "Press 'Launch into the Sol System'."},
 		# flying in Sol
 		{"scene": "SpaceFlight", "wait": "next", "title": "The Sol system",
-		"text": "This is your ship, just above Earth. The planets are where they really are around the Sun, only scaled down. The Moon is the small world right next to Earth."},
+		"target": func(sc): return sc.minimap.get_global_rect(),
+		"text": "This is your ship, just above Earth. The planets are where they really are around the Sun, only scaled down. The Moon is the small world right next to Earth. The little map in the corner shows the whole system, with you as the green arrow: click it or press N to make it bigger."},
 		{"scene": "SpaceFlight", "wait": func(sc): return _pushed(sc), "title": "Engines",
-		"text": "Push the way you want to go with WASD or the arrows (any direction with the stick): the ship turns to face it and fires. The flame shows the power, and the fuel number falls. Prefer steering? Press V (or CONTROLS) for steer-and-thrust: left/right turn, up forwards, down backwards. Give it a push now."},
+		"text": "Push the way you want to go with WASD or the arrows (any direction with the stick): the ship turns to face it and fires. The flame shows the power. The nuclear reactor drives the ship, so flying here uses no fuel. Prefer steering? Press V (or CONTROLS) for steer-and-thrust: left/right turn, up forwards, down backwards. Give it a push now."},
 		{"scene": "SpaceFlight", "wait": func(sc): return _braked(sc), "title": "Braking",
 		"text": "In space nothing slows you down — there is no air. Hold X (or Shift; X on a controller) to brake. Speed up a little, then brake."},
 		{"scene": "SpaceFlight", "wait": "next", "title": "Contacts",

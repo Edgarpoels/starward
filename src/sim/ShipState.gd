@@ -9,7 +9,7 @@ const Gear = preload("res://src/sim/Gear.gd")
 const BASE_DRY_T := 30.0
 const BASE_FUEL_CAP_T := 30.0
 const BASE_CARGO_CAP_T := 20.0
-const CRUISE_THRUST_KN := 20.0     # fusion cruise drive
+const CRUISE_THRUST_KN := 20.0     # the nuclear reactor drive: flight inside a star system, no fuel used
 const CRUISE_VE := 120000.0        # m/s exhaust speed of the cruise drive
 const RETRO_THRUST_KN := 450.0     # nuclear-thermal landing / ascent engine
 const RETRO_VE := 9000.0           # m/s
@@ -475,24 +475,16 @@ func skill(role: String) -> int:
 	_ensure_skills(crew[i])
 	return int(crew[i]["skills"][role_skill(role)]["level"])
 
-func cruise_burn_multiplier() -> float:
-	# a better Navigator plots tighter burns: 3% less fuel per level above 1
-	return maxf(0.7, 1.0 - 0.03 * (skill("Navigation") - 1))
-
-func cruise_delta_v_ms() -> float:
-	var m := total_mass_t()
-	return PE.delta_v(CRUISE_VE, m, m - fuel_t)
-
-func burn_cruise(dt_real_s: float) -> float:
-	# fuel (t) burned by the cruise drive for dt seconds of ship time
-	var kg := PE.fuel_flow(CRUISE_THRUST_KN * 1000.0, CRUISE_VE) * dt_real_s * cruise_burn_multiplier()
-	var t := minf(kg / 1000.0, fuel_t)
-	fuel_t -= t
-	return t
-
 func ascent_fuel_t(g_ms2: float, radius_m: float) -> float:
 	var dv := PE.orbital_speed(g_ms2, radius_m)
 	return PE.fuel_for_delta_v(dv, RETRO_VE, total_mass_t() * 1000.0) / 1000.0
+
+## Taking off (owner, 23 Dec: coming up from a planet takes fuel): the booster stage gives the first three
+## quarters of the speed, the lander's own engines the last quarter. With too little in the tank the booster
+## burns on and covers the rest, so nobody is ever stranded on the ground.
+const OWN_CLIMB := 0.25
+func takeoff_fuel_t(g_ms2: float, radius_m: float) -> float:
+	return PE.fuel_for_delta_v(PE.orbital_speed(g_ms2, radius_m) * OWN_CLIMB, RETRO_VE, total_mass_t() * 1000.0) / 1000.0
 
 # --- Trade ------------------------------------------------------------------
 

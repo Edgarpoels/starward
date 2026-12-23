@@ -10,7 +10,7 @@ const POST := {"Science": "SCIENCE OFFICER", "Navigation": "NAVIGATOR", "Enginee
 	"Communications": "COMMS OFFICER", "Medicine": "DOCTOR"}
 const POST_JOB := {
 	"Science": "Reads scanners and spectra: finds minerals, judges purity, studies life and flaring stars.",
-	"Navigation": "Flies the ship: leaner fuel burns, steadier FTL jumps and safer wormhole exits; dodges fire.",
+	"Navigation": "Flies the ship: FTL jumps that burn less fuel, steadier arrivals and safer wormhole exits; dodges fire.",
 	"Engineering": "Keeps the ship alive: repairs in and after fights, cheaper refits, faster mining.",
 	"Communications": "Talks to aliens: learns their languages faster and reads what they really mean.",
 	"Medicine": "Heals the crew: runs the medbay, treats injuries and studies alien life safely."}

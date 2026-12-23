@@ -28,7 +28,6 @@ var v_inf := 0.0                 # m/s, arriving speed far away
 var v_p := 0.0                   # m/s at the lowest point before braking
 var v_c := 0.0                   # m/s for a circular orbit
 var e_in := 0.0
-var fuel_t := 0.0
 var t := 0.0
 var done_cb: Callable
 var finished := false
@@ -53,10 +52,6 @@ func setup(body: Dictionary, arrive_kms: float, ship: Texture2D, cb: Callable) -
 	v_p = sqrt(v_inf * v_inf + 2.0 * gm / r_m)
 	v_c = sqrt(gm / r_m)
 	e_in = r_m * v_p * v_p / gm - 1.0
-	# the fuel this burn would take by the rocket equation, m_fuel = m (1 − e^(−Δv ÷ ve)),
-	# shown for the maths only: the orbital tug does the braking, so nothing comes from your tanks
-	var s = GameState.ship
-	fuel_t = s.total_mass_t() * (1.0 - exp(-(v_p - v_c) / s.CRUISE_VE))
 
 func _ready() -> void:
 	position = Vector2.ZERO
@@ -192,8 +187,8 @@ func _draw() -> void:
 		"Target  v = √(GM ÷ r)",
 		"   = √(%s ÷ %s m) = %.2f km/s" % [_sci(gm), _sci(r_m), v_c / 1000.0],
 		"Arrive  v² = v∞² + 2GM ÷ r  →  %.2f km/s" % (v_p / 1000.0),
-		"Braking burn  Δv = %.2f km/s  (fuel %.2f t)" % [(v_p - v_c) / 1000.0, fuel_t],
-		"The orbital tug brakes you: free, no fuel or MU",
+		"Braking burn  Δv = %.2f km/s" % ((v_p - v_c) / 1000.0),
+		"The reactor drive brakes you: no fuel used",
 		"Path shape  e = r v² ÷ GM − 1",
 	]
 	var y := 56.0

@@ -11,6 +11,10 @@ Older plans and notes in `docs/` are history; where they disagree with this page
 - New in it: the fight dice (`docs/d20-fights.md`). Boarding, ruin and space fights roll a d20 out of sight; a DICE button after the fight shows
   what they did. PAUSE button on foot; auto-pause is off unless turned on (title screen or U). Licence on the title screen.
 - **On the work branch, not published:** dice for people only. Ship-to-ship fights are back as they were before the dice. Publishing needs the owner's yes.
+- **On `claude/flight-and-walk`, not published (owner's four points, 23 December):** people really walk (stride length and pace follow the speed,
+  a foot is always on the floor); flying inside a star system uses no fuel (the reactor drives the ship; fuel is for jumps, landings,
+  take-offs and warping out of a fight); the worlds pull about ten times less on the flight map; an isometric system map in the corner
+  (N, click or tap makes it big). Uranus, Neptune and Pluto can now be reached by flying: the map used to stop short of them.
 - The owner is not a programmer: short, plain answers in UK English, one question at a time, pictures or a short clip
   of anything visual.
 
@@ -20,10 +24,10 @@ git fetch origin && git checkout claude/continue-build
 tools/dev/setup.sh                                                  # Godot if missing, then import (about a minute)
 nohup tools/dev/suites.sh > /tmp/starward/suites.out 2>&1 &         # every suite, about 2.5 to 5 minutes
 ```
-That is the quick set. Before a publish, run `tools/check/run_suites.sh` instead: 27 suites, about 8 minutes, with the
+That is the quick set. Before a publish, run `tools/check/run_suites.sh` instead: 28 suites, about 8 minutes, with the
 tutorial on all three tiers and a whole career on autopilot.
 
-Good = 24 lines, each `fails=0 script-errors=0` (smoke prints no RESULT). Last full run, 23 December: all passed.
+Good = 25 lines, each `fails=0 script-errors=0` (smoke prints no RESULT). Last full run, 23 December: all passed.
 
 | Need | Command |
 |---|---|
@@ -55,7 +59,8 @@ The Android app and the PC version are built only on the owner's PC.
 | Round starport: seven doors, seven shops to look at (owner's set E pictures) | `StarportDeck`, `StationRing3D`, `PortProps`, `PortArt` | `test_station_ring` |
 | Hangar, Trade Depot, Foundry | `Hangar`, `Depot` | `test_hangar` |
 | Armoury: 15 weapon families, armour, loot with abilities | `Armoury`, `LootCard`, `Gear`, `data/gear.json` | `run_tests` |
-| Flying in Sol, star map | `SpaceFlight`, `StarMap` | `run_tests` |
+| Flying in Sol, system map in the corner, star map | `SpaceFlight`, `MiniMap`, `StarMap` | `test_flight`, `run_tests` |
+| How people walk and run | `Fighter3D` (`stride_scale`, `_stride`) | `test_fighter3d`, `test_station_ring` |
 | Space fights with twin engines and a gun voice for each race | `Encounter`, `TwinEngine`, `Sound` | `test_fight_flow`, `test_specials`, `test_fight_sound` |
 | Boarding | `CloseCombat`, `CombatView3D`, `ShipLayout` | `test_boarding`, `test_ship_layout` |
 | Fighters' minds: crew, enemies, enemy pilots, the escort | `src/sim/Mind.gd`, `data/minds.json`; `docs/fighter-minds.md` | `test_minds` |
