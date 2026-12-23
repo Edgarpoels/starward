@@ -38,7 +38,7 @@
    "hull": 0.0,
    "shield": 0.6,
    "slow": 0.8,
-   "text": "Cover you carry: 60% less damage from the front, but you walk slower."
+   "text": "Cover you carry: +4 defence from the front, so 4 fewer faces of the dice hit you. You walk slower."
   },
   "sidearm": {
    "slot": "gun",
@@ -119,7 +119,7 @@
    "price": 600,
    "armour": 0.3,
    "slow": 0.95,
-   "text": "Armour 0.3: damage ÷ 1.3."
+   "text": "Armour 0.3: +3 defence. 3 fewer faces of the dice hit you."
   },
   "armour_2": {
    "slot": "armour",
@@ -127,7 +127,7 @@
    "price": 1500,
    "armour": 0.6,
    "slow": 0.9,
-   "text": "Armour 0.6: damage ÷ 1.6. Heavier, so slower."
+   "text": "Armour 0.6: +4 defence. Heavier, so slower."
   },
   "armour_3": {
    "slot": "armour",
@@ -135,7 +135,7 @@
    "price": 3500,
    "armour": 1.0,
    "slow": 0.85,
-   "text": "Armour 1.0: damage halved. Slowest."
+   "text": "Armour 1.0: +6 defence. Slowest."
   },
   "helmet": {
    "slot": "armour_extra",
@@ -1050,7 +1050,7 @@
    "st": {
     "crit": 0.2
    },
-   "text": "1 blow in 5 does double damage: ×1.2 on average."
+   "text": "A 16 or more can be a critical, not only a 20. A critical does double damage."
   },
   "pierce": {
    "on": [

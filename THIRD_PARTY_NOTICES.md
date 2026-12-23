@@ -102,3 +102,9 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+## v3.5 System Reference Document (Open Game License 1.0a)
+
+The fight dice in `src/sim/D20.gd` and `src/sim/D20Ship.gd` are adapted from the v3.5 System Reference Document, Wizards of the Coast, Inc. The licence, its
+copyright notice and what is and is not open: `docs/licences/OGL-1.0a.md`; players read it on the title screen under LICENCES.
+Never use the names "Dungeons & Dragons", "D&D", "d20 System" or "Baldur's Gate" in the game or to advertise it.

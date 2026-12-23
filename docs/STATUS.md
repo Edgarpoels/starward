@@ -7,10 +7,9 @@ Older plans and notes in `docs/` are history; where they disagree with this page
 - Starward is a space STEM game by DNEP Education, made in Godot 4.3. It plays in the browser:
   <https://edgarpoels.github.io/starward/>
 - Work branch: `claude/continue-build`. It holds everything. `master` is the live site.
-- Live now: master `daa5b55` = `claude/continue-build` `3912110` (23 December). To go back: `8e7ddb0` = `a31d2cd`.
-- **Finished on the work branch, being published (23 December, the owner said yes):** fighters who decide for
-  themselves, the ship flown across the star map, the ship speeding away after a fight, the hull mended with mined metal, and
-  real puzzles on locked doors (`docs/door-puzzles.md`).
+- Live now: master `bce6fbc` = `claude/continue-build` `ff1a177` (23 December; the live page was checked). To go back: `fa50948` = `7f2fc2d`.
+- New in it: the fight dice (`docs/d20-fights.md`). Boarding, ruin and space fights roll a d20 out of sight; a DICE button after the fight shows
+  what they did. PAUSE button on foot; auto-pause is off unless turned on (title screen or U). Licence on the title screen.
 - The owner is not a programmer: short, plain answers in UK English, one question at a time, pictures or a short clip
   of anything visual.
 
@@ -40,8 +39,7 @@ Demo flags: `--stationdemo --createdemo --recruitdemo --surfdemo --roverdemo --d
 After every merge: import, then every suite. Any flag turns the tutorial off, so tutorial tests run without one.
 
 ## Publishing
-**The live check needs the network to allow `edgarpoels.github.io`.** The "Default" cloud set-up allows it. The "starward" set-up,
-where the new build chat runs, does not yet (seen 23 December): ask the owner to allow it there before that chat publishes.
+The live check needs the network to allow `edgarpoels.github.io`: both cloud set-ups now do.
 
 Every step, with commands: **`docs/publishing.md`**. In short: test the exact commit, get the owner's yes, put its files on
 `master` as one "Publish ..." commit, let GitHub Actions build it, then look at the live page with `tools/check/live_check.sh`.

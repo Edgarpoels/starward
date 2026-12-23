@@ -101,10 +101,9 @@ func _salvo_dodge(dodge: bool) -> void:
 		if moving:
 			enc.me["v"] = Vector2(0, 1) * minf(Vector2(enc.me["v"]).length() + enc._my_acc() * DT, 120.0)
 			went = true
-		var before: float = float(enc.me["shield"]) + GameState.ship.hull
+		var before: float = enc.st_in
 		_step(enc, not moving)
-		if float(enc.me["shield"]) + GameState.ship.hull < before - 0.5:
-			hits += 1
+		hits += int((float(enc.st_in) - before) / 8.9)          # a salvo missile is 9 MJ, whole; her laser pulses are far less
 		if enc.spm.phase() == "recover" and enc.bolts.filter(func(b): return not b["mine"]).is_empty():
 			break
 	if dodge:

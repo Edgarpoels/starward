@@ -307,6 +307,7 @@ func step(delta: float) -> void:
 			job = {}
 	var here: bool = inside() and not done and rx.puzzle_box == null and not rx.map_open and rx.briefed
 	box.visible = here
+	box.position.x = 16.0 + TouchPad.px(56.0) if TouchPad.active else 8.0      # clear of the TURN buttons on a phone
 	if not here:
 		sel = -1
 	elif not told:
@@ -387,10 +388,10 @@ func marks() -> Array:
 	if sel < 0 or done or not moving.is_empty():
 		return out
 	var c: Vector2i = h["st"][sel]["at"]
-	out.append([_to_screen(_at3(c, 2.5)), ["turn", sel]])
+	out.append([_to_screen(_at3(c, 1.0)), ["turn", sel]])
 	for d in 4:
 		if LightHall.can_stand(h, c + LightHall.DIRS[d]):
-			out.append([_to_screen(_at3(c, 0.1) + Vector3(LightHall.DIRS[d].x, 0, LightHall.DIRS[d].y) * 1.55), ["push", sel, d]])
+			out.append([_to_screen(_at3(c, 0.1) + Vector3(LightHall.DIRS[d].x, 0, LightHall.DIRS[d].y) * 1.95), ["push", sel, d]])
 	return out
 
 ## a tap on the 3D view: true if it was for a statue
