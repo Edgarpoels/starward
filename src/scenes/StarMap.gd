@@ -4,6 +4,7 @@ extends Control
 ## the jump: distance (Pythagoras on the chart), fuel and days. Arriving can
 ## bring a contact. In a system you can scan the star and orbit its planets.
 
+const FieldRepair = preload("res://src/sim/FieldRepair.gd")
 const UI = preload("res://src/scenes/ui_kit.gd")
 const CK = preload("res://src/scenes/crew_kit.gd")
 
@@ -58,6 +59,9 @@ func _ready() -> void:
 	glow_tex = gt
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	chart = GameState.galaxy.chart
+	var si: Image = load(GameState.ship.sprite_path()).get_image()
+	si.generate_mipmaps()                                      # drawn very small here: no shimmer
+	ship_tex = ImageTexture.create_from_image(si)
 	rng.seed = Time.get_ticks_usec()
 	backdrop = load("res://assets/map/starfield.jpg") if ResourceLoader.exists("res://assets/map/starfield.jpg") else load("res://assets/map/backdrop.jpg")
 	galaxy_tex = load("res://assets/map/galaxy.jpg") if ResourceLoader.exists("res://assets/map/galaxy.jpg") else null
@@ -78,18 +82,37 @@ func _ready() -> void:
 func _here() -> String:
 	return GameState.ship.star
 
+var side_sc: ScrollContainer
+## a finger may start its drag on a button and still scroll the list
+func _side_pass() -> void:
+	if side == null or not is_instance_valid(side):
+		return
+	for n in side.find_children("*", "Control", true, false):
+		if (n as Control).mouse_filter == Control.MOUSE_FILTER_STOP:
+			(n as Control).mouse_filter = Control.MOUSE_FILTER_PASS
+
 func _build() -> void:
-	if side:
-		side.queue_free()
+	if side_sc:
+		side_sc.queue_free()
 	if keys:
 		keys.queue_free()
+		keys = null
 	var s = GameState.ship
 	var st = GameState.story
 	side = VBoxContainer.new()
 	side.add_theme_constant_override("separation", 3)
-	side.position = Vector2(458, 24)
-	side.custom_minimum_size = Vector2(176, 0)
-	add_child(side)
+	side.custom_minimum_size = Vector2(172, 0)
+	# a busy star has more to do than fits: the list scrolls (wheel, bar, or a finger)
+	side_sc = ScrollContainer.new()
+	side_sc.position = Vector2(453, 24)
+	side_sc.size = Vector2(186, 324)
+	side_sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
+	side_sc.add_child(side)
+	add_child(side_sc)
+	_side_pass.call_deferred()
+	if not trip.is_empty():
+		_trip_panel()
+		return
 	if not pending.is_empty():
 		_contact_choice()
 		return
@@ -130,7 +153,7 @@ func _build() -> void:
 		_line("From %s: √(%.1f² + %.1f²) = %.1f ly" % [String(chart.star(here).get("name", here)), absf(dx), absf(dy), c["ly"]], UI.CREAM, 8)
 		_line("Jump: %.1f t fuel, %.1f days.  Your range: %.1f ly." % [c["fuel"], c["days"], rng_ly], UI.CREAM, 8)
 		var ok: bool = c["ly"] <= rng_ly and c["fuel"] <= s.fuel_t
-		var b := UI.button("JUMP" if ok else ("Out of range" if c["ly"] > rng_ly else "Not enough fuel"), func(): _jump(sel), 160)
+		var b := UI.button("JUMP" if ok else ("Out of range" if c["ly"] > rng_ly else "Not enough fuel"), func(): _set_off(sel), 160)
 		b.disabled = not ok
 		side.add_child(b)
 		side.add_child(UI.row([UI.help(func(): TelemetryExplain.show_card("ftl", {"ly": c["ly"], "fuel": c["fuel"], "days": c["days"], "range": rng_ly}))]))
@@ -160,11 +183,13 @@ func _at_star() -> void:
 		var b := UI.button("Scan the star" + (" ✓" if done else ""), _scan_star, 160)
 		b.disabled = done
 		side.add_child(b)
+	if s.hull < 99.5:
+		_mend_row()
 	var w: Dictionary = chart.wormhole_at(here)
 	if not w.is_empty():
 		var other: String = chart.wormhole_other(w, here)
 		var label := "Enter the %s → %s (%d days)" % [w["name"], chart.star(other)["name"], int(w["days"])]
-		var wb := UI.button(label, func(): _wormhole(w), 172)
+		var wb := UI.button(label, func(): _set_off_hole(w), 172)
 		wb.add_theme_font_size_override("font_size", 7)
 		if w.has("needs_clue") and not st.has_clue(w["needs_clue"]):
 			wb.disabled = true
@@ -269,6 +294,23 @@ func _alien_repair(owner: String) -> void:
 	GameState.notify()
 	_build()
 
+## the hull mended with metal you mined, wherever you are (src/sim/FieldRepair.gd)
+func _mend_row() -> void:
+	var s = GameState.ship
+	var tier := String(GameState.story.difficulty)
+	if FieldRepair.can(s):
+		var mb := UI.button(FieldRepair.label(s), func():
+			var p: Dictionary = FieldRepair.mend(s)
+			Sound.play("zz_reward", -6.0)
+			GameState.say(FieldRepair.said(s, p, tier))
+			GameState.notify()
+			GameState.save_game(1)
+			_build(), 132)
+		mb.add_theme_font_size_override("font_size", 7)
+		side.add_child(UI.row([mb, UI.help(func(): TelemetryExplain.show_custom("Mending with mined metal", "hull % = tonnes × % a tonne", FieldRepair.card(s, tier)))]))
+	else:
+		_line("Hull %d%%. Mine iron oxide, nickel-iron or ilmenite and you can mend it yourself." % roundi(s.hull), UI.PALE, 7)
+
 func _buy_fuel(t_: float, price: float) -> void:
 	var s = GameState.ship
 	s.fuel_t += t_
@@ -330,13 +372,196 @@ func _temp(ty: String) -> String:
 
 # --- actions ---------------------------------------------------------------------
 
-func _jump(to: String) -> void:
+func _jump(to: String, flown := false) -> void:
 	var s = GameState.ship
 	var c: Dictionary = chart.jump_cost(_here(), to, s.skill("Navigation"))
 	s.fuel_t -= c["fuel"]
-	Sound.play("jump")
+	if not flown:
+		Sound.play("jump")
 	_arrive(to, float(c["days"]), "FTL jump: %.1f ly in %.1f days." % [c["ly"], c["days"]])
 	s.xp_for("Navigation", 10.0 + c["ly"])
+
+# --- the flight across the map (owner, 23 Dec: see the ship enter the map and fly to where it is going) ---------
+## trip = {from, to, t, s (seconds on screen), ly, days, fuel, hole (a wormhole, or {}), msg}. Nothing is spent until
+## it arrives (_jump and _wormhole do that), so leaving the game half way changes nothing. Tests and the autopilot
+## call those two directly and never wait for it.
+const ENTER_S := 1.3             # coming out of a system: the ship shrinks onto the map
+const FLASH_S := 0.7             # the burst at each end
+var trip: Dictionary = {}
+var enter_t := 0.0
+var ship_tex: Texture2D
+var ship_at := Vector2.ZERO      # where the ship was drawn last
+var ship_head := -PI / 2.0
+var trip_labels: Array = []
+var burst: Array = []            # {p, t}
+
+func _set_off(to: String) -> void:
+	if not trip.is_empty():
+		return
+	var c: Dictionary = chart.jump_cost(_here(), to, GameState.ship.skill("Navigation"))
+	_go_trip({"from": _here(), "to": to, "ly": float(c["ly"]), "days": float(c["days"]), "fuel": float(c["fuel"]), "hole": {}, "s": clampf(2.6 + 0.35 * float(c["ly"]), 3.4, 6.0)})
+
+func _set_off_hole(w: Dictionary) -> void:
+	if not trip.is_empty():
+		return
+	if w.get("toll", false) and float(GameState.story.standing.get("vaurak", 0.0)) < 20.0:
+		_wormhole(w)                                       # the Clan stops us at the gate
+		return
+	_go_trip({"from": _here(), "to": chart.wormhole_other(w, _here()), "ly": 0.0, "days": float(w["days"]), "fuel": float(w["fuel"]), "hole": w, "s": 4.4})
+
+func _go_trip(tr: Dictionary) -> void:
+	trip = tr
+	trip["t"] = 0.0
+	enter_t = 0.0
+	Sound.play("jump")
+	burst.append({"at": trip["from"], "t": 0.0})
+	_build()
+
+## how far along, 0 to 1: it gathers way, cruises and slows down again
+func _trip_k() -> float:
+	return smoothstep(0.06, 0.94, float(trip["t"]) / float(trip["s"]))
+
+func _trip_panel() -> void:
+	var a: Dictionary = chart.star(trip["from"])
+	var b: Dictionary = chart.star(trip["to"])
+	_line("FTL: %s → %s" % [a.get("name", "?"), b.get("name", "?")] if trip["hole"].is_empty() else "Through the %s" % trip["hole"]["name"], UI.GOLD, 11)
+	trip_labels = []
+	for k in 4:
+		var l := UI.label("", UI.CREAM if k < 2 else UI.PALE, 8)
+		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		l.custom_minimum_size = Vector2(176, 0)
+		side.add_child(l)
+		trip_labels.append(l)
+	side.add_child(UI.button("Skip the flight (Space)", _trip_done, 160))
+	_trip_text()
+
+func _trip_text() -> void:
+	if trip_labels.size() < 4 or not is_instance_valid(trip_labels[0]):
+		return
+	var k := _trip_k()
+	var tier := String(GameState.story.difficulty)
+	var out: Array
+	var ly := float(trip["ly"])
+	var days := float(trip["days"])
+	if trip["hole"].is_empty():
+		out = ["%.1f ly flown, %.1f ly to go" % [ly * k, ly - ly * k] if tier == "support" else "To go: %.1f − %.1f = %.1f ly" % [ly, ly * k, ly - snappedf(ly * k, 0.1)]]
+		if tier == "support":
+			out.append("Day %.1f of %.1f" % [days * k, days])
+			out.append("Light would need %.1f years. Your FTL drive needs %.1f days." % [ly, days])
+		else:
+			out.append("Speed: %.1f ly ÷ %.1f days = %.2f ly a day" % [ly, days, ly / maxf(0.01, days)])
+			out.append("Light covers 1 ly in 365 days, so that is %.2f × 365 = %d times the speed of light." % [ly / maxf(0.01, days), int(ly / maxf(0.01, days) * 365.25)])
+	else:
+		out = ["Day %.1f of %.1f" % [days * k, days], "The wormhole joins two far places: you never cross the space between.", ""]
+	out.append("Fuel: %.1f t → %.1f t" % [GameState.ship.fuel_t, maxf(0.0, GameState.ship.fuel_t - float(trip["fuel"]) * k)])
+	for i in 4:
+		trip_labels[i].text = String(out[i]) if i < out.size() else ""
+
+func _trip_step(delta: float) -> void:
+	if enter_t < ENTER_S:
+		enter_t += delta
+	for b in burst:
+		b["t"] = float(b["t"]) + delta
+	burst = burst.filter(func(b): return float(b["t"]) < FLASH_S)
+	if trip.is_empty():
+		return
+	var was := _trip_k()
+	trip["t"] = float(trip["t"]) + delta
+	Sound.loop("sp_warp_loop", 0.35 + 0.5 * sin(PI * _trip_k()), 0.8 + 0.6 * sin(PI * _trip_k()), -8.0)
+	if not trip["hole"].is_empty() and was < 0.5 and _trip_k() >= 0.5:
+		region = chart.star(trip["to"]).get("region", "sol")      # out of the far mouth
+		burst = [{"at": trip["to"], "t": 0.0}]
+	_trip_text()
+	if float(trip["t"]) >= float(trip["s"]):
+		_trip_done()
+
+func _trip_done() -> void:
+	if trip.is_empty():
+		return
+	var tr := trip
+	trip = {}
+	enter_t = ENTER_S
+	Sound.play("sp_warp_go", -4.0)
+	region = chart.star(tr["to"]).get("region", "sol")
+	burst = [{"at": tr["to"], "t": 0.0}]
+	if tr["hole"].is_empty():
+		_jump(tr["to"], true)
+	else:
+		_wormhole(tr["hole"])
+
+func _unhandled_key_input(e: InputEvent) -> void:
+	if e is InputEventKey and e.pressed and not e.echo and e.keycode in [KEY_SPACE, KEY_ENTER] and not trip.is_empty():
+		get_viewport().set_input_as_handled()
+		_trip_done()
+
+## the ship on the map: parked by its star, coming in from the system, or on its way
+func _draw_ship() -> void:
+	if ship_tex == null:
+		return
+	var here := _here()
+	var px := 17.0
+	var glow := 0.25
+	var p := Vector2.ZERO
+	if trip.is_empty():
+		if chart.star(here).get("region", "") != region:
+			return
+		var star := _to_px(chart.pos(here))
+		var park := star + Vector2(-11, -9)
+		ship_head = lerp_angle(ship_head, -PI / 2.0 + 0.5, 0.08)
+		p = park
+		if enter_t < ENTER_S:                              # out of the system: big and close, then a speck on the map
+			var k := ease(enter_t / ENTER_S, 0.35)
+			px = lerpf(150.0, 17.0, k)
+			p = (MAP.get_center() + Vector2(0, 40)).lerp(park, k)
+			ship_head = (park - MAP.get_center() - Vector2(0, 40)).angle()
+			glow = 1.0 - 0.7 * k
+	else:
+		var k := _trip_k()
+		var a := _to_px(chart.pos(trip["from"]))
+		var b := _to_px(chart.pos(trip["to"]))
+		if trip["hole"].is_empty():
+			p = a.lerp(b, k)
+			var start := a + Vector2(-11, -9)
+			p = start.lerp(p, smoothstep(0.0, 0.18, float(trip["t"]) / float(trip["s"])))
+			ship_head = lerp_angle(ship_head, (b - a).angle(), 0.2)
+			var d := (b - a).normalized()
+			# the road behind, bright near the ship; dust rushing past
+			var n := 14
+			for i in n:
+				var q0: Vector2 = a.lerp(p, float(i) / n)
+				draw_line(q0, a.lerp(p, float(i + 1) / n), Color(0.55, 0.8, 1.0, 0.08 + 0.75 * pow(float(i + 1) / n, 2.0)), 2.0, true)
+			var rush := sin(PI * k)
+			for i in 9:
+				var f := fposmod(t * (1.4 + 0.13 * i) + i * 0.37, 1.0)
+				var off: Vector2 = d.orthogonal() * (float((i * 37) % 19) - 9.0) * 2.6 + d * (34.0 - 74.0 * f)
+				draw_line(p + off, p + off - d * 15.0 * rush, Color(0.8, 0.9, 1.0, 0.5 * rush * sin(PI * f)), 1.0, true)
+			px = lerpf(17.0, 34.0, rush)
+			glow = 0.4 + 0.6 * rush
+		else:                                              # round and down into one mouth, out of the other
+			var going_in := k < 0.5
+			var m := a if going_in else b
+			var h := 1.0 - k * 2.0 if going_in else (k - 0.5) * 2.0
+			var ang := t * 5.0
+			p = m + Vector2.from_angle(ang) * 34.0 * h
+			px = 3.0 + 27.0 * h
+			ship_head = ang + PI / 2.0 + (0.6 if going_in else -0.2)
+			glow = 0.9
+	ship_at = p
+	var fwd := Vector2.from_angle(ship_head)
+	var g := px * (0.7 + 0.5 * glow)
+	draw_texture_rect(glow_tex, Rect2(p - fwd * px * 0.45 - Vector2(g, g) * 0.5, Vector2(g, g)), false, Color(0.45, 0.75, 1.0, glow))
+	var ts := ship_tex.get_size() * px / ship_tex.get_height()
+	draw_set_transform(p, ship_head + PI / 2.0, Vector2.ONE)
+	draw_texture_rect(ship_tex, Rect2(-ts * 0.5, ts), false)
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+func _draw_bursts() -> void:
+	for b in burst:
+		var k := float(b["t"]) / FLASH_S
+		var g := lerpf(16.0, 46.0, k)
+		var bp := _to_px(chart.pos(b["at"]))
+		draw_texture_rect(glow_tex, Rect2(bp - Vector2(g, g), Vector2(g, g) * 2.0), false, Color(0.75, 0.9, 1.0, 1.0 - k))
+		draw_arc(bp, 6.0 + 30.0 * k, 0, TAU, 40, Color(0.7, 0.9, 1.0, 0.8 * (1.0 - k)), 1.5, true)
 
 func _wormhole(w: Dictionary) -> void:
 	var s = GameState.ship
@@ -583,11 +808,37 @@ func _fit() -> void:
 	_fit_s = minf(minf((MAP.size.x - 120.0) / span.x, (MAP.size.y - 70.0) / span.y), 16.0)
 	_fit_o = MAP.position + Vector2(30, 44) + ((MAP.size - Vector2(120, 70)) - span * _fit_s) * 0.5 - lo * _fit_s
 
+## the chart on screen: view_c (a spot on the unzoomed chart) sits in the middle, view_z times as big
+var view_z := 1.0
+var view_c := MAP.get_center() + Vector2(0, 12)
+
+## during a flight the chart closes in on the road between the two stars, and draws back at the end
+func _view_step() -> void:
+	var home := MAP.get_center() + Vector2(0, 12)
+	view_z = 1.0
+	view_c = home
+	if trip.is_empty():
+		return
+	_fit()
+	var f := float(trip["t"]) / float(trip["s"])
+	var z := smoothstep(0.0, 0.2, f) * (1.0 - smoothstep(0.88, 1.0, f))
+	var a: Vector2 = _fit_o + chart.pos(trip["from"]) * _fit_s
+	var b: Vector2 = _fit_o + chart.pos(trip["to"]) * _fit_s
+	if not trip["hole"].is_empty():
+		var mouth := a if _trip_k() < 0.5 else b
+		view_c = home.lerp(mouth, z)
+		view_z = lerpf(1.0, 2.2, z)
+		return
+	view_z = lerpf(1.0, clampf(minf(250.0 / maxf(1.0, absf(b.x - a.x)), 105.0 / maxf(1.0, absf(b.y - a.y))), 1.0, 3.4), z)
+	view_c = home.lerp((a + b) * 0.5, z)
+
 func _to_px(p: Vector2) -> Vector2:
 	_fit()
-	return _fit_o + p * _fit_s
+	return MAP.get_center() + Vector2(0, 12) + (_fit_o + p * _fit_s - view_c) * view_z
 
 func _gui_input(event: InputEvent) -> void:
+	if not trip.is_empty():
+		return
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		var best := ""
 		var bd := 14.0
@@ -602,7 +853,14 @@ func _gui_input(event: InputEvent) -> void:
 
 func _process(delta: float) -> void:
 	t += delta
-	if "--starmapdemo" in OS.get_cmdline_user_args():
+	_trip_step(delta)
+	_view_step()
+	if "--holedemo" in OS.get_cmdline_user_args():          # recorded with --starmapdemo --mapat=<star>: straight through its wormhole
+		demo_t += delta
+		if demo_t > 3.0 and not has_meta("hole"):
+			set_meta("hole", true)
+			_set_off_hole(chart.wormhole_at(_here()))
+	elif "--starmapdemo" in OS.get_cmdline_user_args() and not "--mapdent" in " ".join(OS.get_cmdline_user_args()):
 		_demo(delta)
 	queue_redraw()
 
@@ -636,10 +894,10 @@ func _draw() -> void:
 	var here := _here()
 	var hp := _to_px(chart.pos(here))
 	if chart.star(here).get("region", "") == region:
-		var rr: float = chart.jump_range(s.skill("Navigation")) * _fit_s
+		var rr: float = chart.jump_range(s.skill("Navigation")) * _fit_s * view_z
 		# clipped to the chart frame, so it never spills over the galaxy inset (audit P11)
 		_sphere(hp, rr, Color(0.25, 0.65, 0.4, 0.08), Color(UI.LOGO, 0.6))
-		var fr: float = minf(chart.jump_range(s.skill("Navigation")), s.fuel_t / chart.FUEL_PER_LY) * _fit_s
+		var fr: float = minf(chart.jump_range(s.skill("Navigation")), s.fuel_t / chart.FUEL_PER_LY) * _fit_s * view_z
 		if fr < rr:
 			_sphere(hp, fr, Color(0, 0, 0, 0), Color(UI.GOLD, 0.6))
 	# wormhole links leaving the region
@@ -680,14 +938,21 @@ func _draw() -> void:
 			draw_string(font, p + Vector2(7, 6), "scanned", HORIZONTAL_ALIGNMENT_LEFT, -1, 6, UI.LOGO)
 		if id == sel:
 			draw_arc(p, 9.0, 0, TAU, 20, UI.GOLD, 1.5)
-		if id == here:
-			draw_rect(Rect2(p + Vector2(-3, -12), Vector2(6, 4)), UI.LOGO)
-	if sel != here and chart.star(sel).get("region", "") == region and chart.star(here).get("region", "") == region:
+	if trip.is_empty() and sel != here and chart.star(sel).get("region", "") == region and chart.star(here).get("region", "") == region:
 		var a := _to_px(chart.pos(here))
 		var b := _to_px(chart.pos(sel))
 		draw_dashed_line(a, b, UI.GOLD, 1.0, 4.0)
 		draw_line(a, Vector2(b.x, a.y), Color(UI.GOLD, 0.35), 1.0)
 		draw_line(Vector2(b.x, a.y), b, Color(UI.GOLD, 0.35), 1.0)
+	_draw_bursts()
+	_draw_ship()
+	if view_z > 1.0 or enter_t < ENTER_S:                  # whatever ran over the chart's edge
+		var ink := Color(0.02, 0.03, 0.05)
+		draw_rect(Rect2(0, 0, size.x, MAP.position.y), ink)
+		draw_rect(Rect2(0, 0, MAP.position.x, size.y), ink)
+		draw_rect(Rect2(MAP.end.x, 0, size.x - MAP.end.x, size.y), ink)
+		draw_rect(Rect2(0, MAP.end.y, size.x, size.y - MAP.end.y), ink)
+		draw_rect(MAP, Color(0.4, 0.6, 0.5, 0.5), false, 1.0)
 	_draw_galaxy(font)
 
 func _draw_galaxy(font: Font) -> void:
@@ -718,16 +983,16 @@ func _draw_galaxy(font: Font) -> void:
 
 func _demo(delta: float) -> void:
 	demo_t += delta
-	var plan := [[1.5, "alpha_cen"], [3.0, "J"], [5.0, "barnard"], [6.5, "J"], [8.5, "sol"]]
+	var plan := [[1.5, "alpha_cen"], [3.0, "J"], [10.0, "barnard"], [11.5, "J"], [18.5, "sol"]]
 	var step := int(get_meta("ds", 0))
 	if step < plan.size() and demo_t > plan[step][0]:
 		set_meta("ds", step + 1)
 		if plan[step][1] == "J":
-			_jump(sel)
+			_set_off(sel)
 		else:
 			sel = plan[step][1]
 			_build()
-	if demo_t > 11.0:
+	if demo_t > 19.5:
 		get_tree().quit()
 
 func smoke_test() -> void:
@@ -748,7 +1013,7 @@ func _draw_colonies(font: Font) -> void:
 		by_star[String(c["star"])] = by_star.get(String(c["star"]), []) + [c]
 	if chart.star("sol").get("region", "") == region:
 		var sp := _to_px(chart.pos("sol"))
-		var sr: float = Col.sol_radius_ly(cols, st.day) * _fit_s
+		var sr: float = Col.sol_radius_ly(cols, st.day) * _fit_s * view_z
 		_sphere(sp, sr)
 		var lp := sp + Vector2(-40, -sr - 3)
 		if MAP.has_point(lp + Vector2(40, -4)):
@@ -761,7 +1026,7 @@ func _draw_colonies(font: Font) -> void:
 			var rr := 0.0
 			for c in by_star[sid]:
 				rr = maxf(rr, Col.influence_ly(c, st.day))
-			_sphere(p, rr * _fit_s)
+			_sphere(p, rr * _fit_s * view_z)
 		# a little dome for each colony
 		var n: int = by_star[sid].size()
 		for k in n:

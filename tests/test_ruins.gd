@@ -105,13 +105,22 @@ func _ready() -> void:
 		p0["pos"] = Vector2(lk["door"][0])
 		await _frames(3)
 		check("standing at a puzzle lock brings up the puzzle", rx.puzzle_box != null and rx.puzzle_lock == lk)
-		var pz: Dictionary = lk["puzzle"]
-		rx.answer((int(pz["answer"]) + 1) % pz["options"].size())
-		check("a wrong answer leaves the door shut", not bool(lk["open"]))
+		var air0 = str(rx.party[0]["m"]["hp"])
+		rx.puzzle_box.closed.emit()
+		await _frames(2)
+		check("leaving the puzzle leaves the door shut", not bool(lk["open"]) and rx.puzzle_box == null)
 		await _frames(100)
-		check("after the reset the puzzle comes back", rx.puzzle_box != null)
-		rx.answer(int(pz["answer"]))
-		check("the right answer opens the door", bool(lk["open"]) and (L["adj"][lk["door"][0]] as Array).has(lk["door"][1]))
+		check("standing there still, the puzzle comes back", rx.puzzle_box != null and str(rx.party[0]["m"]["hp"]) == air0)
+		var pp = rx.puzzle_box
+		var mu: float = GameState.ship.credits
+		for k in 60:
+			if pp.done:
+				break
+			pp.play(pp.DP.next_move(pp.s))
+		await _frames(100)
+		check("solving it opens the door and puts the ruin back in motion", bool(lk["open"]) and (L["adj"][lk["door"][0]] as Array).has(lk["door"][1]) and rx.puzzle_box == null)
+		check("no hints used: a small bonus", is_equal_approx(GameState.ship.credits - mu, rx.CLEAN_MU))
+	await _panel()
 	# a key lock: no key, it stays shut; with the key it opens
 	var kl: Dictionary = {}
 	for l3 in L["locks"]:
@@ -696,3 +705,66 @@ func _space_floors() -> void:
 	var far: Vector2i = L2["console"][L2["rooms"].keys()[-1]]
 	rx.go_to(far)
 	check("a path across the floor", not (p0["path"] as Array).is_empty())
+
+## the puzzle panel itself (src/scenes/PuzzlePanel.gd)
+func _panel() -> void:
+	# the panel: hints go nudge, point, play a move; then OPEN IT; none of it shuts anyone out
+	var pp = load("res://src/scenes/PuzzlePanel.gd").new()
+	pp.setup("glide", 1, 5, "forebear", "core")
+	pp._hint()
+	check("hint 1 is only a nudge", pp.mark == null and pp.past.is_empty() and pp.say.text != "")
+	pp._hint()
+	check("hint 2 points at the move", pp.mark != null and pp.past.is_empty())
+	pp._hint()
+	check("hint 3 plays one", pp.past.size() == 1 and not pp.open_b.visible)
+	pp._undo()
+	check("undo takes it back", pp.past.is_empty() and str(pp.s["pos"]) == str(pp.first["pos"]))
+	pp._hint()
+	check("OPEN IT is offered after two played moves", pp.open_b.visible)
+	pp._open_it()
+	check("OPEN IT solves the door", pp.done and pp.DP.solved(pp.s))
+	pp.free()
+	# real taps, through the window: a mirror turns, a crate is dragged, a ring spins
+	for kd in ["light", "crates", "wheels", "grid", "glyphs", "glide"]:
+		var tp = load("res://src/scenes/PuzzlePanel.gd").new()
+		tp.setup(kd, 1, 5, "forebear", "core")
+		add_child(tp)
+		await _frames(2)
+		var mv = tp.DP.next_move(tp.s)
+		var from := Vector2.ZERO
+		var to := Vector2.ZERO
+		match kd:
+			"light", "grid":
+				from = tp._cell_mid(Vector2(mv))
+				to = from
+			"crates":
+				from = tp._crate_rect(mv[0], tp.s["at"][mv[0]]).get_center()
+				var d: float = (int(mv[1]) - int(tp.s["at"][mv[0]])) * tp._cs()
+				to = from + (Vector2(d, 0) if int(tp.s["pieces"][mv[0]][3]) == 1 else Vector2(0, d))
+			"wheels":
+				var rr: Array = tp._rings()
+				from = tp._mid() + Vector2((rr[mv[0]] + rr[int(mv[0]) + 1]) * 0.5 * mv[1], 0)
+				to = from
+			"glyphs":
+				for g in tp._bank_rects():
+					if g[0] == mv:
+						from = (g[1] as Rect2).get_center()
+						to = from
+			"glide":
+				from = tp._cell_mid(Vector2(tp.s["pos"]))
+				to = from + Vector2(tp.DP.DIRS[mv]) * 40.0
+		var want: Dictionary = tp.s.duplicate(true)
+		tp.DP.apply(want, mv)
+		for step in [[from, true], [to, null], [to, false]]:
+			var ev: InputEventMouse = InputEventMouseMotion.new() if step[1] == null else InputEventMouseButton.new()
+			if step[1] != null:
+				ev.button_index = MOUSE_BUTTON_LEFT
+				ev.pressed = step[1]
+			else:
+				ev.button_mask = MOUSE_BUTTON_MASK_LEFT
+			ev.position = get_viewport().get_final_transform() * (step[0] + tp.board.global_position)
+			ev.global_position = ev.position
+			Input.parse_input_event(ev)
+			await _frames(2)
+		check("%s: a finger plays the move" % kd, str(tp.s) == str(want), "%s wanted %s" % [str(tp.past.size()), str(mv)])
+		tp.free()

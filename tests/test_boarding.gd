@@ -180,6 +180,22 @@ func _ship_decks() -> void:
 	cc.cards.clear()
 	cc.sides[1]["locks"][red_door]["open"] = false
 	cc.sides[1]["locks"][red_door]["cut"] = cc.LOCK_CUT
+	# the puzzle lock: the fight waits while it is worked; solved it opens, left it is cut
+	var pzk = null
+	for dk in L1["locks"]:
+		if String(L1["locks"][dk]["kind"]) == "puzzle":
+			pzk = dk
+	check("one door has a puzzle lock", pzk != null)
+	if pzk != null:
+		var was: bool = cc.paused
+		cc.open_puzzle(1, pzk, L1["locks"][pzk])
+		check("the fight waits while the puzzle is up", cc.paused and cc.puzzle != null)
+		cc.puzzle.closed.emit()
+		check("leaving it: still locked, the fight goes on", cc.puzzle == null and cc.paused == was and not bool(cc.sides[1]["locks"][pzk]["open"]))
+		cc.open_puzzle(1, pzk, L1["locks"][pzk])
+		cc.puzzle.solved.emit(true)
+		check("solving it opens the door", cc.puzzle == null and bool(cc.sides[1]["locks"][pzk]["open"]))
+		cc.sides[1]["locks"][pzk]["open"] = false
 	check("their captain's pod is in the POD room", String(cc.lay[1]["walk"].get(cc._pod(), "")) == "POD")
 	var again: Dictionary = cc._ship_deck(1)
 	check("the same ship gives the same deck", again["rooms"] == cc.lay[1]["rooms"] and again["doors"] == cc.lay[1]["doors"])

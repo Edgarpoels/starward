@@ -119,7 +119,7 @@ func _ready() -> void:
 			GameState.story.flags["tut"] = n
 			var sc: String = Guide.steps[n]["scene"]
 			_goto("StarportDeck" if sc == "any" else sc)
-	for a4 in args:                                  # --lockdemo=beam|sequence|lever|power|binary|resonance
+	for a4 in args:                                  # --lockdemo=sequence|binary|resonance
 		if a4.begins_with("--lockdemo="):
 			_lock_demo.call_deferred(a4.substr(11))
 	if "--createdemo" in args:
@@ -294,11 +294,17 @@ func _ready() -> void:
 		GameState.story.lexicon[cid2.split("_")[0]] = 0.3
 		GameState.ctx = {"contact": cid2}
 		_goto("Encounter")
+	if "--awaydemo" in OS.get_cmdline_user_args():     # recorded: a fight won, the hull mended with mined ore, and away
+		GameState.ctx = {"contact": "raiders"}
+		_goto("Encounter")
 	if "--starmapdemo" in OS.get_cmdline_user_args():
 		GameState.story.day = 120.0
 		for a3 in OS.get_cmdline_user_args():        # --mapat=<star id>: start the map at that star
 			if a3.begins_with("--mapat="):
 				GameState.ship.star = a3.substr(8)
+			if a3.begins_with("--mapdent="):        # --mapdent=60: hull 60 % and some ore, to see the mending row
+				GameState.ship.hull = float(a3.substr(10))
+				GameState.ship.add_cargo("nickel_iron", 3.0, 0.8)
 		_goto("StarMap")
 		for a2 in OS.get_cmdline_user_args():        # --mapsel=<star id>: open with that star selected
 			if a2.begins_with("--mapsel="):
@@ -525,22 +531,11 @@ func _smoke() -> void:
 	print("SMOKE_DONE")
 	get_tree().quit(0)
 
-## a lock instrument on its own, for screenshots (audit P3)
+## a signal instrument on its own, for screenshots (audit P3)
 func _lock_demo(kind: String) -> void:
-	var pz: Dictionary = {}
-	if kind == "resonance":
-		var rg := RandomNumberGenerator.new()
-		rg.seed = 3
-		pz = load("res://src/sim/StoryState.gd").cipher("resonance", rg)
-	else:
-		for k in 200:
-			var rg := RandomNumberGenerator.new()
-			rg.seed = k
-			var p2: Dictionary = load("res://src/sim/RuinRules.gd").make_puzzle("forebear" if kind in ["beam", "sequence", "lever"] else "federation", rg)
-			if String(p2["kind"]) == kind:
-				pz = p2
-				break
-	pz["title"] = "LOCKED DOOR"
+	var rg := RandomNumberGenerator.new()
+	rg.seed = 3
+	var pz: Dictionary = load("res://src/sim/StoryState.gd").cipher(kind, rg)
 	var lp = load("res://src/scenes/LockPanel.gd").new()
 	lp.setup(pz, "core")
 	lp.position = Vector2(110, 30)

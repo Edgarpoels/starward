@@ -24,6 +24,10 @@ Godot: `E:\Tools\Godot\Godot_v4.3-stable_win64.exe` (console build alongside for
 - [x] tests/run_tests.gd: Earth 1.00 g, Moon 0.165 g, fuel vs mass, electrolysis, descent,
       determinism, save round trip, Earth → Moon ice → refine → sell → upgrade loop
 
+## Real puzzles on the doors (23 Dec, clip: docs/door-puzzles.mp4, design: docs/door-puzzles.md)
+- Seven puzzles with three steps of hints replace the number sliders in ruins and the self-opening code door on ships.
+- `LockPanel.gd` now only serves the alien signals in conversations (sequence, binary, resonance).
+
 ## The station is full (23 Dec, clip: docs/station-full.mp4)
 - A shop in every space between two doors, where the dark roof used to be: information, noodles, repairs, rocks,
   luggage, garden, star charts. Simple 3D stand-ins (`src/render/PortProps.gd`), one mesh a shop, until the set E pictures come.

@@ -123,6 +123,7 @@ func _ready() -> void:
 	sm.position = Vector2(380, ky)
 	sm.visible = not TouchPad.active                # the pad has MAP
 	add_child(sm)
+	_mend_button()
 	out_of_fuel_btn = UI.button("Out of fuel — call a rescue tow (900 MU)", func():
 		GameState.ship.rescue_tow()
 		GameState.say("Towed back to Earth. The bill has been charged.")
@@ -130,6 +131,28 @@ func _ready() -> void:
 	out_of_fuel_btn.position = Vector2(190, 150)
 	out_of_fuel_btn.visible = false
 	add_child(out_of_fuel_btn)
+
+## the hull mended on the way with metal you mined (owner, 23 Dec; src/sim/FieldRepair.gd)
+const FieldRepair = preload("res://src/sim/FieldRepair.gd")
+var mend_row: Control
+func _mend_button() -> void:
+	if mend_row:
+		mend_row.queue_free()
+		mend_row = null
+	var s = GameState.ship
+	if not FieldRepair.can(s):
+		return
+	var tier := String(GameState.story.difficulty)
+	var reach := maxf(0.0, TouchPad.px(48.0) - UI.SLIM_H - 4.0) if TouchPad.active else 0.0
+	mend_row = UI.row([UI.slim(FieldRepair.label(s), func():
+		var p: Dictionary = FieldRepair.mend(s)
+		Sound.play("zz_reward", -6.0)
+		GameState.say(FieldRepair.said(s, p, tier))
+		GameState.notify()
+		_mend_button(), 190, false, reach),
+		UI.slim("?", func(): TelemetryExplain.show_custom("Mending with mined metal", "hull % = tonnes × % a tonne", FieldRepair.card(s, tier)), 22, false, reach)])
+	mend_row.position = Vector2(8, 56)
+	add_child(mend_row)
 
 func _tex(path: String) -> Texture2D:
 	var img: Image = load(path).get_image()

@@ -1,0 +1,84 @@
+{
+  "_note": "Characters and lines written by Claude at build time; the game runs them offline (docs/fighter-minds.md). bold: pushes and flanks. care: looks for cover, backs off. loyal: goes to help. quick: under 1 reacts faster. nerve: 0-100, how much they can take. talk: how often they speak.",
+  "race": {
+    "human": {"bold": 0.55, "care": 0.55, "loyal": 0.8, "quick": 1.0, "nerve": 72, "talk": 1.0},
+    "sol": {"bold": 0.55, "care": 0.55, "loyal": 0.8, "quick": 1.0, "nerve": 72, "talk": 1.0},
+    "terran": {"bold": 0.55, "care": 0.55, "loyal": 0.8, "quick": 1.0, "nerve": 72, "talk": 1.0},
+    "vaurak": {"bold": 0.85, "care": 0.2, "loyal": 0.6, "quick": 1.05, "nerve": 88, "talk": 1.0},
+    "krellid": {"bold": 0.8, "care": 0.3, "loyal": 0.9, "quick": 0.85, "nerve": 64, "talk": 0.6},
+    "sylvari": {"bold": 0.45, "care": 0.75, "loyal": 0.85, "quick": 0.9, "nerve": 66, "talk": 0.9},
+    "aethel": {"bold": 0.4, "care": 0.65, "loyal": 0.6, "quick": 1.0, "nerve": 82, "talk": 0.8},
+    "oort": {"bold": 0.4, "care": 0.5, "loyal": 0.75, "quick": 1.2, "nerve": 84, "talk": 0.7},
+    "pyre": {"bold": 0.95, "care": 0.1, "loyal": 0.4, "quick": 0.95, "nerve": 95, "talk": 0.8},
+    "construct": {"bold": 0.7, "care": 0.1, "loyal": 0.3, "quick": 1.1, "nerve": 999, "talk": 0.0}
+  },
+  "role": {
+    "captain": {"bold": 0.1, "loyal": 0.1, "nerve": 14},
+    "Medicine": {"loyal": 0.25, "care": 0.1},
+    "Navigation": {"quick": -0.1},
+    "Communications": {"loyal": 0.1, "talk": 0.2},
+    "Security": {"bold": 0.2, "nerve": 10, "quick": -0.1},
+    "Tactical": {"bold": 0.1, "care": 0.1, "quick": -0.1},
+    "Engineering": {"care": 0.1},
+    "Science": {"care": 0.15, "bold": -0.1},
+    "scout": {"quick": -0.1, "care": 0.1},
+    "heavy": {"bold": 0.1, "quick": 0.1, "nerve": 8}
+  },
+  "lines": {
+    "ally": {
+      "notice": ["Contact!", "I see them.", "There!", "Company."],
+      "cover": ["Getting behind something.", "Taking cover.", "I need a wall here."],
+      "flank": ["Going round the side.", "Keep them looking at you.", "I'll take their side."],
+      "back": ["Too close. Making room.", "Stepping back.", "Give me some distance."],
+      "join": ["On my way.", "Hold on, I'm coming.", "You're not doing that alone."],
+      "help": ["I've got you.", "Stay with me.", "Going to them now."],
+      "man_down": ["No! Someone's hurt!", "They're down!", "Cover them!"],
+      "foe_down": ["That's one.", "Next.", "Clear on this side."],
+      "shaken": ["This is getting bad.", "We could use a new plan.", "I'm not sure we can hold."],
+      "steady": ["All right. Again.", "I'm fine. Carry on.", "Good. Breathe."]
+    },
+    "enemy": {
+      "notice": ["Intruders!", "Over there!", "Who goes there?"],
+      "cover": ["Get behind that!", "Keep down!"],
+      "flank": ["Round the side!", "Hem them in!"],
+      "back": ["Give ground!", "Too close!"],
+      "join": ["To the fight!", "They need us!"],
+      "man_down": ["We lost one!", "They got one of us!"],
+      "foe_down": ["One less!", "Push on!"],
+      "break": ["Fall back!", "Too many of them!", "I'm not staying for this!"],
+      "steady": ["Regroup!", "Back in line!"],
+      "lost": ["Where did they go?", "They were right here."],
+      "home": ["Nothing. Back to it.", "Must have gone."]
+    },
+    "vaurak": {
+      "notice": ["At last. A fight.", "Face us!"], "flank": ["Their side is open!"], "cover": ["Only for a moment."],
+      "foe_down": ["Well fought.", "A worthy fall."], "break": ["Another day!"], "man_down": ["Honour them!"]
+    },
+    "krellid": {
+      "notice": ["Strangers in the hive.", "Many legs. Go."], "flank": ["Around. Around."], "join": ["We gather."],
+      "man_down": ["We are fewer."], "break": ["Scatter!"], "foe_down": ["One is still."]
+    },
+    "sylvari": {
+      "notice": ["The leaves stir.", "Someone comes."], "cover": ["Into the shade."], "help": ["Rest. I will tend you."],
+      "man_down": ["A branch has broken!"], "break": ["Back to the roots!"]
+    },
+    "aethel": {
+      "notice": ["A new note.", "I hear you."], "flank": ["A different angle."], "cover": ["Refracting."],
+      "man_down": ["A voice has gone quiet."], "break": ["Discord! Withdraw!"], "foe_down": ["Silence there."]
+    },
+    "oort": {
+      "notice": ["Hm. Visitors.", "Warm bodies ahead."], "join": ["Coming. Slowly."], "back": ["Drifting back."],
+      "man_down": ["One has gone cold."], "break": ["Out into the dark!"]
+    },
+    "pyre": {
+      "notice": ["Fuel.", "Burn bright!"], "flank": ["Fire spreads!"], "foe_down": ["Ash."], "break": ["Embers. Withdraw."],
+      "man_down": ["Their flame is out!"]
+    }
+  },
+  "wing": {
+    "attack": ["Going in.", "My turn on them.", "Starting a run."],
+    "cover": ["Your shields are low. I'll draw them off.", "Get clear, I have this.", "Pull back, I'm covering you."],
+    "break": ["Breaking off, coming round again.", "Too close, turning out."],
+    "behind": ["Getting on their tail.", "Slipping in behind them."]
+  }
+}

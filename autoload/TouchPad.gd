@@ -201,6 +201,8 @@ func _find_layout() -> Array:
 		return ["guide", {}]
 	if not dpad_on:
 		return ["no-dpad", {"context": [["BACK", KEY_ESCAPE]]}]
+	if get_tree().get_first_node_in_group("puzzle") != null:       # a door puzzle has the whole screen (PuzzlePanel)
+		return ["puzzle", {}]
 	# a visible overlay inside the scene wins: boarding, the hangar, a shop, a talk panel
 	if scene and is_instance_valid(scene):
 		var o := _overlay_in(scene, 0)

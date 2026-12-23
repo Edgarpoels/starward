@@ -3,6 +3,7 @@ extends RefCounted
 ## traps on the floor, hazards in rooms, and doors that open to a puzzle or a key.
 ## All placed from the ruin's seed, so they are the same every visit. Pure rules: the scene shows them.
 
+const DoorPuzzles = preload("res://src/sim/DoorPuzzles.gd")
 const RuinGen = preload("res://src/sim/RuinGen.gd")
 
 ## traps: plate (darts that sting), field (an energy field: on for ON_S of every PERIOD_S), floor (gives way)
@@ -49,7 +50,9 @@ static func dress(L: Dictionary) -> void:
 	# but only if the near side can still be reached, so every lock can be met and solved
 	var order := _rooms_by_depth(L)
 	var n_locks := clampi(ids.size() / 4, 1, 4)
+	var kinds: Array = DoorPuzzles.pick_kinds(DoorPuzzles.FOREBEAR if kind == "forebear" else DoorPuzzles.FEDERATION, n_locks, rng)
 	for id in order:
+		var n_puz: int = L["locks"].filter(func(x): return x.has("puzzle")).size()
 		if L["locks"].size() >= n_locks or id == "R1":
 			continue
 		var dr := _door_into(L, id, order)
@@ -70,7 +73,7 @@ static func dress(L: Dictionary) -> void:
 			lock["key"] = "key_%s" % id
 			L["keys"][lock["key"]] = {"tile": L["console"][kr], "room": kr, "taken": false}
 		else:
-			lock["puzzle"] = make_puzzle(kind, rng)
+			lock["puzzle"] = {"kind": kinds[n_puz % kinds.size()], "seed": rng.randi() % 100000, "nth": n_puz}     # the scene builds it for the tier (DoorPuzzles)
 		# keep it only if every lock and every key can still be reached with the locks shut
 		var fine := true
 		for lk in L["locks"]:
@@ -310,91 +313,6 @@ static func all_reachable_when_open(L: Dictionary) -> bool:
 		L["locks"][k]["open"] = saved[k]
 	apply_locks(L)
 	return ok
-
-# --- puzzles: maths in the scene, by tier ------------------------------------------------------
-## {kind, q (the question), options (Array of strings), answer (index), hint, working}
-static func make_puzzle(kind: String, rng: RandomNumberGenerator) -> Dictionary:
-	# (audit P3) every lock is an instrument in the scene (LockPanel.gd): `data` holds what it draws and
-	# the setting that opens it. `options`/`answer` stay for older paths and tests.
-	var pool := ["beam", "sequence", "lever"] if kind == "forebear" else ["power", "binary", "lever"]
-	var p: String = pool[rng.randi() % pool.size()]
-	match p:
-		"beam":
-			var inc: int = [20, 30, 35, 40, 50, 55, 65][rng.randi() % 7]
-			var pz := _pz("beam", "Light strikes the crystal mirror at %d° to its face. Turn the mirror's exit vane until the beam reaches the far crystal." % inc,
-				inc, [inc, 90 - inc, inc * 2, 180 - inc], "°", "Angle out = angle in (the law of reflection).", "%d° in, so %d° out." % [inc, inc])
-			pz["data"] = {"inc": inc, "target": inc, "min": 5, "max": 85, "step": 5, "start": 85 if inc < 45 else 10}
-			return pz
-		"sequence":
-			var a0 := rng.randi_range(2, 5)
-			var r := rng.randi_range(2, 3)
-			var seq := [a0, a0 * r, a0 * r * r, a0 * r * r * r]
-			var pz2 := _pz("sequence", "The Krellid lock shows glyph bars %d, %d, %d, %d. Raise the fifth bar so it carries the pattern on." % seq, seq[3] * r,
-				[seq[3] * r, seq[3] + (seq[3] - seq[2]), seq[3] * r + r, seq[3] * 2 if r == 3 else seq[3] * 3], "", "Each number is %d times the one before." % r, "%d × %d = %d." % [seq[3], r, seq[3] * r])
-			pz2["data"] = {"seq": seq, "r": r, "target": seq[3] * r, "min": 0, "max": seq[3] * r * 2, "step": 1, "start": seq[3]}
-			return pz2
-		"binary":
-			var v := rng.randi_range(5, 30)
-			var bits := ""
-			var x := v
-			while x > 0:
-				bits = str(x % 2) + bits
-				x /= 2
-			var pz3 := _pz("binary", "The Aethel panel wants the number %d on its five light lines. Light the right lines." % v, v, [v, v + 1, v - 2, v * 2], "",
-				"Each line is worth double the one to its right: 1, 2, 4, 8, 16. Add the lit ones.", "%d = %s in binary." % [v, bits])
-			pz3["data"] = {"target": v}
-			return pz3
-		"power":
-			var mw: int = [10, 15, 20, 25, 30][rng.randi() % 5]
-			var pz4 := _pz("power", "The bulkhead motor needs %d MW. Route reactor bars to it: each gives 5 MW." % mw, mw / 5,
-				[mw / 5, mw / 5 + 1, mw / 5 - 1, mw], " bars", "bars = power needed ÷ power per bar.", "%d ÷ 5 = %d bars." % [mw, mw / 5])
-			pz4["data"] = {"target": mw, "per": 5, "bars": 8}
-			return pz4
-	# lever: balance the beam, F × d on both sides (moments)
-	var m1: int = [20, 30, 40, 60][rng.randi() % 4]
-	var d1: int = [2, 3, 4][rng.randi() % 3]
-	var m2: int = [m1 * 2, m1 / 2 if m1 >= 40 else m1 * 3, int(m1 * 1.5)][rng.randi() % 3]
-	if m2 == 0:
-		m2 = m1 * 2
-	var ans := float(m1 * d1) / float(m2)
-	var shown := snappedf(ans, 0.5)
-	var pz5 := _pz("lever", "A %d kg block sits %d m left of the pivot. Slide the %d kg block along the right arm until the door beam balances." % [m1, d1, m2],
-		shown, [shown, float(d1), snappedf(ans * 2.0, 0.5), snappedf(ans + 1.0, 0.5)], " m", "Balanced when mass × distance is the same both sides.", "%d × %d = %d × d, so d = %s m." % [m1, d1, m2, str(shown)])
-	pz5["data"] = {"m1": m1, "d1": d1, "m2": m2, "target": shown, "min": 0.5, "max": 8.0, "step": 0.5, "start": 8.0 if shown < 4.0 else 0.5}
-	return pz5
-
-static func _pz(kind: String, q: String, ans, opts: Array, unit: String, hint: String, working: String) -> Dictionary:
-	# options without repeats, the answer among them; shuffled by the value so the order is stable
-	var uniq: Array = []
-	for o in opts:
-		if not uniq.has(o):
-			uniq.append(o)
-	var k := 0
-	while uniq.size() < 4:
-		k += 1
-		var extra = ans + k if typeof(ans) == TYPE_INT else ans + 0.5 * k
-		if not uniq.has(extra):
-			uniq.append(extra)
-	uniq.sort()
-	var labels: Array = []
-	for o in uniq:
-		labels.append(("%s" % str(o)) + unit)
-	return {"kind": kind, "q": q, "values": uniq, "options": labels, "answer": uniq.find(ans), "hint": hint, "working": working}
-
-## the options shown for a tier: Support 2 (with the hint), Core 3, Stretch all 4
-static func options_for(pz: Dictionary, tier: String) -> Array:
-	var n: int = {"support": 2, "core": 3}.get(tier, 4)
-	var keep: Array = [int(pz["answer"])]
-	for i in pz["options"].size():
-		if keep.size() >= n:
-			break
-		if i != int(pz["answer"]):
-			keep.append(i)
-	keep.sort()
-	return keep
-
-static func check(pz: Dictionary, choice: int) -> bool:
-	return choice == int(pz["answer"])
 
 # --- traps and hazards ---------------------------------------------------------------------------
 ## is the energy field on at time t? (on for the first FIELD_ON_S of every FIELD_PERIOD_S)

@@ -136,3 +136,15 @@ static func row(children: Array) -> HBoxContainer:
 	for c in children:
 		h.add_child(c)
 	return h
+
+## a short line over somebody's head (Mind.gd): dark plate, green edge for ours, red for theirs; fades at the end
+static func speech(ci: CanvasItem, font: Font, at: Vector2, text: String, ours: bool, left: float) -> void:
+	var fs := 7
+	var w := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+	var a := clampf(left / 0.35, 0.0, 1.0)
+	var r := Rect2(at - Vector2(w * 0.5 + 4, 10), Vector2(w + 8, 11))
+	var edge: Color = LOGO if ours else DANGER
+	ci.draw_rect(r, Color(0.02, 0.03, 0.05, 0.85 * a))
+	ci.draw_rect(r, Color(edge, 0.9 * a), false, 1.0)
+	ci.draw_colored_polygon(PackedVector2Array([Vector2(at.x - 2.5, r.end.y), Vector2(at.x + 2.5, r.end.y), Vector2(at.x, r.end.y + 3)]), Color(edge, 0.9 * a))
+	ci.draw_string(font, r.position + Vector2(4, 8), text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(1, 1, 1, a))

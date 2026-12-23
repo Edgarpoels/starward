@@ -7,7 +7,8 @@ extends Control
 ## or -- --ruindemo [--ruinkind=federation] [--ruinworld=<id>].
 ## Steps 6–7 add traps, hazards, puzzles, artefacts and archives on top of this.
 
-const LockPanelS = preload("res://src/scenes/LockPanel.gd")
+const PuzzlePanel = preload("res://src/scenes/PuzzlePanel.gd")
+const DoorPuzzles = preload("res://src/sim/DoorPuzzles.gd")
 const RuinGen = preload("res://src/sim/RuinGen.gd")
 const RuinRules = preload("res://src/sim/RuinRules.gd")
 const SurfaceLifeData = preload("res://src/scenes/SurfaceLife.gd")
@@ -66,7 +67,7 @@ var keys_held: Array = []                  # keys the party carries
 var pops: Array = []                       # floating numbers: {at (Vector3), text, col, life}
 var puzzle_lock := {}                      # the lock whose puzzle is on screen
 var puzzle_box: Control
-var puzzle_wait := 0.0                     # a wrong answer: the mechanism resets for a moment
+var puzzle_wait := 0.0                     # after leaving a puzzle: a moment before it comes up again
 var trap_nodes := {}                       # tile -> MeshInstance3D (spotted traps)
 var lock_nodes: Array = []                 # [lock, glow material]
 var disarm := {}                           # {tile, who, left}
@@ -613,6 +614,10 @@ func _process(delta: float) -> void:
 		t += delta
 		return
 	t += delta
+	if puzzle_box != null:                         # the ruin waits while a door puzzle is up: no air used, nobody hurt
+		if "--ruindemo" in OS.get_cmdline_user_args():
+			_demo(delta)
+		return
 	var moved := false
 	var threat := _threat_seen()
 	_slots()
@@ -840,51 +845,39 @@ func _locks_near() -> void:
 					elif not lk.has("told"):
 						lk["told"] = true
 						_say("Locked. The door wants a key: search the rooms you can reach.")
-				else:
+				elif not _threat_seen():               # not with something bearing down on them
 					_open_puzzle(lk)
 				return
 
 func _open_puzzle(lk: Dictionary) -> void:
 	puzzle_lock = lk
-	if puzzle_box:
-		puzzle_box.queue_free()
+	_shut_puzzle()
+	puzzle_lock = lk
 	var pz: Dictionary = lk["puzzle"]
-	if not pz.has("data"):
-		pz = RuinRules.make_puzzle(kind, RandomNumberGenerator.new())     # an old save's lock: make it an instrument
-		lk["puzzle"] = pz
-	# (audit P3) the lock is an instrument: turn, slide or switch it until it works; no answer buttons
-	var lp = LockPanelS.new()
-	var shown := pz.duplicate()
-	shown["title"] = "LOCKED DOOR — %s" % {"beam": "the light lock", "sequence": "the number lock", "lever": "the balance beam", "power": "the power lock", "binary": "the binary lock"}.get(pz["kind"], "puzzle")
-	lp.setup(shown, _tier())
-	lp.solved.connect(func():
-		await get_tree().create_timer(0.8).timeout
-		answer(int(pz["answer"])))
-	lp.closed.connect(func():
-		puzzle_lock = {}
-		puzzle_wait = 3.0                     # step away; it comes up again when you return
-		if puzzle_box:
-			puzzle_box.queue_free()
-			puzzle_box = null)
-	lp.position = Vector2(110, 40)
-	add_child(lp)
-	puzzle_box = lp
+	var pp := PuzzlePanel.new()
+	pp.setup(String(pz["kind"]), DoorPuzzles.level_for(_tier(), int(pz["nth"])), int(pz["seed"]), kind, _tier())
+	pp.solved.connect(_puzzle_done)
+	pp.closed.connect(func():
+		_shut_puzzle()
+		puzzle_wait = 3.0)                    # step away; it comes up again when you stand there
+	add_child(pp)
+	puzzle_box = pp
 
-## an answer: right opens the door (and shows the working), wrong resets the lock for a moment
-func answer(choice: int) -> void:
-	if puzzle_lock.is_empty():
-		return
-	var pz: Dictionary = puzzle_lock["puzzle"]
-	if RuinRules.check(pz, choice):
-		RuinRules.open_lock(L, puzzle_lock)
-		_say("Right: %s The door grinds open." % String(pz["working"]))
-	else:
-		_say("Nothing happens. The lock resets: try again.")
-		puzzle_wait = 3.0
+func _shut_puzzle() -> void:
 	puzzle_lock = {}
 	if puzzle_box:
 		puzzle_box.queue_free()
 		puzzle_box = null
+
+## solved: the door opens; with no hints there was something behind the panel worth having
+const CLEAN_MU := 75.0
+func _puzzle_done(clean: bool) -> void:
+	RuinRules.open_lock(L, puzzle_lock)
+	_shut_puzzle()
+	Sound.play("door", -4.0)
+	_say("The door grinds open." if not clean else "The door grinds open. Solved without a hint: %d MU of old coin behind the panel." % int(CLEAN_MU))
+	if clean and GameState.ship:
+		GameState.ship.credits += CLEAN_MU
 
 ## how far this ruin is from Sol (ly): the further out, the tougher the guardians
 func _dist_from_sol() -> float:
@@ -1895,7 +1888,302 @@ func _guarded() -> bool:
 func _sees(a: Vector2i, b: Vector2i, rng_tiles: float) -> bool:
 	return Vector2(a - b).length() <= rng_tiles and fog._line_clear(L, a, b)
 
-## everyone standing fights the nearest foe they can see: a gun if it reaches, else they close in for a blow.
+# --- making up their own minds (Mind.gd, docs/fighter-minds.md) --------------------------------------
+const Mind = preload("res://src/sim/Mind.gd")
+const HEAR := {"support": 5, "core": 9, "stretch": 12}      # steps: how far a shout carries between hostiles
+const SEARCH_S := 5.0       # how long they look round the place they last saw us
+const STROLL_S := [8.0, 20.0]
+var minds := true           # off: everyone only does as they are told (tests that place people by hand)
+var side_say := [{}, {}]
+
+func _speak(m: Dictionary, what: String) -> void:
+	if minds:
+		Mind.speak(m, what, side_say[int(m["team"])], t, randf())
+
+## the one the player drives: they never act by themselves
+func _driven(u: Dictionary) -> bool:
+	return is_same(u, party[sel if sel >= 0 and sel < party.size() else 0])
+
+## the fall of a fighter shakes their friends and heartens the others
+func _mind_falls(all: Array) -> void:
+	for u in all:
+		var m: Dictionary = u["m"]
+		if float(m["hp"]) > 0.0:
+			m["fell_seen"] = false
+			continue
+		if bool(m.get("fell_seen", true)):                     # (already down when we came in: nobody saw it)
+			continue
+		m["fell_seen"] = true
+		var spoke := {}
+		for v in all:
+			var o: Dictionary = v["m"]
+			if float(o["hp"]) <= 0.0 or Vector2(v["pos"]).distance_to(Vector2(u["pos"])) > 6.0:
+				continue
+			var ours: bool = int(o["team"]) == int(m["team"])
+			Mind.feel(o, ("leader_down" if bool(m.get("captain", false)) else "mate_down") if ours else "foe_down")
+			if not spoke.has(ours):
+				spoke[ours] = true
+				_speak(o, "man_down" if ours else "foe_down")
+
+## one of theirs has seen us: those who can hear the shout come too, each after their own moment
+func _shout(u: Dictionary, at: Vector2i) -> void:
+	for f in foes:
+		var o: Dictionary = f["m"]
+		if is_same(f, u) or bool(f["aggro"]) or f.has("heard") or float(o["hp"]) <= 0.0:
+			continue
+		var n: int = RuinGen.path(L, f["tile"], u["tile"]).size()
+		if n > 0 and n <= int(HEAR.get(_tier(), 9)):
+			f["heard"] = {"at": at, "t": (0.5 + 0.12 * n + 0.6 * randf()) * float(Mind.of(o)["quick"])}
+
+## which of the enemies in sight to take on
+func _mind_pick(u: Dictionary, seen: Array, all: Array) -> Dictionary:
+	var on := {}
+	for v in all:
+		var o: Dictionary = v["m"]
+		if not is_same(v, u) and int(o["team"]) == int((u["m"] as Dictionary)["team"]) and float(o["hp"]) > 0.0 and String(o["act"]) in ["fight", "close_in"]:
+			on[int(o.get("foe_i", -1))] = int(on.get(int(o.get("foe_i", -1)), 0)) + 1
+	var best: Dictionary = seen[0]
+	var bs := -1.0
+	for v in seen:
+		var fi := fighters.find(v["m"])
+		var sc := Mind.foe_score(u["m"], v["m"], int(on.get(fi, 0)), fi == int((u["m"] as Dictionary).get("foe_i", -1)))
+		if sc > bs:
+			bs = sc
+			best = v
+	return best
+
+## somebody with an enemy in sight. True: this frame is used up (noticing, running, or stepping to a better place)
+func _mind_fight(u: Dictionary, best: Dictionary, seen: Array, all: Array, delta: float) -> bool:
+	var m: Dictionary = u["m"]
+	var f: Dictionary = best["m"]
+	var theirs: bool = int(m["team"]) == 1
+	if theirs:
+		u["last_seen"] = best["tile"]
+		u["search_t"] = SEARCH_S
+		u.erase("heard")
+		if _run_off(u):
+			return true
+	var fresh := not bool(m.get("alert", false))
+	if not Mind.noticed(m, delta, _tier(), randf()):
+		if theirs:
+			u["path"] = []
+		if (u["path"] as Array).is_empty():
+			Locomotion.turn_to(m, Vector2(best["pos"]) - Vector2(u["pos"]), delta)
+		return true
+	if fresh:
+		_speak(m, "notice")
+		if theirs:
+			_shout(u, best["tile"])
+	if u.has("plan_to"):
+		u["plan_s"] = float(u.get("plan_s", 0.0)) + delta
+		if not (u["path"] as Array).is_empty() and float(u["plan_s"]) < 3.0 and ((u["path"] as Array)[-1] as Vector2i) == Vector2i(u["plan_to"]):
+			m["act"] = "close_in"
+			return true
+		u.erase("plan_to")
+		m["aim_t"] = float(m.get("aim_t", 0.0)) * 0.4
+	if float(m["think_t"]) > 0.0 or float(m["commit_t"]) > 0.0 or Strikes.busy(m) or bool(u.get("swarm", false)):
+		return false
+	if not theirs and (_driven(u) or not (u["path"] as Array).is_empty()):
+		return false
+	var rn := String(L["walk"].get(u["tile"], ""))
+	if rn == "" or not L["tiles"].has(rn):
+		return false
+	var taken := {}
+	var mates := 0
+	var busy := false
+	var fi := fighters.find(f)
+	var hurt: Dictionary = {}
+	for v in all:
+		if is_same(v, u):
+			continue
+		var o: Dictionary = v["m"]
+		if float(o["hp"]) > 0.0:
+			taken[Vector2i(v["tile"])] = true
+			if v.has("plan_to"):
+				taken[Vector2i(v["plan_to"])] = true
+			if int(o["team"]) == int(m["team"]):
+				mates += 1
+				busy = busy or (int(o.get("foe_i", -1)) == fi and String(o["act"]) == "fight")
+		elif not theirs and _bleeding(v) and String(L["walk"].get(v["tile"], "")) == rn:
+			hurt = v
+	var st: Dictionary = m["st"]
+	var view := {"gun": bool(m.get("gun_on", false)), "has_gun": String(st["gun"]) != "", "foe_gun": String(f["st"]["gun"]) != "",
+		"dist": Vector2(best["pos"]).distance_to(Vector2(u["pos"])), "hp_k": float(m["hp"]) / float(m.get("hp_max", 100.0)), "mates": mates, "foes": seen.size(),
+		"in_cover": Tactics.in_cover(L, u["tile"]), "flanking": Tactics.flanked(m, f), "foe_busy": busy,
+		"spots": Mind.spots(L, rn, m, f, taken, maxf(2.0, float(st["range"])))}
+	if not hurt.is_empty():
+		var by := _next_to(u, hurt["tile"], taken)
+		if by.x >= 0:
+			view["help"] = by
+	var d: Dictionary = Mind.decide(m, view, randf())
+	if d["at"] == null or String(d["do"]) == "attack":
+		return false
+	var pth: Array = RuinGen.path(L, u["tile"], d["at"])
+	if pth.is_empty() or pth.size() > 6:
+		return false
+	u["path"] = pth
+	u["plan_to"] = Vector2i(d["at"])
+	u["plan_s"] = 0.0
+	m["act"] = "close_in"
+	if bool(d["new"]):
+		_speak(m, String(d["do"]))
+	return true
+
+func _bleeding(v: Dictionary) -> bool:
+	var o: Dictionary = v["m"]
+	return bool(o.get("downed", false)) and not bool(o.get("stable", false)) and not bool(o.get("dead", false)) and _nearest_up(v) > Downed.NEXT_TO
+
+func _next_to(u: Dictionary, at: Vector2i, taken: Dictionary) -> Vector2i:
+	var best := Vector2i(-1, -1)
+	var bd := INF
+	for n in L["adj"].get(at, []):
+		var d := Vector2(n).distance_to(Vector2(u["pos"]))
+		if not taken.has(Vector2i(n)) and d < bd:
+			bd = d
+			best = n
+	return best
+
+## nerve gone: away from us, as far as they can get; never more than a third at once; cornered, they turn and fight
+func _run_off(u: Dictionary) -> bool:
+	var m: Dictionary = u["m"]
+	if not Mind.broken(m):
+		if bool(u.get("running", false)):
+			u["running"] = false
+			_speak(m, "steady")
+		return false
+	if bool(u.get("running", false)):
+		if not (u["path"] as Array).is_empty():
+			m["act"] = ""
+			return true
+	var up := 0
+	var off := 0
+	for f in foes:
+		if float((f["m"] as Dictionary)["hp"]) > 0.0:
+			up += 1
+			off += int(bool(f.get("running", false)) and not is_same(f, u))
+	var best := Vector2i(-1, -1)
+	var bs := 3.0
+	if off < maxi(1, up / 3):
+		for rn in L["rooms"]:
+			var c: Vector2i = L["console"][rn]
+			if not L["walk"].has(c):
+				continue
+			var near := INF
+			for p in party:
+				if float((p["m"] as Dictionary)["hp"]) > 0.0:
+					near = minf(near, float(RuinGen.path(L, p["tile"], c).size()))
+			var mine: int = RuinGen.path(L, u["tile"], c).size()
+			if mine > 0 and float(mine) < near and near - 0.3 * mine > bs:      # they get there before we do
+				bs = near - 0.3 * mine
+				best = c
+	if best.x < 0:
+		u["running"] = false
+		m["nerve"] = Mind.RALLY + 5.0
+		m["broken"] = false
+		return false
+	u["running"] = true
+	u.erase("plan_to")
+	m["strike"] = null
+	m["act"] = ""
+	u["path"] = RuinGen.path(L, u["tile"], best)
+	_speak(m, "break")
+	return true
+
+## nobody in sight. Theirs: come to a shout, search where they last saw us, go home, stroll. Ours: see to the fallen, look about.
+func _mind_quiet(u: Dictionary, delta: float) -> void:
+	var m: Dictionary = u["m"]
+	u.erase("plan_to")
+	if not (u["path"] as Array).is_empty():
+		return
+	if int(m["team"]) == 0:
+		if _driven(u) or recalling:
+			return
+		u["quiet_t"] = float(u.get("quiet_t", 0.0)) + delta if Vector2i(u.get("quiet_at", Vector2i(-9, -9))) == Vector2i(u["tile"]) else 0.0
+		u["quiet_at"] = u["tile"]
+		if float(m["think_t"]) <= 0.0:
+			m["think_t"] = 0.6
+			for q in party:
+				if is_same(q, u) or not _bleeding(q) or _someone_goes(q, u):
+					continue
+				var pth: Array = RuinGen.path(L, u["tile"], q["tile"])
+				if pth.size() > 1 and pth.size() <= 12:
+					pth.pop_back()
+					u["path"] = pth
+					_speak(m, "help")
+					return
+		if float(u["quiet_t"]) > 1.5:
+			_glance(u, delta)
+		return
+	if bool(u.get("swarm", false)):
+		return
+	if u.has("heard"):
+		u["heard"]["t"] = float(u["heard"]["t"]) - delta
+		if float(u["heard"]["t"]) <= 0.0:
+			u["last_seen"] = u["heard"]["at"]
+			u["search_t"] = SEARCH_S
+			u["aggro"] = true
+			u.erase("heard")
+			_speak(m, "join")
+	if not u.has("home"):
+		u["home"] = u["tile"]
+	if bool(u.get("running", false)):
+		_run_off(u)                                        # out of sight: they wait until their nerve is back
+		if bool(u.get("running", false)) or not (u["path"] as Array).is_empty():
+			return
+	if bool(u["aggro"]):
+		if not u.has("last_seen"):                         # hit by something they never saw: they come and look
+			u["last_seen"] = party[0]["tile"]
+			u["search_t"] = SEARCH_S
+		if Vector2i(u["last_seen"]) != Vector2i(u["tile"]) and not bool(u.get("looked", false)):
+			u["looked"] = true
+			u["path"] = RuinGen.path(L, u["tile"], u["last_seen"])
+			return
+		if not welds.is_empty():
+			return                                         # there is a door between us: they work on that
+		var was := float(u.get("search_t", 0.0))
+		u["search_t"] = was - delta
+		if was > SEARCH_S - 1.0 and float(u["search_t"]) <= SEARCH_S - 1.0:
+			_speak(m, "lost")
+		_glance(u, delta * 2.0)
+		if float(u["search_t"]) <= 0.0:
+			u["aggro"] = false
+			u["looked"] = false
+			u.erase("last_seen")
+			_speak(m, "home")
+			u["path"] = RuinGen.path(L, u["tile"], u["home"])
+		return
+	_glance(u, delta)
+	if not u.has("stroll_t"):
+		u["stroll_t"] = lerpf(STROLL_S[0], STROLL_S[1], randf())
+	u["stroll_t"] = float(u["stroll_t"]) - delta
+	if float(u["stroll_t"]) <= 0.0:                        # a few steps and back: a guard, not a statue
+		u.erase("stroll_t")
+		var goal: Vector2i = u["home"]
+		if Vector2i(u["tile"]) == goal:
+			var near: Array = (L["tiles"].get(String(L["walk"].get(goal, "")), []) as Array).filter(func(x): return Vector2(x).distance_to(Vector2(goal)) in [1.0, 2.0])
+			if near.is_empty():
+				return
+			goal = near[randi() % near.size()]
+		for f in foes:
+			if not is_same(f, u) and Vector2i(f["tile"]) == goal:
+				return
+		u["path"] = RuinGen.path(L, u["tile"], goal)
+
+func _someone_goes(q: Dictionary, but: Dictionary) -> bool:
+	for p in party:
+		if not is_same(p, but) and not is_same(p, q) and not (p["path"] as Array).is_empty() and Vector2((p["path"] as Array)[-1]).distance_to(Vector2(q["tile"])) < 1.5:
+			return true
+	return false
+
+func _glance(u: Dictionary, delta: float) -> void:
+	var m: Dictionary = u["m"]
+	m["pos"] = u["pos"]
+	var pts: Array = L["adj"].get(Vector2i(u["tile"]), [])
+	var look := Mind.glance(m, delta, pts, randf())
+	if look != Vector2.ZERO:
+		Locomotion.turn_to(m, look, delta * 0.4)
+
+## everyone standing fights a foe they can see (Mind picks which): a gun if it reaches, else they close in for a blow.
 ## Damage per second comes from the boarding rules (Tactics: cover, flanking, doorways, race).
 func _combat(delta: float) -> void:
 	if foes.is_empty() or leaving:
@@ -1912,6 +2200,8 @@ func _combat(delta: float) -> void:
 		m["pos"] = u["pos"]
 		m["room"] = L["walk"].get(u["tile"], "")
 		m["move"] = 0.0 if (u["path"] as Array).is_empty() else 1.0
+	if minds:
+		_mind_falls(all)
 	for u in all:
 		var m: Dictionary = u["m"]
 		Gear.tick(m, delta)
@@ -1922,14 +2212,29 @@ func _combat(delta: float) -> void:
 		# the nearest enemy in sight
 		var best: Dictionary = {}
 		var bd := INF
+		var seen: Array = []
 		for v in all:
 			var e: Dictionary = v["m"]
 			if int(e["team"]) == int(m["team"]) or float(e["hp"]) <= 0.0 or bool(e.get("yield", false)) or bool(e.get("fleeing", false)):
 				continue
 			var d := Vector2(u["pos"]).distance_to(Vector2(v["pos"]))
-			if d < bd and _sees(u["tile"], v["tile"], 7.0):
-				bd = d
-				best = v
+			if (minds or d < bd) and _sees(u["tile"], v["tile"], 7.0):
+				seen.append(v)
+				if d < bd:
+					bd = d
+					best = v
+		if minds:
+			Mind.step(m, delta, seen.is_empty())
+			if best.is_empty():
+				_mind_quiet(u, delta)
+				continue
+			best = _mind_pick(u, seen, all)
+			bd = Vector2(u["pos"]).distance_to(Vector2(best["pos"]))
+			u["looked"] = false
+			if int(m["team"]) == 1 and not u.has("home"):
+				u["home"] = u["tile"]
+			if _mind_fight(u, best, seen, all, delta):
+				continue
 		if best.is_empty():
 			continue
 		var e2: Dictionary = best["m"]
@@ -1967,6 +2272,8 @@ func _combat(delta: float) -> void:
 		var hp_before := float(e2["hp"])
 		if use_gun:
 			var dmg := Tactics.dps(m, e2, use_gun, false, mods) * delta * Gear.hit_k(st, e2, true)
+			if minds:
+				dmg *= Mind.aim(m, delta) * (0.65 if float(e2.get("spd", 0.0)) > 1.0 else 1.0)
 			e2["hp"] = float(e2["hp"]) - dmg
 			Gear.on_hit(m, e2, dmg, true)
 			for sp in Gear.splash(m, e2, fighters):
@@ -2107,7 +2414,7 @@ func _walk_unit(u: Dictionary, delta: float, _speed: float) -> void:
 	var m: Dictionary = u["m"]
 	_under_fire(m, delta)
 	m["run"] = bool(u.get("aggro", false))
-	_move_unit(u, delta, Locomotion.top_ms(m) * Gear.speed_k(m) * (1.2 if bool(u.get("swarm", false)) else 1.0))      # swarmers scuttle a little faster
+	_move_unit(u, delta, Locomotion.top_ms(m) * Mind.pace(m) * Gear.speed_k(m) * (1.2 if bool(u.get("swarm", false)) else 1.0))      # swarmers scuttle a little faster
 
 ## one figure along its path: ramped speed, turning before going (Locomotion). Returns true if a tile was reached.
 func _move_unit(u: Dictionary, delta: float, top_ms: float) -> bool:
@@ -2265,16 +2572,18 @@ func attack(fi: int) -> void:
 ## the recorded demo: walk to the nearest room not yet seen, open the map now and then
 func _demo(delta: float) -> void:
 	demo_t -= delta
-	if not puzzle_lock.is_empty():
-		# think for a moment, get the first one wrong (to show the lock resetting), then solve it
-		if not has_meta("pz_t"):
-			set_meta("pz_t", t)
-		elif t - float(get_meta("pz_t")) > 2.5:
-			remove_meta("pz_t")
-			var pz: Dictionary = puzzle_lock["puzzle"]
-			var wrong: int = (int(pz["answer"]) + 1) % pz["options"].size()
-			answer(int(pz["answer"]) if has_meta("pz_once") else wrong)
-			set_meta("pz_once", true)
+	if "--doordemo" in OS.get_cmdline_user_args() and not has_meta("at_door"):      # recordings: straight to a puzzle door
+		set_meta("at_door", true)
+		for lk in L["locks"]:
+			if lk.has("puzzle"):
+				party[0]["tile"] = lk["door"][0]
+				party[0]["pos"] = Vector2(lk["door"][0])
+				party[0]["path"] = []
+				return
+	if puzzle_box != null:                        # play it through, a move at a time
+		if demo_t <= 0.0:
+			demo_t = 0.7
+			puzzle_box.play(puzzle_box.DP.next_move(puzzle_box.s))
 		return
 	# hostiles in sight: set the sentry, lob a grenade at the leader, then fight
 	for k in foes.size():
@@ -2478,6 +2787,11 @@ func _on_overlay_draw() -> void:
 			var tw := font2.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 6).x
 			overlay.draw_rect(Rect2(sd + Vector2(-tw * 0.5 - 3, 5), Vector2(tw + 6, 9)), Color(0, 0, 0, 0.75))
 			overlay.draw_string(font2, sd + Vector2(-tw * 0.5, 12), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 6, UI.CREAM)
+		for u in units:                                     # what they say
+			var sm: Dictionary = u["m"]
+			var sw: Vector3 = (u["spr"] as Node3D).position + Vector3(0, 2.6, 0)
+			if float(sm.get("said_t", 0.0)) > 0.0 and float(sm["hp"]) > 0.0 and not cam.is_position_behind(sw):
+				UI.speech(overlay, font, cam.unproject_position(sw) / float(SS) + VIEW.position + Vector2(0, -6), String(sm["said"]), int(sm["team"]) == 0, float(sm["said_t"]))
 		for pp in pops:
 			var w2: Vector3 = pp["at"]
 			if cam.is_position_behind(w2):
