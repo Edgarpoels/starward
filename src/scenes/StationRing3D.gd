@@ -228,7 +228,7 @@ func _build() -> void:
 	# texture), open over each corridor so you see down into it, and a plated outer edge
 	var roof_m: Material = _mat("roof").duplicate()     # a copy: the kit's material is shared
 	if roof_m is StandardMaterial3D:
-		(roof_m as StandardMaterial3D).albedo_color = Color(0.72, 0.74, 0.78)     # a step darker than the ring, so the walk reads
+		(roof_m as StandardMaterial3D).albedo_color = Color(0.4, 0.42, 0.47)     # well darker than the ring, so the walk, the doors and the crew stand out
 		(roof_m as StandardMaterial3D).uv1_scale = Vector3.ONE * 0.6
 	var spans: Array = []
 	for d in doors:
