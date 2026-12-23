@@ -179,6 +179,7 @@ Pages read, nothing installed or tested. None drops straight into the Godot web 
 | Rigby2D | https://github.com/jaisurya-dev-art/rigby2d | **Maybe later.** Makes drawings move (MIT or Apache-2.0). Its Godot add-on has no web or Android build, but the editor exports PNG frames, which play anywhere. |
 | Speech Studio | https://github.com/timoncool/speech-studio | **Maybe later, owner's PC only** (NVIDIA card advised). Spoken lines for characters. Use only its Qwen3-TTS or Audio8 voices (Apache-2.0); Higgs v3 is non-commercial. Never clone a real person's voice without their yes. |
 | Cutaway | https://github.com/Nyxera0x/cutaway | **Ideas only.** A machine that opens up (MIT, three.js). A good model for a rocket or reactor that opens to show its parts. |
+| Factory skill | https://github.com/AirsupHQ/factory-skill | **Ideas only** (MIT, three.js page, nothing to import). A production line with real rules: machine times, queues, breakdowns, scrap, and which machine is the bottleneck. A good model for maths inside the Foundry. |
 | Take One, OpenFilm | https://github.com/talsiach/take-one , https://github.com/openfilm/openfilm | **Maybe later, for a trailer** (both MIT). Take One says nothing paid is needed. |
 
 ### Motion design course (owner's paste, 23 Dec: "How to Make Top 1% Motion Design With Claude Opus 5.6", @skizzyy2)
@@ -202,7 +203,7 @@ Screen every item first; don't paste whole lists in.
 
 - 21 Dec 2026: Codex CLI, Bevy, Phaser, PixiJS, Three.js, React Three Fiber, Drei, Babylon.js, Rapier, Matter.js, Colyseus, Zustand, Howler.js (other engines or web-only); prisma-render (no licence, offline renderer).
 - 21 Dec 2026: OpenAI "The next generation of game development" (GPT-Ada, Voyager early access): invite-only for selected partner companies, used through OpenAI's paid API or Codex; demos were Unreal games. Not available to us, paid, and nothing for Godot. openai.com is also blocked from the cloud chats; checked through news reports (Digital Trends, iClarified, Wccftech).
-- 23 Dec 2026 (from the "16 repos" post): AirsupHQ/factory-skill, sloemo01/diorama, lhlGitHub/threejs-architecture-effects, gokayfem/reference-to-game (three.js, not Godot); michaelrubloff/splat-walkthrough (needs a graphics card, video only); Motionsites-AI/walk-in-skill (websites); TubeLabHQ/youtube-research-skills (needs an account and credits); jasonc00person/claude-copy-style, Butter-Creatives/wrap-anything (video editing).
+- 23 Dec 2026 (from the "16 repos" post): sloemo01/diorama, lhlGitHub/threejs-architecture-effects, gokayfem/reference-to-game (three.js, not Godot); michaelrubloff/splat-walkthrough (needs a graphics card, video only); Motionsites-AI/walk-in-skill (websites); TubeLabHQ/youtube-research-skills (needs an account and credits); jasonc00person/claude-copy-style, Butter-Creatives/wrap-anything (video editing).
 
 ## Our own test and picture scripts (`tools/dev`, Linux)
 - `suites.sh` runs every test suite; `shot.sh` records a demo and takes stills; `sheet.py` lays stills on one sheet; `perf_station.gd` times the station.
