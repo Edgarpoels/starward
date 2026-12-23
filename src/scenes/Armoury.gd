@@ -7,6 +7,7 @@ extends Control
 
 signal closed
 
+const D20 = preload("res://src/sim/D20.gd")
 const UI = preload("res://src/scenes/ui_kit.gd")
 const CK = preload("res://src/scenes/crew_kit.gd")
 const Gear = preload("res://src/sim/Gear.gd")
@@ -365,13 +366,15 @@ func working(id: String, p: Dictionary) -> Array:
 		g1[sl] = id
 		var a0 := float(Gear.stats(p["gear"], race)["armour"])
 		var a1 := float(Gear.stats(g1, race)["armour"])
+		var b0 := D20.armour_bonus(a0)
+		var b1 := D20.armour_bonus(a1)
 		out.append("All your armour together: %.2f now, %.2f with this." % [a0, a1])
 		if tier == "support":
-			out.append("A hit of 20 would do 20 ÷ %.2f = %.0f, not %.0f." % [1.0 + a1, 20.0 / (1.0 + a1), 20.0 / (1.0 + a0)])
+			out.append("Defence +%d, not +%d: they need to roll %d instead of %d." % [b1, b0, 8 + b1, 8 + b0])
 		else:
-			out.append("Damage taken = hit ÷ (1 + armour): 20 ÷ %.2f = %.1f (now %.1f)." % [1.0 + a1, 20.0 / (1.0 + a1), 20.0 / (1.0 + a0)])
+			out.append("Defence = 10 + %d (now 10 + %d). Bonus +2: chance (21 − %d) ÷ 20 = %d%% (now %d%%)." % [b1, b0, 8 + b1, (13 - b1) * 5, (13 - b0) * 5])
 		if tier == "stretch":
-			out.append("So you last (1 + %.2f) ÷ (1 + %.2f) = ×%.2f as long." % [a1, a0, (1.0 + a1) / (1.0 + a0)])
+			out.append("Bonus = 11 × %.2f ÷ (1 + %.2f) = %.1f. You last %d ÷ %d = ×%.2f as long." % [a1, a1, 11.0 * a1 / (1.0 + a1), 13 - b0, 13 - b1, (13.0 - b0) / (13.0 - b1)])
 	elif sl in ["gun", "hand"]:
 		var d := float(it.get("dmg", 0.0))
 		var od := float(Gear.item(old).get("dmg", 0.0))

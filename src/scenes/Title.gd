@@ -9,6 +9,8 @@ var t := 0.0
 func _ready() -> void:
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	hero = load("res://art/gemini/ship/ship-hero.jpg")
+	if "--licences" in OS.get_cmdline_user_args():
+		_licences.call_deferred()                    # (for a picture of the card)
 	var col := VBoxContainer.new()
 	col.add_theme_constant_override("separation", 6)
 	col.position = Vector2(24, 176)
@@ -43,8 +45,47 @@ func _ready() -> void:
 		tb.text = TouchPad.mode_label())
 	row.add_child(tb)
 	col.add_child(row)
+	# boarding and ruins: the fight can stop by itself when it matters (also the U key in a fight)
+	var row2 := HBoxContainer.new()
+	var apl := func(): return "AUTO-PAUSE " + ("ON" if GameState.auto_pause else "OFF")
+	var ap := UI.button(apl.call(), func(): pass, 72)
+	ap.tooltip_text = "On foot, the fight stops by itself when an enemy is first seen or one of yours falls."
+	ap.pressed.connect(func():
+		GameState.set_auto_pause(not GameState.auto_pause)
+		ap.text = apl.call())
+	row2.add_child(ap)
+	row2.add_child(UI.button("LICENCES", _licences, 72))
+	row2.position = Vector2(440, 304)
+	add_child(row2)
 	add_child(col)
 	Sound.music("title")
+
+## the licence that must travel with the fight dice (docs/licences/OGL-1.0a.md)
+func _licences() -> void:
+	if picker:
+		picker.queue_free()
+	picker = VBoxContainer.new()
+	picker.position = Vector2(320, 24)
+	var lic: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://src/data/licences.json"))["ogl"]
+	picker.add_child(UI.label(String(lic["title"]), UI.GOLD, 11))
+	var back := PanelContainer.new()
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.02, 0.05, 0.05, 0.92)
+	sb.set_content_margin_all(6)
+	back.add_theme_stylebox_override("panel", sb)
+	var sc := ScrollContainer.new()
+	sc.custom_minimum_size = Vector2(290, 226)
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	var lb := UI.label(String(lic["text"]), UI.CREAM, 8)
+	lb.custom_minimum_size = Vector2(275, 0)
+	lb.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	sc.add_child(lb)
+	back.add_child(sc)
+	picker.add_child(back)
+	picker.add_child(UI.button("CLOSE", func():
+		picker.queue_free()
+		picker = null, 72))
+	add_child(picker)
 
 var picker: VBoxContainer
 

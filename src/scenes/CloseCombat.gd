@@ -233,6 +233,7 @@ func _ready() -> void:
 		_add_crew("%s %d" % [race.capitalize(), i + 1], 1, posts[i], RACE_COL.get(race, UI.DANGER),
 			"human" if race in ["sol", "terran"] else race)
 		_set_gear(crew[crew.size() - 1], Gear.foe_gear(race, int(GameState.story.d("foe_gear")) > 0, Gear.era_tiers(String(c.get("id", ""))), i))
+		crew[crew.size() - 1]["lv"] = 2 + Gear.era_tiers(String(c.get("id", ""))) / 2        # later crews are better trained
 		_tint(crew[crew.size() - 1], 0, CK.SEXES[i % 3])
 		# their job, for their outfit (Fig3D.enemy_path): guards on the guns and the reactor are heavies,
 		# the engine and air techs are scouts, the bridge and shields crew wear the race's base kit
@@ -315,7 +316,7 @@ func _brief(force: bool = false) -> void:
 		"Objective: %s." % String(ob[0]).to_lower().capitalize(),
 		"Their crew: %d %s aboard the %s. They give up when their morale breaks." % [_alive(1), race if race != "" else "crew", c["name"]],
 		"Drag a box round your crew to make a squad; right-click to move or attack. H holds, R retreats, T changes formation.",
-		"Cover (consoles, door frames) halves gunfire. Hits from the side or behind do 25% more. One defender can hold a doorway.",
+		"Cover (consoles, door frames) makes people harder to hit. From the side or behind you hit more often. One defender can hold a doorway.",
 		"Space pauses; orders still work while paused.",
 	]
 	if lay[1].get("kind", "") == "ship":
@@ -1029,6 +1030,9 @@ func _build_keys() -> void:
 			if b is Button:
 				(b as Button).add_theme_font_size_override("font_size", 9)
 	add_child(keys_box)
+	var over := keys_box.get_combined_minimum_size().x / 620.0      # a long row (VENT and a room's name) shrinks to stay inside the frame
+	if v3 and over > 1.0:
+		keys_box.scale = Vector2.ONE / over
 	if v3:
 		crew_box = GridContainer.new()
 		var ours_n := 0
@@ -1243,7 +1247,7 @@ func _count_in(side: int, rn: String) -> Array:
 	var ours := 0
 	var theirs := 0
 	for m in crew:
-		if float(m["hp"]) > 0.0 and float(m["fly"]) <= 0.0 and float(m["move"]) <= 0.0 and int(m["ship"]) == side and String(m["room"]) == rn and not bool(m.get("prisoner", false)) and not bool(m.get("yield", false)):
+		if float(m["hp"]) > 0.0 and float(m["fly"]) <= 0.0 and float(m["move"]) <= 0.0 and int(m["ship"]) == side and _zone(m) == rn and not bool(m.get("prisoner", false)) and not bool(m.get("yield", false)):
 			if int(m["team"]) == 0:
 				ours += 1
 			else:
@@ -1434,10 +1438,10 @@ func _seal() -> void:
 		int(Tactics.WELD_STRENGTH), int(Tactics.CUT_RATE["boarder"]), int(Tactics.cut_time(Tactics.WELD_STRENGTH, Tactics.CUT_RATE["boarder"]))])
 
 func _gear_card() -> void:
-	TelemetryExplain.show_custom("Boarding physics", "F = Δp × A      m₁v₁ = m₂v₂      damage = weapon × strength ÷ (1 + armour)", [
+	TelemetryExplain.show_custom("Boarding physics", "F = Δp × A      m₁v₁ = m₂v₂      to hit: d20 + bonus ≥ 10 + defence", [
 		"A hole in the hull: air at 101 kPa pushes through a 0.5 m² hole with 101 000 × 0.5 = 50 500 N, about the weight of a large car. People are knocked off their feet unless their boots are magnetic.",
 		"In zero g (engines out, no spin) every blow pushes BOTH fighters apart. Momentum is shared: a 30 kg·m/s punch moves a 45 kg Aethel at 0.67 m/s but a 140 kg Vaurak at only 0.21 m/s.",
-		"Armour divides damage: armour 0.6 means damage ÷ 1.6. A riot shield stops 60% from the front.",
+		"Every attack rolls a 20-sided dice and adds the fighter's bonus. Armour, a shield, cover and quick feet raise the number needed.",
 		"Guns inside a ship can hole the hull. The hull risk is the chance per second that a miss punches through an outer wall.",
 		"Keys: G changes the picked crew member's stance (Attack / Guard / Grapple). F throws a flash grenade into their room. D seals the doors of their room.",
 	])
@@ -1451,7 +1455,7 @@ func _input(event: InputEvent) -> void:
 		_pad_button(event.button_index)
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
-		if event.keycode == KEY_SPACE and done == "" and not offer:
+		if event.keycode in [KEY_SPACE, KEY_P] and done == "" and not offer:
 			_toggle_pause()
 			get_viewport().set_input_as_handled()
 		elif event.keycode == KEY_V or (event.keycode == KEY_E and v3):
@@ -1461,6 +1465,9 @@ func _input(event: InputEvent) -> void:
 			v3.turn(-1)
 			cam_hold = rt + 4.0
 			_build_keys()
+		elif event.keycode == KEY_U:
+			GameState.set_auto_pause(not GameState.auto_pause)
+			_say("Auto-pause %s." % ("on: the fight stops when an enemy is first seen or someone falls" if GameState.auto_pause else "off"))
 		elif event.keycode == KEY_T:
 			toggle_formation()
 		elif event.keycode == KEY_C and v3:
@@ -1772,35 +1779,15 @@ func _clash_card() -> void:
 				fi = i
 				break
 	var f: Dictionary = crew[fi]
-	var st: Dictionary = m["st"]
-	var fst: Dictionary = f["st"]
-	var gun: bool = bool(m.get("gun_on", false))
-	var base: float = float(st["gun_dmg"]) if gun else float(st["melee"]) * float(st["strength"])
-	var mine: float = Gear.dps(st, fst, gun, false) * DEAL[m["stance"]] * TAKE[f["stance"]] * CLASH
-	var fgun: bool = String(fst["gun"]) != ""
-	var theirs: float = Gear.dps(fst, st, fgun, false) * DEAL[f["stance"]] * TAKE[m["stance"]] * CLASH
-	if int(f["team"]) == 1:
-		theirs *= float(GameState.story.d("boarder"))
-	var t_win := float(f["hp"]) / maxf(0.1, mine)
-	var t_lose := float(m["hp"]) / maxf(0.1, theirs)
 	var tier := String(GameState.story.difficulty)
-	var lines: Array = []
-	match tier:
-		"support":
-			lines = ["%s takes about %.0f health a second off %s." % [m["name"], mine, f["name"]],
-				"%s has %d health left, so that is about %.0f seconds." % [f["name"], int(f["hp"]), t_win],
-				"%s hits back for about %.0f a second. Whoever runs out first loses." % [f["name"], theirs],
-				"Two of your crew on one foe: the time is cut in half."]
-		"stretch":
-			lines = ["You: %.1f × %s %.2f ÷ (1 + %.2f) × stance %.2f × guard %.2f × %.1f = %.1f per second." % [base if gun else float(st["melee"]), "range" if gun else "strength", 1.0 if gun else float(st["strength"]), float(fst["armour"]), DEAL[m["stance"]], TAKE[f["stance"]], CLASH, mine],
-				"They: %.1f per second back. Time to zero: you need %.1f s, they need %.1f s → %s." % [theirs, t_win, t_lose, "you win" if t_win < t_lose else "they win unless you add a fighter or change stance"],
-				"With n of you on one foe the time is %.1f ÷ n. How many do you need to win by 2 s?" % t_win,
-				"Guard stance halves what you take (× %.2f) but you deal × %.2f: work out if it changes the winner." % [TAKE["guard"], DEAL["guard"]]]
-		_:
-			lines = ["%s: %s %.1f ÷ (1 + armour %.2f) × stance %.2f × %.1f = %.1f health per second." % [m["name"], "gun" if gun else "blow", base, float(fst["armour"]), DEAL[m["stance"]] * TAKE[f["stance"]], CLASH, mine],
-				"%s has %d health: %d ÷ %.1f ≈ %.1f seconds to put them down." % [f["name"], int(f["hp"]), int(f["hp"]), mine, t_win],
-				"%s answers with %.1f per second: %d ÷ %.1f ≈ %.1f s. The shorter time wins." % [f["name"], theirs, int(m["hp"]), theirs, t_lose]]
-	TelemetryExplain.show_custom("Who wins a clash?", "damage per second = blow ÷ (1 + armour) × stance × 1.8      time = health ÷ damage per second", lines)
+	var gun: bool = bool(m.get("gun_on", false))
+	var fgun: bool = bool(f.get("gun_on", String(f["st"]["gun"]) != ""))
+	var look := RandomNumberGenerator.new()                # only to read the numbers: nothing is rolled in the fight
+	var ha := D20.gun_s(m) if gun else D20.blow_s(m, tier)
+	var hb := D20.gun_s(f) if fgun else D20.blow_s(f, tier)
+	var a1 := D20.attack(m, f, gun, ha, _dmg_k(m, gun), D20.situation(m, f, gun, hit_mods(m, f, gun), 1.0, tier), look)
+	var a2 := D20.attack(f, m, fgun, hb, _dmg_k(f, fgun), D20.situation(f, m, fgun, hit_mods(f, m, fgun), 1.0, tier), look)
+	TelemetryExplain.show_custom("Will it hit? %s against %s" % [m["name"], f["name"]], "d20 + your bonus ≥ their defence      chance = faces that hit ÷ 20", D20.card(m, f, a1, a2, ha, hb, tier))
 
 ## C: the camera frames the rooms the picked squad (or the whole crew) stand in, tightly
 func _frame_squad() -> void:
@@ -2197,6 +2184,7 @@ func _casualties(delta: float) -> void:
 			m["path"] = []
 			m["move"] = 0.0
 			_say("%s is down! %s" % [m["name"], "A squadmate beside them for %d s saves them." % int(Downed.STAB_S) if not is_inf(float(m["bleed"])) else "They will be carried out."])
+			_auto_pause("%s is down" % m["name"])
 		if not bool(m.get("downed", false)):
 			continue
 		match Downed.step(m, delta, nearest_up(i)):
@@ -2450,6 +2438,10 @@ func _process(delta: float) -> void:
 	elif "--fightdemo" in OS.get_cmdline_user_args() or (enc and enc.autopilot):
 		_demo()
 	_camera(delta)
+	if not dice_line.is_empty():
+		dice_line["life"] = float(dice_line["life"]) - delta
+		if float(dice_line["life"]) <= 0.0:
+			dice_line = {}
 	if v3:
 		_pad(delta)
 		_director(delta)
@@ -2470,6 +2462,7 @@ func _sim(delta: float) -> void:
 		_mind_step(delta)
 	_crew_step(delta)
 	_casualties(delta)
+	_auto_pause_step()
 	_captain_step()
 	_cards_step()
 	_vents_step(delta)
@@ -2484,6 +2477,16 @@ func _sim(delta: float) -> void:
 		if v3:
 			_auto_repair()
 	_objectives(delta)
+	if "--dicecard" in OS.get_cmdline_user_args() and t > 6.5 and not has_meta("dicecard"):
+		set_meta("dicecard", true)                   # (for a picture of the [?] card, at any level)
+		for g in OS.get_cmdline_user_args():
+			if g.begins_with("--tier="):
+				GameState.story.difficulty = g.substr(7)
+		for i in crew.size():                        # someone with a gun that hurts
+			if int(crew[i]["team"]) == 0 and float(crew[i]["st"]["gun_dmg"]) > 0.0:
+				sel = i
+				break
+		_clash_card()
 	_check_end()
 	if int(t * 4.0) != int((t - delta) * 4.0):
 		_build_keys()
@@ -2893,8 +2896,14 @@ func _fight(m: Dictionary, f: Dictionary, foes: Array, r: Dictionary, delta: flo
 		m["act"] = "close_in"
 		return
 	if m["stance"] == "grapple":
-		f["pin"] = maxf(float(f["pin"]), 0.3)        # pinned: cannot reach a console or hit back hard
 		m["act"] = "grapple"
+		m["gun_t"] = float(m.get("gun_t", 0.0)) - delta
+		if float(m["gun_t"]) <= 0.0:                 # both roll; the winner of the hold pins them until the next try
+			m["gun_t"] = D20.HOLD_TRY_S
+			var g := D20.grapple(m, f, rng)
+			if bool(g["ok"]):
+				f["pin"] = maxf(float(f["pin"]), D20.HOLD_TRY_S + 0.2)        # pinned: cannot reach a console or hit back hard
+			D20.note_line("%s grapples %s: both roll and add training and strength. %d against %d: %s." % [m["name"], f["name"], g["a"], g["b"], "held" if g["ok"] else "they slip free"])
 		return
 	# holding a door (FTL chokepoints): stepping into a room held by a defender on guard, you need
 	# a moment to find your feet; you can be hit but you cannot hit back yet
@@ -2908,41 +2917,20 @@ func _fight(m: Dictionary, f: Dictionary, foes: Array, r: Dictionary, delta: flo
 	if float(hm["mult"]) <= 0.0:
 		m["act"] = "close_in" if not use_gun else "fight"     # waiting at the doorway behind a comrade
 		return
-	var dmg: float = Gear.dps(st, fst, use_gun, vacuum) * DEAL[m["stance"]] * TAKE[f["stance"]] * float(hm["mult"]) * float(m.get("rank_dmg", 1.0))
 	m["flank"] = bool(hm["flank"])
 	f["in_cover"] = bool(hm["cover"])
 	_race_trait(m, f, use_gun, delta)
-	if m["team"] == 1:
-		dmg *= float(GameState.story.d("boarder"))
-		dmg *= maxf(1.0, Gear.foe_extra(String(c["race"]), "claws")) if not use_gun else 1.0
-	if float(fst["shield"]) > 0.0 and f["stance"] != "grapple":
-		dmg *= 1.0 - float(fst["shield"])
-	if use_gun:
-		dmg *= Gear.hit_k(st, f, true)
-		if minds:
-			dmg *= Mind.aim(m, delta) * (0.65 if float(f.get("spd", 0.0)) > 1.0 else 1.0)    # aim settles; a runner is hard to hit
-		f["hp"] = float(f["hp"]) - dmg * CLASH * delta
-		Gear.on_hit(m, f, dmg * CLASH * delta, true)
-		for sp in Gear.splash(m, f, foes):                 # a burst, or a chain to a second foe
-			(sp[0] as Dictionary)["hp"] = float((sp[0] as Dictionary)["hp"]) - dmg * float(sp[1]) * CLASH * delta
+	var aim := Mind.aim(m, delta) if minds and use_gun else 1.0
+	var dmg := 0.0                                         # what lands on this frame
+	if use_gun and bool(st["arc"]) and vacuum:
+		_hint("arc", "%s's arc pistol fizzles: with no air there is nothing to carry the spark." % m["name"])
+	elif use_gun:
+		if D20.gun_step(m, delta, int(m["foe_i"])):
+			dmg = _shot(m, f, foes, r, D20.situation(m, f, true, hm, aim, Downed.tier()))
 		Tactics.melee_reset(m)
 		m["strike"] = null
 	else:
-		_swing(m, f, dmg * CLASH, delta)
-	if use_gun and bool(st["arc"]) and not vacuum and foes.size() > 1:
-		var g2: Dictionary = foes[1] if foes[0] == f else foes[0]
-		g2["hp"] = float(g2["hp"]) - dmg * 0.5 * delta   # the arc jumps to a second foe
-	if use_gun and bool(st["arc"]) and vacuum:
-		_hint("arc", "%s's arc pistol fizzles: with no air there is nothing to carry the spark." % m["name"])
-	if use_gun and float(st["glue"]) > 0.0 and rng.randf() < 0.35 * delta:
-		f["glue"] = float(st["glue"])
-		r["fire"] = 0.0
-		_hint("foam", "Foam! %s is glued to the floor for %d s (and the foam smothers fire)." % [f["name"], int(st["glue"])])
-	if not use_gun and float(st["stun"]) > 0.0 and rng.randf() < 0.25 * delta:
-		f["stun"] = float(st["stun"]) * (0.75 if fst["helmet"] else 1.0) * float(fst.get("stun_k", 1.0))
-	# a miss can hole the hull
-	if use_gun and float(st["hull"]) > 0.0 and _zone(m) == String(m["room"]) and _outer(int(m["ship"]), m["room"]) and not r["breach"] and rng.randf() < float(st["hull"]) * delta:
-		_blow(int(m["ship"]), m["room"], "A stray %s round holed the hull!" % Gear.item(st["gun"]).get("name", "gun"))
+		dmg = _swing(m, f, hm, delta)
 	# zero g: every blow pushes both apart, equal and opposite momentum
 	if rng.randf() < 1.2 * delta and dmg > 0.0:
 		if not (use_gun and v3 != null):   # the pixel fighters play their own gun sounds
@@ -2996,24 +2984,37 @@ func _pick_foe(i: int, foes: Array) -> Dictionary:
 ## hand to hand through StrikeClock (Strikes.gd): a readable wind-up with a glint at 60 %, the aim locks,
 ## one strike resolves exactly once (hit, block, dodge, miss or cover), then a recovery: the punish window.
 ## Hits from behind do ×2 and on a staggered foe ×1.6; poise breaks into a stagger; a block costs stamina.
-func _swing(m: Dictionary, f: Dictionary, rate: float, delta: float) -> void:
+## Every blow that reaches them is one roll of the d20 (src/sim/D20.gd). Returns the damage that landed.
+func _swing(m: Dictionary, f: Dictionary, hm: Dictionary, delta: float) -> float:
 	var mi := crew.find(m)
 	var fi := crew.find(f)
-	for ev in Strikes.engage(m, f, rate, delta, Downed.tier(), crew, rng.randf()):
+	var landed := 0.0
+	for ev in Strikes.engage(m, f, 1.0, delta, Downed.tier(), crew, rng.randf()):
 		match String(ev["ev"]):
 			"windup":
 				Tactics.push_ev(m, {"ev": "windup", "foe": fi, "impact_s": ev["impact_s"], "glint_s": ev["glint_s"], "move": ev["move"]})
 			"lock":
 				Tactics.push_ev(m, {"ev": "lock", "foe": fi})
 			"hit":
-				var dmg := float(ev["dmg"]) * Gear.hit_k(m["st"], f, false, rng.randf())
+				var a := D20.attack(m, f, false, D20.blow_s(m, Downed.tier()), _dmg_k(m, false), D20.situation(m, f, false, hm, 1.0, Downed.tier()), rng)
+				_rolled(m, f, a)
+				if not bool(a["hit"]):
+					Tactics.push_ev(f, {"ev": "block", "from": mi})          # turned aside by armour, shield or footwork
+					continue
+				var dmg := float(a["dmg"]) * float(ev["mult"]) * (1.0 + Gear.ab(m["st"], false, "finish") if float(f["hp"]) < 30.0 else 1.0)
+				landed += dmg
 				f["hp"] = float(f["hp"]) - dmg
 				Gear.on_hit(m, f, dmg, false)
+				if float(m["st"]["stun"]) > 0.0:
+					var sv := D20.save(f, "fort", D20.SAVE_STUN, rng)
+					if not bool(sv["ok"]):
+						f["stun"] = float(m["st"]["stun"]) * (0.75 if f["st"]["helmet"] else 1.0) * float(f["st"].get("stun_k", 1.0))
 				Tactics.push_ev(f, {"ev": "hurt", "dmg": dmg, "from": mi, "mult": ev["mult"], "stagger": ev["stagger"]})
 				var note := "" if float(ev["mult"]) <= 1.0 else (" ×2 from behind" if bool(ev["behind"]) else " ×1.6 staggered")
-				_say("%s hits %s (−%d%s)%s" % [m["name"], f["name"], roundi(dmg), note, " — staggered!" if bool(ev["stagger"]) else ""])
+				if bool(a["crit"]) or note != "" or bool(ev["stagger"]):
+					_say("%s %s %s (−%d%s)%s" % [m["name"], "lands a critical on" if bool(a["crit"]) else "hits", f["name"], roundi(dmg), note, " — staggered!" if bool(ev["stagger"]) else ""])
 				if v3:
-					v3.shake = maxf(v3.shake, 0.12 if float(ev["mult"]) <= 1.0 else 0.22)
+					v3.shake = maxf(v3.shake, 0.12 if float(ev["mult"]) <= 1.0 and not bool(a["crit"]) else 0.22)
 			"block":
 				Tactics.push_ev(f, {"ev": "block", "from": mi})
 			"dodge":
@@ -3023,6 +3024,76 @@ func _swing(m: Dictionary, f: Dictionary, rate: float, delta: float) -> void:
 				Tactics.push_ev(m, {"ev": "miss"})
 			"recover":
 				Tactics.push_ev(m, {"ev": "open"})
+	return landed
+
+# --- the dice (src/sim/D20.gd, docs/d20-fights.md) --------------------------------------------------------
+const D20 = preload("res://src/sim/D20.gd")
+var dice_line := {}              # {text, life}: why the fight paused itself
+
+## what scales a blow besides the roll: the pace of close fighting, the tier, and Krellid claws
+func _dmg_k(m: Dictionary, gun: bool) -> float:
+	var k := CLASH
+	if String(m["race"]) == "krellid" and not gun:
+		k *= 1.15
+	if int(m["team"]) == 1:
+		k *= float(GameState.story.d("boarder"))
+		if not gun:
+			k *= maxf(1.0, Gear.foe_extra(String(c["race"]), "claws"))
+	return k
+
+## one shot: a roll, then whatever the gun does. Returns the damage that landed on f.
+func _shot(m: Dictionary, f: Dictionary, foes: Array, r: Dictionary, sit: Dictionary) -> float:
+	var st: Dictionary = m["st"]
+	var a := D20.attack(m, f, true, D20.gun_s(m), _dmg_k(m, true), sit, rng)
+	_rolled(m, f, a)
+	if not bool(a["hit"]):
+		# a miss can hole the hull: the gun's risk a second, shared over the shots that miss
+		if float(st["hull"]) > 0.0 and _zone(m) == String(m["room"]) and _outer(int(m["ship"]), m["room"]) and not r["breach"] \
+				and rng.randf() < float(st["hull"]) * D20.gun_s(m) / maxf(0.05, 1.0 - D20.chance(a["bonus"], a["def"])):
+			_blow(int(m["ship"]), m["room"], "A stray %s round holed the hull!" % Gear.item(st["gun"]).get("name", "gun"))
+		return 0.0
+	var dmg := float(a["dmg"]) * (1.0 + Gear.ab(st, true, "finish") if float(f["hp"]) < 30.0 else 1.0)
+	f["hp"] = float(f["hp"]) - dmg
+	Gear.on_hit(m, f, dmg, true)
+	for sp in Gear.splash(m, f, foes):                     # a burst, or a chain to a second foe
+		(sp[0] as Dictionary)["hp"] = float((sp[0] as Dictionary)["hp"]) - dmg * float(sp[1])
+	if bool(st["arc"]) and foes.size() > 1:
+		var g2: Dictionary = foes[1] if foes[0] == f else foes[0]
+		g2["hp"] = float(g2["hp"]) - dmg * 0.5               # the arc jumps to a second foe
+	if float(st["glue"]) > 0.0 and not bool(D20.save(f, "ref", D20.SAVE_GLUE, rng)["ok"]):
+		f["glue"] = float(st["glue"])
+		r["fire"] = 0.0
+		_hint("foam", "Foam! %s is glued to the floor for %d s (and the foam smothers fire)." % [f["name"], int(st["glue"])])
+	if bool(a["crit"]):
+		_say("%s lands a critical on %s (−%d)." % [m["name"], f["name"], roundi(dmg)])
+	return dmg
+
+## remember the roll for the DICE button at the end of the fight (Encounter)
+func _rolled(m: Dictionary, f: Dictionary, a: Dictionary) -> void:
+	if "--dicelog" in OS.get_cmdline_user_args():
+		print("DICE ", JSON.stringify({"team": m["team"], "gun": a["gun"], "roll": a["roll"], "bonus": a["bonus"], "def": a["def"], "hit": a["hit"], "crit": a["crit"], "dmg": a["dmg"]}))
+	if not bool(a["hit"]):
+		pops.append({"i": crew.find(f), "n": 0, "life": 0.8})
+	D20.note_attack(m, f, a)
+
+## Real time with a pause: the fight can stop by itself when it matters (U turns this off and on)
+func _auto_pause(why: String) -> void:
+	if not GameState.auto_pause or paused or done != "" or offer or briefing or one_ship < 0 or not _puzzles_on():
+		return
+	if "--fightdemo" in OS.get_cmdline_user_args():
+		return
+	paused = true
+	dice_line = {"text": "PAUSED: %s. Give your orders, then PAUSE to go on." % why, "life": 6.0}
+	_build_keys()
+
+func _auto_pause_step() -> void:
+	if get_meta("seen_foe", false):
+		return
+	for i in crew.size():
+		if int(crew[i]["team"]) == 1 and float(crew[i]["hp"]) > 0.0 and int(crew[i]["ship"]) == one_ship and float(crew[i]["fly"]) <= 0.0 and shown(i) and t > 0.5:
+			set_meta("seen_foe", true)
+			_auto_pause("enemy in sight")
+			return
 
 ## autopilot and demos on our own ship: every couple of seconds each idle defender goes for the nearest
 ## boarder that has fewer than three of ours on it already (StrikeClock.MAX_ATTACKERS)
@@ -3730,6 +3801,9 @@ func _off_duty(i: int, m: Dictionary, delta: float) -> void:
 						_move_tile(i, side, String(m["room"]), Vector2i(o["tile"]))
 						m["order_t"] = -99.0
 					return
+	if int(m["team"]) == 1 and _zone(m) == "HALL" and float(m["move"]) <= 0.0 and float(m.get("quiet_t", 0.0)) > 4.0:
+		_go(i, side, String(m["room"]))                    # left standing outside a door: go in
+		return
 	var best := -1
 	var bd := JOIN_TILES + 1
 	for j in crew.size():
@@ -4215,7 +4289,7 @@ func _draw_overlay3d(font: Font) -> void:
 			var sc := head + Vector2(10, 3)
 			cv.draw_colored_polygon(PackedVector2Array([sc + Vector2(-3, -3), sc + Vector2(3, -3), sc + Vector2(3, 1), sc + Vector2(0, 4), sc + Vector2(-3, 1)]), Color(0.5, 0.8, 1.0, 0.9))
 		if bool(m.get("flank", false)) and String(m["act"]) == "fight":
-			cv.draw_string(font, head + Vector2(-12, -10), "FLANK +25%", HORIZONTAL_ALIGNMENT_LEFT, -1, 6, Color(1.0, 0.8, 0.3))
+			cv.draw_string(font, head + Vector2(-12, -10), "FLANK", HORIZONTAL_ALIGNMENT_LEFT, -1, 6, Color(1.0, 0.8, 0.3))
 		if tag == "" and bool(m.get("hold", false)):
 			tag = "HOLD"
 		if tag == "" and m["act"] in ["fight", "grapple"] and m["stance"] != "attack":
@@ -4238,6 +4312,12 @@ func _draw_overlay3d(font: Font) -> void:
 			continue
 		var at: Vector2 = v3.world_to_screen(int(sm["ship"]), v3.w3(int(sm["ship"]), Vector2(sm["pos"])) + Vector3(0, 2.4, 0))
 		UI.speech(cv, font, at + Vector2(0, -8), String(sm["said"]), int(sm["team"]) == 0, float(sm["said_t"]))
+	if not dice_line.is_empty():
+		var dw := font.get_string_size(String(dice_line["text"]), HORIZONTAL_ALIGNMENT_LEFT, -1, 8).x
+		var dp := Vector2(320.0 - dw * 0.5, 64.0)
+		var da := minf(1.0, float(dice_line["life"]))
+		cv.draw_rect(Rect2(dp + Vector2(-6, -9), Vector2(dw + 12, 13)), Color(0.02, 0.06, 0.05, 0.8 * da))
+		cv.draw_string(font, dp, String(dice_line["text"]), HORIZONTAL_ALIGNMENT_LEFT, -1, 8, Color(UI.GOLD, da))
 	for pp in pops:
 		var pm: Dictionary = crew[int(pp["i"])]
 		var psd: int = pm["ship"]
@@ -4247,9 +4327,9 @@ func _draw_overlay3d(font: Font) -> void:
 		var pc: Color = (UI.DANGER if pm["team"] == 0 else Color(1.0, 0.95, 0.75))
 		var fs := (9 if big else 7) + (4 if v3.zoom > 2.0 else 0)
 		var pt := ph + Vector2(4, -6 - (1.0 - k) * 16.0)
-		pt = _free_spot(Rect2(pt + Vector2(0, -float(fs)), Vector2(font.get_string_size("-%d" % int(pp["n"]), HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x, float(fs)))).position + Vector2(0, float(fs))
-		cv.draw_string_outline(font, pt, "-%d" % int(pp["n"]), HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 3, Color(0, 0, 0, minf(1.0, k * 2.0)))
-		cv.draw_string(font, pt, "-%d" % int(pp["n"]), HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(pc, minf(1.0, k * 2.0)))
+		pt = _free_spot(Rect2(pt + Vector2(0, -float(fs)), Vector2(font.get_string_size(("-%d" % int(pp["n"]) if int(pp["n"]) > 0 else "miss"), HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x, float(fs)))).position + Vector2(0, float(fs))
+		cv.draw_string_outline(font, pt, ("-%d" % int(pp["n"]) if int(pp["n"]) > 0 else "miss"), HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 3, Color(0, 0, 0, minf(1.0, k * 2.0)))
+		cv.draw_string(font, pt, ("-%d" % int(pp["n"]) if int(pp["n"]) > 0 else "miss"), HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(pc, minf(1.0, k * 2.0)))
 	# swing arcs: a bright crescent in front of each blow (a heavy Vaurak blow is wide and orange)
 	for a3 in v3.arcs:
 		var c0: Vector2 = v3.world_to_screen(0, a3["at"])

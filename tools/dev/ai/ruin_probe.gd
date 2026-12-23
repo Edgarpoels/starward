@@ -34,6 +34,8 @@ func _ready() -> void:
 			continue
 		k += 1
 		rx.begin()
+		for lk in rx.L["locks"]:                     # this measures fights, not door puzzles: every lock starts open
+			rx.RuinRules.open_lock(rx.L, lk)
 		rx.set_process(false)
 		var flags := {}
 		var said := {}
