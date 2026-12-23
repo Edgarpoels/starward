@@ -72,11 +72,12 @@ func _walk(f: Node3D) -> void:
 	var walk: String = f.band_clip("walk")
 	var stride: float = f.info["stride"][walk]
 	check("walk stride measured", stride > 0.6 and stride < 1.6, "%.3f m/s" % stride)
-	f.set_ground_speed(0.7)
-	var r1: float = f.walk_playback_rate()
-	f.set_ground_speed(1.4)
-	var r2: float = f.walk_playback_rate()
-	check("walk rate scales with speed", absf(r2 - 2.0 * r1) < 1e-6 and absf(r2 - 1.4 / stride) < 1e-6, "%.3f %.3f" % [r1, r2])
+	# rate × step length × the clip's own speed = the ground speed, or the feet would slide
+	for v in [0.7, 1.05, 1.2, 1.4, 1.7]:
+		f.set_ground_speed(v)
+		f.step(0.0)
+		var made: float = f.walk_playback_rate() * f.stride_scale() * stride
+		check("steps cover the ground at %.2f m/s" % v, absf(made - v) < 1e-6, "%.3f" % made)
 	# each band plays the loop whose planted-foot speed is closest to the band's speed
 	for bd in F.BANDS:
 		if bd[0] == "walk":
