@@ -7,13 +7,13 @@ Older plans and notes in `docs/` are history; where they disagree with this page
 - Starward is a space STEM game by DNEP Education, made in Godot 4.3. It plays in the browser:
   <https://edgarpoels.github.io/starward/>
 - Work branch: `claude/continue-build`. It holds everything. `master` is the live site.
-- Live now: master `e3a288f` = `claude/continue-build` `7e73a5b` (23 December; the live page was checked). To go back: `bce6fbc` = `ff1a177`.
+- Live now: master `5a4b9c1` = `claude/continue-build` `15f6af5` (23 December; the live page was checked). To go back: `e3a288f` = `7e73a5b`.
 - New in it (owner's points, 23 December): people really walk (feet 12 cm apart, quiet hips, loose arms, a foot always on the floor; the numbers
   are `TRACK`, `HIP_SHIFT`, `ARM_IN`, `ARM_LEN`, `SHOULDER_UP`, `stride_scale` in `Fighter3D`); flying inside a star system uses no fuel (the
   reactor drives the ship; fuel is for jumps, landings, take-offs and warping out of a fight); the worlds pull about ten times less on the
   flight map; an isometric system map in the corner (N, click or tap makes it big); Uranus, Neptune and Pluto can be reached by flying;
   ship-to-ship fights are as they were before the dice.
-- **On the work branch, not published:** the ruins' TURN buttons use arrows our own fonts have (empty boxes on the web before; `test_flight` now
+- Also live: the ruins' TURN buttons use arrows our own fonts have (empty boxes on the web before; `test_flight` now
   checks every letter); no "Buy -25 t of fuel" when in debt; a rescue tow (900 MU, or on the loan) on the star map when no star is in reach.
 - Not merged and not live: `claude/depot-comms` `11b7774` (light halls and Forebear signs). Publishing needs the owner's yes.
 - The owner is not a programmer: short, plain answers in UK English, one question at a time, pictures or a short clip

@@ -166,7 +166,7 @@ Verdict: web and video tools, not for the Godot game. Manim or Motion Canvas cou
 ### More reference games (look and ideas only)
 
 FTL (slow, tactical ship fights), Starflight (landing and launch), Myth II: Soulblighter, Diablo 2 and Aliens: Colonial Marines (ruins and boarding),
-X-COM (squad hurt or dead, recruit pool). For other DNEP games: Capitalism II (business sim), Overcooked (Antiques Trader order bar).
+X-COM (squad hurt or dead, recruit pool). For other DNEP games: Capitalism II (business sim; also the production line idea from AirsupHQ/factory-skill, see the 16-repos list), Overcooked (Antiques Trader order bar).
 
 ## Owner-shared list, 23 Dec 2026: "16 free GitHub repos turn it into a whole creative studio"
 
@@ -175,11 +175,11 @@ Pages read, nothing installed or tested. None drops straight into the Godot web 
 | Tool | Link | Verdict |
 |---|---|---|
 | SculptForge | https://github.com/islandmed/SculptForge | **Maybe later.** Free 3D sculpting (GPL-3.0, but what you make is yours). Has a command-line tool that exports GLB, which Godot reads. Not known if it runs without a screen. |
-| Effekseer VFX skill | https://github.com/kanaworksai-hue/effekseer-vfx-skill | **Maybe later.** Explosions and magic for games (MIT), made for Godot 4.7 and its bigger renderer. The plugin, https://github.com/effekseer/EffekseerForGodot4 , has a web build and says Godot 4.3 must stay on 1.70e.9. Needs one small web test first; Godot's own particles are the safe way. |
+| Effekseer VFX skill | https://github.com/kanaworksai-hue/effekseer-vfx-skill | **Maybe later.** Explosions and magic for games (MIT), made for Godot 4.7 and its bigger renderer. The plugin, https://github.com/effekseer/EffekseerForGodot4 , has a web build and says Godot 4.3 must stay on 1.70e.9. Would need a web test first. **Owner, 23 Dec: not needed now.** |
 | Rigby2D | https://github.com/jaisurya-dev-art/rigby2d | **Maybe later.** Makes drawings move (MIT or Apache-2.0). Its Godot add-on has no web or Android build, but the editor exports PNG frames, which play anywhere. |
 | Speech Studio | https://github.com/timoncool/speech-studio | **Maybe later, owner's PC only** (NVIDIA card advised). Spoken lines for characters. Use only its Qwen3-TTS or Audio8 voices (Apache-2.0); Higgs v3 is non-commercial. Never clone a real person's voice without their yes. |
 | Cutaway | https://github.com/Nyxera0x/cutaway | **Ideas only.** A machine that opens up (MIT, three.js). A good model for a rocket or reactor that opens to show its parts. |
-| Factory skill | https://github.com/AirsupHQ/factory-skill | **Ideas only** (MIT, three.js page, nothing to import). A production line with real rules: machine times, queues, breakdowns, scrap, and which machine is the bottleneck. A good model for maths inside the Foundry. |
+| Factory skill | https://github.com/AirsupHQ/factory-skill | **Ideas only** (MIT, three.js page, nothing to import). A production line with real rules: machine times, queues, breakdowns, scrap, and which machine is the bottleneck. **Kept for DNEP's business sim, not Starward** (owner, 23 Dec): set up the machines, find the slowest one, fix it, watch the costs. |
 | Take One, OpenFilm | https://github.com/talsiach/take-one , https://github.com/openfilm/openfilm | **Maybe later, for a trailer** (both MIT). Take One says nothing paid is needed. |
 
 ### Motion design course (owner's paste, 23 Dec: "How to Make Top 1% Motion Design With Claude Opus 5.6", @skizzyy2)
