@@ -37,8 +37,8 @@ Demo flags: `--stationdemo --createdemo --recruitdemo --surfdemo --roverdemo --d
 After every merge: import, then every suite. Any flag turns the tutorial off, so tutorial tests run without one.
 
 ## Publishing
-**The live check cannot run from the owner's cloud set-up yet:** `edgarpoels.github.io` is blocked by its network settings (seen
-23 December). Allow that host (the owner approves it) before the next publish.
+**The live check needs the network to allow `edgarpoels.github.io`.** The "Default" cloud set-up allows it. The "starward" set-up,
+where the new build chat runs, does not yet (seen 23 December): ask the owner to allow it there before that chat publishes.
 
 Every step, with commands: **`docs/publishing.md`**. In short: test the exact commit, get the owner's yes, put its files on
 `master` as one "Publish ..." commit, let GitHub Actions build it, then look at the live page with `tools/check/live_check.sh`.
