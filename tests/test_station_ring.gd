@@ -39,6 +39,10 @@ func _ready() -> void:
 	check("door_near() finds each door within its arc", all_found)
 	ring.ang = deg_to_rad(float(sd.DOORS[0]["ang"]) + 30.0)
 	check("halfway between two doors: no door", ring.door_near() == "")
+	# a shop between every two doors, with a keeper and customers, and nobody standing in the walking line
+	check("seven shops, one between every two doors", ring.shops.size() == 7 and ring.shops.all(func(s): return (s["node"] as MeshInstance3D).mesh.get_surface_count() == 2))
+	check("a keeper and at least one customer in each", ring.folk.size() >= 14, "%d" % ring.folk.size())
+	check("the walking line stays clear", ring.folk.all(func(w): return Vector2(w["fig"].position.x, w["fig"].position.z).length() > ring.R_OUT) and ring.walkers.all(func(w): return absf(float(w["r"]) - ring.R_MID) > 0.7))
 	# walking: px grows (the tutorial's step 6 waits for 90), a full turn comes back to the start
 	var a0: float = ring.ang
 	var px0: float = ring.px
