@@ -129,6 +129,24 @@ Rules to follow from now on when a chat builds a model (`tools/blender/`, `tools
 | Tripo, Meshy | Paid: refused. |
 | Mixamo | Skipped, as before (owner's rule). |
 
+### Letting the computer play-test the game (owner's link, 23 Dec: "Self-Improving Software", Johnny Ho, on The Salt Road)
+
+**Verdict: useful as a way of working. Nothing to install.** The author's figures are his own claims, not checked. Read from the pasted text only.
+
+Already done here: computer-flown fights (`tools/dev/ai/probe.sh`, `space_probe.sh`, `ruin_probe`), tests running the same rules as the game,
+win rates measured before and after a balance change, scripts for the art steps.
+
+**Useful, not built (ask the owner first):**
+1. **Count what gets used, not only who wins.** For each weapon, move, stance and order: how often it was possible and how often it was chosen. His AI used one
+   attack 96 % of the time and two others never. A choice nobody makes is too weak or hidden; one always made is too strong. Our probes do not count this yet.
+   Counts from our scripted minds show what they favour, not what a pupil would do, so real play still decides.
+2. **Change one rule, replay the same fights, compare.** Same seeds before and after.
+3. **Fix the script, not the one picture,** then re-check the whole cast. Turn each of the owner's remarks into a test where it can be measured.
+4. **3D pose, then a picture tool draws over it, then shrink to sprites.** Maybe later, for flat sprites only: our crew are already 3D.
+
+**Not for us:** training a neural network on rented graphics cards (Perplexity with Modal). It costs money, and our fighters already decide by rules a
+teacher can explain. His difficulty idea (same brain, less strict about the best move) is worth remembering for the tiers.
+
 ### Motion design (owner's "20 repos for motion designers" post, 20 Dec; all links shortened)
 
 HyperFrames (heygen-com/hyp…), Remotion skills (remotion-dev/s…), GSAP (greensock/gsap…), LottieFiles (LottieFiles/mo…),
