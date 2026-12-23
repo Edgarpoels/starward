@@ -21,9 +21,9 @@ const HOLD := {
 	"blade": {"kind": "melee"}, "baton": {"kind": "melee"}, "greatblade": {"kind": "melee"}, "polearm": {"kind": "melee"},
 	"gauntlet": {"kind": "fist"}, "shield": {"kind": "shield"},
 	"pistol": {"kind": "pistol", "muzzle": 0.3}, "arc": {"kind": "pistol", "muzzle": 0.3},
-	"smg": {"kind": "long", "fore": 0.24, "muzzle": 0.5}, "rifle": {"kind": "long", "fore": 0.36, "muzzle": 0.75},
-	"marksman": {"kind": "long", "fore": 0.4, "muzzle": 1.05}, "heavy": {"kind": "long", "fore": 0.32, "muzzle": 0.62},
-	"launcher": {"kind": "long", "fore": 0.34, "muzzle": 0.66}, "foam": {"kind": "long", "fore": 0.3, "muzzle": 0.55},
+	"smg": {"kind": "long", "fore": 0.3, "muzzle": 0.5}, "rifle": {"kind": "long", "fore": 0.4, "muzzle": 0.72},
+	"marksman": {"kind": "long", "fore": 0.44, "muzzle": 1.0}, "heavy": {"kind": "long", "fore": 0.34, "muzzle": 0.57},
+	"launcher": {"kind": "long", "fore": 0.48, "muzzle": 0.69}, "foam": {"kind": "long", "fore": 0.28, "muzzle": 0.49},
 	"thrown": {"kind": "thrown", "muzzle": 0.1}, "grenadier": {"kind": "thrown", "muzzle": 0.1},
 }
 
@@ -31,6 +31,14 @@ var v := [PackedVector3Array(), PackedVector3Array()]
 var n := [PackedVector3Array(), PackedVector3Array()]
 var c := [PackedColorArray(), PackedColorArray()]
 var ix := [PackedInt32Array(), PackedInt32Array()]
+# a third surface wearing one of the owner's painted pictures (assets/gear/hand, assets/gear/worn)
+var pv := PackedVector3Array()
+var pn := PackedVector3Array()
+var pu := PackedVector2Array()
+var pi := PackedInt32Array()
+var pc := PackedColorArray()
+var ptex: Texture2D
+static var _pmats := {}
 static var _cache := {}
 static var _mat: StandardMaterial3D
 static var _gmat: StandardMaterial3D
@@ -97,7 +105,112 @@ func build() -> ArrayMesh:
 		a[Mesh.ARRAY_INDEX] = ix[s]
 		am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a)
 		am.surface_set_material(am.get_surface_count() - 1, metal() if s == 0 else light())
+	if not pv.is_empty() and ptex != null:
+		var a := []
+		a.resize(Mesh.ARRAY_MAX)
+		a[Mesh.ARRAY_VERTEX] = pv
+		a[Mesh.ARRAY_NORMAL] = pn
+		a[Mesh.ARRAY_TEX_UV] = pu
+		a[Mesh.ARRAY_COLOR] = pc
+		a[Mesh.ARRAY_INDEX] = pi
+		am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a)
+		am.surface_set_material(am.get_surface_count() - 1, painted(ptex))
 	return am
+
+## the picture as a cut-out: hard edges, a little of its own light so it reads on a dark deck
+static func painted(tx: Texture2D) -> StandardMaterial3D:
+	if not _pmats.has(tx):
+		var m := StandardMaterial3D.new()
+		m.albedo_texture = tx
+		m.vertex_color_use_as_albedo = true
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+		m.alpha_scissor_threshold = 0.5
+		m.cull_mode = BaseMaterial3D.CULL_DISABLED
+		m.roughness = 0.6
+		m.metallic_specular = 0.35
+		m.emission_enabled = true
+		m.emission_texture = tx
+		m.emission_energy_multiplier = 0.2
+		m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+		_pmats[tx] = m
+	return _pmats[tx]
+
+static func art(kind: String, part: String, look: int) -> Texture2D:
+	var p := "res://assets/gear/%s/%s_%d.png" % [kind, part, look + 1]
+	return load(p) if ResourceLoader.exists(p) else null
+
+## where each painted weapon is held: length (m), the grip in the picture (0..1 across, 0..1 down), thickness (m)
+const PAINTED := {
+	"blade": [0.82, 0.13, 0.5, 0.03], "baton": [0.68, 0.15, 0.5, 0.06], "greatblade": [1.4, 0.12, 0.5, 0.045], "polearm": [2.0, 0.36, 0.5, 0.04],
+	"pistol": [0.34, 0.16, 0.72, 0.045], "arc": [0.4, 0.14, 0.72, 0.05], "smg": [0.58, 0.13, 0.72, 0.06], "rifle": [0.98, 0.26, 0.76, 0.06],
+	"marksman": [1.28, 0.22, 0.82, 0.055], "heavy": [0.66, 0.13, 0.76, 0.1], "launcher": [0.9, 0.23, 0.74, 0.1], "foam": [0.58, 0.15, 0.5, 0.08],
+	"grenadier": [0.2, 0.5, 0.5, 0.12], "thrown": [0.34, 0.5, 0.5, 0.02]}
+
+## a painted weapon with thickness: the picture stacked in thin slices from one side to the other
+func _slab(fam: String, tx: Texture2D) -> void:
+	var s: Array = PAINTED[fam]
+	var ln: float = s[0]
+	var h := ln * tx.get_height() / tx.get_width()
+	var gun := String(HOLD[fam]["kind"]) in ["long", "pistol"]
+	var z0 := -ln * float(s[1]) + (0.0 if not String(HOLD[fam]["kind"]) == "thrown" else 0.09)
+	var y1 := h * float(s[2]) - (0.05 if gun else 0.0)
+	ptex = tx
+	var flat := fam == "thrown"                    # a disc lies flat and spins about its middle
+	var n_sl := 3 if flat else 7
+	for i in n_sl:
+		var x := float(s[3]) * (float(i) / (n_sl - 1) - 0.5)
+		var shade := Color.WHITE if i == 0 or i == n_sl - 1 else Color(0.5, 0.5, 0.5)
+		var nx := Vector3(signf(x) if absf(x) > 1e-5 else 1.0, 0, 0)
+		var q := [Vector3(x, y1, z0), Vector3(x, y1, z0 + ln), Vector3(x, y1 - h, z0 + ln), Vector3(x, y1 - h, z0)]
+		var uv := [Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1)]
+		var b := pv.size()
+		for k in 4:
+			pv.append(q[k] if not flat else Vector3(q[k].y, q[k].x, q[k].z))
+			pn.append(nx if not flat else Vector3(0, nx.x, 0))
+			pu.append(uv[k])
+			pc.append(shade)
+		for k in [0, 1, 2, 0, 2, 3]:
+			pi.append(b + k)
+
+## a shield: the picture facing ahead, bowed a little
+func _slab_front(tx: Texture2D, h: float) -> void:
+	ptex = tx
+	var w := h * tx.get_width() / tx.get_height()
+	for z in [0.04, 0.055, 0.07]:
+		var b := pv.size()
+		var n_col := 6
+		for i in n_col + 1:
+			var u := float(i) / n_col
+			var bow := -0.07 * pow(absf(u * 2.0 - 1.0), 2.0)
+			for k in 2:
+				pv.append(Vector3((u - 0.5) * w, (0.5 - k) * h, z + bow))
+				pn.append(Vector3((u - 0.5) * 0.6, 0, 1).normalized())
+				pu.append(Vector2(u, k))
+				pc.append(Color.WHITE)
+		for i in n_col:
+			for k in [0, 2, 1, 1, 2, 3]:
+				pi.append(b + i * 2 + k)
+
+## a rounded piece wearing a picture painted from the front: x across it, y down it. `back_v` squeezes the
+## back of the piece into the top part of the picture (the back of a helmet has no face opening).
+func _wrap(mesh: PrimitiveMesh, xf: Transform3D, box: AABB, tx: Texture2D, mirror := false, back_v := 1.0) -> void:
+	ptex = tx
+	var a := mesh.get_mesh_arrays()
+	var b := pv.size()
+	var nb := xf.basis.inverse().transposed()
+	var vs: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+	var ns: PackedVector3Array = a[Mesh.ARRAY_NORMAL]
+	for i in vs.size():
+		var p := xf * vs[i]
+		var nn := (nb * ns[i]).normalized()
+		pv.append(p)
+		pn.append(nn)
+		var u := clampf((p.x - box.position.x) / box.size.x, 0.02, 0.98)
+		var w := clampf((box.end.y - p.y) / box.size.y, 0.01, 0.99)
+		pu.append(Vector2(1.0 - u if mirror else u, w * lerpf(1.0, back_v, smoothstep(0.15, -0.25, nn.z))))
+		pc.append(Color.WHITE)
+	for i in a[Mesh.ARRAY_INDEX]:
+		pi.append(b + i)
 
 static func metal() -> StandardMaterial3D:
 	if _mat == null:
@@ -151,7 +264,14 @@ static func weapon(id: String) -> ArrayMesh:
 		return _cache[key]
 	var g := new()
 	var ft := Gear.family_of(id)
-	g._weapon(fam, 1 if ft.is_empty() else int(ft[1]), palette(id))
+	var t := 1 if ft.is_empty() else int(ft[1])
+	var tx := art("hand", fam, clampi((t - 1) / 2, 0, 3))
+	if tx != null and PAINTED.has(fam):
+		g._slab(fam, tx)
+	elif tx != null and fam == "shield":
+		g._slab_front(tx, 0.95)
+	else:
+		g._weapon(fam, t, palette(id))
 	_cache[key] = g.build()
 	return _cache[key]
 
@@ -325,6 +445,12 @@ func _stock(z: float, col: Color, ln: float) -> void:
 
 ## m = the body's boxes at rest (see Fighter3D.measure_body), in the figure's space: head, chest, shin_l, …
 ## Returns {part: mesh}, each in the figure's space; Fighter3D hangs each on its bone.
+const WORN := [
+	{"body": Color(0.6, 0.64, 0.56), "dark": Color(0.36, 0.23, 0.15), "trim": Color(0.45, 0.28, 0.17)},
+	{"body": Color(0.42, 0.5, 0.31), "dark": Color(0.25, 0.27, 0.2), "trim": Color(0.72, 0.53, 0.28)},
+	{"body": Color(0.36, 0.37, 0.4), "dark": Color(0.17, 0.17, 0.19), "trim": Color(0.25, 0.25, 0.28), "glow": Color(1.0, 0.5, 0.12)},
+	{"body": Color(0.92, 0.9, 0.86), "dark": Color(0.35, 0.33, 0.38), "trim": Color(0.85, 0.65, 0.3), "glow": Color(0.5, 0.42, 1.0)}]
+
 static func armour(slot: String, id: String, m: Dictionary) -> Dictionary:
 	var ft := Gear.family_of(id)
 	if ft.is_empty() or m.is_empty():
@@ -335,6 +461,9 @@ static func armour(slot: String, id: String, m: Dictionary) -> Dictionary:
 	var t := int(ft[1])
 	var p := palette(id)
 	var look := clampi((t - 1) / 2, 0, 3)
+	for k in WORN[look]:                    # armour colours follow the painted sheets
+		if not (k == "glow" and Gear.rarity_of(id) >= 2):
+			p[k] = WORN[look][k]
 	var out := {}
 	match slot:
 		"head":
@@ -345,8 +474,8 @@ static func armour(slot: String, id: String, m: Dictionary) -> Dictionary:
 				out["upper_arm_" + sd] = _pauldron(look, p, m["shoulder_" + sd], 1.0 if sd == "l" else -1.0)
 		"legs":
 			for sd in ["l", "r"]:
-				out["shin_" + sd] = _shin(look, p, m["shin_" + sd])
-				out["thigh_" + sd] = _thigh(look, p, m["thigh_" + sd])
+				out["shin_" + sd] = _limb("shin", look, p, m["shin_" + sd], sd == "r")
+				out["thigh_" + sd] = _limb("thigh", look, p, m["thigh_" + sd], sd == "r")
 	_cache[key] = out
 	return out
 
@@ -355,6 +484,17 @@ static func _helmet(look: int, p: Dictionary, b: AABB) -> ArrayMesh:
 	var mid := b.get_center()
 	var r := b.size * 0.5 * Vector3(1.12, 1.08, 1.12)
 	var top := mid + Vector3(0, r.y * 0.12, 0)
+	var tx := art("worn", "helm", look)
+	if tx != null:
+		r = b.size * 0.5 * Vector3(1.3, 1.16, 1.2)
+		var c0 := mid + Vector3(0, r.y * 0.05, 0)
+		var sm := SphereMesh.new()
+		sm.radius = 1.0
+		sm.height = 2.0
+		sm.radial_segments = 24
+		sm.rings = 14
+		g._wrap(sm, Transform3D(Basis.from_scale(r), c0), AABB(c0 - r, r * 2.0), tx, false, 0.34)
+		return g.build()
 	match look:
 		0:      # a padded hood: the face stays open
 			g.ball(top + Vector3(0, r.y * 0.05, -r.z * 0.06), Vector3(r.x, r.y * 0.9, r.z), p["body"], false, true)
@@ -386,6 +526,21 @@ static func _chest(look: int, p: Dictionary, b: AABB) -> ArrayMesh:
 	var y0 := b.position.y - b.size.y * 0.06
 	var h := b.size.y * 1.06
 	var grow := 1.1 + 0.015 * look
+	var tx := art("worn", "torso", look)
+	if tx != null:
+		var cm := CylinderMesh.new()
+		cm.bottom_radius = 0.9
+		cm.top_radius = 0.96
+		cm.height = 1.0
+		cm.radial_segments = 24
+		cm.rings = 4
+		cm.cap_top = false
+		cm.cap_bottom = false
+		var sx := hx * 1.16
+		var ht := h * 1.16
+		var c0 := Vector3(mid.x, y0 + h * 0.5, mid.z)
+		g._wrap(cm, Transform3D(Basis.from_scale(Vector3(sx, ht, hz * 1.24)), c0), AABB(c0 - Vector3(sx * 0.97, ht * 0.5, 1), Vector3(sx * 1.94, ht, 2)), tx)
+		return g.build()
 	g.band(Vector3(mid.x, y0 + h * 0.4, mid.z), Vector2(hx * 0.92, hz * 0.98) * grow, Vector2(hx * 1.0, hz * 1.04) * grow, h * 0.74, p["body"])
 	g.band(Vector3(mid.x, y0 + h * 0.05, mid.z), Vector2(hx * 0.9, hz * 0.98) * grow, Vector2(hx * 0.9, hz * 0.98) * grow, h * 0.09, p["trim"])
 	var f := mid.z + hz * 1.0 * grow
@@ -407,12 +562,44 @@ static func _pauldron(look: int, p: Dictionary, at: Vector3, side: float) -> Arr
 	var g := new()
 	var r := 0.075 + 0.012 * look
 	var o := at + Vector3(0.025 * side, 0.015, 0.0)
+	var tx := art("worn", "shoulder", look)
+	if tx != null:
+		var sm := SphereMesh.new()
+		sm.radius = 1.0
+		sm.height = 2.0
+		sm.radial_segments = 16
+		sm.rings = 8
+		var rr := Vector3(r * 1.35, r * 1.4, r * 1.4)
+		var c0 := o + Vector3(0.01 * side, -0.02, 0)
+		g._wrap(sm, Transform3D(Basis.from_scale(rr), c0), AABB(c0 - rr, rr * 2.0), tx, side < 0.0)
+		return g.build()
 	g.ball(o, Vector3(r * 1.1, r, r * 1.15), p["body"], false, true, Vector3(0, 0, -0.45 * side))
 	g.ball(o + Vector3(0.004 * side, -0.006, 0), Vector3(r * 1.16, r * 0.34, r * 1.21), p["trim"], false, true, Vector3(0, 0, -0.45 * side))
 	if look >= 2:
 		g.box(o + Vector3(0.03 * side, r * 0.86, 0), Vector3(0.018, 0.016, r * 1.4), p["glow"], true, Vector3(0, 0, -0.45 * side))
 	if look == 3:
 		g.box(o + Vector3(0.05 * side, r * 1.1, 0), Vector3(0.02, 0.11, r * 1.1), p["trim"], false, Vector3(0, 0, -0.7 * side))
+	return g.build()
+
+static func _limb(part: String, look: int, p: Dictionary, b: AABB, mirror: bool) -> ArrayMesh:
+	var tx := art("worn", part, look)
+	if tx == null:
+		return _shin(look, p, b) if part == "shin" else _thigh(look, p, b)
+	var g := new()
+	var mid := b.get_center()
+	var cm := CylinderMesh.new()
+	cm.bottom_radius = 0.84 if part == "shin" else 0.94
+	cm.top_radius = 1.0
+	cm.height = 1.0
+	cm.radial_segments = 16
+	cm.rings = 3
+	cm.cap_top = false
+	cm.cap_bottom = false
+	var ht := b.size.y * (0.86 if part == "shin" else 0.74)
+	var c0 := Vector3(mid.x, b.position.y + b.size.y * (0.52 if part == "shin" else 0.44), mid.z)
+	var r := Vector2(b.size.x, b.size.z) * 0.5 * (1.16 if part == "shin" else 1.12)
+	r.y = minf(r.y, r.x * (1.35 if part == "shin" else 1.6))
+	g._wrap(cm, Transform3D(Basis.from_scale(Vector3(r.x, ht, r.y)), c0), AABB(c0 - Vector3(r.x, ht * 0.5, 1), Vector3(r.x * 2.0, ht, 2)), tx, mirror)
 	return g.build()
 
 static func _shin(look: int, p: Dictionary, b: AABB) -> ArrayMesh:
