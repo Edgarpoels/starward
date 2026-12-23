@@ -349,8 +349,7 @@ func _contact_choice() -> void:
 		GameState.ctx = pending
 		pending = {}
 		GameState.goto("Encounter"), 172))
-	side.add_child(UI.button("Steer clear (0.2 t fuel)", func():
-		GameState.ship.fuel_t = maxf(0.0, GameState.ship.fuel_t - 0.2)
+	side.add_child(UI.button("Steer clear", func():
 		GameState.say("You keep your distance. They do not follow.")
 		pending = {}
 		if _here() == "sol":

@@ -1957,10 +1957,12 @@ func _launch_dialog() -> void:
 	var s = GameState.ship
 	for c in dialog_box.get_children():
 		c.queue_free()
-	var need: float = s.ascent_fuel_t(float(b["g_ms2"]), float(b["radius_m"]))
+	var need: float = s.takeoff_fuel_t(float(b["g_ms2"]), float(b["radius_m"]))
+	var v: float = sqrt(float(b["g_ms2"]) * float(b["radius_m"])) / 1000.0
 	dialog_box.add_child(UI.label("Launch back to orbit", UI.GOLD, 12))
-	dialog_box.add_child(UI.label("Ship mass %.1f t. Reaching orbit would burn %.1f t of fuel (Δv = √(g r))." % [s.total_mass_t(), need]))
-	dialog_box.add_child(UI.label("A booster stage covers the climb: free, no fuel or MU from you.", UI.PALE, 8))
+	dialog_box.add_child(UI.label("Orbit speed here: √(g r) = %.2f km/s. A booster gives you the first ¾ of it." % v))
+	dialog_box.add_child(UI.label("Your engines do the last ¼, %.2f km/s with %.1f t to lift: %.1f t of fuel (you have %.1f t)." % [v * s.OWN_CLIMB, s.total_mass_t(), need, s.fuel_t]
+		if s.fuel_t >= need else "Your engines need %.1f t for the last ¼ and you have %.1f t: the booster burns on and covers the rest." % [need, s.fuel_t], UI.PALE, 8))
 	dialog_box.add_child(UI.button("Launch", func(): _launch(), 120))
 	dialog_box.add_child(UI.row([UI.button("Keep exploring", func(): dialog.visible = false),
 		UI.help(func(): TelemetryExplain.show_card("ascent", {"g_ms2": float(b["g_ms2"]), "radius_m": float(b["radius_m"]), "mass_t": s.total_mass_t()}))]))
@@ -1970,7 +1972,8 @@ func _launch() -> void:
 	# lift-off, gravity turn, orbit and docking, played as a short skippable sequence
 	var s = GameState.ship
 	var m0: float = s.total_mass_t() * 1000.0
-	dialog.visible = false     # the climb is free: the booster's fuel, not yours
+	dialog.visible = false
+	s.fuel_t = maxf(0.0, s.fuel_t - s.takeoff_fuel_t(float(b["g_ms2"]), float(b["radius_m"])))
 	input_on = false
 	var seq = LaunchSequence.new()
 	seq.setup(b, m0, s.retro_thrust_kn() * 1000.0, s.RETRO_VE, func(): GameState.goto("OrbitalScan"))

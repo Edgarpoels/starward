@@ -86,12 +86,12 @@ func _rocketry(n: Dictionary) -> Dictionary:
 	var a := f / m
 	var dv := PE.delta_v(ve, m, m - fuel) / 1000.0
 	var dv_heavy := PE.delta_v(ve, m + 20.0, m + 20.0 - fuel) / 1000.0
-	return {"title": "Thrust, mass and fuel", "equation": "a = F / m      Δv = ve × ln(m full ÷ m empty)",
+	return {"title": "Landing engines: thrust, mass and fuel", "equation": "a = F / m      Δv = ve × ln(m full ÷ m empty)",
 		"lines": [
 			"Acceleration: %s kN ÷ %s t = %s m/s²" % [f1(f), f1(m), f2(a)],
-			"Speed change left in the tank: %s km/s × ln(%s ÷ %s) = %s km/s" % [f1(ve / 1000.0), f1(m), f1(m - fuel), f1(dv)],
+			"Speed change in the tank: %s km/s × ln(%s ÷ %s) = %s km/s" % [f1(ve / 1000.0), f1(m), f1(m - fuel), f1(dv)],
 			"With 20 t more cargo the same fuel gives only %s km/s." % f1(dv_heavy),
-			"Heavier ship → less push per tonne → more fuel for every trip."]}
+			"Heavier ship → less push per tonne → more fuel for every landing. (In space the reactor drives the ship, without fuel.)"]}
 
 func _gravity(n: Dictionary) -> Dictionary:
 	var b: Dictionary = n["body"]

@@ -248,12 +248,6 @@ func _fly(s: Dictionary, sc: Node) -> void:
 			if (sc.pos - c).dot(side) < 0.0: side = -side
 			goal = c + side * 55.0; break
 	var want: Vector2 = (goal - sc.pos).limit_length(60.0) / 60.0 * 5.0
-	var er: Vector2 = sc.pos - GameState.galaxy.map_pos("earth")
-	if id != "earth" and er.length() < 46.0:
-		# low over Earth its pull matches the engine: straight out only hovers, so speed up sideways
-		var tan := er.normalized().orthogonal()
-		if sc.vel.dot(tan) < 0.0: tan = -tan
-		want = tan * 6.0 + er.normalized() * 2.0
 	var dv: Vector2 = want - sc.vel
 	note("steer to %s" % (id if id != "" else "the friendly ship"))
 	await _stick(dv / 2.0 if dv.length() > 0.4 else Vector2.ZERO)

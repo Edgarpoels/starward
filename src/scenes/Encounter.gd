@@ -436,7 +436,7 @@ func _keys() -> void:
 				TelemetryExplain.show_custom("Their special trick", String(c["special"]).replace("_", " "), TRICK_CARDS[String(c["special"])])))
 	var names := ["LASER", "SHIELD", "MISSILE", "F = ma", "TALK", "TURN", "BOLT", "BOARD", "POWER", "ENGINES", "TRICK"]
 	var grid := GridContainer.new()
-	grid.columns = 6                      # up to 12 cards in two rows
+	grid.columns = 5
 	grid.add_theme_constant_override("h_separation", 2)
 	grid.add_theme_constant_override("v_separation", 2)
 	var hi := 0
@@ -684,8 +684,8 @@ func _fire_one_laser(slot: int) -> void:
 		_say("Laser: out of range (%d m). Get closer." % int(r))
 		return
 	st_hits += 1
-	var a := _roll(mj, true, r)
-	_hit_them(float(a["mj"]), "Laser %d hit at %d m: %.1f MJ%s" % [slot + 1, int(r), a["mj"], D20Ship.words(a)])
+	st_out += mj
+	_hit_them(mj, "Laser %d hit at %d m: %.1f MJ" % [slot + 1, int(r), mj])
 
 ## a shot from further away is quieter: 0 dB beside you, about -12 dB at 600 m
 func _far_db(r: float) -> float:
@@ -736,51 +736,10 @@ func _first_shot(who: String) -> void:
 		trust = 0.0
 		_go_hostile()
 
-# --- the dice (src/sim/D20Ship.gd, docs/d20-fights.md): rolled for every shot, shown only by the DICE button after the fight ---------
+## DICE, on the bar once it is over and there was a boarding fight. Ships never roll (owner, 23 Dec: "only boarding and ruins")
 const D20 = preload("res://src/sim/D20.gd")
-const D20Ship = preload("res://src/sim/D20Ship.gd")
-
-## how well a shot that is on target lands
-func _roll(mj: float, ours: bool, r: float, missile := false, from: Dictionary = {}) -> Dictionary:
-	var s = GameState.ship
-	var a: Dictionary = (me if from.is_empty() else from) if ours else them
-	var b: Dictionary = them if ours else me
-	var to: Vector2 = _rel(a["p"], b["p"])
-	var rv: Vector2 = Vector2(b["v"]) - Vector2(a["v"])
-	var across := absf(rv.dot(to.normalized().orthogonal()))
-	var behind := absf(wrapf(to.angle() - float(b.get("head", 0.0)), -PI, PI)) < deg_to_rad(50.0)
-	var them_crew := 2 + foe_level / 2
-	var res := D20Ship.shot(mj, {"crew": (1 + _gunner() if from.is_empty() else 3) if ours else them_crew,
-		"scanned": ours and scanned and from.is_empty(), "r": r, "flank": behind, "missile": missile, "across": across,
-		"pilot": them_crew - 1 if ours else s.skill("Navigation"), "mass_t": float(c["mass_t"]) if ours else s.total_mass_t(),
-		"stunned": (stun_t > 0.0 or dead) if ours else my_dead_t > 0.0,
-		"name": ("Your escort" if not from.is_empty() else ("Your missile" if missile else "Your gunner")) if ours else ("Their missile" if missile else "Their gunner"),
-		"foe": String(c["name"]) if ours else "your ship"}, rng)
-	if ours and from.is_empty():
-		st_out += float(res["mj"])
-	var texts := {}
-	for tier in ["support", "core", "stretch"]:
-		texts[tier] = D20Ship.line(res, tier)
-	D20.note(0 if ours else 1, res, float(res["mj"]), texts)
-	if "--dicelog" in OS.get_cmdline_user_args():
-		print("DICE %s %.2f need %d at %d  %s | %s" % ["ours" if ours else "theirs", res["k"], res["need"], int(res["mj"]), D20._sum(res["hit_parts"]), D20._sum(res["def_parts"])])
-	return res
-
-## the best fighter aboard works the guns
-func _gunner() -> int:
-	var best := 1
-	for o in GameState.ship.crew:
-		best = maxi(best, int(((o.get("skills", {}) as Dictionary).get("Combat", {}) as Dictionary).get("level", 1)))
-	return best
-
-func _slips_past(what: String) -> bool:
-	var sv := D20Ship.save(1 + _gunner(), D20Ship.POINT_DEFENCE, rng)
-	D20.note_line("Your missile against their %s: rolled %d + %d = %d, needed %d: %s." % [what, sv["roll"], sv["bonus"], int(sv["roll"]) + int(sv["bonus"]), sv["dc"], "slips past" if sv["ok"] else "stopped"])
-	return bool(sv["ok"])
-
-## DICE, on the bar once the fight is over (boarding included): it never stops a fight
 func _dice_card() -> void:
-	TelemetryExplain.show_custom("What the dice did", "d20 + bonus ≥ defence → a full hit", D20.review(_tier()))
+	TelemetryExplain.show_custom("What the dice did", "d20 + bonus ≥ defence → a hit", D20.review(_tier()))
 
 func _hit_them(mj: float, text: String) -> void:
 	if spm and spm.take_mult() > 1.0:
@@ -1220,8 +1179,7 @@ func _ally_step(delta: float) -> void:
 		beams.append({"a": ally["p"], "b": them["p"], "life": PULSE_S, "mine": true})
 		var mj := _laser_hit_mj(ALLY_MW, r)
 		if mj > 0.05:
-			var a := _roll(mj, true, r, false, ally)
-			_hit_them(float(a["mj"]), "Your %s escort hits: %.1f MJ%s" % [String(ally["race"]).capitalize(), a["mj"], D20Ship.words(a)])
+			_hit_them(mj, "Your %s escort hits: %.1f MJ" % [String(ally["race"]).capitalize(), mj])
 
 ## System damage: a hit that gets through the shields can knock out one system for a while.
 ## The engineer repairs it; a better engineer is quicker. (seconds left out of action)
@@ -1232,10 +1190,8 @@ const SYS_EFFECT := {"engines": "half push", "shields": "no recharge", "weapons"
 func _system_hit(through_mj: float) -> void:
 	if through_mj < 4.0 or outcome != "":
 		return
-	# the harder the hit, the likelier something breaks (a 20 MJ hit: about one in two); a good engineer holds it together
-	var sv := D20Ship.save(GameState.ship.skill("Engineering"), mini(5 + int(through_mj / 3.0), 14), rng)
-	D20.note_line("Damage control: rolled %d + %d Engineering = %d, needed %d: %s." % [sv["roll"], sv["bonus"], int(sv["roll"]) + int(sv["bonus"]), sv["dc"], "it holds" if sv["ok"] else "something breaks"])
-	if sv["ok"]:
+	# the harder the hit, the likelier something breaks (a 20 MJ hit: about one in two)
+	if rng.randf() > clampf(through_mj / 40.0, 0.1, 0.6):
 		return
 	var k: String = ["engines", "shields", "weapons"][rng.randi() % 3]
 	if not _sys_ok(k):
@@ -1948,12 +1904,6 @@ func _process(delta: float) -> void:
 		_handling_demo()
 	elif "--fightdemo" in OS.get_cmdline_user_args():
 		_demo()
-		if "--dicehist" in OS.get_cmdline_user_args() and outcome != "" and cc == null and not has_meta("dicehist"):
-			set_meta("dicehist", true)           # (for a picture of the DICE card, at any level)
-			for g in OS.get_cmdline_user_args():
-				if g.begins_with("--tier="):
-					GameState.story.difficulty = g.substr(7)
-			_dice_card()
 	elif autopilot:
 		_auto(delta)
 	thrust_k = 0.0
@@ -2865,8 +2815,7 @@ func _their_ai(delta: float) -> void:
 			_fx_muzzle(them["p"], aim, Color(1.0, 0.4, 0.35))
 			var mj := _laser_hit_mj(float(w["mw"]), r) * Collide.point_blank_k(r)
 			if mj > 0.0:
-				var a := _roll(mj, false, r)
-				_hit_me(float(a["mj"]), "Their laser at %d m: %.1f MJ%s" % [int(r), a["mj"], D20Ship.words(a)])
+				_hit_me(mj, "Their laser at %d m: %.1f MJ" % [int(r), mj])
 		else:
 			var n := int(w.get("n", 1))
 			# lead the target: aim where you will be when the bolt arrives, so you have to dodge
@@ -2902,12 +2851,10 @@ func _bolts_step(delta: float) -> void:
 		if _rel(b["p"], tgt["p"]).length() < rad and outcome == "":
 			b["life"] = 0.0
 			booms.append({"p": b["p"], "life": 0.5, "size": 22.0})
-			# it flew there: no range penalty. A warned-about salvo has no roll: dodging it is the whole answer
-			var a: Dictionary = {"mj": float(b["mj"]), "hit": true, "crit": false} if b.get("sure", false) else _roll(float(b["mj"]), b["mine"], 0.0)
 			if b["mine"]:
-				_hit_them(float(a["mj"]), "Bolt hit: %.1f MJ%s" % [a["mj"], D20Ship.words(a)])
+				_hit_them(float(b["mj"]), "Bolt hit: %.1f MJ" % float(b["mj"]))
 			else:
-				_hit_me(float(a["mj"]), "%s hit: %.1f MJ%s" % [String(b.get("name", c["weapon"].get("name", "bolt"))).capitalize(), a["mj"], D20Ship.words(a)])
+				_hit_me(float(b["mj"]), "%s hit: %.1f MJ" % [String(b.get("name", c["weapon"].get("name", "bolt"))).capitalize(), float(b["mj"])])
 	bolts = bolts.filter(func(x): return float(x["life"]) > 0.0)
 
 func _missiles_step(delta: float) -> void:
@@ -2934,13 +2881,13 @@ func _missiles_step(delta: float) -> void:
 		m["trail"] = tr
 		if m["mine"] and rel.length() < 150.0 and not m.get("checked", false):
 			m["checked"] = true
-			if c["special"] == "point_defence" and not _slips_past("guns"):
+			if c["special"] == "point_defence" and rng.randf() < 0.5:
 				m["hit"] = true
 				booms.append({"p": m["p"], "life": 0.5, "size": 16.0})
 				Sound.play_var("sp_boom", 2, -5.0)
 				_say("Their point-defence guns shot down your missile.")
 				continue
-			if c["special"] == "decoy" and not _slips_past("decoys"):
+			if c["special"] == "decoy" and rng.randf() < 0.5:
 				m["hit"] = true
 				booms.append({"p": m["p"] + rel.orthogonal().normalized() * 60.0, "life": 0.5, "size": 16.0})
 				_say("Your missile chased a lantern decoy and missed.")
@@ -2956,11 +2903,10 @@ func _missiles_step(delta: float) -> void:
 			m["hit"] = true
 			booms.append({"p": tgt["p"], "life": 0.7, "size": 28.0})
 			Sound.play_var("sp_boom", 2, 3.0)
-			var a := _roll(float(m["mj"]), m["mine"], 0.0, true)
 			if m["mine"]:
-				_hit_them(float(a["mj"]), "Missile hit: %.1f MJ%s" % [a["mj"], D20Ship.words(a)])
+				_hit_them(float(m["mj"]), "Missile hit: %.1f MJ" % float(m["mj"]))
 			else:
-				_hit_me(float(a["mj"]), "Missile hit: %.1f MJ%s" % [a["mj"], D20Ship.words(a)])
+				_hit_me(float(m["mj"]), "Missile hit: %.1f MJ" % float(m["mj"]))
 		elif rel.length() > 1400.0 or (float(m["dv"]) <= 0.0 and rv.dot(rel) > 0.0 and rel.length() > 200.0):
 			m["hit"] = true
 			if m["mine"]:
