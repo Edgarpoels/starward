@@ -249,19 +249,34 @@ func _ready() -> void:
 	geo_label = UI.label("", UI.GOLD, 7)
 	geo_label.position = Vector2(8, 13)
 	add_child(geo_label)
-	var helps := UI.row([
-		UI.help(func(): _card_drive()),
-		UI.help(func(): _card_jump()),
-		UI.help(func(): _card_shot()),
-		UI.help(func(): TelemetryExplain.show_card("quake", ev.last_quake if not ev.last_quake.is_empty() else {"geo": ev.geo})),
-		UI.help(func(): TelemetryExplain.show_card("weather", {"body": b, "level": ev.level})),
-	])
+	# the maths and science cards: a row of [?] at the bottom right; by touch that corner is under JETS
+	# and FIRE, so there one [?] under the scanner opens a list of them (owner, 23 Dec)
+	var cards := [["Driving and grip", _card_drive], ["Jumping", _card_jump], ["Throwing and range", _card_shot],
+		["Quakes", func(): TelemetryExplain.show_card("quake", ev.last_quake if not ev.last_quake.is_empty() else {"geo": ev.geo})],
+		["Weather", func(): TelemetryExplain.show_card("weather", {"body": b, "level": ev.level})]]
+	helps = UI.row(cards.map(func(c): return UI.help(c[1])))
 	helps.position = Vector2(498, 300)
 	add_child(helps)
+	help_list = VBoxContainer.new()
+	help_list.add_theme_constant_override("separation", 3)
+	help_list.position = Vector2(228, 26)
+	help_list.visible = false
+	for c in cards:
+		var hb := UI.button("?  " + String(c[0]), func():
+			help_list.visible = false
+			(c[1] as Callable).call(), 170)
+		hb.custom_minimum_size.y = 42
+		help_list.add_child(hb)
+	help_btn = UI.help(func(): help_list.visible = not help_list.visible)
+	help_btn.custom_minimum_size = Vector2(46, 44)
+	help_btn.position = Vector2(588, 142)
+	add_child(help_btn)
+	add_child(help_list)
 	ruin_btn = UI.button("ENTER RUINS", func(): enter_ruins(), 100)
 	ruin_btn.position = Vector2(390, 300)
 	ruin_btn.visible = false
 	add_child(ruin_btn)
+	_place_keys()
 	dialog = PanelContainer.new()
 	dialog.position = Vector2(150, 60)
 	dialog.visible = false
@@ -1326,6 +1341,7 @@ func _scan_range() -> float:
 	return (110.0 + GameState.ship.scan_bonus_px() * 0.4) * (ev.scan_mult() if ev != null else 1.0)      # wide enough for a rover that covers 30 m a second
 
 func _process(delta: float) -> void:
+	_place_keys()
 	if launching != null:
 		position = Vector2.ZERO
 		return
@@ -1662,6 +1678,16 @@ func _unhandled_input(event: InputEvent) -> void:
 # --- ruins: the RuinExplore scene (built by the ruins session) ---------------------------
 const RUIN_SCENE := "res://src/scenes/RuinExplore.tscn"
 var ruin_btn: Button
+var helps: Control               # the [?] row (mouse and keys)
+var help_btn: Button             # one [?] for them all (touch)
+var help_list: VBoxContainer
+
+func _place_keys() -> void:
+	helps.visible = not TouchPad.active
+	help_btn.visible = TouchPad.active
+	if not TouchPad.active:
+		help_list.visible = false
+	ruin_btn.position = Vector2(270, 264) if TouchPad.active else Vector2(390, 300)      # by touch, clear of ACTION
 
 func ruins_open() -> bool:
 	return find_kind == "ruin" and ResourceLoader.exists(RUIN_SCENE)
