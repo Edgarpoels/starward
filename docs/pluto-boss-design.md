@@ -89,3 +89,7 @@ While someone tunes, the swarmers go for them, so the squad must guard the pylon
 - The TURN buttons cover the briefing, the history captions, the crew health bars and the tracker label. The pad will hide while a
   briefing or a history picture is up, and the buttons will move clear of the bars.
 - Keyboard names (D, W, X, M, "click") still show on touch. Touch gets its own words ("tap", "drag", the button names).
+
+## Difficulty by tier (owner, 23 December: "Ok")
+The warden's blows hit at 60 % on Support, 80 % on Core and 100 % on Stretch (`WarpStation.TIER_DMG`).
+The floor warnings and the coil maths are the same on every tier.
