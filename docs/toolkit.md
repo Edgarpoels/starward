@@ -150,6 +150,28 @@ Verdict: web and video tools, not for the Godot game. Manim or Motion Canvas cou
 FTL (slow, tactical ship fights), Starflight (landing and launch), Myth II: Soulblighter, Diablo 2 and Aliens: Colonial Marines (ruins and boarding),
 X-COM (squad hurt or dead, recruit pool). For other DNEP games: Capitalism II (business sim), Overcooked (Antiques Trader order bar).
 
+## Owner-shared list, 23 Dec 2026: "16 free GitHub repos turn it into a whole creative studio"
+
+Pages read, nothing installed or tested. None drops straight into the Godot web game.
+
+| Tool | Link | Verdict |
+|---|---|---|
+| SculptForge | https://github.com/islandmed/SculptForge | **Maybe later.** Free 3D sculpting (GPL-3.0, but what you make is yours). Has a command-line tool that exports GLB, which Godot reads. Not known if it runs without a screen. |
+| Effekseer VFX skill | https://github.com/kanaworksai-hue/effekseer-vfx-skill | **Maybe later.** Explosions and magic for games (MIT), made for Godot 4.7 and its bigger renderer. The plugin, https://github.com/effekseer/EffekseerForGodot4 , has a web build and says Godot 4.3 must stay on 1.70e.9. Needs one small web test first; Godot's own particles are the safe way. |
+| Rigby2D | https://github.com/jaisurya-dev-art/rigby2d | **Maybe later.** Makes drawings move (MIT or Apache-2.0). Its Godot add-on has no web or Android build, but the editor exports PNG frames, which play anywhere. |
+| Speech Studio | https://github.com/timoncool/speech-studio | **Maybe later, owner's PC only** (NVIDIA card advised). Spoken lines for characters. Use only its Qwen3-TTS or Audio8 voices (Apache-2.0); Higgs v3 is non-commercial. Never clone a real person's voice without their yes. |
+| Cutaway | https://github.com/Nyxera0x/cutaway | **Ideas only.** A machine that opens up (MIT, three.js). A good model for a rocket or reactor that opens to show its parts. |
+| Take One, OpenFilm | https://github.com/talsiach/take-one , https://github.com/openfilm/openfilm | **Maybe later, for a trailer** (both MIT). Take One says nothing paid is needed. |
+
+### Motion design course (owner's paste, 23 Dec: "How to Make Top 1% Motion Design With Claude Opus 5.6", @skizzyy2)
+
+For films made in Blender from code, so mainly for a Starward trailer or lesson videos. The order it teaches: brief with a "never" list, stills of
+the hero first, one timeline file, motion, camera, light, sound, self-check, final render. Useful in the game too:
+- Give motion as numbers, not words: before a jump squash to 80% for 0.25 s, on landing 74% then 108%, settled by 0.4 s. The face changes 0.1 s before the body.
+- When something looks wrong and nobody can say why, show versions side by side with one number changed.
+- Measure floating and touching. **Test the test:** break it on purpose; if the check stays quiet, the check is broken. (Done for the walk checks in `test_station_ring`.)
+- Sound sits just after its picture, never before. A quiet part makes the big hit bigger.
+
 ## How to add to this file (when the owner posts a list)
 
 Screen every item first; don't paste whole lists in.
@@ -162,6 +184,7 @@ Screen every item first; don't paste whole lists in.
 
 - 21 Dec 2026: Codex CLI, Bevy, Phaser, PixiJS, Three.js, React Three Fiber, Drei, Babylon.js, Rapier, Matter.js, Colyseus, Zustand, Howler.js (other engines or web-only); prisma-render (no licence, offline renderer).
 - 21 Dec 2026: OpenAI "The next generation of game development" (GPT-Ada, Voyager early access): invite-only for selected partner companies, used through OpenAI's paid API or Codex; demos were Unreal games. Not available to us, paid, and nothing for Godot. openai.com is also blocked from the cloud chats; checked through news reports (Digital Trends, iClarified, Wccftech).
+- 23 Dec 2026 (from the "16 repos" post): AirsupHQ/factory-skill, sloemo01/diorama, lhlGitHub/threejs-architecture-effects, gokayfem/reference-to-game (three.js, not Godot); michaelrubloff/splat-walkthrough (needs a graphics card, video only); Motionsites-AI/walk-in-skill (websites); TubeLabHQ/youtube-research-skills (needs an account and credits); jasonc00person/claude-copy-style, Butter-Creatives/wrap-anything (video editing).
 
 ## Our own test and picture scripts (`tools/dev`, Linux)
 - `suites.sh` runs every test suite; `shot.sh` records a demo and takes stills; `sheet.py` lays stills on one sheet; `perf_station.gd` times the station.
