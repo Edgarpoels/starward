@@ -15,6 +15,12 @@ Older plans and notes in `docs/` are history; where they disagree with this page
   ship-to-ship fights are as they were before the dice.
 - Also live: the ruins' TURN buttons use arrows our own fonts have (empty boxes on the web before; `test_flight` now
   checks every letter); no "Buy -25 t of fuel" when in debt; a rescue tow (900 MU, or on the loan) on the star map when no star is in reach.
+- **On `claude/worlds-and-maps`, tested, not merged and not live (needs the owner's yes), 23 December:**
+  every world of our system stands where it really will on 1 January 2251 (`lon_deg` in `sol_bodies.json`), Ceres on its own in a drawn asteroid
+  belt, sizes in true order; two sorts of mining map (`Terrain.site_grid`): worlds under 1000 km radius are drawn whole, 640 m round, and join up
+  east to west (`round_world`, `_rewrap` in `RoverSurface`), bigger worlds keep the 512 m landing area with cliffs behind and a drop in front
+  (`Terrain.RIM`); the walk follows measured human legs (`GAIT_*` in `Fighter3D`), the captain stops before turning round, people step aside.
+  Test: `test_maps`. Demos: `--mapdemo --near=ceres --bigmap`, `--roverdemo --drivedemo --body=ceres --go=east`.
 - Not merged and not live: `claude/depot-comms` `11b7774` (light halls and Forebear signs). Publishing needs the owner's yes.
 - The owner is not a programmer: short, plain answers in UK English, one question at a time, pictures or a short clip
   of anything visual.
@@ -25,7 +31,7 @@ git fetch origin && git checkout claude/continue-build
 tools/dev/setup.sh                                                  # Godot if missing, then import (about a minute)
 nohup tools/dev/suites.sh > /tmp/starward/suites.out 2>&1 &         # every suite, about 2.5 to 5 minutes
 ```
-That is the quick set. Before a publish, run `tools/check/run_suites.sh` instead: 28 suites, about 8 minutes, with the
+That is the quick set. Before a publish, run `tools/check/run_suites.sh` instead: 29 suites, about 8 minutes, with the
 tutorial on all three tiers and a whole career on autopilot.
 
 Good = 25 lines, each `fails=0 script-errors=0` (smoke prints no RESULT). Last full run, 23 December: all passed.
