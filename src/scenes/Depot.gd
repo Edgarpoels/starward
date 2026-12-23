@@ -827,6 +827,10 @@ func _draw_part(gives: String, c: Vector2, a: float) -> void:
 	var col := Color(0.75, 0.8, 0.88, a)
 	var dark := Color(0.3, 0.34, 0.4, a)
 	draw_circle(c, 34.0, Color(1, 0.9, 0.5, 0.12 * a))
+	var kit_tex := MA.painted("product", gives)      # the colony kit has its own picture
+	if kit_tex != null:
+		draw_texture_rect(kit_tex, Rect2(c - Vector2(30, 30), Vector2(60, 60)), false, Color(1, 1, 1, a))
+		return
 	if gives.begins_with("tank"):
 		draw_rect(Rect2(c.x - 30, c.y - 12, 60, 24), col)
 		draw_circle(Vector2(c.x - 30, c.y), 12, dark)

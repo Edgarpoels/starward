@@ -1,5 +1,7 @@
 # Gemini prompts: Federation intro, colonies, recruitment and the squad (set C)
 
+**Done, 23 Dec: the pictures arrived and are in the game** (see PROGRESS.md).
+
 For the work done on 20 Dec (Federation story, colonies, the crew squad). Every screen works today with
 drawn stand-ins or borrowed paintings; these replace them. Put the results on Google Drive; Claude cuts the
 sheets and wires them in (file names below).

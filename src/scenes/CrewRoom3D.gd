@@ -12,7 +12,7 @@ extends Control
 const EnvKit = preload("res://src/render/EnvKit.gd")
 const F3 = preload("res://src/render/Fighter3D.gd")
 const Fig3D = preload("res://src/render/Fig3D.gd")
-const STYLE := "station"
+const STYLE := "starport"
 const MANNEQUIN := "res://assets/models/base/mannequin.glb"
 const ROOM_W := 4                     # tiles (2 m each)
 const ROOM_D := 3

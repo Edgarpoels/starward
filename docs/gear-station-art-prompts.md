@@ -1,5 +1,7 @@
 # Gemini prompts: brighter station, weapons and armour (set D)
 
+**Done, 23 Dec: all nine arrived and are in the game** (first versions; see PROGRESS.md).
+
 Nine pictures. The game works without them (Claude builds the weapons and armour as 3D parts and relights the
 station); each picture replaces a stand-in when it arrives. Send them in the chat or put them in the Drive folder.
 Generate **one picture per chat**. If Gemini refuses one, ask again with "toy-like prop design sheet" in the first line.
