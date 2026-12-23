@@ -24,6 +24,12 @@ Godot: `E:\Tools\Godot\Godot_v4.3-stable_win64.exe` (console build alongside for
 - [x] tests/run_tests.gd: Earth 1.00 g, Moon 0.165 g, fuel vs mass, electrolysis, descent,
       determinism, save round trip, Earth → Moon ice → refine → sell → upgrade loop
 
+## The station is full (23 Dec, clip: docs/station-full.mp4)
+- A shop in every space between two doors, where the dark roof used to be: information, noodles, repairs, rocks,
+  luggage, garden, star charts. Simple 3D stand-ins (`src/render/PortProps.gd`), one mesh a shop, until the set E pictures come.
+- 9 strollers, 2 robots, 18 shopkeepers and customers; people out of view rest, so a frame costs no more script time than before.
+- The camera is closer (`ZOOM` 13.5 m, was 19) and lit skylights break up what is left of the roof.
+
 ## The owner's Gemini pictures are in (23 Dec, picture: docs/art-in-game.jpg)
 - Station floor, wall, trim and roof (D1-D4); weapons in the hand and in the Armoury (D5-D8); armour on the body (D9);
   the two Federation halls in the intro, recruitment office, colony pictures, memorial, alien fighters' faces (set C).
@@ -32,7 +38,7 @@ Godot: `E:\Tools\Godot\Godot_v4.3-stable_win64.exe` (console build alongside for
   but the grips and armour wrapping are tuned to the first set, so check them again after a swap.
 - GearModel stands each weapon picture up as a thin solid cut-out and wraps the armour pictures round measured shells.
   The hand-built 3D pieces stay as the fallback.
-- Still to come: set E (things to fill the station). No pictures for it yet.
+- Still to come: set E (things to fill the station). 3D stand-ins are in until then.
 
 ## Not done yet / known gaps
 - Crew in the 3D fight are painted bone-rig fighters now (18 Dec), but only the gold human uniform and six alien races
