@@ -294,6 +294,9 @@ func _ready() -> void:
 		GameState.story.lexicon[cid2.split("_")[0]] = 0.3
 		GameState.ctx = {"contact": cid2}
 		_goto("Encounter")
+	if "--awaydemo" in OS.get_cmdline_user_args():     # recorded: a fight won, the hull mended with mined ore, and away
+		GameState.ctx = {"contact": "raiders"}
+		_goto("Encounter")
 	if "--starmapdemo" in OS.get_cmdline_user_args():
 		GameState.story.day = 120.0
 		for a3 in OS.get_cmdline_user_args():        # --mapat=<star id>: start the map at that star

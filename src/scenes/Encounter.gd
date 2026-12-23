@@ -397,8 +397,8 @@ func _keys() -> void:
 		_bar_key("SHIELDS (F) " + ("UP" if me["up"] else "DOWN"), me["up"], _toggle_shields, 100, not done and s.shield_mj() > 0.0),
 		_bar_key("FIRE 1 (Space)%s" % ((" ×%d" % s.missiles) if s.slot_group(0) == "missile" else ""), false, func(): _fire_slot(0), 76, not done and s.slot_group(0) != ""),
 		_bar_key("FIRE 2 (E)%s" % ((" ×%d" % s.missiles) if s.slot_group(1) == "missile" else ""), false, func(): _fire_slot(1), 76, not done and s.slot_group(1) != ""),
-		_bar_key("WARP OUT (G)", warp_t > 0.0, _flee_tip, 84, not done),
-		_bar_key("CONTINUE", done, _leave, 104, done and outcome != "prize") if done else _bar_key("POWER (R) " + String(POWER[power]["name"]), power != "balanced", _cycle_power, 104, true),
+		_bar_key("MEND HULL +%d%%" % roundi(float(FieldRepair.plan(s)["pct"])), true, _mend, 84) if done and _can_mend() else _bar_key("WARP OUT (G)", warp_t > 0.0, _flee_tip, 84, not done),
+		_bar_key("CONTINUE", done, _set_off, 104, done and outcome != "prize") if done else _bar_key("POWER (R) " + String(POWER[power]["name"]), power != "balanced", _cycle_power, 104, true),
 	])
 		keys_box.position = Vector2(6, UI.BAR.position.y + (UI.BAR.size.y - UI.SLIM_H) * 0.5)
 	add_child(keys_box)
@@ -468,7 +468,9 @@ func _touch_keys(done: bool) -> void:
 	var ks: Array = [_bar_key("SCAN", scanned, _scan, 76, not done, reach),
 		_bar_key("BOARD", true, _board_plan, 76, true, reach) if (not done and board_ready()) else _bar_key("HAIL", false, _hail_menu, 76, not done and talk == null and (not hostile or c.get("race", "") == "pyre"), reach)]
 	if done:
-		ks.append(_bar_key("CONTINUE", true, _leave, 100, outcome != "prize", reach))
+		if _can_mend():
+			ks[1] = _bar_key("MEND +%d%%" % roundi(float(FieldRepair.plan(GameState.ship)["pct"])), true, _mend, 76, true, reach)
+		ks.append(_bar_key("CONTINUE", true, _set_off, 100, outcome != "prize", reach))
 	keys_box = UI.row(ks)
 	keys_box.position = Vector2(LOG_TOUCH.position.x, UI.BAR.position.y + (UI.BAR.size.y - UI.SLIM_H) * 0.5)
 
@@ -1251,7 +1253,101 @@ func _practice_start() -> void:
 	_say("BATTLE PRACTICE: %s is attacking. Nothing here is saved, so try every key." % c["name"])
 	_keys()
 
+# --- after a fight: mend, then away (owner, 23 Dec) ---------------------------------------------------
+const FieldRepair = preload("res://src/sim/FieldRepair.gd")
+const AWAY_S := 1.7              # the ship gathers speed and is gone
+var away_t := -1.0               # -1: not leaving
+var gone := false                # she has jumped: nothing of ours left to draw
+var away_leave := false          # the scene ends when she is gone
+
+func _can_mend() -> bool:
+	return outcome != "" and outcome != "lost" and outcome != "prize" and not GameState.ctx.get("practice", false) and FieldRepair.can(GameState.ship)
+
+func _mend() -> void:
+	if not _can_mend():
+		return
+	var p: Dictionary = FieldRepair.mend(GameState.ship)
+	Sound.play("zz_reward", -6.0)
+	_say(FieldRepair.said(GameState.ship, p, _tier()))
+	GameState.notify()
+	_keys()
+
+## CONTINUE: she speeds away and vanishes first, then the meeting is over. A second press does not wait.
+func _set_off() -> void:
+	if outcome == "lost" or gone or away_t >= 0.0:
+		_leave()
+		return
+	if cc:                                                 # the boarding is over: back outside to see her go
+		cc.queue_free()
+		cc = null
+	_depart(true)
+	_keys()
+
+func _depart(then_leave: bool) -> void:
+	away_t = 0.0
+	away_leave = then_leave
+	me["up"] = false
+
+func _away_step(delta: float) -> void:
+	if away_t < 0.0 or gone:
+		return
+	away_t += delta
+	var k := clampf(away_t / AWAY_S, 0.0, 1.0)
+	Sound.loop("sp_warp_loop", 0.4 + 0.6 * k, 0.8 + 1.2 * k, -4.0)
+	if away_t >= AWAY_S:
+		gone = true
+		Sound.play("sp_warp_go", 2.0)
+	if gone and away_leave:
+		get_tree().create_timer(0.45).timeout.connect(func():
+			if is_inside_tree() and not has_meta("off"):
+				_leave())
+
+## how far along the nose she has shot (pixels), from her place at mp
+func _away_px(mp: Vector2) -> float:
+	var k := clampf((away_t / AWAY_S - 0.3) / 0.7, 0.0, 1.0)
+	return _away_end(mp) * k * k * k
+
+## she vanishes before the edge of the view, wherever she is pointing
+func _away_end(mp: Vector2) -> float:
+	var d := Vector2.from_angle(float(me["head"]))
+	var far := 330.0
+	if absf(d.x) > 0.01:
+		far = minf(far, ((VIEW.end.x - 24.0 if d.x > 0.0 else VIEW.position.x + 24.0) - mp.x) / d.x)
+	if absf(d.y) > 0.01:
+		far = minf(far, ((VIEW.end.y - 24.0 if d.y > 0.0 else VIEW.position.y + 24.0) - mp.y) / d.y)
+	return maxf(50.0, far)
+
+func _away_draw(mp: Vector2, my_px: float) -> void:
+	var d := Vector2.from_angle(float(me["head"]))
+	var end := mp + d * _away_end(mp)
+	if gone:
+		var f := clampf(1.0 - (away_t - AWAY_S) / 0.45, 0.0, 1.0)
+		if f > 0.0:
+			var g := lerpf(90.0, 20.0, f)
+			draw_texture_rect(glow_tex, Rect2(end - Vector2(g, g), Vector2(g, g) * 2.0), false, Color(0.8, 0.92, 1.0, f))
+			draw_line(mp, end, Color(0.6, 0.85, 1.0, 0.6 * f), 2.0, true)
+			draw_arc(end, 8.0 + 60.0 * (1.0 - f), 0, TAU, 48, Color(0.7, 0.9, 1.0, 0.8 * f), 1.5, true)
+		return
+	var k := away_t / AWAY_S
+	var at := mp + d * _away_px(mp)
+	var tail := at - d * my_px * 0.45
+	for i in 10:                                           # the wake: long and bright once she is moving
+		var a := mp.lerp(tail, float(i) / 10.0)
+		draw_line(a, mp.lerp(tail, float(i + 1) / 10.0), Color(0.5, 0.8, 1.0, 0.7 * pow(float(i + 1) / 10.0, 2.0) * k), 3.0, true)
+	var g := my_px * (0.5 + 1.1 * k)
+	draw_texture_rect(glow_tex, Rect2(tail - Vector2(g, g) * 0.5, Vector2(g, g)), false, Color(0.55, 0.82, 1.0, 0.5 + 0.5 * k))
+	if k < 0.4:                                            # the drive winding up: rings closing on her
+		for i in 3:
+			var q := fposmod(k * 5.0 + i / 3.0, 1.0)
+			draw_arc(at, my_px * (1.7 - q), 0, TAU, 40, Color(0.7, 0.9, 1.0, 0.7 * q), 1.5, true)
+	for i in range(1, 5):                                  # she smears along her own path
+		var back_px := _away_px(mp) * 0.05 * i
+		if back_px > 1.0:
+			_draw_ship(ship_tex, at - d * back_px, float(me["head"]), Color(0.7, 0.85, 1.0, 0.28 / i), false, my_px)
+	_draw_ship(ship_tex, at, float(me["head"]), Color.WHITE, false, my_px)
+
 func _leave() -> void:
+	set_meta("off", true)
 	var s = GameState.ship
 	if GameState.ctx.get("practice", false):
 		GameState.ctx = {}
@@ -1628,7 +1724,26 @@ func _input(event: InputEvent) -> void:
 ## the outcome the buttons were last drawn for
 var keys_outcome := ""
 
+## a recording (-- --awaydemo): a fight just won with a torn hull, mended from the hold, then away
+func _away_demo() -> void:
+	var step := int(get_meta("ad", 0))
+	if step == 0 and t > 1.0:
+		set_meta("ad", 1)
+		GameState.ship.hull = 45.0
+		GameState.ship.add_cargo("nickel_iron", 6.0, 0.8)
+		_go_hostile()
+		_win()
+	elif step == 1 and t > 2.6:
+		set_meta("ad", 2)
+		_mend()
+	elif step == 2 and t > 4.4:
+		set_meta("ad", 3)
+		_set_off()
+
 func _process(delta: float) -> void:
+	_away_step(delta)
+	if "--awaydemo" in OS.get_cmdline_user_args():
+		_away_demo()
 	if outcome != keys_outcome and cc == null:
 		keys_outcome = outcome
 		_keys()                              # however the meeting ended, CONTINUE must appear (22 Dec audit)
@@ -1754,8 +1869,7 @@ func _process(delta: float) -> void:
 			if warp_t >= WARP_S:
 				s.fuel_t = maxf(0.0, s.fuel_t - 0.5)
 				outcome = "fled" if hostile else "parted"
-				booms.append({"p": me["p"], "life": 0.8, "size": 60.0})
-				Sound.play("sp_warp_go", 2.0)
+				_depart(false)
 				_say("Warp jump! You are clear of them.")
 				warp_t = 0.0
 				_keys()
@@ -2764,6 +2878,9 @@ func _draw() -> void:
 	if shake > 0.01:                                         # a little camera shake on heavy hits and kills
 		cam += Vector2(rng.randf_range(-1.0, 1.0), rng.randf_range(-1.0, 1.0)) * shake * 5.0 / maxf(zoom, 0.05)
 	var want := clampf(minf(VIEW.size.x / (absf(gap.x) + 320.0), VIEW.size.y / (absf(gap.y) + 240.0)), 0.07, 1.0)
+	if away_t >= 0.0:                                        # leaving: the picture closes in on our own ship
+		cam = _wrap(cam + _rel(cam, me["p"]) * smoothstep(0.0, 0.6, away_t))
+		want = 1.0
 	zoom = lerpf(zoom, want, 0.08)
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	var bw := 1000.0
@@ -2871,9 +2988,13 @@ func _draw() -> void:
 		draw_circle(bq, 1.5, Color(1, 1, 0.9))
 	if outcome != "lost":
 		var my_px := maxf(16.0, 30.0 / PX_PER_M * zoom) * float(GameState.ship.hull_spec()["size"])
-		if "--trackme" in OS.get_cmdline_user_args():     # demo: where our ship is on screen, for a close-up clip
+		if away_t >= 0.0:
+			_away_draw(mp, my_px)
+		elif "--trackme" in OS.get_cmdline_user_args():     # demo: where our ship is on screen, for a close-up clip
 			print("ME %d %.0f %.0f L %.2f R %.2f SL %.2f SR %.2f" % [Engine.get_frames_drawn(), mp.x, mp.y, float(eng_me["L"]), float(eng_me["R"]), float(eng_me["SL"]), float(eng_me["SR"])])
-		if outcome == "" or thrusting:
+		if away_t >= 0.0:
+			pass
+		elif outcome == "" or thrusting:
 			# a flame at each engine pod, each as big as that engine's own push
 			_draw_twin_flames(mp, float(me["head"]), my_px, ship_tex, pods_me, eng_me, Color(0.6, 0.8, 1.0))
 			if retro_on:                 # the weak reverse thrusters glow in the nose
@@ -2881,12 +3002,13 @@ func _draw() -> void:
 				for sd in [-1.0, 1.0]:
 					var q: Vector2 = mp + nose * my_px * 0.48 + nose.orthogonal() * sd * my_px * 0.12
 					draw_texture_rect(glow_tex, Rect2(q - Vector2(4, 4), Vector2(8, 8)), false, Color(0.6, 0.8, 1.0, 0.8))
-		_draw_ship(ship_tex, mp, float(me["head"]), Color.WHITE, me["up"], my_px)
+		if away_t < 0.0:
+			_draw_ship(ship_tex, mp, float(me["head"]), Color.WHITE, me["up"], my_px)
 		if outcome == "":
 			_draw_side_puffs(mp, float(me["head"]), my_px, ship_tex, side_me, eng_me)
-		if hostile:
+		if hostile and away_t < 0.0:
 			_bars(mp + Vector2(0, my_px * 0.62 + 5.0), GameState.ship.hull / 100.0, float(me["shield"]) / maxf(1.0, GameState.ship.shield_mj()), me["up"])
-		if grav_on:                       # the antigravity hold: a violet shimmer round the hull
+		if grav_on and away_t < 0.0:                       # the antigravity hold: a violet shimmer round the hull
 			for k in 3:
 				var rr: float = my_px * (0.62 + 0.1 * k + 0.05 * sin(Time.get_ticks_msec() * 0.012 + k))
 				draw_arc(mp, rr, 0.0, TAU, 40, Color(0.72, 0.5, 1.0, 0.55 - 0.15 * k), 1.5)
