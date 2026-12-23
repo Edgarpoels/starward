@@ -62,6 +62,8 @@ func _ready() -> void:
 		var knee := 0.0
 		var wide := 0.0
 		var close := INF
+		var sway := [INF, -INF, 0.0]
+		var head := [INF, -INF]
 		var gap := 0.0
 		var slid := 0.0
 		var last := {}
@@ -78,6 +80,10 @@ func _ready() -> void:
 			var across: float = absf((f.bone_world_position("foot_l") - f.bone_world_position("foot_r")).dot(f.global_transform.basis.x))
 			wide = maxf(wide, across)
 			close = minf(close, across)
+			var hx: float = f.to_local(f.bone_world_position("hips")).x
+			var hd: float = f.to_local(f.bone_world_position("head")).x
+			sway = [minf(sway[0], hx), maxf(sway[1], hx), float(sway[2]) + hx * signf(f.bone_world_position("foot_l").y - f.bone_world_position("foot_r").y)]
+			head = [minf(head[0], hd), maxf(head[1], hd)]
 			for sd in ["l", "r"]:
 				var toe: Vector3 = f.bone_world_position("toe_" + sd)
 				if f.feet[sd]["locked"] and last.has(sd):
@@ -91,6 +97,9 @@ func _ready() -> void:
 				knee = maxf(knee, rad_to_deg((kn - hip).angle_to(f.bone_world_position("foot_" + sd) - kn)))
 		check("%s walks: knees bend 45° or more" % String(f.model_path).get_file(), knee > 45.0, "%.0f°" % knee)
 		check("%s walks: feet close together, never crossing (real people: 10 to 13 cm)" % String(f.model_path).get_file(), wide < 0.17 + 2.0 * f._broad and close > 0.05, "%.2f to %.2f m" % [close, wide])
+		check("%s walks: the hips do not swing (4 cm in real people)" % String(f.model_path).get_file(), sway[1] - sway[0] < 0.045, "%.3f m" % (sway[1] - sway[0]))
+		check("%s walks: the hips go over the standing foot" % String(f.model_path).get_file(), sway[2] < 0.0)
+		check("%s walks: the head stays steady" % String(f.model_path).get_file(), head[1] - head[0] < 0.065, "%.3f m" % (head[1] - head[0]))
 		check("%s walks: a foot is always on the floor" % String(f.model_path).get_file(), gap < 0.03, "%.3f m" % gap)
 		check("%s walks: planted feet do not slide" % String(f.model_path).get_file(), slid < 0.05, "%.3f m" % slid)
 	# walking: px grows (the tutorial's step 6 waits for 90), a full turn comes back to the start
