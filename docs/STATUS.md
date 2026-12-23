@@ -7,7 +7,8 @@ Older plans and notes in `docs/` are history; where they disagree with this page
 - Starward is a space STEM game by DNEP Education, made in Godot 4.3. It plays in the browser:
   <https://edgarpoels.github.io/starward/>
 - Work branch: `claude/continue-build`. It holds everything. `master` is the live site.
-- Live now: master `5a4b9c1` = `claude/continue-build` `15f6af5` (23 December; the live page was checked). To go back: `e3a288f` = `7e73a5b`.
+- Live now: master `eec2417` = `claude/worlds-and-maps` `9ad4fcb` (23 December; the live page was checked). To go back: `5a4b9c1` = `15f6af5`.
+  `claude/continue-build` does not have it yet: start from `claude/worlds-and-maps`, or join it in first.
 - New in it (owner's points, 23 December): people really walk (feet 12 cm apart, quiet hips, loose arms, a foot always on the floor; the numbers
   are `TRACK`, `HIP_SHIFT`, `ARM_IN`, `ARM_LEN`, `SHOULDER_UP`, `stride_scale` in `Fighter3D`); flying inside a star system uses no fuel (the
   reactor drives the ship; fuel is for jumps, landings, take-offs and warping out of a fight); the worlds pull about ten times less on the
@@ -15,7 +16,7 @@ Older plans and notes in `docs/` are history; where they disagree with this page
   ship-to-ship fights are as they were before the dice.
 - Also live: the ruins' TURN buttons use arrows our own fonts have (empty boxes on the web before; `test_flight` now
   checks every letter); no "Buy -25 t of fuel" when in debt; a rescue tow (900 MU, or on the loan) on the star map when no star is in reach.
-- **On `claude/worlds-and-maps`, tested, not merged and not live (needs the owner's yes), 23 December:**
+- **Newest, live since 23 December (from `claude/worlds-and-maps`):**
   every world of our system stands where it really will on 1 January 2251 (`lon_deg` in `sol_bodies.json`), Ceres on its own in a drawn asteroid
   belt, sizes in true order; two sorts of mining map (`Terrain.site_grid`): worlds under 1000 km radius are drawn whole, 640 m round, and join up
   east to west (`round_world`, `_rewrap` in `RoverSurface`), bigger worlds keep the 512 m landing area with cliffs behind and a drop in front
