@@ -94,6 +94,7 @@ func _lock() -> void:
 	else:
 		said = "The wave drifts: not yet. The coil resets for 3 s."
 		reset_t = 3.0
+		Sound.play("wc_coil_wrong", -4.0)
 
 func set_value(v: float) -> void:
 	value = v

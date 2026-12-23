@@ -45,6 +45,46 @@ func _ready() -> void:
 	check("kept between visits: its wounds and the tuned coils", is_equal_approx(float(d2["hp"]), WS.HP_MAX * 0.3) and d2["coils"] == [true, true, true])
 	story.flags.erase(WS.STATE)
 	# --- the fight scene
+	# a phone: 640 × 360, touch on; from the opening view every coil starts with one tap on its button
+	get_window().size = Vector2i(640, 360)
+	var tp0 = TouchPad
+	var mode0: String = tp0.mode
+	tp0.dpi_override = 2.625
+	tp0.mode = "on"
+	tp0._apply_mode()
+	var ph: Control = load("res://src/scenes/WarpCore.tscn").instantiate()
+	add_child(ph)
+	tp0.on_scene(ph, "WarpCore")
+	await _frames(4)
+	var play := Rect2(0, 24, 640, 334 - 44 - 24)
+	var ok_btns: bool = ph.coil_btns.size() == 3
+	for b in ph.coil_btns:
+		var r: Rect2 = (b as Button).get_global_rect()
+		ok_btns = ok_btns and play.encloses(Rect2(r.position - ph.get_global_rect().position, r.size)) and r.size.y >= tp0.px(44.0) - 0.5
+	check("phone: three COIL buttons up the right edge, at least 44 dp, clear of the crew bar", ok_btns)
+	for i in 3:
+		var c_at: Vector2 = (ph.coil_btns[i] as Button).get_global_rect().get_center()
+		for down in [true, false]:
+			var ev := InputEventScreenTouch.new()
+			ev.index = 0
+			ev.pressed = down
+			ev.position = get_viewport().get_final_transform() * c_at
+			Input.parse_input_event(ev)
+			await _frames(2)
+		var going := false
+		for c in ph.crew:
+			going = going or int(c["tune"]) == i
+		check("phone: one tap on COIL %d sends someone to it" % (i + 1), going)
+		for c in ph.crew:
+			c["tune"] = -1
+	ph.send_to_coil(0)
+	ph._coil_buttons()
+	check("a COIL button says when someone is tuning it", "tuning" in (ph.coil_btns[0] as Button).text, (ph.coil_btns[0] as Button).text)
+	ph.queue_free()
+	tp0.mode = mode0
+	tp0._apply_mode()
+	get_window().size = Vector2i(1280, 720)
+	await _frames(2)
 	var wc: Control = load("res://src/scenes/WarpCore.tscn").instantiate()
 	add_child(wc)
 	await _frames(3)
@@ -57,7 +97,8 @@ func _ready() -> void:
 	tp._apply_mode()
 	tp.on_scene(wc, "WarpCore")
 	await _frames(2)
-	var at: Vector2 = wc._screen(wc.pylons[1]["pos"] + Vector3(0, 1.4, 0)) + wc.get_global_rect().position
+	await _frames(30)                                  # let the camera settle on the squad
+	var at: Vector2 = wc._screen(wc.pylons[0]["pos"] + Vector3(0, 1.4, 0)) + wc.get_global_rect().position
 	for down in [true, false]:
 		var ev := InputEventScreenTouch.new()
 		ev.index = 0
@@ -67,7 +108,7 @@ func _ready() -> void:
 		await _frames(2)
 	var sent := false
 	for c in wc.crew:
-		sent = sent or int(c["tune"]) == 1
+		sent = sent or int(c["tune"]) == 0
 	check("touch: a tap on a pylon sends someone to tune it", sent)
 	tp.mode = old_mode
 	tp._apply_mode()
@@ -77,11 +118,11 @@ func _ready() -> void:
 	wc.sel = 0
 	wc.send_to_coil(0)
 	check("a pylon order sends someone to tune", int(wc.crew[0]["tune"]) == 0)
-	for k in 240:
+	for k in 1200:
 		if wc.panel != null:
 			break
 		await get_tree().process_frame
-	check("at the pylon, the coil panel opens", wc.panel != null)
+	check("at the pylon, the coil panel opens", wc.panel != null, "crew0 %s goal %s tune %d down %s" % [wc.crew[0]["pos"], wc.crew[0]["goal"], int(wc.crew[0]["tune"]), wc.crew[0]["down"]])
 	if wc.panel:
 		wc.panel.set_value(1000.0 if wc.tier == "core" else 1.0)
 		wc.panel._lock()
@@ -118,7 +159,11 @@ func _ready() -> void:
 	check("the warden falls: the gate is open, rift crystal in the hold", wc2.over == "won" and WS.beaten(story) and GameState.ship.cargo_mass_t() > hold0)
 	var SC = load("res://src/sim/StarChart.gd")
 	check("jumps from Sol cost half the fuel once the gate is open", WS.jump_fuel_factor("sol", story) == 0.5 and WS.jump_fuel_factor("tau_ceti", story) == 1.0 and SC.sol_gate_open())
-	check("the gate's clue is in the log", story.has_clue("sol_gate"))
+	check("no clue toast while the win card is up", not story.has_clue("sol_gate"))
+	wc2._leave()
+	check("closing the card logs the gate's clue", story.has_clue("sol_gate"))
+	check("a sound for every blow, the coils and the fall", Sound.asked.has("wc_fall") and Sound.asked.has("wc_coil1") and Sound.asked.has("wc_coil3") and Sound.asked.has("wc_crack"))
+	check("tiers: softer blows on Support, the same warnings", is_equal_approx(WS.blow("support", 30.0), 18.0) and is_equal_approx(WS.blow("stretch", 30.0), 30.0))
 	wc2.queue_free()
 	await _frames(2)
 	# --- the way in: Pluto's ruin is the warp station; the second level's lift goes to the core

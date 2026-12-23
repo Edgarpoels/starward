@@ -28,7 +28,7 @@ func _ready() -> void:
 	body = Node3D.new()
 	add_child(body)
 	crystal_mat = _crystal(ICE.lerp(RIFT, 0.35), 0.25)
-	crack_mat = _crystal(RIFT, 1.2)
+	crack_mat = _crystal(RIFT, 0.7)
 	heart_mat = _crystal(Color(0.9, 0.45, 0.9), 0.8)
 	# the heart, low in the cage
 	heart = _mesh(_sphere(0.75), heart_mat)
@@ -131,7 +131,7 @@ func set_phase(p: int) -> void:
 		if p >= 2 and bool(s[2]) and spines.find(s) % 2 == 0:
 			(s[0] as MeshInstance3D).visible = false
 	back_glow.visible = p >= 2
-	heart_mat.emission_energy_multiplier = 0.8 if p == 1 else (1.4 if p == 2 else 2.0)
+	heart_mat.emission_energy_multiplier = 0.8 if p == 1 else (1.0 if p == 2 else 1.2)
 
 func windup(kind: String, k: float) -> void:
 	wind_kind = kind
@@ -152,7 +152,7 @@ func step(delta: float) -> void:
 	t += delta
 	flash = maxf(0.0, flash - delta)
 	var breathe := 1.0 + 0.03 * sin(t * 1.6)
-	heart.scale = Vector3.ONE * (breathe + 0.12 * wind + (0.25 if flash > 0.0 else 0.0))
+	heart.scale = Vector3.ONE * (breathe + 0.12 * wind + (0.12 if flash > 0.0 else 0.0))
 	# the limbs: an idle sway; raised by the wind-up; a sweep turns them all one way
 	for i in limbs.size():
 		var piv: Node3D = limbs[i][0]
@@ -163,4 +163,4 @@ func step(delta: float) -> void:
 	for i in crown.size():
 		var s: Node3D = crown[i]
 		s.position.y = 4.6 + 0.08 * wind * sin(t * 40.0 + i)
-	crack_mat.emission_energy_multiplier = 1.2 + 1.6 * wind + (1.8 if flash > 0.0 else 0.0)
+	crack_mat.emission_energy_multiplier = 0.7 + 1.0 * wind + (1.0 if flash > 0.0 else 0.0)
