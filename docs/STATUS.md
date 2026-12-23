@@ -7,9 +7,9 @@ Older plans and notes in `docs/` are history; where they disagree with this page
 - Starward is a space STEM game by DNEP Education, made in Godot 4.3. It plays in the browser:
   <https://edgarpoels.github.io/starward/>
 - Work branch: `claude/continue-build`. It holds everything. `master` is the live site.
-- Live now: master `fa50948` = `claude/continue-build` `7f2fc2d` (23 December; the live page was checked). To go back: `daa5b55` = `3912110`.
-- **On the work branch, not published: the fight dice** (`docs/d20-fights.md`): boarding, ruin and space fights roll a d20 out of sight
-  (a DICE button after the fight shows what they did), with a PAUSE button on foot (auto-pause is off unless turned on), and the licence on the title screen. Publishing needs the owner's yes.
+- Live now: master `bce6fbc` = `claude/continue-build` `ff1a177` (23 December; the live page was checked). To go back: `fa50948` = `7f2fc2d`.
+- New in it: the fight dice (`docs/d20-fights.md`). Boarding, ruin and space fights roll a d20 out of sight; a DICE button after the fight shows
+  what they did. PAUSE button on foot; auto-pause is off unless turned on (title screen or U). Licence on the title screen.
 - The owner is not a programmer: short, plain answers in UK English, one question at a time, pictures or a short clip
   of anything visual.
 
