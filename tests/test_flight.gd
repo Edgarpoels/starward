@@ -29,6 +29,8 @@ func _ready() -> void:
 		f.queue_free()
 		await get_tree().process_frame
 	TouchPad.active = false
+	await _broke(s)
+	_glyphs()
 	print("RESULT passes=%d fails=%d" % [passes, fails])
 	get_tree().quit(1 if fails > 0 else 0)
 
@@ -94,3 +96,51 @@ func _map(f, g, touch: bool) -> void:
 	m._gui_input(click)
 	check("a tap makes it big", m.big)
 	m.toggle()
+
+## far from Sol, in debt, tank empty: no "Buy -25 t", and there is a way home
+func _broke(s) -> void:
+	var m = load("res://src/scenes/StarMap.gd").new()
+	s.star = "alpha_cen"
+	s.credits = -640.0
+	s.fuel_t = 0.0
+	add_child(m)
+	await get_tree().process_frame
+	var words: Array = m.side.find_children("*", "Button", true, false).map(func(b): return b.text)
+	check("no minus tonnes of fuel for sale", not words.any(func(w): return "-" in w and "fuel" in w), str(words))
+	check("stuck far from home: a tow is offered", m.stranded() and words.any(func(w): return "rescue tow" in w), str(words))
+	s.fuel_t = s.fuel_cap_t()
+	check("with a full tank nobody is stranded", not m.stranded())
+	s.fuel_t = 0.0
+	s.credits = 5000.0
+	check("with money for fuel nobody is stranded", not m.stranded())
+	s.credits = -640.0
+	s.rescue_tow()
+	check("the tow brings you home, on the loan", s.star == "sol" and s.fuel_t >= 5.0 and s.loan > 0.0)
+	m.queue_free()
+	await get_tree().process_frame
+
+## the web has only our own fonts: a letter none of them has shows as an empty box there
+func _glyphs() -> void:
+	var fonts: Array = [ThemeDB.fallback_font]
+	var th: Theme = load(ProjectSettings.get_setting("gui/theme/custom")) if String(ProjectSettings.get_setting("gui/theme/custom", "")) != "" else null
+	if th and th.default_font:
+		fonts.append(th.default_font)
+	for f in DirAccess.get_files_at("res://assets/fonts"):
+		var n := f.trim_suffix(".import")
+		if n.get_extension() in ["woff2", "ttf", "otf"]:
+			fonts.append(load("res://assets/fonts/" + n))
+	var missing := {}
+	for dir in ["res://src/scenes/", "res://src/render/", "res://src/sim/", "res://autoload/", "res://data/"]:
+		for f in DirAccess.get_files_at(dir):
+			if not f.get_extension() in ["gd", "json"]:
+				continue
+			var quoted := RegEx.create_from_string("\"(?:[^\"\\\\]|\\\\.)*\"")
+			for line in FileAccess.get_file_as_string(dir + f).split("\n"):
+				if line.strip_edges().begins_with("#"):
+					continue
+				for q in quoted.search_all(line):
+					for ch in q.get_string():
+						var u := ch.unicode_at(0)
+						if u > 126 and not missing.has(ch) and not fonts.any(func(fo): return fo.has_char(u)):
+							missing[ch] = f
+	check("every letter in the game is in one of its own fonts", missing.is_empty(), str(missing))
