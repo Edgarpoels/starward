@@ -1830,25 +1830,6 @@ func _d20() -> void:
 	for tier in ["support", "core", "stretch"]:
 		var x: Dictionary = D.attack(a, b, true, 1.5, 1.8, {}, rng)
 		check("the %s card has its lines" % tier, D.card(a, b, x, x, 1.5, 1.5, tier).size() >= 4 and D.line(a, b, x, tier) != "")
-	# ships: a shot on target always lands; the roll says how well
-	var S = load("res://src/sim/D20Ship.gd")
-	var usual := {"crew": 2, "pilot": 1, "scanned": true, "r": 150.0, "across": 30.0, "mass_t": 60.0}      # 10 + 1 + 1 against + 4: needs 8
-	var sum := 0.0
-	var low := 99.0
-	for k in 6000:
-		var sh2: Dictionary = S.shot(10.0, usual, rng)
-		sum += float(sh2["mj"])
-		low = minf(low, float(sh2["mj"]))
-	check("the usual ship shot averages what it did before the dice (%.2f of 10 MJ)" % (sum / 6000.0), absf(sum / 6000.0 - 10.0) < 0.5)
-	check("the worst shot on target still lands a quarter", near(low, 2.5, 1e-6))
-	var n0: int = S.shot(10.0, usual, rng)["need"]
-	var far: Dictionary = usual.duplicate()
-	far["r"] = 450.0
-	check("450 m is 4 harder than 150 m", int(S.shot(10.0, far, rng)["need"]) == n0 + 4)
-	var dodge: Dictionary = usual.duplicate()
-	dodge["across"] = 80.0
-	check("dodging hard across the line of fire is 2 harder again", int(S.shot(10.0, dodge, rng)["need"]) == n0 + 2)
-	check("the fight log uses words, not dice", S.words({"crit": false, "hit": false}) == " (glances off)")
 	D.forget()
 	check("no rolls: the DICE card says so", not D.rolled() and "No dice" in String(D.review("core")[0]))
 	for k in 30:

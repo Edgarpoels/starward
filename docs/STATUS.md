@@ -10,6 +10,7 @@ Older plans and notes in `docs/` are history; where they disagree with this page
 - Live now: master `bce6fbc` = `claude/continue-build` `ff1a177` (23 December; the live page was checked). To go back: `fa50948` = `7f2fc2d`.
 - New in it: the fight dice (`docs/d20-fights.md`). Boarding, ruin and space fights roll a d20 out of sight; a DICE button after the fight shows
   what they did. PAUSE button on foot; auto-pause is off unless turned on (title screen or U). Licence on the title screen.
+- **On the work branch, not published:** dice for people only. Ship-to-ship fights are back as they were before the dice. Publishing needs the owner's yes.
 - The owner is not a programmer: short, plain answers in UK English, one question at a time, pictures or a short clip
   of anything visual.
 
