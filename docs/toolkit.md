@@ -198,11 +198,26 @@ Checked from each project's GitHub page. Nothing installed. Only the ones worth 
 | Tool | Link | Verdict |
 |---|---|---|
 | ACE-Step 1.5 | https://github.com/ACE-Step/ACE-Step-1.5 | **Useful: could make our music.** Turns a description into music on your own PC, free, no account. Windows package offered; asks for a graphics card with 4 GB or more (6 GB for the full helper), slow without one. Write `[Instrumental]` in the lyrics box for music with no singing. Code is MIT; **the licence of the model itself was not checked (Hugging Face is blocked here): check it before any track ships.** Prompts are ready in `docs/music-prompts.md`. Owner's PC only; ask before installing. |
-| Mesh2Motion | https://github.com/Mesh2Motion/mesh2motion-app (runs at app.mesh2motion.org) | **Useful for creatures: try it when we want 3D ones.** Free stand-in for Mixamo, which we skip: load a GLB model in the browser, pick a skeleton, get moving animations back as GLB, which Godot reads. Code MIT, its models and animations CC0. Our people already use the Quaternius skeleton and do not need it. Not checked: which animal skeletons it has. |
+| Mesh2Motion | https://github.com/Mesh2Motion/mesh2motion-app (runs at app.mesh2motion.org) | **Useful: more moves for the crew we have, and animals.** Sampled 24 Dec, **nothing of it is in the game** (clip: `docs/mesh2motion-sample.mp4`). See "Mesh2Motion against ours" below. |
 | ez-tree | https://github.com/dgreenheck/ez-tree (runs at eztree.dev) | **Useful, small: 3D trees** for the station garden and living worlds. Set the sliders in the browser, save a GLB. MIT. Watch the triangle count for phones. |
 | butler | https://github.com/itchio/butler | **Maybe later:** uploads builds to itch.io, only if the owner wants Starward there. Free, MIT, needs an itch.io account. |
 | Claude Code Game Studios | https://github.com/Donchitos/Claude-Code-Game-Studios | **Read for ideas, do not install.** 49 agents and 75 skills, with Godot ones; MIT. Installing it adds 15 automatic hooks and its own permission rules, which would clash with how our chats work. |
 | Godogen | https://github.com/htdt/godogen | **Read its Godot guide only.** MIT. The part that makes art uses paid services (OpenAI, xAI, Gemini, Tripo) or an NVIDIA card, so not that part. |
+
+### Mesh2Motion against ours (sample, 24 Dec)
+
+- **Size:** 250 human moves; our crew use 17. About 77 of theirs share a name with the free Quaternius packs we already hold (branch
+  `claude/assets-cc0`), and the basics (walk, sword, punch, hit) are the same moves, many saved about a quarter slower. So about 170 are new to us.
+- **Basics: keep ours.** Same source, and our figures add their own touches (foot placing, standing at ease, gun in hand).
+- **Worth taking later:** rifle walk, fire and reload; grenade throw; dodge left and right; kicks; limp; help someone up; kneel and repair;
+  push (the Hall of Light statues); ladder; several falls; talking.
+- **Fits our crew:** all 250 convert onto our skeleton, aliens included. About 50 to 65 KB a move before conversion.
+- **Leave out `salute`:** a straight arm thrown forward, which reads as a fascist salute. Watch every move before using it.
+- **Their characters: no.** Cartoon and old-console looks that do not match ours. Their licence file says CC0 for all models, but some seem to come
+  from elsewhere (one is named after Blender's film character Sintel), so check any single model first.
+- **Their creatures: good.** Fox, dog, cat, horse, panda, eagle, seagull, spider, snake, shark, dragon and a giant, 8 to 21 moves each. Bodies could be repainted or
+  reshaped as aliens on the same skeletons.
+- **Tools:** Godot 4.3 cannot open their files; `tools/anim/unpack_meshopt.py` makes them plain. `tests/sample_m2m.tscn` converts and shows them.
 
 Already listed above, verdict unchanged: Pixelorama (useful for the owner), Tiled (low), three.js, Phaser, Rapier, Colyseus (not for us).
 
