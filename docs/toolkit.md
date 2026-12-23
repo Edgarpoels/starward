@@ -191,6 +191,21 @@ the hero first, one timeline file, motion, camera, light, sound, self-check, fin
 - Measure floating and touching. **Test the test:** break it on purpose; if the check stays quiet, the check is broken. (Done for the walk checks in `test_station_ring`.)
 - Sound sits just after its picture, never before. A quiet part makes the big hit bigger.
 
+## Owner-shared list of 20 repos, 23 Dec 2026 (night)
+
+Checked from each project's GitHub page. Nothing installed. Only the ones worth keeping are here.
+
+| Tool | Link | Verdict |
+|---|---|---|
+| ACE-Step 1.5 | https://github.com/ACE-Step/ACE-Step-1.5 | **Useful: could make our music.** Turns a description into music on your own PC, free, no account. Windows package offered; asks for a graphics card with 4 GB or more (6 GB for the full helper), slow without one. Write `[Instrumental]` in the lyrics box for music with no singing. Code is MIT; **the licence of the model itself was not checked (Hugging Face is blocked here): check it before any track ships.** Prompts are ready in `docs/music-prompts.md`. Owner's PC only; ask before installing. |
+| Mesh2Motion | https://github.com/Mesh2Motion/mesh2motion-app (runs at app.mesh2motion.org) | **Useful for creatures: try it when we want 3D ones.** Free stand-in for Mixamo, which we skip: load a GLB model in the browser, pick a skeleton, get moving animations back as GLB, which Godot reads. Code MIT, its models and animations CC0. Our people already use the Quaternius skeleton and do not need it. Not checked: which animal skeletons it has. |
+| ez-tree | https://github.com/dgreenheck/ez-tree (runs at eztree.dev) | **Useful, small: 3D trees** for the station garden and living worlds. Set the sliders in the browser, save a GLB. MIT. Watch the triangle count for phones. |
+| butler | https://github.com/itchio/butler | **Maybe later:** uploads builds to itch.io, only if the owner wants Starward there. Free, MIT, needs an itch.io account. |
+| Claude Code Game Studios | https://github.com/Donchitos/Claude-Code-Game-Studios | **Read for ideas, do not install.** 49 agents and 75 skills, with Godot ones; MIT. Installing it adds 15 automatic hooks and its own permission rules, which would clash with how our chats work. |
+| Godogen | https://github.com/htdt/godogen | **Read its Godot guide only.** MIT. The part that makes art uses paid services (OpenAI, xAI, Gemini, Tripo) or an NVIDIA card, so not that part. |
+
+Already listed above, verdict unchanged: Pixelorama (useful for the owner), Tiled (low), three.js, Phaser, Rapier, Colyseus (not for us).
+
 ## How to add to this file (when the owner posts a list)
 
 Screen every item first; don't paste whole lists in.
@@ -204,6 +219,7 @@ Screen every item first; don't paste whole lists in.
 - 21 Dec 2026: Codex CLI, Bevy, Phaser, PixiJS, Three.js, React Three Fiber, Drei, Babylon.js, Rapier, Matter.js, Colyseus, Zustand, Howler.js (other engines or web-only); prisma-render (no licence, offline renderer).
 - 21 Dec 2026: OpenAI "The next generation of game development" (GPT-Ada, Voyager early access): invite-only for selected partner companies, used through OpenAI's paid API or Codex; demos were Unreal games. Not available to us, paid, and nothing for Godot. openai.com is also blocked from the cloud chats; checked through news reports (Digital Trends, iClarified, Wccftech).
 - 23 Dec 2026 (from the "16 repos" post): sloemo01/diorama, lhlGitHub/threejs-architecture-effects, gokayfem/reference-to-game (three.js, not Godot); michaelrubloff/splat-walkthrough (needs a graphics card, video only); Motionsites-AI/walk-in-skill (websites); TubeLabHQ/youtube-research-skills (needs an account and credits); jasonc00person/claude-copy-style, Butter-Creatives/wrap-anything (video editing).
+- 23 Dec 2026 (from the 20 repos list): threejs-game-skills, three.quarks, three-vrm (three.js only); Yuka (JavaScript game AI; ours is `Mind.gd`); Tone.js (browser music code; ours is `Sound.gd`); Tauri, Capacitor (wrap websites as apps; Godot makes our PC and Android versions itself); Jolt Physics (for Godot 4.3 only as an add-on that lists no web support; Godot's own physics covers us).
 
 ## Our own test and picture scripts (`tools/dev`, Linux)
 - `suites.sh` runs every test suite; `shot.sh` records a demo and takes stills; `sheet.py` lays stills on one sheet; `perf_station.gd` times the station.
