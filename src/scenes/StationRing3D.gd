@@ -562,6 +562,7 @@ func _walkers() -> void:
 	for k in 9:
 		var ln: Dictionary = LANES[k % 2]
 		var f := _fighter(Fig3D.CREW_DIR % LOOKS[k % LOOKS.size()], Color(0.5, 0.55, 0.6))
+		f.set("loco_phase", fposmod(k * 0.37, 1.0))      # nobody marches in step
 		var pair := 0.11 if k % 4 >= 2 else 0.0      # some walk in twos, one a step behind the other
 		walkers.append({"fig": f, "ang": TAU * float(k / 2) / 5.0 + 0.5 * (k % 2) - pair, "r": ln["r"], "dir": ln["dir"], "ms": ln["ms"]})
 	for k in 2:

@@ -60,6 +60,8 @@ func _ready() -> void:
 	for w in ring.walkers:
 		var f = w["fig"]
 		var knee := 0.0
+		var wide := 0.0
+		var close := INF
 		var gap := 0.0
 		var slid := 0.0
 		var last := {}
@@ -73,6 +75,9 @@ func _ready() -> void:
 			if i < 30:
 				continue
 			gap = maxf(gap, absf(minf(f.sole_height("l"), f.sole_height("r"))))
+			var across: float = absf((f.bone_world_position("foot_l") - f.bone_world_position("foot_r")).dot(f.global_transform.basis.x))
+			wide = maxf(wide, across)
+			close = minf(close, across)
 			for sd in ["l", "r"]:
 				var toe: Vector3 = f.bone_world_position("toe_" + sd)
 				if f.feet[sd]["locked"] and last.has(sd):
@@ -85,6 +90,7 @@ func _ready() -> void:
 				var kn: Vector3 = f.bone_world_position("shin_" + sd)
 				knee = maxf(knee, rad_to_deg((kn - hip).angle_to(f.bone_world_position("foot_" + sd) - kn)))
 		check("%s walks: knees bend 45° or more" % String(f.model_path).get_file(), knee > 45.0, "%.0f°" % knee)
+		check("%s walks: feet close together, never crossing (real people: 10 to 13 cm)" % String(f.model_path).get_file(), wide < 0.17 + 2.0 * f._broad and close > 0.05, "%.2f to %.2f m" % [close, wide])
 		check("%s walks: a foot is always on the floor" % String(f.model_path).get_file(), gap < 0.03, "%.3f m" % gap)
 		check("%s walks: planted feet do not slide" % String(f.model_path).get_file(), slid < 0.05, "%.3f m" % slid)
 	# walking: px grows (the tutorial's step 6 waits for 90), a full turn comes back to the start

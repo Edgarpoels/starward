@@ -12,7 +12,7 @@ Older plans and notes in `docs/` are history; where they disagree with this page
   what they did. PAUSE button on foot; auto-pause is off unless turned on (title screen or U). Licence on the title screen.
 - **On the work branch, not published:** dice for people only. Ship-to-ship fights are back as they were before the dice. Publishing needs the owner's yes.
 - **On `claude/flight-and-walk`, not published (owner's four points, 23 December):** people really walk (stride length and pace follow the speed,
-  a foot is always on the floor); flying inside a star system uses no fuel (the reactor drives the ship; fuel is for jumps, landings,
+  a foot is always on the floor, feet 12 cm apart as in real walking, loose arms; `TRACK`, `ARM_IN`, `stride_scale` in `Fighter3D`); flying inside a star system uses no fuel (the reactor drives the ship; fuel is for jumps, landings,
   take-offs and warping out of a fight); the worlds pull about ten times less on the flight map; an isometric system map in the corner
   (N, click or tap makes it big). Uranus, Neptune and Pluto can now be reached by flying: the map used to stop short of them.
 - The owner is not a programmer: short, plain answers in UK English, one question at a time, pictures or a short clip
