@@ -82,9 +82,18 @@ func _ready() -> void:
 func _here() -> String:
 	return GameState.ship.star
 
+var side_sc: ScrollContainer
+## a finger may start its drag on a button and still scroll the list
+func _side_pass() -> void:
+	if side == null or not is_instance_valid(side):
+		return
+	for n in side.find_children("*", "Control", true, false):
+		if (n as Control).mouse_filter == Control.MOUSE_FILTER_STOP:
+			(n as Control).mouse_filter = Control.MOUSE_FILTER_PASS
+
 func _build() -> void:
-	if side:
-		side.queue_free()
+	if side_sc:
+		side_sc.queue_free()
 	if keys:
 		keys.queue_free()
 		keys = null
@@ -92,9 +101,15 @@ func _build() -> void:
 	var st = GameState.story
 	side = VBoxContainer.new()
 	side.add_theme_constant_override("separation", 3)
-	side.position = Vector2(458, 24)
-	side.custom_minimum_size = Vector2(176, 0)
-	add_child(side)
+	side.custom_minimum_size = Vector2(172, 0)
+	# a busy star has more to do than fits: the list scrolls (wheel, bar, or a finger)
+	side_sc = ScrollContainer.new()
+	side_sc.position = Vector2(453, 24)
+	side_sc.size = Vector2(186, 324)
+	side_sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
+	side_sc.add_child(side)
+	add_child(side_sc)
+	_side_pass.call_deferred()
 	if not trip.is_empty():
 		_trip_panel()
 		return
@@ -290,7 +305,7 @@ func _mend_row() -> void:
 			GameState.say(FieldRepair.said(s, p, tier))
 			GameState.notify()
 			GameState.save_game(1)
-			_build(), 150)
+			_build(), 132)
 		mb.add_theme_font_size_override("font_size", 7)
 		side.add_child(UI.row([mb, UI.help(func(): TelemetryExplain.show_custom("Mending with mined metal", "hull % = tonnes × % a tonne", FieldRepair.card(s, tier)))]))
 	else:
@@ -840,7 +855,12 @@ func _process(delta: float) -> void:
 	t += delta
 	_trip_step(delta)
 	_view_step()
-	if "--starmapdemo" in OS.get_cmdline_user_args():
+	if "--holedemo" in OS.get_cmdline_user_args():          # recorded with --starmapdemo --mapat=<star>: straight through its wormhole
+		demo_t += delta
+		if demo_t > 3.0 and not has_meta("hole"):
+			set_meta("hole", true)
+			_set_off_hole(chart.wormhole_at(_here()))
+	elif "--starmapdemo" in OS.get_cmdline_user_args() and not "--mapdent" in " ".join(OS.get_cmdline_user_args()):
 		_demo(delta)
 	queue_redraw()
 

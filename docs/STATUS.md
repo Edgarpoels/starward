@@ -9,6 +9,8 @@ Older plans and notes in `docs/` are history; where they disagree with this page
 - Work branch: `claude/continue-build`. It holds everything. `master` is the live site.
 - Live now: master `8e7ddb0` = `claude/depot-comms` `a31d2cd`.
 - On its way to the site, 23 December: the full starport with the owner's set E pictures, and the smaller download.
+- **Finished on the work branch, not published (23 December, the owner has not said yes yet):** fighters who decide for
+  themselves, the ship flown across the star map, the ship speeding away after a fight, and the hull mended with mined metal.
 - The owner is not a programmer: short, plain answers in UK English, one question at a time, pictures or a short clip
   of anything visual.
 
@@ -18,10 +20,10 @@ git fetch origin && git checkout claude/continue-build
 tools/dev/setup.sh                                                  # Godot if missing, then import (about a minute)
 nohup tools/dev/suites.sh > /tmp/starward/suites.out 2>&1 &         # every suite, about 2.5 to 5 minutes
 ```
-That is the quick set. Before a publish, run `tools/check/run_suites.sh` instead: 26 suites, about 8 minutes, with the
+That is the quick set. Before a publish, run `tools/check/run_suites.sh` instead: 27 suites, about 8 minutes, with the
 tutorial on all three tiers and a whole career on autopilot.
 
-Good = 23 lines, each `fails=0 script-errors=0` (smoke prints no RESULT). Last full run, 23 December: all passed.
+Good = 24 lines, each `fails=0 script-errors=0` (smoke prints no RESULT). Last full run, 23 December: all passed.
 
 | Need | Command |
 |---|---|
@@ -29,10 +31,11 @@ Good = 23 lines, each `fails=0 script-errors=0` (smoke prints no RESULT). Last f
 | A clip | `tools/dev/record.sh clip <name> <frames> [flags]` |
 | A whole career on autopilot | `godot --headless --path . -- --autoplay` (long: run it in the background) |
 | Web download size | `tools/dev/pcksize.py` |
+| How the fighters do, old against new | `tools/dev/ai/probe.sh`, `space_probe.sh`, `ruin_probe.tscn` |
 | Fight length, before and after | `tools/dev/fight_balance.sh` (see `tools/dev/README.md`) |
 
 Demo flags: `--stationdemo --createdemo --recruitdemo --surfdemo --roverdemo --drivedemo --minedemo --ruindemo
---warpcoredemo --fightdemo --body=<world> --tier=support|core|stretch --noguide`.
+--warpcoredemo --fightdemo --awaydemo --starmapdemo --body=<world> --tier=support|core|stretch --noguide`.
 
 After every merge: import, then every suite. Any flag turns the tutorial off, so tutorial tests run without one.
 
@@ -56,6 +59,8 @@ The Android app and the PC version are built only on the owner's PC.
 | Flying in Sol, star map | `SpaceFlight`, `StarMap` | `run_tests` |
 | Space fights with twin engines and a gun voice for each race | `Encounter`, `TwinEngine`, `Sound` | `test_fight_flow`, `test_specials`, `test_fight_sound` |
 | Boarding | `CloseCombat`, `CombatView3D`, `ShipLayout` | `test_boarding`, `test_ship_layout` |
+| Fighters' minds: crew, enemies, enemy pilots, the escort | `src/sim/Mind.gd`, `data/minds.json`; `docs/fighter-minds.md` | `test_minds` |
+| Flight across the star map, warp-away after a fight, hull mended with mined metal | `StarMap`, `Encounter`, `src/sim/FieldRepair.gd` | `test_minds` |
 | Orbit, analysis, landing map, Ganymede Outpost | `OrbitalScan` | `run_tests` |
 | Landing: space, parachute, then the lander game from 2.1 km | `Approach`, `OrbitalScan`; `docs/landing-design/` | `test_lander` |
 | Rover: 30 m/s, boost, mining, creatures | `RoverSurface`, `RoverView3D` | `test_touch_sweep` |
@@ -83,6 +88,8 @@ The Android app and the PC version are built only on the owner's PC.
 - The first trip can lose money (audit B1). Sol mining is richer now; the owner has not said whether that is enough.
 - Fights are about 40 % longer since twin engines, but safer. Balance is the owner's call.
 
+- Difficulty of boarding: the Vaurak are very hard on Stretch (0 wins in 8 with simple orders), the Krellid never win.
+- How much mined metal should mend: iron 15 %, steel 20 %, titanium 30 % of the hull per tonne, about half the Workshop's rate.
 - Do the new gun, engine and warp sounds feel right?
 - Two weapon picture sets exist: the one in use, and an army-style one in the Drive folder.
 - The starport's shops are only for looking at: going in or buying is not built.
@@ -101,6 +108,7 @@ The Android app and the PC version are built only on the owner's PC.
 
 - Armoured gloves show in the Armoury but the hand wears a plain one. Leg armour looks like tubes from the side.
 - Not looked at on screen yet: the memorial, the colony kit, the alien fighters' new faces.
+- In one Vaurak ruin three hostiles cannot be reached (true before the new minds as well).
 - `test_ruins` runs 95 checks where it once ran 96; no failures, cause not looked into.
 
 **Look, to improve one day**

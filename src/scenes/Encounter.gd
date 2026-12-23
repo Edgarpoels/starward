@@ -1100,6 +1100,8 @@ func _wing_want(delta: float, foe: Vector2, r: float) -> Vector2:
 		if plan != was:
 			_wing_say(plan)
 	ally["plan"] = plan
+	if r > 450.0:                                          # far from the fight: main engines, whatever comes next
+		return foe.normalized() * minf(420.0, 150.0 + (r - 450.0) * 0.8) + Vector2(them["v"]) * 0.8
 	match plan:
 		"break":
 			return -foe.normalized() * 90.0 + foe.normalized().orthogonal() * 110.0 * float(ally.get("side", 1.0))
@@ -1372,6 +1374,8 @@ func _set_off() -> void:
 func _depart(then_leave: bool) -> void:
 	away_t = 0.0
 	away_leave = then_leave
+	kill_t = 0.0                                           # the last hit's slow motion ends as she goes
+	Engine.time_scale = 1.0
 	me["up"] = false
 
 func _away_step(delta: float) -> void:

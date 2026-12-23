@@ -302,6 +302,9 @@ func _ready() -> void:
 		for a3 in OS.get_cmdline_user_args():        # --mapat=<star id>: start the map at that star
 			if a3.begins_with("--mapat="):
 				GameState.ship.star = a3.substr(8)
+			if a3.begins_with("--mapdent="):        # --mapdent=60: hull 60 % and some ore, to see the mending row
+				GameState.ship.hull = float(a3.substr(10))
+				GameState.ship.add_cargo("nickel_iron", 3.0, 0.8)
 		_goto("StarMap")
 		for a2 in OS.get_cmdline_user_args():        # --mapsel=<star id>: open with that star selected
 			if a2.begins_with("--mapsel="):
