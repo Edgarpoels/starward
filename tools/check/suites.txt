@@ -26,3 +26,4 @@ newplayer-core --fixed-fps 30 res://tests/test_newplayer_touch.tscn
 newplayer-support --fixed-fps 30 res://tests/test_newplayer_touch.tscn
 newplayer-stretch --fixed-fps 30 res://tests/test_newplayer_touch.tscn
 minds --fixed-fps 30 res://tests/test_minds.tscn -- --boardtest
+maps --fixed-fps 30 res://tests/test_maps.tscn -- --boardtest

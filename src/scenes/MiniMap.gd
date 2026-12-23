@@ -143,7 +143,7 @@ func _draw() -> void:
 		if id == near_world:
 			draw_arc(p, r + 2.5, 0, TAU, 24, Color(UI.GOLD, 0.9), 1.0, true)
 		if big:
-			draw_string(font, p + Vector2(-30, r + 9 if id != "mercury" else -r - 3), b["name"], HORIZONTAL_ALIGNMENT_CENTER, 60, 8, UI.GOLD if id == near_world else Color(UI.CREAM, 0.85))
+			draw_string(font, p + Vector2(-30, -r - 3 if id == "mercury" or p.y > size.y - 18.0 else r + 9), b["name"], HORIZONTAL_ALIGNMENT_CENTER, 60, 8, UI.GOLD if id == near_world else Color(UI.CREAM, 0.85))
 	for ct in flight.contacts:
 		var q := at(ct["p"])
 		var col := Color(1.0, 0.45, 0.35) if ct["hostile"] else Color(0.6, 0.95, 1.0)
@@ -161,5 +161,5 @@ func _draw() -> void:
 	var au := pow(flight.pos.length() / flight.GalaxyGen.MAP_SCALE, 2.0)
 	var name_ := String(g.body(near)["name"])
 	draw_string(font, Vector2(6, 11 if not big else 14), "NEAR " + name_.to_upper().trim_prefix("THE "), HORIZONTAL_ALIGNMENT_LEFT, -1, 7 if not big else 10, UI.GOLD)
-	draw_string(font, Vector2(6, size.y - 5), ("%.1f AU from the Sun" % au) + ("  (1 AU = Earth's distance, 150 million km)" if big else ""), HORIZONTAL_ALIGNMENT_LEFT, -1, 7 if not big else 8, Color(UI.CREAM, 0.8))
+	draw_string(font, Vector2(6, 20 if not big else 26), ("%.1f AU from the Sun" % au) + ("  (1 AU = 150 million km)" if big else ""), HORIZONTAL_ALIGNMENT_LEFT, -1, 7 if not big else 8, Color(UI.CREAM, 0.8))
 	draw_string(font, Vector2(size.x - 66, 11 if not big else 14), "+" if not big else ("tap to shrink" if TouchPad.active else "N: shrink"), HORIZONTAL_ALIGNMENT_RIGHT, 60, 8, Color(UI.CREAM, 0.7))

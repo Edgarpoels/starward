@@ -101,6 +101,10 @@ func _ready() -> void:
 		pos = g.map_pos("mars") + Vector2(-230, -52)
 		vel = Vector2(2.5, 0.0)
 		heading = 0.0
+	for a in OS.get_cmdline_user_args():       # recordings: start beside any world (--near=ceres), --bigmap for the large map
+		if a.begins_with("--near=") and g.bodies.has(a.substr(7)):
+			pos = g.map_pos(a.substr(7)) + Vector2(-70, 26)
+			vel = Vector2.ZERO
 	var met: Array = GameState.ctx.get("met", [])
 	if not "--mapdemo" in OS.get_cmdline_user_args():
 		for cp in CONTACT_PLAN:
@@ -145,6 +149,7 @@ func _ready() -> void:
 	_mend_button()
 	minimap = MiniMap.new()
 	minimap.flight = self
+	minimap.big = "--bigmap" in OS.get_cmdline_user_args()
 	add_child(minimap)
 
 func _drive_card() -> void:

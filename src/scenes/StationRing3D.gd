@@ -593,7 +593,9 @@ func _step_walkers(delta: float) -> void:
 		w["ang"] = fposmod(float(w["ang"]) + float(w["dir"]) * float(w["ms"]) * delta / float(w["r"]), TAU)
 		var f: Node3D = w["fig"] if w.has("fig") else w["node"]
 		f.visible = arriving or absf(_wrap(float(w["ang"]) - ang)) < SEEN
-		f.position = ring_xf(float(w["ang"]), float(w["r"]))
+		# they step aside a little as they pass the captain (0.3 m, eased in and out over 3 m)
+		var by := 1.0 - smoothstep(0.6, 3.0, absf(_wrap(float(w["ang"]) - ang)) * R_MID)
+		f.position = ring_xf(float(w["ang"]), float(w["r"]) + signf(float(w["r"]) - R_MID) * 0.3 * by)
 		var tg := Vector3(-sin(float(w["ang"])), 0, cos(float(w["ang"]))) * float(w["dir"])
 		if not w.has("fig"):
 			continue
