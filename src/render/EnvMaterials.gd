@@ -20,11 +20,12 @@ extends RefCounted
 const STYLES := ["mine", "brig", "derelict", "station", "temple",
 	"terran", "vaurak", "krellid", "sylvari", "aethel", "oort", "pyre"]
 const RACES := ["terran", "vaurak", "krellid", "sylvari", "aethel", "oort", "pyre"]
-const SURFACES := ["floor", "wall", "trim", "wood"]
+const SURFACES := ["floor", "wall", "trim", "wood", "roof"]
 ## styles with no kit of their own: they use the base style's meshes, and their own Gemini textures
 ## where there are some (else the base style's). scavenger: a scavenger ship's deck (boarding);
 ## fed: the Federation ruins (RuinExplore), white and blue where the derelict wrecks are rust
-const ALIAS := {"scavenger": "derelict", "fed": "derelict"}
+## starport: the walk-round starport, bright and clean (owner, 22 Dec: the old one was too dark)
+const ALIAS := {"scavenger": "derelict", "fed": "derelict", "starport": "station"}
 const TEX_DIR := "res://assets/env/tex/"
 const PH_DIR := "res://assets/env/tex/placeholder/"
 const DERIVED_DIR := "res://assets/env/tex/derived/"
@@ -47,6 +48,7 @@ const LOOK := {
 	"aethel": {"glow": Color(0.8, 0.55, 1.0), "glow_e": 0.9, "metal": {"trim": 0.4}, "rough": 0.35},
 	"oort": {"glow": Color(1.0, 0.55, 0.2), "metal": {"floor": 0.4, "wall": 0.35, "trim": 0.55}, "rough": 0.7},
 	"pyre": {"glow": Color(1.0, 0.4, 0.08), "glow_e": 0.7, "metal": {"trim": 0.5}, "rough": 0.8},
+	"starport": {"glow": Color(0.45, 0.8, 1.0), "metal": {"trim": 0.25}, "rough": 0.55, "normal": 0.8},
 	"fed": {"glow": Color(0.45, 0.75, 1.0), "metal": {"floor": 0.4, "wall": 0.2, "trim": 0.55}, "rough": 0.6},
 }
 

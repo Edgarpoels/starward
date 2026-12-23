@@ -37,6 +37,12 @@ func _frames(n: int = 2) -> void:
 	for i in n:
 		await get_tree().process_frame
 
+func _tap(at: Vector2) -> void:
+	_ev_touch(at, true)
+	await _frames()
+	_ev_touch(at, false)
+	await _frames()
+
 func _buttons(n: Node, out: Array) -> void:
 	if n is CanvasItem and not n.is_visible_in_tree():
 		return
@@ -379,6 +385,54 @@ func _ready() -> void:
 	await _goto("RoverSurface")
 	await _frames(40)
 	await _sweep("RoverSurface")
+	# its messages, at phone size: whole, and clear of the pad's buttons, the stick and the scanner
+	TouchPad.dpi_override = 0.875 * get_viewport().get_final_transform().x.x
+	TouchPad._rebuild()
+	await _frames(4)
+	var rover: Node = main.current
+	for text in ["Drive close to scan them.", "Phobos: gravity 0.0056 m/s², so friction μ m g is almost nothing. The downthrusters and an anchor line from the lander press the TV down instead (+42.5 kN). Jump jets only puff: escape speed is 11.2 m/s."]:
+		rover.msg_q.clear()
+		rover.msg_t = 0.0
+		rover._msg(text)
+		await _frames(3)
+		var plate: Rect2 = main.toast_panel.get_global_rect()
+		check("rover: the whole message shows", main.toast_label.text.replace("\n", " ") == text, main.toast_label.text)
+		var under: Array = (TouchPad.pad_rects() + [Rect2(486, 32, 150, 122), Rect2(0, 230, 125, 130)]).filter(func(q): return plate.intersects(q))
+		check("rover: the message is clear of the buttons and the scanner", under.is_empty() and plate.position.x >= 0.0, "%s %s" % [plate, under])
+	# the [?] cards: one key under the scanner opens the list; every one of them can be tapped
+	var pads: Array = TouchPad.pad_rects() + [Rect2(0, 230, 125, 130)]
+	check("rover: the bottom [?] row is gone by touch", not rover.helps.is_visible_in_tree() and rover.help_btn.is_visible_in_tree())
+	var hr: Rect2 = rover.help_btn.get_global_rect()
+	check("rover: the [?] is clear of the pad and big enough", pads.all(func(q): return not hr.intersects(q)) and hr.size.y >= TouchPad.px(48.0) and hr.end.x <= 640.0, str(hr))
+	await _tap(hr.get_center())
+	await _frames(3)
+	check("rover: a tap on [?] opens the list", rover.help_list.visible)
+	var opened := 0
+	for k in rover.help_list.get_child_count():
+		rover.help_list.visible = true
+		await _frames(2)
+		var kr: Rect2 = rover.help_list.get_child(k).get_global_rect()
+		check("rover: list key %d is clear of the pad" % k, pads.all(func(q): return not kr.intersects(q)), str(kr))
+		await _tap(kr.get_center())
+		await _frames(3)
+		if main.card.visible and not rover.help_list.visible:
+			opened += 1
+		main.card.visible = false
+	check("rover: all five cards open by touch", opened == 5, str(opened))
+	rover.ruin_btn.visible = true
+	await _frames(2)
+	var rb: Rect2 = rover.ruin_btn.get_global_rect()
+	check("rover: ENTER RUINS is clear of the pad", pads.all(func(q): return not rb.intersects(q)), str(rb))
+	rover.ruin_btn.visible = false
+	# while drilling, the bar over the rover and the bottom line count the same ore
+	rover.mining = 0
+	rover.dug_t = 1.9
+	rover._hud()
+	check("rover: the cargo line counts the ore being drilled", rover.hud.text.contains("Cargo %.1f/" % (GameState.ship.cargo_mass_t() + 1.9)), rover.hud.text)
+	rover.mining = -1
+	rover.dug_t = 0.0
+	TouchPad.dpi_override = 2.625
+	TouchPad._rebuild()
 	GameState.ctx = {}
 	await _goto("RuinExplore")
 	await _frames(40)

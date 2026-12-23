@@ -185,7 +185,7 @@ func _approach_tests() -> void:
 	await _frames(3)
 	check("BACK returns to the map with all the fuel", cur.mode == "map" and GameState.ship.fuel_t == 30.0, "%s %s" % [cur.mode, GameState.ship.fuel_t])
 	# every world you can land on gets a way down and the computer can fly it
-	for id in ["mercury", "io", "titan", "ceres", "europa", "triton", "alpha_cen_0", "krell_prime_2"]:
+	for id in ["mercury", "io", "titan", "ceres", "europa", "triton", "alpha_cen_0", "krell_prime_2", "mimas", "miranda", "charon", "titania"]:
 		cur = await _orbit(id, "support")
 		cur.approach.computer(true)
 		var n := 0

@@ -5,6 +5,7 @@ extends Node
 ##   godot --headless --path . --fixed-fps 30 res://tests/test_trip_save.tscn -- --boardtest
 
 const WORDS = preload("res://src/scenes/touch_words.gd")
+const Gear = preload("res://src/sim/Gear.gd")
 var passes := 0
 var fails := 0
 var main: Node
@@ -115,6 +116,42 @@ func _ready() -> void:
 	GameState.save_game(1, {"world": "moon", "site": [0.4, 0.4]})
 	GameState.load_game(1)
 	check("a place that does not match the ship is ignored", GameState.resume_scene() == "StarportDeck")
+
+	# a real save made by the live version of 22 December, before armour, loot and the new moons
+	DirAccess.make_dir_recursive_absolute("user://saves")
+	var fo := FileAccess.open(GameState.save_path(1), FileAccess.WRITE)
+	fo.store_string(FileAccess.get_file_as_string("res://tests/fixtures/save_live_2212.json"))
+	fo.close()
+	check("an older save loads", GameState.load_game(1) and GameState.ship.captain == "Old Save" and GameState.ship.credits == 4321.0 and GameState.ship.fuel_t == 17.5)
+	check("its trip goes on, on the Moon", GameState.resume_scene() == "RoverSurface")
+	r = await _go("RoverSurface")
+	check("with the one deposit it had left", r.deposits.size() == 1 and absf(float(r.deposits[0]["tonnes"]) - 1.5) < 0.001 and absf(r.load_t - 0.5) < 0.001)
+	check("everyone in it has a weapon now", GameState.ship.crew.all(func(c): return String(c.get("gear", {}).get("hand", "")) != ""))
+
+	# loot and worn armour come back with a trip on a tiny moon
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 5
+	GameState.new_game()
+	GameState.ship.location = "phobos"
+	for i in 6:
+		GameState.ship.add_loot(Gear.roll(rng, 5, 3.0, 1))
+	GameState.ship.equip_loot(GameState.ship.crew[0], 0)
+	GameState.ctx = {"site": Vector2(0.4, 0.4)}
+	r = await _go("RoverSurface")
+	var lock: Array = GameState.ship.locker.duplicate()
+	var worn: String = JSON.stringify(GameState.ship.crew[0]["gear"])
+	r.deposits.pop_back()
+	r._save_trip()
+	var left: int = r.deposits.size()
+	GameState.new_game()
+	check("a new game starts with an empty locker", GameState.ship.locker.is_empty())
+	GameState.load_game(1)
+	r = await _go(GameState.resume_scene())
+	check("Phobos: Continue goes back there", _where(r) == "RoverSurface.gd" and String(r.b["id"]) == "phobos" and r.micro_g())
+	check("Phobos: the same deposits are left", r.deposits.size() == left)
+	check("the locker comes back, abilities and all", lock.size() >= 5 and GameState.ship.locker == lock and GameState.ship.locker.all(func(i): return not Gear.item(String(i)).is_empty()), str(GameState.ship.locker))
+	check("and so does what the crew wear", JSON.stringify(GameState.ship.crew[0]["gear"]) == worn, worn)
+	await _go("StarportDeck")
 
 	# B4: Back is above the list, in view, in the rooms with long lists
 	for mode in ["off", "on"]:

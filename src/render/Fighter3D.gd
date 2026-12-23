@@ -598,9 +598,400 @@ func _apply() -> void:
 	_act_w = w
 	tree.set("parameters/mix/blend_amount", w)
 	tree.advance(0.0)
+	_untwist()
+	_life()
+	_hold_weapon()
+	for b in _touched:
+		_touched[b][1] = skeleton.get_bone_pose_rotation(b)
 	_lock_feet()
 	if weapon_socket:
 		weapon_socket.on_skeleton_update()           # follow the hand now, not at the end of the frame
+
+# --- the living layer: what the plain clips lack (owner, 22 Dec: the walk is stiff) -----------------
+
+## Real walking twists: the hips swing round with the leading leg and dip to the free side, the
+## shoulders turn against them, the arms swing from the shoulder and the head stays level. The clips
+## barely do this, so it is added on top, driven by where the feet are in the clip (so it always keeps
+## step). People also lean into a start, back into a stop, into a turn, and breathe standing still.
+@export var living := true
+var _lean := 0.0                    # forward lean from speeding up (rad)
+var _bank := 0.0                    # sideways lean from turning
+var _last_speed := 0.0
+var _last_heading := INF
+var _extra := {}                    # bone name -> index, looked up once (-1 = this skeleton lacks it)
+
+func _x(role: String) -> int:
+	if not _extra.has(role):
+		_extra[role] = _bone_index("DEF-" + role) if rig == "quaternius" else -1
+	return _extra[role]
+
+## turn bone b by `ang` about an axis given in this node's space (+z ahead, +y up, +x to its left)
+func _twist(b: int, axis: Vector3, ang: float) -> void:
+	if b < 0 or absf(ang) < 1e-4:
+		return
+	if not _touched.has(b):
+		_touched[b] = [skeleton.get_bone_pose_rotation(b), Quaternion.IDENTITY]
+	var ax := (_sk_to_local.basis.inverse() * axis).normalized()
+	var par := skeleton.get_bone_parent(b)
+	var pq := skeleton.get_bone_global_pose(par).basis.get_rotation_quaternion() if par >= 0 else Quaternion.IDENTITY
+	skeleton.set_bone_pose_rotation(b, (pq.inverse() * Quaternion(ax, ang) * pq) * skeleton.get_bone_pose_rotation(b))
+
+## Bones the current clips have no track for keep last frame's pose: put back what was there before
+## our twists, or they would add up frame after frame.
+var _touched := {}                  # bone -> [pose before our twists, pose we left]
+func _untwist() -> void:
+	for b in _touched:
+		if skeleton.get_bone_pose_rotation(b).is_equal_approx(_touched[b][1]):
+			skeleton.set_bone_pose_rotation(b, _touched[b][0])
+	_touched.clear()
+
+## bone b's pose this frame before we touched it (and remember it, see _untwist)
+func _base(b: int) -> Quaternion:
+	if not _touched.has(b):
+		_touched[b] = [skeleton.get_bone_pose_rotation(b), Quaternion.IDENTITY]
+	return _touched[b][0]
+
+var _easy := 0.0
+var _hips_was := Vector3.ZERO
+var _hips_set := Vector3.INF
+var _stand: Array = []
+func _stand_bones() -> Array:
+	if _stand.is_empty():
+		_stand = [bone["hips"], bone["thigh_l"], bone["thigh_r"], bone["shin_l"], bone["shin_r"], bone["foot_l"], bone["foot_r"], bone["toe_l"], bone["toe_r"]]
+		for n in ["spine.001", "spine.002"]:
+			if _x(n) >= 0:
+				_stand.append(_x(n))
+	return _stand
+
+func _local_point(b: int) -> Vector3:
+	return _sk_to_local * skeleton.get_bone_global_pose(b).origin
+
+func _life() -> void:
+	if not living or rig != "quaternius":
+		return
+	var k := 1.0 - _act_w
+	if _dt > 0.0:
+		var acc := clampf((speed - _last_speed) / _dt, -8.0, 8.0)
+		_lean = lerpf(_lean, acc * 0.03, 1.0 - exp(-_dt * 7.0))
+		var turn := 0.0 if _last_heading == INF else wrapf(heading - _last_heading, -PI, PI) / _dt
+		_bank = lerpf(_bank, clampf(turn, -4.0, 4.0) * 0.035 * clampf(speed / 1.4, 0.0, 2.0), 1.0 - exp(-_dt * 6.0))
+	_last_speed = speed
+	_last_heading = heading
+	if k < 0.01:
+		return
+	var go := clampf(speed / WALK_SPEED, 0.0, 1.0)
+	_easy = (1.0 - go) * k if _hold_kind == "" else 0.0       # standing at ease (no weapon out)
+	if _easy > 0.01:
+		# the clip's idle is a fighter's stance, side on and crouched. At ease people stand up
+		# straight and square: the legs and hips go back to how the figure was built, standing
+		for b in _stand_bones():
+			skeleton.set_bone_pose_rotation(b, _base(b).slerp(skeleton.get_bone_rest(b).basis.get_rotation_quaternion(), _easy * 0.92))
+		var hb: int = bone["hips"]
+		var hp := skeleton.get_bone_pose_position(hb)
+		if hp.is_equal_approx(_hips_set):
+			hp = _hips_was
+		_hips_was = hp
+		_hips_set = hp.lerp(skeleton.get_bone_rest(hb).origin, _easy * 0.92)
+		skeleton.set_bone_pose_position(hb, _hips_set)
+	var fast := clampf((speed - WALK_SPEED) / (RUN_SPEED - WALK_SPEED), 0.0, 1.0)
+	# where in the step: +1 = left foot right ahead, −1 = right foot ahead
+	var step_len := lerpf(0.62, 0.9, fast)
+	var s := clampf((_local_point(bone["foot_l"]).z - _local_point(bone["foot_r"]).z) / step_len, -1.0, 1.0) * go * k
+	# which foot is lifted: +1 = the left one is in the air
+	var u := clampf((_local_point(bone["foot_l"]).y - _local_point(bone["foot_r"]).y) / 0.12, -1.0, 1.0) * go * k
+	# hips: about 7° of swing either way, and a 3° dip on the side of the lifted foot
+	_twist(bone["hips"], Vector3.UP, -s * 0.12)
+	_twist(bone["hips"], Vector3.BACK, -u * 0.05)
+	# spine: undoes the hips and turns the shoulders the other way; stands taller than the clip's stoop
+	var up := (0.1 * go * (1.0 - fast * 0.6) - _lean - 0.05 * fast) * k 
+	_twist(_x("spine.001"), Vector3.UP, s * 0.12)
+	_twist(_x("spine.001"), Vector3.BACK, u * 0.04 + _bank * k)
+	_twist(_x("spine.002"), Vector3.UP, s * 0.09)
+	_twist(_x("spine.002"), Vector3.RIGHT, -up * 0.6)
+	_twist(_x("spine.003"), Vector3.UP, s * 0.07)
+	_twist(_x("spine.003"), Vector3.RIGHT, -up * 0.4 - 0.012 * sin(clock * 1.9) * (1.0 - go) * k)
+	# the head looks where they are going: the turn and most of the lean are taken out again
+	_twist(bone["head"], Vector3.UP, -s * 0.14)
+	_twist(bone["head"], Vector3.RIGHT, up * 0.8)
+	# standing: the eyes wander, slowly, each figure in its own time
+	var own := float(get_instance_id() % 97)
+	_twist(bone["head"], Vector3.UP, (0.22 * sin(clock * 0.43 + own) * sin(clock * 0.19 + own * 0.7)) * (1.0 - go) * k)
+	# arms swing against the legs from the shoulder, the elbows give a little at the front of the swing
+	var sw := s * lerpf(0.13, 0.24, fast)
+	if _hold_kind == "":
+		_twist(_x("upper_arm.L"), Vector3.RIGHT, sw)
+		_twist(_x("upper_arm.R"), Vector3.RIGHT, -sw)
+		_twist(_x("forearm.L"), Vector3.RIGHT, -maxf(0.0, -s) * 0.22)
+		_twist(_x("forearm.R"), Vector3.RIGHT, -maxf(0.0, s) * 0.22)
+
+# --- weapons in the hands and armour on the body (GearModel builds the pieces) ----------------------
+
+const GearModel = preload("res://src/render/GearModel.gd")
+var _hold_kind := ""                # how the weapon in use is carried ("" = nothing in hand)
+var using := "hand"                 # which weapon is out: "gun" or "hand"
+var aiming := false                 # gun up at the shoulder (else carried low)
+var gear := {}
+var weapon_scale := 1.0             # drawn bigger in the fights, where people are small on the screen
+var _gun: MeshInstance3D            # placed by us each frame; both hands are brought to it
+var _gun_hold := {}
+var _gun_rel := Transform3D()       # the gun seen from the right hand, kept through falls and rolls
+var _aim_w := 0.0
+var _kick := 0.0
+var _hand_ms: Array = []            # hand weapon pieces, hung on the hand bones
+var _hand_kind := ""
+var _weapon_meshes: Array = []
+var _worn: Array = []               # bone attachments of the armour
+var _stowed: MeshInstance3D         # the weapon not in use, on the back
+static var _bodies := {}            # model path -> measurements
+
+## put on this gear ({gun, hand, head, armour, legs}: item ids); call again after a change
+func wear(g: Dictionary) -> void:
+	if skeleton == null or rig != "quaternius":
+		return
+	gear = g.duplicate()
+	for n in _worn + _hand_ms:
+		(n as Node).get_parent().remove_child(n)
+		(n as Node).queue_free()
+	_worn.clear()
+	_hand_ms.clear()
+	if _gun:
+		_gun.queue_free()
+		_gun = null
+	if _stowed:
+		_stowed.queue_free()
+		_stowed = null
+	var body := measure_body()
+	for slot in ["head", "armour", "legs"]:
+		var id := String(g.get(slot, ""))
+		if slot == "head" and id == "" and bool(g.get("helmet", false)):
+			id = "head_t2"
+		if id == "":
+			continue
+		var pieces: Dictionary = GearModel.armour(slot, id, body)
+		for part in pieces:
+			_worn.append(_hang({"head": bone["head"], "chest": _x("spine.003"), "upper_arm_l": _x("upper_arm.L"), "upper_arm_r": _x("upper_arm.R"),
+				"shin_l": bone["shin_l"], "shin_r": bone["shin_r"], "thigh_l": bone["thigh_l"], "thigh_r": bone["thigh_r"]}[part], pieces[part], Transform3D()))
+	var hand := String(g.get("hand", ""))
+	_hand_kind = String(GearModel.hold(hand).get("kind", ""))
+	var hm: ArrayMesh = GearModel.weapon(hand)
+	_weapon_meshes = [hm, GearModel.weapon(String(g.get("gun", "")))]
+	if hm:
+		match _hand_kind:
+			"fist":
+				for sd in ["l", "r"]:
+					_hand_ms.append(_hang(bone["hand_" + sd], hm, _palm(sd, 0.075, true)))
+			"shield":
+				_hand_ms.append(_hang(bone["hand_l"], hm, _palm("l", 0.02, false, Vector3(0, 0, 0.1))))
+			_:
+				_hand_ms.append(_hang(bone["hand_r"], hm, _palm("r", 0.075, false)))
+	var gun := String(g.get("gun", ""))
+	_gun_hold = GearModel.hold(gun)
+	var gm: ArrayMesh = GearModel.weapon(gun)
+	if gm:
+		if String(_gun_hold["kind"]) == "thrown":
+			_gun = _hang(bone["hand_r"], gm, _palm("r", 0.075, false)).get_child(0)
+		else:
+			_gun = MeshInstance3D.new()
+			_gun.mesh = gm
+			add_child(_gun)
+		if String(_gun_hold["kind"]) == "long":
+			_stowed = _hang(_x("spine.003"), gm, _on_back(body)).get_child(0)
+	use(using)
+
+## which weapon is in the hands: "gun" or "hand" (someone with only one keeps that one out), "" = none
+func use(which: String) -> void:
+	using = which
+	var gun_out := which == "gun" and _gun != null
+	if _gun:
+		_gun.visible = gun_out
+	if _stowed:
+		_stowed.visible = _gun != null and not gun_out
+	for n in _hand_ms:
+		n.visible = which == "hand" or (which == "gun" and (not gun_out or _hand_kind == "fist"))
+	_hold_kind = ""
+	if gun_out:
+		_hold_kind = String(_gun_hold["kind"])
+	elif which != "" and not _hand_ms.is_empty():
+		_hold_kind = _hand_kind
+
+## one shot: the gun kicks back; someone with throwing weapons swings their arm
+func fire() -> void:
+	_kick = 1.0
+	if _hold_kind == "thrown" and act.is_empty():
+		play("hook", maxf(0.0, float(info["contact"].get("hook", 0.4)) - 0.18), false, 0.05)
+
+## where shots leave from, in the world
+func muzzle_position() -> Vector3:
+	if _gun and _gun.visible:
+		return _gun.global_transform * Vector3(0, 0.04, float(_gun_hold.get("muzzle", 0.3)))
+	return hand_world_position()
+
+## a piece modelled in this node's space at rest, carried by a bone
+func _hang(b: int, mesh: ArrayMesh, at: Transform3D) -> BoneAttachment3D:
+	var ba := BoneAttachment3D.new()
+	ba.bone_name = skeleton.get_bone_name(b)
+	skeleton.add_child(ba)
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.transform = (_sk_to_local * skeleton.get_bone_global_rest(b)).affine_inverse() * at
+	if mesh in _weapon_meshes:
+		mi.transform = mi.transform * Transform3D(Basis.from_scale(Vector3.ONE * weapon_scale), Vector3.ZERO)
+	ba.add_child(mi)
+	return ba
+
+func _rest_local(b: int) -> Vector3:
+	return _sk_to_local * skeleton.get_bone_global_rest(b).origin
+
+## which way the arm points at rest (elbow to wrist)
+func _arm_dir(sd: String) -> Vector3:
+	return (_rest_local(bone["hand_" + sd]) - _rest_local(_x("forearm." + sd.to_upper()))).normalized()
+
+## the middle of the palm at rest: a grip lies across it, thumb side ahead (+Z); `along` turns the piece to
+## point down the arm instead (power gloves)
+func _palm(sd: String, out: float, along: bool, off := Vector3.ZERO) -> Transform3D:
+	var d := _arm_dir(sd)
+	var at := _rest_local(bone["hand_" + sd]) + d * out + off
+	if along:
+		return Transform3D(Basis.looking_at(-d, Vector3.UP if absf(d.y) < 0.9 else Vector3.BACK), at)
+	if off != Vector3.ZERO:                                     # a shield: its height runs up the forearm
+		var up := -d
+		var z := Vector3(0, 0, 1)
+		return Transform3D(Basis(up.cross(z).normalized(), up, z), at)
+	return Transform3D(Basis(), at)
+
+func _on_back(body: Dictionary) -> Transform3D:
+	var ch: AABB = body.get("chest", AABB(Vector3(-0.2, 1.0, -0.12), Vector3(0.4, 0.45, 0.24)))
+	var at := Vector3(0.08, ch.position.y + ch.size.y * 0.62, ch.position.z - 0.07)
+	return Transform3D(Basis(Vector3(0, 0, 1), 0.6) * Basis(Vector3.RIGHT, PI * 0.5), at) * Transform3D(Basis(), Vector3(0, 0, -0.2))
+
+## the body's boxes at rest, from the skin's own vertices sorted by the bone that moves them most:
+## armour is cut to fit each people, big or small
+func measure_body() -> Dictionary:
+	if _bodies.has(model_path):
+		return _bodies[model_path]
+	var part := {}
+	var names := {"head": ["head"], "chest": ["spine_001", "spine_002", "spine_003"], "shin_l": ["shin_l"], "shin_r": ["shin_r"], "thigh_l": ["thigh_l"], "thigh_r": ["thigh_r"]}
+	for key in names:
+		for nm in names[key]:
+			part["def-" + String(nm)] = key
+	var pts := {}
+	for n in model.find_children("*", "MeshInstance3D", true, false):
+		var mi := n as MeshInstance3D
+		if mi.mesh == null or mi.skin == null:
+			continue
+		var xf := _rel(mi, pivot)
+		xf = pivot.transform * xf
+		var bind := []
+		for i in mi.skin.get_bind_count():
+			var bn := mi.skin.get_bind_name(i)
+			if bn == "":
+				bn = skeleton.get_bone_name(mi.skin.get_bind_bone(i))
+			bind.append(part.get(_norm(bn), ""))
+		for sf in mi.mesh.get_surface_count():
+			var a := mi.mesh.surface_get_arrays(sf)
+			var vs: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+			if a[Mesh.ARRAY_BONES] == null or vs.is_empty():
+				continue
+			var bs: PackedInt32Array = a[Mesh.ARRAY_BONES]
+			var ws: PackedFloat32Array = a[Mesh.ARRAY_WEIGHTS]
+			var per := bs.size() / vs.size()
+			for i in vs.size():
+				var top := 0
+				for j in range(1, per):
+					if ws[i * per + j] > ws[i * per + top]:
+						top = j
+				var bi := bs[i * per + top]
+				if bi < bind.size() and bind[bi] != "":
+					if not pts.has(bind[bi]):
+						pts[bind[bi]] = []
+					pts[bind[bi]].append(xf * vs[i])
+	var out := {"key": model_path}
+	for key in names:
+		if not pts.has(key) or (pts[key] as Array).size() < 8:
+			_bodies[model_path] = {}
+			return {}
+		# leave out the outermost few points each way: a stray horn, tail or leaf must not blow up a helmet
+		var lo := Vector3.ZERO
+		var hi := Vector3.ZERO
+		for ax in 3:
+			var xs: Array = (pts[key] as Array).map(func(q): return q[ax])
+			xs.sort()
+			var cut := 0.012 if key == "head" else 0.03
+			lo[ax] = xs[int(xs.size() * cut)]
+			hi[ax] = xs[int(xs.size() * (1.0 - cut))]
+		out[key] = AABB(lo, hi - lo)
+	out["shoulder_l"] = _rest_local(_x("upper_arm.L"))
+	out["shoulder_r"] = _rest_local(_x("upper_arm.R"))
+	_bodies[model_path] = out
+	return out
+
+## Guns are carried in both hands. The gun is placed in front of the chest (low when walking about, up
+## at the shoulder when aiming) and the arms are bent to reach its grip and fore-end.
+func _hold_weapon() -> void:
+	_kick = maxf(0.0, _kick - _dt * 6.0)
+	_aim_w = move_toward(_aim_w, 1.0 if aiming else 0.0, _dt * 6.0)
+	if not (_hold_kind in ["long", "pistol"]) or _gun == null:
+		return
+	var hr: int = bone["hand_r"]
+	if _act_w > 0.35:                                # falling, rolling, flinching: it stays in the right hand
+		_gun.transform = _sk_to_local * skeleton.get_bone_global_pose(hr) * _gun_rel
+		return
+	var a := smoothstep(0.0, 1.0, _aim_w)
+	var long := _hold_kind == "long"
+	var chest := _local_point(_x("spine.003")) - _rest_local(_x("spine.003"))
+	var sh := _local_point(_x("upper_arm.R"))
+	var low := Vector3(sh.x + 0.07, sh.y - 0.3, sh.z + (0.24 if long else 0.32))
+	var high := Vector3(sh.x + (0.03 if long else 0.1), sh.y + 0.03, sh.z + (0.24 if long else 0.46))
+	var at := low.lerp(high, a) - Vector3(0, 0, 0.05 * _kick)
+	var pitch := lerpf(0.5, -0.02, a) - 0.12 * _kick
+	var yaw := lerpf(0.55, 0.0, a) if long else lerpf(0.25, 0.0, a)
+	var gb := Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, pitch)
+	var ws := weapon_scale
+	var gx := Transform3D(gb.scaled(Vector3.ONE * ws), at)
+	var F := gb.z
+	var U := gb.y
+	var left := gb.x
+	var w := 1.0 - _act_w / 0.35
+	# right hand on the grip: fingers ahead and down, palm to the left
+	_reach("r", gx * Vector3(-0.012, -0.05, -0.085), (F - U * 0.25).normalized(), left, w)
+	# left hand: under the fore-end, palm up; or wrapped round the pistol's grip
+	if long:
+		_reach("l", gx * Vector3(0.05, -0.035, float(_gun_hold.get("fore", 0.3)) - 0.07), (F - left * 0.45).normalized(), (U - left * 0.35).normalized(), w)
+	else:
+		_reach("l", gx * Vector3(0.05, -0.075, -0.07), (F - left * 0.5 - U * 0.2).normalized(), -left, w)
+	_gun.transform = gx
+	_gun_rel = (_sk_to_local * skeleton.get_bone_global_pose(hr)).affine_inverse() * gx
+
+## bring a wrist to `at` with the fingers along `dir` and the palm facing `palm` (all in this node's space)
+func _reach(sd: String, at: Vector3, dir: Vector3, palm: Vector3, w: float) -> void:
+	var S := sd.to_upper()
+	var ua := _x("upper_arm." + S)
+	var fa := _x("forearm." + S)
+	var ha: int = bone["hand_" + sd]
+	for b in [ua, fa, ha]:
+		_base(b)
+	var cur := _local_point(ha)
+	_two_bone(ua, fa, ha, global_transform * cur.lerp(at, w))
+	# elbows hang down and out
+	var h := _local_point(ua)
+	var ax := (_local_point(ha) - h).normalized()
+	var e := _local_point(fa) - h
+	var out := e - ax * e.dot(ax)
+	var want := Vector3(0.55 if sd == "l" else -0.55, -1.0, -0.1)
+	want -= ax * want.dot(ax)
+	if out.length() > 0.004 and want.length() > 0.01:
+		_twist(ua, ax, out.signed_angle_to(want, ax) * w)
+	# turn the hand from how it lies at rest (arm out, palm down, thumb ahead) to how it grips
+	var d0 := _arm_dir(sd)
+	var p0 := (Vector3.DOWN - d0 * Vector3.DOWN.dot(d0)).normalized()
+	var from := Basis(d0, p0, d0.cross(p0))
+	palm = (palm - dir * palm.dot(dir)).normalized()
+	var to := Basis(dir, palm, dir.cross(palm))
+	var turn := (to * from.inverse()).get_rotation_quaternion()
+	var lq := _sk_to_local.basis.get_rotation_quaternion()
+	var goal := lq.inverse() * turn * lq * skeleton.get_bone_global_rest(ha).basis.get_rotation_quaternion()
+	var par := skeleton.get_bone_global_pose(skeleton.get_bone_parent(ha)).basis.get_rotation_quaternion()
+	skeleton.set_bone_pose_rotation(ha, skeleton.get_bone_pose_rotation(ha).slerp(par.inverse() * goal, w))
 
 # --- foot lock: pin a planted foot and bend the leg to keep it there ------------------------------
 
@@ -618,7 +1009,7 @@ func _lock_feet() -> void:
 		if _dt > 0.0 and st["last"] != Vector3.INF:
 			moving = Vector2(toe.x - st["last"].x, toe.z - st["last"].z).length() / _dt
 		st["last"] = toe
-		var down := foot_lock and _act_w < 0.01 and h < (UNLOCK_H if st["locked"] else LOCK_H)
+		var down := foot_lock and _act_w < 0.01 and _easy < 0.6 and h < (UNLOCK_H if st["locked"] else LOCK_H)
 		if down and not st["locked"] and moving > maxf(2.0, speed):
 			down = false                                    # skimming the floor mid-swing
 		if down:

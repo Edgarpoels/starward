@@ -1,0 +1,472 @@
+{
+	"at": {
+		"deposits": [
+			{
+				"buried": false,
+				"id": "olivine",
+				"pos": [
+					300,
+					280
+				],
+				"purity": 0.8,
+				"revealed": true,
+				"tonnes": 1.5
+			}
+		],
+		"find_done": false,
+		"heading": 1,
+		"load_t": 0.5,
+		"rp": [
+			280,
+			270
+		],
+		"site": [
+			0.42,
+			0.4
+		],
+		"world": "moon"
+	},
+	"seed": 1991,
+	"ship": {
+		"active": [],
+		"cap": {
+
+		},
+		"captain": "Old Save",
+		"cargo": [
+			{
+				"from": "moon",
+				"id": "olivine",
+				"purity": 0.8,
+				"tonnes": 3
+			}
+		],
+		"colony_kits": 0,
+		"credits": 4321,
+		"crew": [
+			{
+				"hired_day": 0,
+				"hp": 100,
+				"hp_max": 100,
+				"level": 1,
+				"missions": 0,
+				"name": "Rin Calder",
+				"portrait": 103,
+				"race": "terran",
+				"recover_days": 0,
+				"role": "Science",
+				"sex": "f",
+				"skills": {
+					"Combat": {
+						"level": 1,
+						"xp": 0
+					},
+					"Communications": {
+						"level": 1,
+						"xp": 0
+					},
+					"Engineering": {
+						"level": 1,
+						"xp": 0
+					},
+					"Medicine": {
+						"level": 1,
+						"xp": 0
+					},
+					"Navigation": {
+						"level": 1,
+						"xp": 0
+					},
+					"Science": {
+						"level": 1,
+						"xp": 0
+					}
+				},
+				"state": "ok",
+				"wage": 6,
+				"xp": 0
+			},
+			{
+				"hired_day": 0,
+				"hp": 100,
+				"hp_max": 100,
+				"level": 1,
+				"missions": 0,
+				"name": "Tomas Vey",
+				"portrait": 114,
+				"race": "terran",
+				"recover_days": 0,
+				"role": "Navigation",
+				"sex": "m",
+				"skills": {
+					"Combat": {
+						"level": 1,
+						"xp": 0
+					},
+					"Communications": {
+						"level": 1,
+						"xp": 0
+					},
+					"Engineering": {
+						"level": 1,
+						"xp": 0
+					},
+					"Medicine": {
+						"level": 1,
+						"xp": 0
+					},
+					"Navigation": {
+						"level": 1,
+						"xp": 0
+					},
+					"Science": {
+						"level": 1,
+						"xp": 0
+					}
+				},
+				"state": "ok",
+				"wage": 6,
+				"xp": 0
+			},
+			{
+				"hired_day": 0,
+				"hp": 100,
+				"hp_max": 100,
+				"level": 1,
+				"missions": 0,
+				"name": "Priya Holm",
+				"portrait": 102,
+				"race": "terran",
+				"recover_days": 0,
+				"role": "Engineering",
+				"sex": "f",
+				"skills": {
+					"Combat": {
+						"level": 1,
+						"xp": 0
+					},
+					"Communications": {
+						"level": 1,
+						"xp": 0
+					},
+					"Engineering": {
+						"level": 1,
+						"xp": 0
+					},
+					"Medicine": {
+						"level": 1,
+						"xp": 0
+					},
+					"Navigation": {
+						"level": 1,
+						"xp": 0
+					},
+					"Science": {
+						"level": 1,
+						"xp": 0
+					}
+				},
+				"state": "ok",
+				"wage": 6,
+				"xp": 0
+			},
+			{
+				"hired_day": 0,
+				"hp": 100,
+				"hp_max": 100,
+				"level": 1,
+				"missions": 0,
+				"name": "Juno Adeyemi",
+				"portrait": 100,
+				"race": "terran",
+				"recover_days": 0,
+				"role": "Communications",
+				"sex": "f",
+				"skills": {
+					"Combat": {
+						"level": 1,
+						"xp": 0
+					},
+					"Communications": {
+						"level": 1,
+						"xp": 0
+					},
+					"Engineering": {
+						"level": 1,
+						"xp": 0
+					},
+					"Medicine": {
+						"level": 1,
+						"xp": 0
+					},
+					"Navigation": {
+						"level": 1,
+						"xp": 0
+					},
+					"Science": {
+						"level": 1,
+						"xp": 0
+					}
+				},
+				"state": "ok",
+				"wage": 6,
+				"xp": 0
+			},
+			{
+				"hired_day": 0,
+				"hp": 100,
+				"hp_max": 100,
+				"level": 1,
+				"missions": 0,
+				"name": "Ezra Lind",
+				"portrait": 115,
+				"race": "terran",
+				"recover_days": 0,
+				"role": "Medicine",
+				"sex": "m",
+				"skills": {
+					"Combat": {
+						"level": 1,
+						"xp": 0
+					},
+					"Communications": {
+						"level": 1,
+						"xp": 0
+					},
+					"Engineering": {
+						"level": 1,
+						"xp": 0
+					},
+					"Medicine": {
+						"level": 1,
+						"xp": 0
+					},
+					"Navigation": {
+						"level": 1,
+						"xp": 0
+					},
+					"Science": {
+						"level": 1,
+						"xp": 0
+					}
+				},
+				"state": "ok",
+				"wage": 6,
+				"xp": 0
+			},
+			{
+				"hired_day": 0,
+				"hp": 100,
+				"hp_max": 100,
+				"level": 3,
+				"missions": 0,
+				"name": "Ama Okafor",
+				"portrait": 300,
+				"race": "terran",
+				"recover_days": 0,
+				"role": "Fighter",
+				"sex": "f",
+				"skills": {
+					"Combat": {
+						"level": 3,
+						"xp": 0
+					},
+					"Communications": {
+						"level": 1,
+						"xp": 0
+					},
+					"Engineering": {
+						"level": 1,
+						"xp": 0
+					},
+					"Medicine": {
+						"level": 1,
+						"xp": 0
+					},
+					"Navigation": {
+						"level": 1,
+						"xp": 0
+					},
+					"Science": {
+						"level": 1,
+						"xp": 0
+					}
+				},
+				"state": "ok",
+				"wage": 4,
+				"xp": 0
+			},
+			{
+				"hired_day": 0,
+				"hp": 100,
+				"hp_max": 100,
+				"level": 2,
+				"missions": 0,
+				"name": "Jonas Brandt",
+				"portrait": 310,
+				"race": "terran",
+				"recover_days": 0,
+				"role": "Fighter",
+				"sex": "m",
+				"skills": {
+					"Combat": {
+						"level": 2,
+						"xp": 0
+					},
+					"Communications": {
+						"level": 1,
+						"xp": 0
+					},
+					"Engineering": {
+						"level": 1,
+						"xp": 0
+					},
+					"Medicine": {
+						"level": 1,
+						"xp": 0
+					},
+					"Navigation": {
+						"level": 1,
+						"xp": 0
+					},
+					"Science": {
+						"level": 1,
+						"xp": 0
+					}
+				},
+				"state": "ok",
+				"wage": 4,
+				"xp": 0
+			},
+			{
+				"hired_day": 0,
+				"hp": 100,
+				"hp_max": 100,
+				"level": 2,
+				"missions": 0,
+				"name": "Kai Tanaka",
+				"portrait": 320,
+				"race": "terran",
+				"recover_days": 0,
+				"role": "Fighter",
+				"sex": "x",
+				"skills": {
+					"Combat": {
+						"level": 2,
+						"xp": 0
+					},
+					"Communications": {
+						"level": 1,
+						"xp": 0
+					},
+					"Engineering": {
+						"level": 1,
+						"xp": 0
+					},
+					"Medicine": {
+						"level": 1,
+						"xp": 0
+					},
+					"Navigation": {
+						"level": 1,
+						"xp": 0
+					},
+					"Science": {
+						"level": 1,
+						"xp": 0
+					}
+				},
+				"state": "ok",
+				"wage": 4,
+				"xp": 0
+			}
+		],
+		"crew_day": 0,
+		"deeds": {
+
+		},
+		"done": [],
+		"fuel_t": 17.5,
+		"hull": 88,
+		"hull_id": "scout",
+		"impound": {
+
+		},
+		"kit": {
+			"medkit": 3
+		},
+		"licences": [],
+		"loan": 0,
+		"location": "moon",
+		"logged": [],
+		"materials": {
+
+		},
+		"memorial": [],
+		"missiles": 0,
+		"modules": [],
+		"outfit": [],
+		"pool": [],
+		"pool_day": -999,
+		"star": "sol",
+		"survey": {
+
+		},
+		"track_xp": {
+			"combat": 0,
+			"craft": 0,
+			"science": 0
+		},
+		"trips": 0
+	},
+	"story": {
+		"archives": {
+
+		},
+		"artefacts": [],
+		"bestiary": [],
+		"clues": [],
+		"colonies": [],
+		"counts": {
+
+		},
+		"day": 0,
+		"difficulty": "core",
+		"ending": "",
+		"flags": {
+
+		},
+		"flares_scanned": [],
+		"history_seen": [],
+		"lexicon": {
+			"aethel": 0,
+			"krellid": 0,
+			"oort": 0,
+			"pyre": 0,
+			"sylvari": 0,
+			"terran": 1,
+			"vaurak": 0
+		},
+		"mail": [],
+		"met": {
+
+		},
+		"quests": {
+
+		},
+		"ruins": {
+
+		},
+		"samples": [],
+		"standing": {
+			"aethel": 0,
+			"krellid": 0,
+			"oort": 0,
+			"pyre": 0,
+			"sylvari": 0,
+			"terran": 0,
+			"vaurak": 0
+		}
+	},
+	"version": 1
+}

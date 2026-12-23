@@ -15,7 +15,7 @@ const SurfaceEvents = preload("res://src/scenes/SurfaceEvents.gd")
 const SurfaceLife = preload("res://src/scenes/SurfaceLife.gd")
 const UI = preload("res://src/scenes/ui_kit.gd")
 const Terrain = preload("res://src/sim/Terrain.gd")
-const RoverModel = preload("res://src/render/RoverModel.gd")
+const RoverView3D = preload("res://src/render/RoverView3D.gd")
 const LaunchSequence = preload("res://src/scenes/LaunchSequence.gd")
 const FieldGuide = preload("res://src/scenes/FieldGuide.gd")
 const Sizes = preload("res://src/sim/Sizes.gd")
@@ -25,6 +25,19 @@ const K := 3.4                 # screen pixels per metre
 const SCR_C := Vector2(320, 150)
 const CD_A := 3.5              # drag coefficient × frontal area (m²)
 const CRR := 0.06              # rolling resistance on dust and rock
+const STEER_K := 3.6           # the tyres bite this much harder sideways than real ones: tight, quick turns
+const TURN_RATE := 3.4         # rad/s, the quickest it swings round
+const BOOST_V := 1.5           # top speed and push while boosting
+const BOOST_S := 2.5           # seconds of boost in a full tank
+const BOOST_FILL_S := 5.0
+const SMASH_R := 1.7           # m: rocks up to this size burst when hit fast enough
+const SMASH_V := 12.0
+# tiny worlds (Phobos, Deimos): gravity too weak for wheels to grip (friction = μ m g ≈ 0).
+# Like real small-body landers, the TV runs on spiked wheels on a winched anchor line from the
+# lander: the line presses it down, its jets only puff, and the winch reels it back after a hop.
+const MICRO_G := 0.05          # m/s²: below this the anchor line is needed
+const ANCHOR_N := 2500.0       # how hard the winched line presses the TV down (N)
+const MICRO_JET := 0.05        # share of the jets' thrust a micro-gravity puff uses
 const DRILL_KW := 450.0        # the stock drill: 450 kW. Upgrades multiply it (class 2 ×1.6 … class 5 ×6)
 # energy to break and lift one tonne (MJ/t): ices are soft, rock ores hard, liquids just pumped
 const DIG_MJ_T := {"water_ice": 0.5, "ammonia_ice": 0.45, "nitrogen_ice": 0.4, "hydrocarbons": 0.5, "sulfur": 0.6,
@@ -44,7 +57,7 @@ var sky := Color(0.02, 0.02, 0.04)
 var stars: Array = []
 var liquid_spots: Array = []
 var lander_tex: Texture2D
-var model := RoverModel.new()
+var model := RoverView3D.new()
 var t := 0.0
 
 # --- the TV's state (metres, seconds) ---
@@ -57,6 +70,10 @@ var grounded := true
 var jet_fuel := 1.0
 var jets_on := false
 var jets_hold := false
+var boost := 1.0                # what is left in the boost tank, 0..1
+var boost_on := false
+var boost_hold := false         # demos and the test pilot hold it down
+var boost_look := 0.0           # the flame behind, easing in and out
 var spin := 0.0
 var wheel_dz := [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
 var load_t := 0.0               # ore in the TV's bin this trip
@@ -123,6 +140,8 @@ func _ready() -> void:
 	if site.x < 0.0:
 		site = Vector2(0.5, 0.5)
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	add_child(model)
+	model.setup(GameState.ship)
 	grid = Terrain.local_grid(b, site)
 	W = float(grid["size"])
 	ground_mod = PlanetArt.ground_tint(b)
@@ -176,7 +195,12 @@ func _ready() -> void:
 	if not life.artefact.is_empty():
 		life.artefact["p"] = _dry_spot(life.artefact["p"])
 	if not life.critters.is_empty():
-		_msg("Life scanner: %d creatures moving nearby. Drive close to scan them." % life.critters.size())
+		if SurfaceLife.is_sol(b):
+			_msg("Life scanner, PREDICTED life: no life has been found beyond Earth. These %d are what science says could live here. Drive close to scan them." % life.critters.size())
+		else:
+			_msg("Life scanner: %d creatures moving nearby. Drive close to scan them." % life.critters.size())
+	elif SurfaceLife.is_sol(b) and b.has("ocean"):
+		_msg("Life scanner: nothing on the surface. %s" % String(b["ocean"]))
 	if "--roverdemo" in OS.get_cmdline_user_args():
 		var wet := 0
 		for v in grid["h"]:
@@ -214,6 +238,8 @@ func _ready() -> void:
 		_msg("Welcome back, Captain. You are still on %s, where you left off." % String(b["name"]))
 	else:
 		_msg("Landed on %s. %s" % [String(info["name"]).to_lower(), info["text"]])
+		if micro_g():
+			_msg("%s: gravity %.4f m/s², so friction μ m g is almost nothing. The downthrusters and an anchor line from the lander press the TV down instead (+%.1f kN). Jump jets only puff: escape speed is %.1f m/s." % [String(b["name"]), _g(), (_down_n() + ANCHOR_N) / 1000.0, escape_ms()])
 	hud = UI.label("", UI.CREAM, 8)
 	hud.position = Vector2(12, 292)
 	add_child(hud)
@@ -223,19 +249,34 @@ func _ready() -> void:
 	geo_label = UI.label("", UI.GOLD, 7)
 	geo_label.position = Vector2(8, 13)
 	add_child(geo_label)
-	var helps := UI.row([
-		UI.help(func(): _card_drive()),
-		UI.help(func(): _card_jump()),
-		UI.help(func(): _card_shot()),
-		UI.help(func(): TelemetryExplain.show_card("quake", ev.last_quake if not ev.last_quake.is_empty() else {"geo": ev.geo})),
-		UI.help(func(): TelemetryExplain.show_card("weather", {"body": b, "level": ev.level})),
-	])
+	# the maths and science cards: a row of [?] at the bottom right; by touch that corner is under JETS
+	# and FIRE, so there one [?] under the scanner opens a list of them (owner, 23 Dec)
+	var cards := [["Driving and grip", _card_drive], ["Jumping", _card_jump], ["Throwing and range", _card_shot],
+		["Quakes", func(): TelemetryExplain.show_card("quake", ev.last_quake if not ev.last_quake.is_empty() else {"geo": ev.geo})],
+		["Weather", func(): TelemetryExplain.show_card("weather", {"body": b, "level": ev.level})]]
+	helps = UI.row(cards.map(func(c): return UI.help(c[1])))
 	helps.position = Vector2(498, 300)
 	add_child(helps)
+	help_list = VBoxContainer.new()
+	help_list.add_theme_constant_override("separation", 3)
+	help_list.position = Vector2(228, 26)
+	help_list.visible = false
+	for c in cards:
+		var hb := UI.button("?  " + String(c[0]), func():
+			help_list.visible = false
+			(c[1] as Callable).call(), 170)
+		hb.custom_minimum_size.y = 42
+		help_list.add_child(hb)
+	help_btn = UI.help(func(): help_list.visible = not help_list.visible)
+	help_btn.custom_minimum_size = Vector2(46, 44)
+	help_btn.position = Vector2(588, 142)
+	add_child(help_btn)
+	add_child(help_list)
 	ruin_btn = UI.button("ENTER RUINS", func(): enter_ruins(), 100)
 	ruin_btn.position = Vector2(390, 300)
 	ruin_btn.visible = false
 	add_child(ruin_btn)
+	_place_keys()
 	dialog = PanelContainer.new()
 	dialog.position = Vector2(150, 60)
 	dialog.visible = false
@@ -707,6 +748,21 @@ func _mass_kg() -> float:
 func _g() -> float:
 	return float(b["g_ms2"])
 
+func micro_g() -> bool:
+	return _g() < MICRO_G
+
+func _press_n(m: float, cos_t: float = 1.0) -> float:
+	# what presses the wheels on the ground: weight, plus the anchor line on a tiny world
+	return m * _g() * cos_t + (ANCHOR_N if micro_g() and not jets_on else 0.0)
+
+func _g_down() -> float:
+	# what pulls the TV back down: gravity, plus the winch on a tiny world
+	return _g() + (ANCHOR_N / _mass_kg() if micro_g() and not jets_on else 0.0)
+
+func escape_ms() -> float:
+	# v = √(2 g R): faster than this and the TV never comes back
+	return sqrt(2.0 * _g() * float(b["radius_m"]))
+
 func _rho() -> float:
 	return float(b.get("rho", 0.0))
 
@@ -719,6 +775,13 @@ func _surface_mu() -> float:
 	elif w == "hazy":
 		m *= 0.85
 	return m
+
+## what presses the tyres down: weight plus the downthrusters (off while the jump jets lift)
+func _down_n() -> float:
+	return 0.0 if jets_on else GameState.ship.rover_down_kn() * 1000.0
+
+func _grip_n(cos_t := 1.0) -> float:
+	return _surface_mu() * (_press_n(_mass_kg(), cos_t) + _down_n())
 
 func _lava() -> bool:
 	return String(grid["liquid"].get("kind", "")) == "lava"
@@ -738,6 +801,7 @@ func _controls() -> Vector3:
 	if Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT): st -= 1.0
 	if Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT): st += 1.0
 	if Input.is_key_pressed(KEY_SPACE): jet = 1.0
+	boost_hold = Input.is_key_pressed(KEY_SHIFT)
 	return Vector3(thr, st, jet)
 
 func _autopilot() -> Vector3:
@@ -765,7 +829,7 @@ func _autopilot() -> Vector3:
 	var diff := wrapf(want - heading, -PI, PI)
 	var thr := 1.0 if absf(diff) < 1.0 else 0.6
 	# brake only when the stopping distance v² ÷ 2a (a = μ g, the most the tyres can give) reaches the goal
-	var a_brake := maxf(_surface_mu() * _g() * 0.6, 0.3)   # margin: on bumps in low g the wheels leave the ground
+	var a_brake := maxf(_grip_n() / _mass_kg() * 0.6, 0.3)   # margin: on bumps in low g the wheels leave the ground
 	var stop_d := fv * fv / (2.0 * a_brake) + 3.0
 	if to.length() < stop_d:
 		thr = -1.0 if fv > 1.5 else 0.3
@@ -773,7 +837,7 @@ func _autopilot() -> Vector3:
 		thr = minf(thr, 0.5)
 	if to.length() < 12.0 and absf(diff) > 1.0:
 		thr = -0.5 if fv > 1.0 else 0.2        # facing away and close: slow down and turn, do not circle
-	if fv > 2.0 + 2.5 * _g():
+	if fv > 16.0 + 3.0 * _g():
 		thr = minf(thr, 0.0)                   # low gravity: the TV leaves the ground on bumps, so cruise slower
 	if auto_back > 0.0:
 		return Vector3(-1.0, -signf(diff), 0.0)
@@ -808,12 +872,20 @@ func _physics(delta: float) -> void:
 	var spd := vel.length()
 	var fv := vel.dot(fwd)
 	wheelspin = false
+	boost_on = boost_hold and c.x > 0.0 and boost > 0.0 and grounded
+	boost = maxf(0.0, boost - delta / BOOST_S) if boost_on else minf(1.0, boost + delta / BOOST_FILL_S)
+	if boost_on and boost <= 0.0:
+		boost_hold = false
+	boost_look = move_toward(boost_look, 1.0 if boost_on else 0.0, delta * 6.0)
 	if grounded:
-		var grip := _surface_mu() * m * g * cos_t
+		var grip := _grip_n(cos_t)
 		if floating:
 			grip = 1500.0                      # a propeller in the liquid, not wheels
-		var want: float = c.x * s.rover_motor_kn() * 1000.0
-		if c.x * fv > 0.0 and absf(fv) > s.rover_vmax():
+		var bk := BOOST_V if boost_on else 1.0
+		var want: float = c.x * s.rover_motor_kn() * 1000.0 * bk
+		if boost_on:
+			grip *= 1.4
+		if c.x * fv > 0.0 and absf(fv) > s.rover_vmax() * bk:
 			want = 0.0                         # governor: faster than the springs can follow
 		if c.x * fv < -0.2:
 			want = c.x * grip                  # braking: wheels brake only as hard as they grip
@@ -821,6 +893,8 @@ func _physics(delta: float) -> void:
 			wheelspin = c.x * fv >= 0.0
 			want = signf(want) * grip
 		a += fwd * want / m
+		if absf(c.x) < 0.05 and not floating:     # let go and the motor brakes: it stops in a few lengths
+			a -= fwd * clampf(fv / delta, -grip / m * 0.7, grip / m * 0.7)
 		if not floating:                       # the slope pulls you downhill: g sinθ along the ground
 			a -= slope * g / (1.0 + slope.length_squared())
 		if spd > 0.05:                         # rolling resistance (or water drag on the floats)
@@ -828,13 +902,21 @@ func _physics(delta: float) -> void:
 		# sideways grip: the tyres stop the TV sliding, up to μ g
 		var side := fwd.orthogonal()
 		var vs := vel.dot(side)
-		var lat := _surface_mu() * g * cos_t * delta * (0.3 if floating else 1.0)
+		var side_a := grip / m * STEER_K * (0.3 if floating else 1.0)
+		var lat := side_a * delta
 		vel -= side * clampf(vs, -lat, lat)
-		# skid steering: turns on the spot slowly, faster when rolling
-		var rate := 2.4 * clampf(0.6 + absf(fv) / 6.0, 0.6, 1.0) * (1.0 if fv >= -0.3 else -1.0)
+		# steering: as quick as the tyres can hold (turn rate ω = a ÷ v), and it swings round on the spot
+		var rate := minf(TURN_RATE, side_a * 1.25 / maxf(absf(fv), 0.1)) * (1.0 if fv >= -0.3 else -1.0)
 		heading += c.y * rate * delta
 	else:
-		heading += c.y * 0.6 * delta           # a little twist from the jets in the air
+		# in the air the side thrusters still steer it: never a passenger
+		heading += c.y * (1.8 if not jets_on else 1.0) * delta
+		var aside := fwd.orthogonal()
+		vel -= aside * clampf(vel.dot(aside), -12.0 * delta, 12.0 * delta)
+		if absf(fv) < s.rover_vmax():
+			a += fwd * c.x * 5.0
+		if absf(c.x) < 0.05:
+			a -= fwd * clampf(fv / delta, -6.0, 6.0)
 	if spd > 0.01:                             # air drag: ½ ρ v² Cd A
 		a -= vel / spd * minf(0.5 * _rho() * spd * spd * CD_A / m, spd / delta)
 	vel += a * delta
@@ -848,7 +930,7 @@ func _physics(delta: float) -> void:
 	_events(wx, delta)
 	# jump jets
 	jets_on = false
-	var jet_n: float = s.rover_jet_kn() * 1000.0
+	var jet_n: float = s.rover_jet_kn() * 1000.0 * (MICRO_JET if micro_g() else 1.0)
 	if c.z > 0.0 and jet_fuel > 0.0:
 		jets_on = true
 		jet_fuel = maxf(0.0, jet_fuel - delta * 0.45)
@@ -862,6 +944,9 @@ func _physics(delta: float) -> void:
 		if not grounded:
 			vz += jet_n / m * delta
 			vel += fwd * jet_n * 0.25 / m * delta     # the nozzles tilt back a little
+			if micro_g() and vz > escape_ms() * 0.35:
+				vz = escape_ms() * 0.35          # the anchor line pays out no faster than this
+				_say_once("escape", "Gentle! Escape speed here is only v = √(2gR) = %.1f m/s: a full burn would throw the TV into space. The anchor line holds it." % escape_ms())
 	elif grounded:
 		jet_fuel = minf(1.0, jet_fuel + delta * 0.12)
 	# move
@@ -888,27 +973,34 @@ func _physics(delta: float) -> void:
 			var nrm := (np - bp).normalized()
 			np = bp + nrm * rr
 			var vn := vel.dot(nrm)
+			if float(bo["r"]) <= SMASH_R and vel.length() > SMASH_V:      # small rocks and bushes burst: drive on
+				bo["hp"] = 0.0
+				_hit_boulder(bo, 1.0)
+				vel *= 0.94
+				Sound.play("punch", -6.0)
+				break
 			if vn < 0.0:
-				if -vn > 6.0:
-					s.damage((-vn - 6.0) * 0.8)
+				if -vn > 18.0:
+					s.damage((-vn - 18.0) * 0.6)
 					_burst(np, rz + 1.0, Color(1.0, 0.85, 0.5), 8)
 					_msg("Crunch! Hit a boulder at %.0f m/s." % -vn)
 				vel -= nrm * vn * 1.3
 	var gh := _stand_h(np)
 	if grounded:
 		var follow := (gh - rz) / delta        # vertical speed needed to stay on the ground
-		if follow < vz - g * delta * 1.5 and vel.length() > 2.0:
+		var g_down := _g_down() + _down_n() / m * 2.0      # the downthrusters hold it on over small bumps
+		if follow < vz - g_down * delta * 1.5 and vel.length() > 2.0:
 			grounded = false                   # the ground drops away faster than gravity pulls: airborne!
 			hop_peak = rz
 			air_t = 0.0
-			vz -= g * delta
+			vz -= _g_down() * delta
 			rz += vz * delta
 		else:
 			vz = clampf(follow, -30.0, 30.0)
 			rz = gh
 	else:
 		air_t += delta
-		vz -= g * delta
+		vz -= (_g_down() + _down_n() / m * 0.9) * delta    # and bring it back down sooner
 		if _rho() > 0.0:
 			vz -= signf(vz) * minf(0.5 * _rho() * vz * vz * CD_A / m * delta, absf(vz))
 		rz += vz * delta
@@ -917,12 +1009,14 @@ func _physics(delta: float) -> void:
 			# what the springs feel is the speed into the ground, not straight down:
 			# landing on a slope that falls away the way you are going is gentler
 			var gsl := Terrain.slope_vec(grid, rp)
-			var impact := maxf(0.0, -(vz - gsl.dot(vel))) / sqrt(1.0 + gsl.length_squared())
+			# (driving fast into a rise is mostly the wheels climbing it: only a third of that reaches the springs)
+			var rise := gsl.dot(vel)
+			var impact := maxf(0.0, (rise * 0.35 if rise > 0.0 else rise) - vz) / sqrt(1.0 + gsl.length_squared())
 			rz = gh
 			grounded = true
 			_burst(np, gh, ground_mod.lightened(0.2), int(clampf(impact * 3.0, 3.0, 20.0)))
 			if impact > s.rover_tol():
-				s.damage((impact - s.rover_tol()) * 1.2)
+				s.damage((impact - s.rover_tol()) * 0.7)
 				_msg("Hard landing at %.1f m/s (springs take %.0f m/s). Hull damaged." % [impact, s.rover_tol()])
 			if air_t > 0.6:
 				GameState.story.note("rover_jump")
@@ -947,11 +1041,11 @@ func _physics(delta: float) -> void:
 			var wp := rp + (fx * float(xs[i]) + fy * side) * model.S
 			var target := clampf((_stand_h(wp) - rz) / model.S, -0.25, 0.25) if grounded else -0.18
 			wheel_dz[i * 2 + k] = lerpf(wheel_dz[i * 2 + k], target, clampf(delta * 14.0, 0.0, 1.0))
-	spin += vel.dot(fwd) / 0.45 * delta / model.S * (2.5 if wheelspin else 1.0)
-	if grounded and (vel.length() > 3.0 or wheelspin) and randf() < delta * (12.0 if wheelspin else 6.0):
+	spin += vel.dot(fwd) / 0.45 * delta / model.S * (1.6 if wheelspin else 1.0)
+	if grounded and (vel.length() > 3.0 or wheelspin) and randf() < delta * (6.0 + vel.length() * 1.6 + (20.0 if boost_on else 0.0)):
 		var back := rp - fwd * 1.6 * model.S
 		parts.append({"p": back, "z": Terrain.surface(grid, back), "v": -vel * 0.2 + Vector2(randf_range(-2, 2), randf_range(-2, 2)),
-			"vz": randf_range(1.0, 3.0), "life": 1.2, "col": ground_mod.lightened(0.25), "r": 2.0, "dust": true})
+			"vz": randf_range(1.0, 3.0), "life": 0.9, "col": ground_mod.lightened(0.25), "r": 1.6 + vel.length() * 0.05, "dust": true})
 	if grounded and vel.length() > 0.5 and (tracks.is_empty() or tracks[-1]["p"].distance_to(rp) > 2.5):
 		tracks.append({"p": rp, "a": heading})
 		if tracks.size() > 300:
@@ -974,11 +1068,22 @@ var msg_t := 0.0
 const MSG_W := 620.0
 const MSG_SIZE := 10
 
+## by touch the messages go at the top, between the left-hand buttons and the scanner: at the bottom
+## they lay under FIRE, ACTION and the stick. There they wrap in full, so they are not split up either.
+func toast_area() -> Rect2:
+	if not TouchPad.active:
+		return Rect2()
+	var x0 := 8.0
+	for r in TouchPad.pad_rects():
+		if (r as Rect2).get_center().x < 160.0 and (r as Rect2).position.y < 200.0:
+			x0 = maxf(x0, (r as Rect2).end.x + 6.0)
+	return Rect2(x0, 42.0, 480.0 - x0, 120.0)
+
 func _msg(text: String) -> void:
-	var parts := _split_msg(UI.words(text))
+	var parts := [UI.words(text)] if TouchPad.active else _split_msg(UI.words(text))
 	if msg_t <= 0.0 and msg_q.is_empty():
+		msg_t = _read_s(parts[0])
 		GameState.say(parts.pop_front())
-		msg_t = 3.0
 	msg_q.append_array(parts)
 
 func _split_msg(text: String) -> Array:
@@ -1006,12 +1111,15 @@ func _split_msg(text: String) -> Array:
 	out.append(rest)
 	return out
 
+func _read_s(text: String) -> float:
+	return clampf(text.length() / 18.0, 3.0, 8.0) if TouchPad.active else 3.0
+
 func _tick_msgs(delta: float) -> void:
 	if msg_t > 0.0:
 		msg_t -= delta
 	elif not msg_q.is_empty():
+		msg_t = _read_s(msg_q[0]) * (1.0 if msg_q.size() < 3 else 0.6)     # a backlog moves faster
 		GameState.say(msg_q.pop_front())
-		msg_t = 3.0 if msg_q.size() < 2 else 1.8     # a backlog moves faster
 
 func _say_once(key: String, text: String) -> void:
 	if float(said.get(key, -99.0)) + 12.0 < t:
@@ -1230,9 +1338,10 @@ func _update_parts(delta: float) -> void:
 # --- main loop ------------------------------------------------------------------------
 
 func _scan_range() -> float:
-	return (60.0 + GameState.ship.scan_bonus_px() * 0.4) * (ev.scan_mult() if ev != null else 1.0)
+	return (110.0 + GameState.ship.scan_bonus_px() * 0.4) * (ev.scan_mult() if ev != null else 1.0)      # wide enough for a rover that covers 30 m a second
 
 func _process(delta: float) -> void:
+	_place_keys()
 	if launching != null:
 		position = Vector2.ZERO
 		return
@@ -1294,6 +1403,8 @@ func _process(delta: float) -> void:
 				var fg = get_child(get_child_count() - 1)
 				fg.page = "temper"
 				fg.tab_btn.text = "FOOD WEB"
+	elif "--drivedemo" in OS.get_cmdline_user_args():     # demo: a fast lap round the site, boosting on the straights
+		_drive_demo()
 	elif "--roverdemo" in OS.get_cmdline_user_args():
 		_demo()
 	for k in 2:
@@ -1329,7 +1440,7 @@ func _process(delta: float) -> void:
 	if pulse_cd > 0.0:
 		pulse_cd -= delta
 	if pulse_r >= 0.0:
-		pulse_r += 90.0 * delta
+		pulse_r += 170.0 * delta
 		for d in deposits:
 			if not d["revealed"] and rp.distance_to(d["pos"]) <= pulse_r and pulse_r <= _scan_range() \
 					and (not d.get("buried", false) or s.deep_scan()):
@@ -1356,7 +1467,7 @@ func _process(delta: float) -> void:
 			var ore_col := _ore_col(d)
 			# sparks on hard rock, a spray of grit and crystals on soft ground or ice
 			for i in int(ceil(delta * (55.0 if hard else 35.0))):
-				var back := rp - Vector2.from_angle(heading) * 2.4 * model.S
+				var back := rp + Vector2.from_angle(heading) * 2.5 * model.S      # the drill works in front of the cab
 				var spark := hard and randf() < 0.55
 				parts.append({"p": back, "z": Terrain.surface(grid, back) + 0.2, "v": Vector2.from_angle(randf() * TAU) * randf_range(2, 7 if spark else 4),
 					"vz": randf_range(3, 9 if spark else 6), "life": 0.35 if spark else 0.8, "col": Color(1.0, 0.9, 0.5) if spark else ore_col.lerp(ground_mod, 0.4), "r": 0.8 if spark else 1.4})
@@ -1367,8 +1478,8 @@ func _process(delta: float) -> void:
 			if dug_t >= want - 0.001:
 				_finish_mine()
 	# the camera eases after the TV, looking a little ahead
-	var look := rp + vel * 0.8
-	var k2 := 1.0 - exp(-delta * 4.0)
+	var look := rp + (vel * 0.75).limit_length(24.0)      # further ahead the faster it goes: you see what is coming
+	var k2 := 1.0 - exp(-delta * 4.5)
 	cam = cam.lerp(look, k2)
 	cam_z = lerpf(cam_z, rz, k2)
 	nearest_r = 999.0
@@ -1442,9 +1553,11 @@ func _hud() -> void:
 	var g := _g()
 	var wpn := _weapon()
 	var lift: String = "lifts" if s.rover_jet_kn() * 1000.0 > m * g else "too weak"
-	hud.text = ("" if TouchPad.active else "W/S drive  A/D steer  Space jets  Q scan  F fire  R weapon  E mine/board   ") + "Hull %d%%  Cargo %.1f/%d t %s\n%s   %.1f m/s   slope %d°   %s%s" % [
-		int(s.hull), s.cargo_mass_t(), int(s.cargo_cap_t()), " DRILLING…" if mining >= 0 else (" WHEELSPIN" if wheelspin else ""),
-		ev.hud(), vel.length(), int(rad_to_deg(atan(Terrain.slope_vec(grid, rp).length()))), wpn.to_upper(),
+	if micro_g():
+		lift = "puffs %d%%, escape %.1f m/s" % [int(MICRO_JET * 100.0), escape_ms()]
+	hud.text = ("" if TouchPad.active else "W/S A/D drive  Shift boost  Space jets  Q scan  F fire  R weapon  E use   ") + "Hull %d%%  Cargo %.1f/%d t %s\n%s   %.0f m/s   boost %d%%   slope %d°   %s%s" % [
+		int(s.hull), s.cargo_mass_t() + (dug_t if mining >= 0 else 0.0), int(s.cargo_cap_t()), " DRILLING…" if mining >= 0 else (" WHEELSPIN" if wheelspin else ""),
+		ev.hud(), vel.length(), int(boost * 100.0), int(rad_to_deg(atan(Terrain.slope_vec(grid, rp).length()))), wpn.to_upper(),
 		("  range v²/g = %d m" % int(pow(_muzzle_v(wpn), 2) / g)) if wpn == "mortar" else ""]
 	if mining >= 0:
 		var d: Dictionary = deposits[mining]
@@ -1454,7 +1567,21 @@ func _hud() -> void:
 			"pumped" if d.get("pump", false) else "cut", dug_t, float(d["tonnes"])]
 		return
 	hud2.text = "TV %.1f t (bin %.1f t)  weight %.1f kN  grip %.1f kN  motor %d kN  jets %d kN (%s) %d%%  g %.2f m/s²  %s" % [
-		m / 1000.0, load_t, m * g / 1000.0, _surface_mu() * m * g / 1000.0, int(s.rover_motor_kn()), int(s.rover_jet_kn()), lift, int(jet_fuel * 100.0), g, hud_hop]
+		m / 1000.0, load_t, m * g / 1000.0, _grip_n() / 1000.0, int(s.rover_motor_kn()), int(s.rover_jet_kn()), lift, int(jet_fuel * 100.0), g, hud_hop]
+	if micro_g():
+		hud2.text += "   ANCHOR LINE +%.1f kN: grip = μ (m g + D + F)" % (ANCHOR_N / 1000.0)
+
+func _drive_demo() -> void:
+	overview_t = 0.0
+	var pts := [Vector2(0.72, 0.62), Vector2(0.8, 0.3), Vector2(0.45, 0.2), Vector2(0.2, 0.4), Vector2(0.3, 0.75), Vector2(0.6, 0.82)]
+	var k := int(said.get("lap", 0))
+	auto_goal = _dry_spot(Vector2(pts[k % pts.size()]) * W)
+	if rp.distance_to(auto_goal) < 45.0:
+		said["lap"] = k + 1
+	var off := absf(wrapf((auto_goal - rp).angle() - heading, -PI, PI))
+	boost_hold = off < 0.25 and rp.distance_to(auto_goal) > 80.0
+	if int(t * 30.0) % 15 == 0:
+		print("DRIVE t=%.1f v=%.1f boost=%.2f grounded=%s lap=%d hull=%d at=%s" % [t, vel.length(), boost, str(grounded), k, int(GameState.ship.hull), str(rp.round())])
 
 func _demo() -> void:
 	# --roverdemo: scan, drive briskly to ore, drill, drive back to the lander (about 12 s).
@@ -1551,6 +1678,16 @@ func _unhandled_input(event: InputEvent) -> void:
 # --- ruins: the RuinExplore scene (built by the ruins session) ---------------------------
 const RUIN_SCENE := "res://src/scenes/RuinExplore.tscn"
 var ruin_btn: Button
+var helps: Control               # the [?] row (mouse and keys)
+var help_btn: Button             # one [?] for them all (touch)
+var help_list: VBoxContainer
+
+func _place_keys() -> void:
+	helps.visible = not TouchPad.active
+	help_btn.visible = TouchPad.active
+	if not TouchPad.active:
+		help_list.visible = false
+	ruin_btn.position = Vector2(270, 264) if TouchPad.active else Vector2(390, 300)      # by touch, clear of ACTION
 
 func ruins_open() -> bool:
 	return find_kind == "ruin" and ResourceLoader.exists(RUIN_SCENE)
@@ -1725,7 +1862,7 @@ func _catalogue(sp: String) -> void:
 	s.xp_for("Science", 15.0)
 	s.credits += 400.0
 	_msg("New species: %s (%s)%s! Bestiary %d of %d, +400 MU. Press G: field guide." % [
-		f["name"], f["diet"], " — HYPOTHETICAL, built on a real idea" if f.get("hypothetical", false) else "", st.bestiary.size(), SurfaceLife.data()["fauna"].size()])
+		SurfaceLife.display_name(f, b), f["diet"], (" — PREDICTED: not found yet, built on real science" if SurfaceLife.is_sol(b) else (" — HYPOTHETICAL, built on a real idea" if f.get("hypothetical", false) else "")), st.bestiary.size(), SurfaceLife.data()["fauna"].size()])
 	if f.get("draw", "") == "rockeater":
 		for c in life.critters:
 			if c["sp"] == sp:
@@ -1846,16 +1983,18 @@ func _card_drive() -> void:
 	var s = GameState.ship
 	var m := _mass_kg()
 	var g := _g()
-	var grip := _surface_mu() * m * g
+	var down: float = s.rover_down_kn()
+	var grip := _surface_mu() * (m * g + down * 1000.0)
 	var push: float = minf(s.rover_motor_kn() * 1000.0, grip)
-	var climb := rad_to_deg(atan(minf(_surface_mu(), s.rover_motor_kn() * 1000.0 / (m * g))))
-	TelemetryExplain.show_custom("Driving: force, grip and mass", "a = F ÷ m,   F ≤ μ × m × g", [
+	var climb := rad_to_deg(atan(minf(grip, s.rover_motor_kn() * 1000.0) / (m * g)))
+	TelemetryExplain.show_custom("Driving: force, grip and mass", "a = F ÷ m,   F ≤ μ × (m × g + D)", [
 		"TV mass m = %.1f t (bin %.1f t).  Gravity g = %.2f m/s².  Weight = m × g = %.1f kN." % [m / 1000.0, load_t, g, m * g / 1000.0],
-		"Grip = μ × weight = %.2f × %.1f = %.1f kN. The motor gives %d kN, so the push is %.1f kN." % [_surface_mu(), m * g / 1000.0, grip / 1000.0, int(s.rover_motor_kn()), push / 1000.0],
-		"Acceleration a = F ÷ m = %.0f ÷ %.0f = %.2f m/s²." % [push, m, push / m],
-		"Low gravity means low weight, so low grip: on the Moon the wheels spin long before the motor runs out.",
-		"Steepest climb: tan θ ≤ μ and sin θ ≤ F ÷ (m g), so about %d° here." % int(climb),
-		"Air drag = ½ ρ v² Cd A. With ρ = %.2f kg/m³, at 10 m/s that is %.0f N." % [_rho(), 0.5 * _rho() * 100.0 * CD_A]])
+		"Downthrusters press it onto the ground with D = %d kN more, so the tyres grip even in weak gravity." % int(down),
+		"Grip = μ × (weight + D) = %.2f × %.1f = %.1f kN. The motor gives %d kN, so the push is %.1f kN." % [_surface_mu(), m * g / 1000.0 + down, grip / 1000.0, int(s.rover_motor_kn()), push / 1000.0],
+		"Acceleration a = F ÷ m = %.0f ÷ %.0f = %.1f m/s²: 0 to %d m/s in about %.1f s." % [push, m, push / m, int(s.rover_vmax()), s.rover_vmax() * m / push],
+		"Without the downthrusters the grip here would be only %.1f kN. (Real rovers crawl at 0.05 m/s; ours is built for speed.)" % (_surface_mu() * m * g / 1000.0),
+		"Steepest climb: tan θ ≤ push ÷ weight, so about %d° here." % int(climb),
+		"Air drag = ½ ρ v² Cd A. With ρ = %.2f kg/m³, at 30 m/s that is %.0f N." % [_rho(), 0.5 * _rho() * 900.0 * CD_A]])
 
 func _card_jump() -> void:
 	var s = GameState.ship
@@ -2241,7 +2380,7 @@ func _draw_rover() -> void:
 	var bounce := sin(t * 18.0) * 0.03 if grounded and vel.length() > 2.0 else 0.0
 	model.build(Vector3(rp.x, rp.y, rz + bounce), heading, n, {
 		"spin": spin, "wheel_dz": wheel_dz, "arm": arm, "drill": drill_a, "load": clampf(load_t / 6.0, 0.0, 1.0),
-		"weapon": _weapon(), "aim": heading, "tracks": s.rover_grip() >= 1.0, "floats": s.rover_floats()}, P3)
+		"weapon": _weapon(), "boost": boost_look}, P3)
 	if jets_on:                                  # jet flames under the pods
 		for jp in model.jet_pts:
 			var q := P3(jp)

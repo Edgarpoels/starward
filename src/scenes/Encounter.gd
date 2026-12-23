@@ -2238,6 +2238,9 @@ func _armoury_loot() -> void:
 	if best_i < 0:
 		return
 	var it := Gear.item(best)
+	var had := String(s.crew[best_i]["gear"].get(String(it["slot"]), ""))
+	if had.contains("~"):                       # never throw away a find: it goes in the locker
+		s.add_loot(had)
 	s.crew[best_i]["gear"][String(it["slot"])] = best
 	_say("From her armoury: %s (tier %d) for %s." % [it["name"], int(Gear.family_of(best)[1]), String(s.crew[best_i]["name"]).split(" ")[0]])
 
