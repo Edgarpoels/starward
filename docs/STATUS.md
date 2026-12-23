@@ -13,6 +13,8 @@ Older plans and notes in `docs/` are history; where they disagree with this page
   reactor drives the ship; fuel is for jumps, landings, take-offs and warping out of a fight); the worlds pull about ten times less on the
   flight map; an isometric system map in the corner (N, click or tap makes it big); Uranus, Neptune and Pluto can be reached by flying;
   ship-to-ship fights are as they were before the dice.
+- **On the work branch, not published:** the ruins' TURN buttons use arrows our own fonts have (empty boxes on the web before; `test_flight` now
+  checks every letter); no "Buy -25 t of fuel" when in debt; a rescue tow (900 MU, or on the loan) on the star map when no star is in reach.
 - Not merged and not live: `claude/depot-comms` `11b7774` (light halls and Forebear signs). Publishing needs the owner's yes.
 - The owner is not a programmer: short, plain answers in UK English, one question at a time, pictures or a short clip
   of anything visual.
