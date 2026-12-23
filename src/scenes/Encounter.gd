@@ -393,7 +393,7 @@ func _keys() -> void:
 		_touch_keys(done)
 	else:
 		keys_box = UI.row([
-		_bar_key("SCAN", scanned, _scan, 50, not done),
+		_bar_key("DICE", false, _dice_card, 50) if done and D20.rolled() else _bar_key("SCAN", scanned, _scan, 50, not done),
 		_bar_key("BOARD (B)", true, _board_plan, 62, true) if (not done and board_ready()) else _bar_key("HAIL", false, _hail_menu, 46, not done and talk == null and (not hostile or c.get("race", "") == "pyre")),
 		_bar_key("SHIELDS (F) " + ("UP" if me["up"] else "DOWN"), me["up"], _toggle_shields, 100, not done and s.shield_mj() > 0.0),
 		_bar_key("FIRE 1 (Space)%s" % ((" ×%d" % s.missiles) if s.slot_group(0) == "missile" else ""), false, func(): _fire_slot(0), 76, not done and s.slot_group(0) != ""),
@@ -426,7 +426,6 @@ func _keys() -> void:
 			"Now: %s — shields refill at %.1f MW, laser fires every %.2f s." % [String(POWER[power]["name"]).to_lower(), s.shield_mw() * float(POWER[power]["shd"]), LASER_CD * s.laser_cd_x() * float(POWER[power]["cd"])],
 		])),
 		UI.help(func(): _engines_card()),
-		UI.help(_dice_card),
 	])
 	# nine cards do not fit in one row: two rows of small named keys, so none is hidden
 	if String(c.get("special", "")) in TRICKS:
@@ -435,7 +434,7 @@ func _keys() -> void:
 				TelemetryExplain.show_custom("Their special trick", "scan first", ["You do not know this ship yet.", "Press SCAN: Science will tell you what to watch for."])
 			else:
 				TelemetryExplain.show_custom("Their special trick", String(c["special"]).replace("_", " "), TRICK_CARDS[String(c["special"])])))
-	var names := ["LASER", "SHIELD", "MISSILE", "F = ma", "TALK", "TURN", "BOLT", "BOARD", "POWER", "ENGINES", "DICE", "TRICK"]
+	var names := ["LASER", "SHIELD", "MISSILE", "F = ma", "TALK", "TURN", "BOLT", "BOARD", "POWER", "ENGINES", "TRICK"]
 	var grid := GridContainer.new()
 	grid.columns = 6                      # up to 12 cards in two rows
 	grid.add_theme_constant_override("h_separation", 2)
@@ -467,7 +466,7 @@ func touch_controls() -> Dictionary:
 ## also land above them, 48 dp in all.
 func _touch_keys(done: bool) -> void:
 	var reach := maxf(0.0, TouchPad.px(48.0) - UI.SLIM_H - 4.0)
-	var ks: Array = [_bar_key("SCAN", scanned, _scan, 76, not done, reach),
+	var ks: Array = [_bar_key("DICE", false, _dice_card, 76, true, reach) if done and D20.rolled() else _bar_key("SCAN", scanned, _scan, 76, not done, reach),
 		_bar_key("BOARD", true, _board_plan, 76, true, reach) if (not done and board_ready()) else _bar_key("HAIL", false, _hail_menu, 76, not done and talk == null and (not hostile or c.get("race", "") == "pyre"), reach)]
 	if done:
 		if _can_mend():
@@ -737,7 +736,7 @@ func _first_shot(who: String) -> void:
 		trust = 0.0
 		_go_hostile()
 
-# --- the dice (src/sim/D20Ship.gd, docs/d20-fights.md): rolled for every shot, shown only by the DICE button ---------
+# --- the dice (src/sim/D20Ship.gd, docs/d20-fights.md): rolled for every shot, shown only by the DICE button after the fight ---------
 const D20 = preload("res://src/sim/D20.gd")
 const D20Ship = preload("res://src/sim/D20Ship.gd")
 
@@ -762,7 +761,7 @@ func _roll(mj: float, ours: bool, r: float, missile := false, from: Dictionary =
 	var texts := {}
 	for tier in ["support", "core", "stretch"]:
 		texts[tier] = D20Ship.line(res, tier)
-	D20.note(texts)
+	D20.note(0 if ours else 1, res, float(res["mj"]), texts)
 	if "--dicelog" in OS.get_cmdline_user_args():
 		print("DICE %s %.2f need %d at %d  %s | %s" % ["ours" if ours else "theirs", res["k"], res["need"], int(res["mj"]), D20._sum(res["hit_parts"]), D20._sum(res["def_parts"])])
 	return res
@@ -779,11 +778,9 @@ func _slips_past(what: String) -> bool:
 	D20.note_line("Your missile against their %s: rolled %d + %d = %d, needed %d: %s." % [what, sv["roll"], sv["bonus"], int(sv["roll"]) + int(sv["bonus"]), sv["dc"], "slips past" if sv["ok"] else "stopped"])
 	return bool(sv["ok"])
 
+## DICE, on the bar once the fight is over (boarding included): it never stops a fight
 func _dice_card() -> void:
-	if outcome == "" and not paused:
-		paused = true                    # time to read it
-		_say("Paused — P to carry on.")
-	TelemetryExplain.show_custom("What the dice did", "d20 + bonus ≥ defence → a full hit", D20.recent(_tier(), 3 if _tier() == "stretch" else 4))
+	TelemetryExplain.show_custom("What the dice did", "d20 + bonus ≥ defence → a full hit", D20.review(_tier()))
 
 func _hit_them(mj: float, text: String) -> void:
 	if spm and spm.take_mult() > 1.0:
@@ -1951,7 +1948,7 @@ func _process(delta: float) -> void:
 		_handling_demo()
 	elif "--fightdemo" in OS.get_cmdline_user_args():
 		_demo()
-		if "--dicehist" in OS.get_cmdline_user_args() and D20.history.size() >= 4 and not has_meta("dicehist"):
+		if "--dicehist" in OS.get_cmdline_user_args() and outcome != "" and cc == null and not has_meta("dicehist"):
 			set_meta("dicehist", true)           # (for a picture of the DICE card, at any level)
 			for g in OS.get_cmdline_user_args():
 				if g.begins_with("--tier="):

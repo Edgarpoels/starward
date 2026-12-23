@@ -151,7 +151,6 @@ func setup(e) -> void:
 	rng.seed = 11
 
 func _ready() -> void:
-	D20.forget()
 	# anchors AND offsets: with anchors alone the control stayed 0 x 0, so clicks and taps on
 	# the deck (box select, right-click orders) fell through to the Encounter (22 Dec sweep)
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -1006,7 +1005,6 @@ func _build_keys() -> void:
 			UI.help(func(): TelemetryExplain.show_card("boarding", {})),
 			UI.help(_gear_card),
 			UI.help(_clash_card),
-			_key("DICE", false, _dice_card, 34),
 		].filter(func(x): return x != null))
 	else:
 		keys_box = UI.row([
@@ -1022,7 +1020,6 @@ func _build_keys() -> void:
 			UI.help(func(): TelemetryExplain.show_card("boarding", {})),
 			UI.help(_gear_card),
 			UI.help(_clash_card),
-			_key("DICE", false, _dice_card, 34),
 			UI.help(func(): TelemetryExplain.show_card("orbit_lock", {"m1": _mass(0), "m2": _mass(1), "d": _gap()})),
 		])
 	keys_box.position = Vector2(8, 293)
@@ -2480,7 +2477,7 @@ func _sim(delta: float) -> void:
 		if v3:
 			_auto_repair()
 	_objectives(delta)
-	if "--dicecard" in OS.get_cmdline_user_args() and t > 6.5 and not has_meta("dicecard") and (D20.history.size() >= 4 or not "--dicehist" in OS.get_cmdline_user_args()):
+	if "--dicecard" in OS.get_cmdline_user_args() and t > 6.5 and not has_meta("dicecard"):
 		set_meta("dicecard", true)                   # (for a picture of the [?] card, at any level)
 		for g in OS.get_cmdline_user_args():
 			if g.begins_with("--tier="):
@@ -2489,10 +2486,7 @@ func _sim(delta: float) -> void:
 			if int(crew[i]["team"]) == 0 and float(crew[i]["st"]["gun_dmg"]) > 0.0:
 				sel = i
 				break
-		if "--dicehist" in OS.get_cmdline_user_args():
-			_dice_card()
-		else:
-			_clash_card()
+		_clash_card()
 	_check_end()
 	if int(t * 4.0) != int((t - delta) * 4.0):
 		_build_keys()
@@ -3074,19 +3068,13 @@ func _shot(m: Dictionary, f: Dictionary, foes: Array, r: Dictionary, sit: Dictio
 		_say("%s lands a critical on %s (−%d)." % [m["name"], f["name"], roundi(dmg)])
 	return dmg
 
-## remember the roll for the DICE button
+## remember the roll for the DICE button at the end of the fight (Encounter)
 func _rolled(m: Dictionary, f: Dictionary, a: Dictionary) -> void:
 	if "--dicelog" in OS.get_cmdline_user_args():
 		print("DICE ", JSON.stringify({"team": m["team"], "gun": a["gun"], "roll": a["roll"], "bonus": a["bonus"], "def": a["def"], "hit": a["hit"], "crit": a["crit"], "dmg": a["dmg"]}))
 	if not bool(a["hit"]):
 		pops.append({"i": crew.find(f), "n": 0, "life": 0.8})
 	D20.note_attack(m, f, a)
-
-## DICE: the game never shows its rolls; this button does, with the working for the player's level
-func _dice_card() -> void:
-	if not paused and done == "":
-		_toggle_pause()
-	TelemetryExplain.show_custom("What the dice did", "d20 + bonus ≥ defence → a hit", D20.recent(Downed.tier(), 3 if Downed.tier() == "stretch" else 4))
 
 ## Real time with a pause: the fight can stop by itself when it matters (U turns this off and on)
 func _auto_pause(why: String) -> void:

@@ -24,12 +24,12 @@ Used in boarding fights and ruins. Space fights use a version for ships (below).
 ## Real time with a pause
 - A round is 6 seconds. Shots in a round: SMG 10, heavy 8, pistol and arc 7, launchers 4, the rest 6. A blow rolls when the swing lands, so you can still dodge it.
 - **PAUSE** (Space or P) stops everything and orders still work. The ruins had no pause before; now they do.
-- **Auto-pause:** an enemy is first seen, or one of ours falls. Turn it off on the title screen or with U.
+- **Auto-pause, off unless you want it** (owner: "No pause"): stops when an enemy is first seen or one of ours falls. Turn it on on the title screen or with U.
 - The people still decide for themselves (`docs/fighter-minds.md`). The dice only settle whether a blow lands.
 
 ## The maths stays hidden, behind a button
-Owner, 23 Dec: "not show the maths... unless there's an option to see what happened." No roll is ever shown during a fight. **DICE** (boarding, ruins and space)
-pauses and lists the last four rolls: Support the roll and result, Core adds what made up each number, Stretch adds the probability sum.
+Owner, 23 Dec: "not show the maths... unless there's an option to see what happened." No roll is ever shown during a fight. Then: "No pause. After the fight as an option." So nothing appears during a fight. **DICE** is on the bar once a space or boarding fight is over, and on the
+squad report when you leave a ruin after a fight. It gives how often each side hit and the best hit each way. Core adds the working and what the odds said; Stretch adds ΣP.
 The [?] still gives the odds before you shoot. Only words show in the space log ("glances off", "a perfect hit!").
 
 ## Space fights

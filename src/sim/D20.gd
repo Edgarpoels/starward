@@ -276,30 +276,53 @@ static func blow_s(m: Dictionary, tier: String) -> float:
 	var mv: Dictionary = f["move"] if f != null else preload("res://src/sim/StrikeClock.gd").move(preload("res://src/sim/Strikes.gd").move_id(m), tier)
 	return float(mv["windup"]) + float(mv["swing"]) + float(mv["recovery"])
 
-# --- what happened: the last rolls, kept for the DICE button and shown nowhere else ------------------------------
-const KEEP := 40
-static var history: Array = []          # {text: {tier: line}, ours}
+# --- what happened: added up as the fight goes, shown only by the DICE button once it is over -----------------------
+static var sides: Array = [{}, {}]      # 0 us, 1 them: {n, hits, odds (the hits to expect), best (damage), text}
+static var last_other := ""             # the last roll that was not a shot: a grapple, a decoy, damage control
 
 static func forget() -> void:
-	history.clear()
+	sides = [{}, {}]
+	last_other = ""
 
-static func note(texts: Dictionary, important := true) -> void:
-	history.append({"text": texts, "ours": important})
-	if history.size() > KEEP:
-		history.pop_front()
+static func rolled() -> bool:
+	return not (sides[0] as Dictionary).is_empty() or not (sides[1] as Dictionary).is_empty() or last_other != ""
 
-static func note_line(all: String) -> void:
-	note({"support": all, "core": all, "stretch": all})
+static func note(side: int, a: Dictionary, dmg: float, texts: Dictionary) -> void:
+	var s: Dictionary = sides[side]
+	s["n"] = int(s.get("n", 0)) + 1
+	s["hits"] = int(s.get("hits", 0)) + (1 if bool(a["hit"]) else 0)
+	s["odds"] = float(s.get("odds", 0.0)) + chance(int(a["bonus"]), int(a["def"]))
+	if bool(a["hit"]) and dmg > float(s.get("best", 0.0)):
+		s["best"] = dmg
+		s["text"] = texts
 
-## the last few rolls, newest first
-static func recent(tier: String, n := 5) -> Array:
+static func note_line(text: String) -> void:
+	last_other = text
+
+## the fight in a few lines, for the player's level
+static func review(tier: String) -> Array:
+	if not rolled():
+		return ["No dice were rolled in this fight."]
 	var out := []
-	for k in range(history.size() - 1, -1, -1):
-		if bool(history[k]["ours"]):
-			out.append(String((history[k]["text"] as Dictionary).get(tier, "")))
-			if out.size() >= n:
-				break
-	return out if not out.is_empty() else ["No dice have been rolled yet in this fight."]
+	for k in 2:
+		var s: Dictionary = sides[k]
+		var who: String = ["You", "They"][k]
+		if s.is_empty():
+			out.append("%s did not attack." % who)
+			continue
+		var n := int(s["n"])
+		var t := "%s hit %d times in %d." % [who, int(s["hits"]), n]
+		if tier != "support":
+			t = "%s hit %d in %d = %d%%. The odds said about %d." % [who, int(s["hits"]), n, roundi(100.0 * float(s["hits"]) / n), roundi(float(s["odds"]))]
+		if tier == "stretch":
+			t += " (Add up every chance: ΣP = %.1f.)" % float(s["odds"])
+		out.append(t)
+	for k in 2:
+		if (sides[k] as Dictionary).has("text"):
+			out.append(["Your best. ", "Their best. "][k] + String(sides[k]["text"][tier]))
+	if last_other != "" and tier != "support":
+		out.append(last_other)
+	return out
 
 ## one roll of a fight on foot, with its working
 static func explain(m: Dictionary, f: Dictionary, a: Dictionary, tier: String) -> String:
@@ -314,4 +337,4 @@ static func note_attack(m: Dictionary, f: Dictionary, a: Dictionary) -> void:
 	var t := {}
 	for tier in ["support", "core", "stretch"]:
 		t[tier] = explain(m, f, a, tier)
-	note(t)
+	note(0 if int(m["team"]) == 0 else 1, a, float(a.get("dmg", 0.0)), t)

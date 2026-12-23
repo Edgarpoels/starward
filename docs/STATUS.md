@@ -9,7 +9,7 @@ Older plans and notes in `docs/` are history; where they disagree with this page
 - Work branch: `claude/continue-build`. It holds everything. `master` is the live site.
 - Live now: master `fa50948` = `claude/continue-build` `7f2fc2d` (23 December; the live page was checked). To go back: `daa5b55` = `3912110`.
 - **On the work branch, not published: the fight dice** (`docs/d20-fights.md`): boarding, ruin and space fights roll a d20 out of sight
-  (the DICE button shows the last rolls and their working), with a pause and auto-pause on foot, and the licence on the title screen. Publishing needs the owner's yes.
+  (a DICE button after the fight shows what they did), with a PAUSE button on foot (auto-pause is off unless turned on), and the licence on the title screen. Publishing needs the owner's yes.
 - The owner is not a programmer: short, plain answers in UK English, one question at a time, pictures or a short clip
   of anything visual.
 

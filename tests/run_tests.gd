@@ -1850,6 +1850,10 @@ func _d20() -> void:
 	check("dodging hard across the line of fire is 2 harder again", int(S.shot(10.0, dodge, rng)["need"]) == n0 + 2)
 	check("the fight log uses words, not dice", S.words({"crit": false, "hit": false}) == " (glances off)")
 	D.forget()
-	check("no rolls yet: the DICE card says so", "No dice" in String(D.recent("core")[0]))
-	D.note_attack(a, b, D.attack(a, b, true, 1.5, 1.8, {}, rng))
-	check("the DICE card shows the roll and its working", "Bonus:" in String(D.recent("core")[0]) and not "Bonus:" in String(D.recent("support")[0]))
+	check("no rolls: the DICE card says so", not D.rolled() and "No dice" in String(D.review("core")[0]))
+	for k in 30:
+		D.note_attack(a, b, D.attack(a, b, true, 1.5, 1.8, {}, rng))
+	check("after the fight the DICE card adds up both sides", int(D.sides[0].get("n", 0)) + int(D.sides[1].get("n", 0)) == 30)
+	check("it sets the hits against the odds", "The odds said" in str(D.review("core")) and "ΣP" in str(D.review("stretch")) and not "odds" in str(D.review("support")))
+	check("it shows the best hit with its working", "Bonus:" in str(D.review("core")) and not "Bonus:" in str(D.review("support")))
+	D.forget()

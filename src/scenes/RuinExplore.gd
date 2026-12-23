@@ -113,7 +113,9 @@ func setup(p: Dictionary) -> void:
 	params = p
 
 func _ready() -> void:
-	D20.forget()
+	var hand: Dictionary = GameState.ctx.get("ruin", {})
+	if int(hand.get("level", 1)) <= 1 and String(hand.get("arrive", "")) == "":
+		D20.forget()                           # a new visit; the lift between levels keeps the count
 	dice_rng.seed = randi()                    # (a test that sets the seed gets the same rolls again)
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_STOP
@@ -631,11 +633,9 @@ func _rolled(m: Dictionary, f: Dictionary, at: Dictionary, a: Dictionary) -> voi
 		pops.append({"at": at["spr"].position + Vector3(0, 2.4, 0), "text": "miss", "col": Color(0.75, 0.8, 0.8), "life": 0.8})
 	D20.note_attack(m, f, a)
 
-## DICE: the game never shows its rolls; this button does, with the working for the player's level
+## DICE, on the squad report: the rolls are never shown while you play
 func _dice_card() -> void:
-	if not paused and briefed and puzzle_box == null:
-		toggle_pause()
-	TelemetryExplain.show_custom("What the dice did", "d20 + bonus ≥ defence → a hit", D20.recent(_tier(), 3 if _tier() == "stretch" else 4))
+	TelemetryExplain.show_custom("What the dice did", "d20 + bonus ≥ defence → a hit", D20.review(_tier()))
 
 func toggle_pause() -> void:
 	paused = not paused
@@ -1603,7 +1603,7 @@ func _squad_report() -> bool:
 	for r in report_rows:
 		if String(r["result"]) != "ok":
 			hurt = true
-	if not hurt or GameState.test_mode("--ruintest"):
+	if not (hurt or D20.rolled()) or GameState.test_mode("--ruintest"):      # after a fight there is always a report
 		return true
 	var v := VBoxContainer.new()
 	v.add_child(UI.label("SQUAD REPORT", UI.GOLD, 11))
@@ -1613,7 +1613,10 @@ func _squad_report() -> bool:
 		if res == "wounded" and float(r["days"]) > 0.0:
 			txt += " (medbay %.0f days)" % float(r["days"])
 		v.add_child(UI.label(txt, UI.DANGER if res == "killed" else (UI.GOLD if res == "wounded" else UI.CREAM), 9))
-	v.add_child(UI.button("CONTINUE", _leave_now, 100))
+	var foot := [UI.button("CONTINUE", _leave_now, 100)]
+	if D20.rolled():
+		foot.append(UI.button("DICE", _dice_card, 60))
+	v.add_child(UI.row(foot))
 	var pc := PanelContainer.new()
 	pc.add_child(v)
 	pc.position = Vector2(200, 80)
@@ -1662,7 +1665,7 @@ var aiming_grenade := false
 func _touch_bar() -> void:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 2)
-	var cmds := [["DICE", _dice_card], ["PAUSE", toggle_pause], ["MAP", func(): map_open = not map_open], ["DISARM", disarm_nearest], ["WELD", weld_nearest],
+	var cmds := [["PAUSE", toggle_pause], ["MAP", func(): map_open = not map_open], ["DISARM", disarm_nearest], ["WELD", weld_nearest],
 		["SENTRY", deploy_sentry], ["GRENADE", func(): aiming_grenade = true; _say("Tap where the grenade should land.")],
 		["DODGE", dodge], ["LIFT", take_lift], ["SQUAD", func(): sel = -1], ["EXIT ⇧", exit_ruin]]
 	for c in cmds:
