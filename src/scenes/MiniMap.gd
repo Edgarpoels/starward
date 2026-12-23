@@ -11,7 +11,7 @@ const TILT := 0.577            # sin 35.3°, the isometric angle: circles become
 const SQUEEZE := 0.62
 const LIFT := 9.0              # px: the ship's marker floats this high over the plane on a stem
 const COL := {"mercury": Color(0.65, 0.6, 0.56), "venus": Color(0.95, 0.8, 0.5), "earth": Color(0.35, 0.65, 1.0), "mars": Color(0.95, 0.45, 0.25),
-	"ceres": Color(0.6, 0.6, 0.6), "jupiter": Color(0.9, 0.72, 0.5), "saturn": Color(0.95, 0.85, 0.6), "uranus": Color(0.6, 0.92, 0.95),
+	"ceres": Color(0.82, 0.8, 0.74), "jupiter": Color(0.9, 0.72, 0.5), "saturn": Color(0.95, 0.85, 0.6), "uranus": Color(0.6, 0.92, 0.95),
 	"neptune": Color(0.35, 0.5, 1.0), "pluto": Color(0.85, 0.75, 0.68)}
 
 var flight: Control            # the SpaceFlight scene
@@ -94,6 +94,12 @@ func _draw_plate() -> void:
 		var b: Dictionary = g.body(id)
 		if b["type"] != "star" and b["parent"] == "sun":
 			_ring(plate, g.map_pos(id).length(), Color(UI.GOLD, 0.42 if big else 0.36), 0.5)
+
+	# the asteroid belt, where Ceres lives
+	for r in flight.belt_rocks(420 if big else 220):
+		plate.draw_circle(at(r[0]), 0.55 if big else 0.4, Color(r[2], 0.75))
+	if big:
+		plate.draw_string(get_theme_default_font(), at(Vector2.from_angle(-1.0) * flight.GalaxyGen.MAP_SCALE * sqrt(2.7)) + Vector2(-30, 3), "asteroid belt", HORIZONTAL_ALIGNMENT_CENTER, 60, 6, Color(UI.CREAM, 0.55))
 
 func nearest() -> String:
 	var g = GameState.galaxy

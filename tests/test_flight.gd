@@ -25,6 +25,7 @@ func _ready() -> void:
 		await get_tree().process_frame
 		if not touch:
 			_flying(f, s, g)
+			_sol_real(f, g)
 		_map(f, g, touch)
 		f.queue_free()
 		await get_tree().process_frame
@@ -144,3 +145,45 @@ func _glyphs() -> void:
 						if u > 126 and not missing.has(ch) and not fonts.any(func(fo): return fo.has_char(u)):
 							missing[ch] = f
 	check("every letter in the game is in one of its own fonts", missing.is_empty(), str(missing))
+
+## every world against the real numbers (NASA fact sheets): who it goes round, how far, how heavy, how wide
+func _sol_real(f, g) -> void:
+	var by := {}
+	for bd in JSON.parse_string(FileAccess.get_file_as_string("res://src/data/sol_bodies.json")):
+		by[String(bd["id"])] = bd
+	# id: [parent, AU from the Sun or 1000 km from its planet, mass kg, radius km]
+	var real := {"mercury": ["sun", 0.387, 3.301e23, 2439.7], "venus": ["sun", 0.723, 4.867e24, 6051.8], "earth": ["sun", 1.0, 5.972e24, 6371.0],
+		"mars": ["sun", 1.524, 6.417e23, 3389.5], "ceres": ["sun", 2.77, 9.38e20, 473.0], "jupiter": ["sun", 5.2, 1.898e27, 69911.0], "saturn": ["sun", 9.54, 5.683e26, 58232.0],
+		"uranus": ["sun", 19.19, 8.681e25, 25362.0], "neptune": ["sun", 30.07, 1.024e26, 24622.0], "pluto": ["sun", 39.48, 1.303e22, 1188.3],
+		"moon": ["earth", 384.4, 7.342e22, 1737.4], "phobos": ["mars", 9.38, 1.066e16, 11.3], "deimos": ["mars", 23.46, 1.476e15, 6.2],
+		"io": ["jupiter", 421.8, 8.932e22, 1821.6], "europa": ["jupiter", 671.1, 4.8e22, 1560.8], "ganymede": ["jupiter", 1070.4, 1.482e23, 2634.1], "callisto": ["jupiter", 1882.7, 1.076e23, 2410.3],
+		"mimas": ["saturn", 185.5, 3.75e19, 198.2], "enceladus": ["saturn", 238.0, 1.08e20, 252.1], "tethys": ["saturn", 294.7, 6.17e20, 531.1], "dione": ["saturn", 377.4, 1.095e21, 561.4],
+		"rhea": ["saturn", 527.1, 2.307e21, 763.8], "titan": ["saturn", 1221.9, 1.345e23, 2574.7], "iapetus": ["saturn", 3560.8, 1.806e21, 734.5],
+		"miranda": ["uranus", 129.9, 6.4e19, 235.8], "ariel": ["uranus", 190.9, 1.25e21, 578.9], "umbriel": ["uranus", 266.0, 1.28e21, 584.7], "titania": ["uranus", 436.3, 3.4e21, 788.4], "oberon": ["uranus", 583.5, 3.08e21, 761.4],
+		"triton": ["neptune", 354.8, 2.139e22, 1353.4], "charon": ["pluto", 19.6, 1.586e21, 606.0]}
+	check("the audit covers every world but the Sun", real.size() == by.size() - 1, str(by.keys()))
+	for id in real:
+		var r: Array = real[id]
+		var bd: Dictionary = by[id]
+		check("%s goes round %s" % [id, r[0]], bd["parent"] == r[0] and (bd["type"] == "moon") == (r[0] != "sun"))
+		check("%s: mass and size are real" % id, absf(float(bd["mass_kg"]) / float(r[2]) - 1.0) < 0.02 and absf(float(bd["radius_m"]) / 1000.0 / float(r[3]) - 1.0) < 0.02)
+		check("%s has its true fact" % id, String(bd.get("real", "")) != "" or id in ["sun"])
+		if r[0] == "sun":
+			check("%s is its real distance from the Sun" % id, absf(float(bd["orbit_au"]) / float(r[1]) - 1.0) < 0.01)
+			check("%s: is drawn on its own orbit" % id, absf(g.map_pos(id).length() - 400.0 * sqrt(float(r[1]))) < 4.0)
+		else:
+			check("%s is as far from the Sun as its planet" % id, is_equal_approx(float(bd["orbit_au"]), float(by[r[0]]["orbit_au"])))
+			check("%s stays with its planet on the map" % id, absf(g.map_pos(id).distance_to(g.map_pos(r[0])) - float(bd["moon_px"])) < 0.5)
+			check("%s is drawn clear of its planet" % id, float(bd["moon_px"]) > f.BODY_PX[r[0]] * 0.5 + f.BODY_PX[id] * 0.5)
+		for o in real:
+			if o == id:
+				continue
+			var q: Array = real[o]
+			if q[0] == r[0] and float(q[1]) > float(r[1]) and r[0] != "sun":
+				check("%s is nearer %s than %s" % [id, r[0], o], float(bd["moon_px"]) < float(by[o]["moon_px"]))
+			if float(q[3]) > float(r[3]) * 1.02 and id != "saturn" and o != "saturn":
+				check("%s is drawn no bigger than %s" % [id, o], f.BODY_PX[id] <= f.BODY_PX[o], "%d %d" % [f.BODY_PX[id], f.BODY_PX[o]])
+			check("%s does not sit on %s" % [id, o], g.map_pos(id).distance_to(g.map_pos(o)) > (f.BODY_PX[id] + f.BODY_PX[o]) * 0.5)
+	for o in ["earth", "mars", "jupiter"]:
+		check("Ceres stands well away from %s" % o, g.map_pos("ceres").distance_to(g.map_pos(o)) > 300.0)
+	check("Ceres's salty water is told of Ceres, not Mercury", "Occator" in String(by["ceres"].get("ocean", "")) and not by["mercury"].has("ocean"))
