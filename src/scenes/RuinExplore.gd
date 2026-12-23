@@ -113,6 +113,7 @@ func setup(p: Dictionary) -> void:
 	params = p
 
 func _ready() -> void:
+	D20.forget()
 	dice_rng.seed = randi()                    # (a test that sets the seed gets the same rolls again)
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_STOP
@@ -617,8 +618,7 @@ func _say(text: String) -> void:
 # --- the dice and the pause (src/sim/D20.gd, docs/d20-fights.md) ---------------------------------------------
 const D20 = preload("res://src/sim/D20.gd")
 var dice_rng := RandomNumberGenerator.new()
-var dice_line := {}              # {text, life}: the last roll that matters to the player
-var dice_t := -9.0
+var dice_line := {}              # {text, life}: why the ruin paused itself
 var paused := false              # Space: the ruin stops, orders still work (like the boarding fights)
 var pause_btn: Button
 var seen_foe := false
@@ -629,10 +629,13 @@ func _dmg_k(m: Dictionary, gun: bool) -> float:
 func _rolled(m: Dictionary, f: Dictionary, at: Dictionary, a: Dictionary) -> void:
 	if not bool(a["hit"]):
 		pops.append({"at": at["spr"].position + Vector3(0, 2.4, 0), "text": "miss", "col": Color(0.75, 0.8, 0.8), "life": 0.8})
-	var picked := sel >= 0 and sel < party.size() and is_same(party[sel]["m"], m)
-	if t - dice_t > (0.8 if picked or bool(a["crit"]) else 2.0) and (int(m["team"]) == 0 or bool(a["crit"])):
-		dice_t = t
-		dice_line = {"text": D20.line(m, f, a, Downed.tier()), "life": 3.0}
+	D20.note_attack(m, f, a)
+
+## DICE: the game never shows its rolls; this button does, with the working for the player's level
+func _dice_card() -> void:
+	if not paused and briefed and puzzle_box == null:
+		toggle_pause()
+	TelemetryExplain.show_custom("What the dice did", "d20 + bonus ≥ defence → a hit", D20.recent(_tier(), 3 if _tier() == "stretch" else 4))
 
 func toggle_pause() -> void:
 	paused = not paused
@@ -1659,7 +1662,7 @@ var aiming_grenade := false
 func _touch_bar() -> void:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 2)
-	var cmds := [["PAUSE", toggle_pause], ["MAP", func(): map_open = not map_open], ["DISARM", disarm_nearest], ["WELD", weld_nearest],
+	var cmds := [["DICE", _dice_card], ["PAUSE", toggle_pause], ["MAP", func(): map_open = not map_open], ["DISARM", disarm_nearest], ["WELD", weld_nearest],
 		["SENTRY", deploy_sentry], ["GRENADE", func(): aiming_grenade = true; _say("Tap where the grenade should land.")],
 		["DODGE", dodge], ["LIFT", take_lift], ["SQUAD", func(): sel = -1], ["EXIT ⇧", exit_ruin]]
 	for c in cmds:

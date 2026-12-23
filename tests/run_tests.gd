@@ -1811,6 +1811,13 @@ func _d20() -> void:
 		var p: float = D.chance(last["bonus"], last["def"])
 		check("4000 rolls hit as often as the card says (%.0f%%)" % (p * 100), absf(hits / 4000.0 - p) < 0.03)
 		check("and do the average it says", absf(dmg / 4000.0 / (p * D.avg(last["dice"])) - 1.0) < 0.06)
+	var foam: Dictionary = mk.call("human", {"gun": "foam_gun"}, plain)
+	var fr: Dictionary = {}
+	for k in 60:
+		fr = D.attack(foam, b, true, 1.0, 1.8, {"touch": true}, rng)
+		if int(fr["dmg"]) != 0:
+			break
+	check("a foam gun does no damage, and its card says so", int(fr["dmg"]) == 0 and "no damage" in str(D.card(foam, b, fr, fr, 1.0, 1.0, "core")))
 	var crits := 0
 	for k in 4000:
 		crits += int(D.attack(a, b, true, 1.5, 1.8, {}, rng)["crit"])
@@ -1823,3 +1830,26 @@ func _d20() -> void:
 	for tier in ["support", "core", "stretch"]:
 		var x: Dictionary = D.attack(a, b, true, 1.5, 1.8, {}, rng)
 		check("the %s card has its lines" % tier, D.card(a, b, x, x, 1.5, 1.5, tier).size() >= 4 and D.line(a, b, x, tier) != "")
+	# ships: a shot on target always lands; the roll says how well
+	var S = load("res://src/sim/D20Ship.gd")
+	var usual := {"crew": 2, "pilot": 1, "scanned": true, "r": 150.0, "across": 30.0, "mass_t": 60.0}      # 10 + 1 + 1 against + 4: needs 8
+	var sum := 0.0
+	var low := 99.0
+	for k in 6000:
+		var sh2: Dictionary = S.shot(10.0, usual, rng)
+		sum += float(sh2["mj"])
+		low = minf(low, float(sh2["mj"]))
+	check("the usual ship shot averages what it did before the dice (%.2f of 10 MJ)" % (sum / 6000.0), absf(sum / 6000.0 - 10.0) < 0.5)
+	check("the worst shot on target still lands a quarter", near(low, 2.5, 1e-6))
+	var n0: int = S.shot(10.0, usual, rng)["need"]
+	var far: Dictionary = usual.duplicate()
+	far["r"] = 450.0
+	check("450 m is 4 harder than 150 m", int(S.shot(10.0, far, rng)["need"]) == n0 + 4)
+	var dodge: Dictionary = usual.duplicate()
+	dodge["across"] = 80.0
+	check("dodging hard across the line of fire is 2 harder again", int(S.shot(10.0, dodge, rng)["need"]) == n0 + 2)
+	check("the fight log uses words, not dice", S.words({"crit": false, "hit": false}) == " (glances off)")
+	D.forget()
+	check("no rolls yet: the DICE card says so", "No dice" in String(D.recent("core")[0]))
+	D.note_attack(a, b, D.attack(a, b, true, 1.5, 1.8, {}, rng))
+	check("the DICE card shows the roll and its working", "Bonus:" in String(D.recent("core")[0]) and not "Bonus:" in String(D.recent("support")[0]))

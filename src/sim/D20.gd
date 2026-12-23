@@ -121,6 +121,8 @@ static func chance(bonus: int, def: int) -> float:
 
 ## the dice whose average is nearest to a: [how many, sides, plus]. About a quarter of the blow is the flat part.
 static func dice_for(a: float) -> Array:
+	if a < 0.5:
+		return [0, 4, 0]                                   # foam: it sticks, it does not hurt
 	var best := [1, 4, 0]
 	var bd := INF
 	for s in [6, 8, 10, 12, 4]:
@@ -201,6 +203,8 @@ static func _signed(n: int) -> String:
 ## the line in the log
 static func line(m: Dictionary, f: Dictionary, a: Dictionary, tier: String) -> String:
 	var res := "miss"
+	if a["hit"] and int(a["dice"][0]) == 0:
+		return "%s → %s: %d %s = %d, needs %d: hit" % [m["name"], f["name"], a["roll"], _signed(a["bonus"]), int(a["roll"]) + int(a["bonus"]), a["def"]]
 	if a["hit"]:
 		res = "%s −%d" % ["CRITICAL!" if a["crit"] else "hit", a["dmg"]]
 	elif int(a["roll"]) == 1:
@@ -217,6 +221,12 @@ static func card(m: Dictionary, f: Dictionary, a: Dictionary, back: Dictionary, 
 	var q := chance(back["bonus"], back["def"])
 	var e := p * avg(a["dice"])
 	var e2 := q * avg(back["dice"])
+	if int(a["dice"][0]) == 0:                             # a foam gun: what matters is whether it sticks
+		var stick := 1.0 - (21 - need(int(sheet(f)["ref"]), SAVE_GLUE)) / 20.0
+		return ["Your bonus: %s = %d." % [_sum(a["hit_parts"]), a["bonus"]], "Their defence: %s = %d. Foam only has to touch, so armour does not count." % [_sum(a["def_parts"]), a["def"]],
+			"You need %d or more: %d faces in 20 = %d%%." % [need_a, 21 - need_a, roundi(p * 100)],
+			"Foam does no damage. They roll 20-sided + %d and need %d to pull free, so it sticks %d%% of the time." % [sheet(f)["ref"], SAVE_GLUE, roundi(stick * 100)],
+			"Hit and stick: %.2f × %.2f = %.2f of your shots." % [p, stick, p * stick]]
 	var hits := ceili(maxf(1.0, float(f["hp"])) / maxf(0.1, avg(a["dice"])))
 	match tier:
 		"support":
@@ -265,3 +275,43 @@ static func blow_s(m: Dictionary, tier: String) -> float:
 	var f = m.get("strike", null)
 	var mv: Dictionary = f["move"] if f != null else preload("res://src/sim/StrikeClock.gd").move(preload("res://src/sim/Strikes.gd").move_id(m), tier)
 	return float(mv["windup"]) + float(mv["swing"]) + float(mv["recovery"])
+
+# --- what happened: the last rolls, kept for the DICE button and shown nowhere else ------------------------------
+const KEEP := 40
+static var history: Array = []          # {text: {tier: line}, ours}
+
+static func forget() -> void:
+	history.clear()
+
+static func note(texts: Dictionary, important := true) -> void:
+	history.append({"text": texts, "ours": important})
+	if history.size() > KEEP:
+		history.pop_front()
+
+static func note_line(all: String) -> void:
+	note({"support": all, "core": all, "stretch": all})
+
+## the last few rolls, newest first
+static func recent(tier: String, n := 5) -> Array:
+	var out := []
+	for k in range(history.size() - 1, -1, -1):
+		if bool(history[k]["ours"]):
+			out.append(String((history[k]["text"] as Dictionary).get(tier, "")))
+			if out.size() >= n:
+				break
+	return out if not out.is_empty() else ["No dice have been rolled yet in this fight."]
+
+## one roll of a fight on foot, with its working
+static func explain(m: Dictionary, f: Dictionary, a: Dictionary, tier: String) -> String:
+	var s := line(m, f, a, tier) + "."
+	if tier != "support":
+		s += " Bonus: %s. Defence: %s." % [_sum(a["hit_parts"]), _sum(a["def_parts"])]
+	if tier == "stretch":
+		s += " P = (21 − %d) ÷ 20 = %.2f." % [a["need"], chance(a["bonus"], a["def"])]
+	return s
+
+static func note_attack(m: Dictionary, f: Dictionary, a: Dictionary) -> void:
+	var t := {}
+	for tier in ["support", "core", "stretch"]:
+		t[tier] = explain(m, f, a, tier)
+	note(t)

@@ -151,6 +151,7 @@ func setup(e) -> void:
 	rng.seed = 11
 
 func _ready() -> void:
+	D20.forget()
 	# anchors AND offsets: with anchors alone the control stayed 0 x 0, so clicks and taps on
 	# the deck (box select, right-click orders) fell through to the Encounter (22 Dec sweep)
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -316,7 +317,7 @@ func _brief(force: bool = false) -> void:
 		"Objective: %s." % String(ob[0]).to_lower().capitalize(),
 		"Their crew: %d %s aboard the %s. They give up when their morale breaks." % [_alive(1), race if race != "" else "crew", c["name"]],
 		"Drag a box round your crew to make a squad; right-click to move or attack. H holds, R retreats, T changes formation.",
-		"Cover (consoles, door frames) adds 4 to defence. From the side or behind: +2 to hit. One defender can hold a doorway.",
+		"Cover (consoles, door frames) makes people harder to hit. From the side or behind you hit more often. One defender can hold a doorway.",
 		"Space pauses; orders still work while paused.",
 	]
 	if lay[1].get("kind", "") == "ship":
@@ -1005,6 +1006,7 @@ func _build_keys() -> void:
 			UI.help(func(): TelemetryExplain.show_card("boarding", {})),
 			UI.help(_gear_card),
 			UI.help(_clash_card),
+			_key("DICE", false, _dice_card, 34),
 		].filter(func(x): return x != null))
 	else:
 		keys_box = UI.row([
@@ -1020,6 +1022,7 @@ func _build_keys() -> void:
 			UI.help(func(): TelemetryExplain.show_card("boarding", {})),
 			UI.help(_gear_card),
 			UI.help(_clash_card),
+			_key("DICE", false, _dice_card, 34),
 			UI.help(func(): TelemetryExplain.show_card("orbit_lock", {"m1": _mass(0), "m2": _mass(1), "d": _gap()})),
 		])
 	keys_box.position = Vector2(8, 293)
@@ -1030,6 +1033,9 @@ func _build_keys() -> void:
 			if b is Button:
 				(b as Button).add_theme_font_size_override("font_size", 9)
 	add_child(keys_box)
+	var over := keys_box.get_combined_minimum_size().x / 620.0      # a long row (VENT and a room's name) shrinks to stay inside the frame
+	if v3 and over > 1.0:
+		keys_box.scale = Vector2.ONE / over
 	if v3:
 		crew_box = GridContainer.new()
 		var ours_n := 0
@@ -2474,9 +2480,19 @@ func _sim(delta: float) -> void:
 		if v3:
 			_auto_repair()
 	_objectives(delta)
-	if "--dicecard" in OS.get_cmdline_user_args() and t > 13.0 and not has_meta("dicecard"):
-		set_meta("dicecard", true)                   # (for a picture of the [?] card)
-		_clash_card()
+	if "--dicecard" in OS.get_cmdline_user_args() and t > 6.5 and not has_meta("dicecard") and (D20.history.size() >= 4 or not "--dicehist" in OS.get_cmdline_user_args()):
+		set_meta("dicecard", true)                   # (for a picture of the [?] card, at any level)
+		for g in OS.get_cmdline_user_args():
+			if g.begins_with("--tier="):
+				GameState.story.difficulty = g.substr(7)
+		for i in crew.size():                        # someone with a gun that hurts
+			if int(crew[i]["team"]) == 0 and float(crew[i]["st"]["gun_dmg"]) > 0.0:
+				sel = i
+				break
+		if "--dicehist" in OS.get_cmdline_user_args():
+			_dice_card()
+		else:
+			_clash_card()
 	_check_end()
 	if int(t * 4.0) != int((t - delta) * 4.0):
 		_build_keys()
@@ -2893,7 +2909,7 @@ func _fight(m: Dictionary, f: Dictionary, foes: Array, r: Dictionary, delta: flo
 			var g := D20.grapple(m, f, rng)
 			if bool(g["ok"]):
 				f["pin"] = maxf(float(f["pin"]), D20.HOLD_TRY_S + 0.2)        # pinned: cannot reach a console or hit back hard
-			dice_line = {"text": "%s grapples %s: %d against %d: %s" % [m["name"], f["name"], g["a"], g["b"], "held" if g["ok"] else "they slip free"], "life": 3.0}
+			D20.note_line("%s grapples %s: both roll and add training and strength. %d against %d: %s." % [m["name"], f["name"], g["a"], g["b"], "held" if g["ok"] else "they slip free"])
 		return
 	# holding a door (FTL chokepoints): stepping into a room held by a defender on guard, you need
 	# a moment to find your feet; you can be hit but you cannot hit back yet
@@ -3018,8 +3034,7 @@ func _swing(m: Dictionary, f: Dictionary, hm: Dictionary, delta: float) -> float
 
 # --- the dice (src/sim/D20.gd, docs/d20-fights.md) --------------------------------------------------------
 const D20 = preload("res://src/sim/D20.gd")
-var dice_line := {}              # {text, life}: the last roll that matters to the player
-var dice_t := -9.0
+var dice_line := {}              # {text, life}: why the fight paused itself
 
 ## what scales a blow besides the roll: the pace of close fighting, the tier, and Krellid claws
 func _dmg_k(m: Dictionary, gun: bool) -> float:
@@ -3059,17 +3074,19 @@ func _shot(m: Dictionary, f: Dictionary, foes: Array, r: Dictionary, sit: Dictio
 		_say("%s lands a critical on %s (−%d)." % [m["name"], f["name"], roundi(dmg)])
 	return dmg
 
-## show the roll: always the picked person's own, otherwise ours, one at a time so it can be read
+## remember the roll for the DICE button
 func _rolled(m: Dictionary, f: Dictionary, a: Dictionary) -> void:
 	if "--dicelog" in OS.get_cmdline_user_args():
 		print("DICE ", JSON.stringify({"team": m["team"], "gun": a["gun"], "roll": a["roll"], "bonus": a["bonus"], "def": a["def"], "hit": a["hit"], "crit": a["crit"], "dmg": a["dmg"]}))
 	if not bool(a["hit"]):
 		pops.append({"i": crew.find(f), "n": 0, "life": 0.8})
-	var ours := int(m["team"]) == 0
-	var picked := ours and is_selected(crew.find(m)) or not ours and sel >= 0 and is_same(crew[sel], f)
-	if t - dice_t > (0.8 if picked or bool(a["crit"]) else 2.0) and (ours or picked or bool(a["crit"])):
-		dice_t = t
-		dice_line = {"text": D20.line(m, f, a, Downed.tier()), "life": 3.0}
+	D20.note_attack(m, f, a)
+
+## DICE: the game never shows its rolls; this button does, with the working for the player's level
+func _dice_card() -> void:
+	if not paused and done == "":
+		_toggle_pause()
+	TelemetryExplain.show_custom("What the dice did", "d20 + bonus ≥ defence → a hit", D20.recent(Downed.tier(), 3 if Downed.tier() == "stretch" else 4))
 
 ## Real time with a pause: the fight can stop by itself when it matters (U turns this off and on)
 func _auto_pause(why: String) -> void:
@@ -4284,7 +4301,7 @@ func _draw_overlay3d(font: Font) -> void:
 			var sc := head + Vector2(10, 3)
 			cv.draw_colored_polygon(PackedVector2Array([sc + Vector2(-3, -3), sc + Vector2(3, -3), sc + Vector2(3, 1), sc + Vector2(0, 4), sc + Vector2(-3, 1)]), Color(0.5, 0.8, 1.0, 0.9))
 		if bool(m.get("flank", false)) and String(m["act"]) == "fight":
-			cv.draw_string(font, head + Vector2(-12, -10), "FLANK +2", HORIZONTAL_ALIGNMENT_LEFT, -1, 6, Color(1.0, 0.8, 0.3))
+			cv.draw_string(font, head + Vector2(-12, -10), "FLANK", HORIZONTAL_ALIGNMENT_LEFT, -1, 6, Color(1.0, 0.8, 0.3))
 		if tag == "" and bool(m.get("hold", false)):
 			tag = "HOLD"
 		if tag == "" and m["act"] in ["fight", "grapple"] and m["stance"] != "attack":

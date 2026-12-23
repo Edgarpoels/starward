@@ -1,7 +1,7 @@
 # The fight dice
 
 Owner's request, 23 Dec 2026: use a d20, the old open 3.5 rules, adapted to our needs, played like Baldur's Gate: real time that you can pause.
-Used in boarding fights and ruins. Space fights are unchanged.
+Used in boarding fights and ruins. Space fights use a version for ships (below).
 
 **Where it is:** all the rules are in `src/sim/D20.gd`. `CloseCombat.gd` and `RuinExplore.gd` ask it for each shot and each blow.
 
@@ -27,9 +27,30 @@ Used in boarding fights and ruins. Space fights are unchanged.
 - **Auto-pause:** an enemy is first seen, or one of ours falls. Turn it off on the title screen or with U.
 - The people still decide for themselves (`docs/fighter-minds.md`). The dice only settle whether a blow lands.
 
-## The maths in the scene
-The roll shows at the top, for example "Rin → Sylvari 2: 13 + 5 = 18, needs 15: hit −22". The [?] gives the odds of the fight in front of you:
-Support counts the faces that hit, Core works out chance and average damage, Stretch adds expected damage and P(at least one hit in a round).
+## The maths stays hidden, behind a button
+Owner, 23 Dec: "not show the maths... unless there's an option to see what happened." No roll is ever shown during a fight. **DICE** (boarding, ruins and space)
+pauses and lists the last four rolls: Support the roll and result, Core adds what made up each number, Stretch adds the probability sum.
+The [?] still gives the odds before you shoot. Only words show in the space log ("glances off", "a perfect hit!").
+
+## Space fights
+`src/sim/D20Ship.gd`, called by `Encounter.gd` for every laser, bolt and missile: ours, theirs and the escort's.
+The player has already aimed, so **a shot on target always lands; the roll decides how well**: a poor roll glances off for ¼, a good one does 1.28 times the old
+damage, a critical 2.56 times. The usual shot (needs an 8) averages what it did before the dice. The energy sums (distance, shields, hull) are unchanged.
+
+| Bonus | Defence starts at 10 |
+|---|---|
+| Our gunner: 1 + the best Combat level aboard. Enemies: 2, +1 for every 2 levels of refit. Escort: 3 | Our pilot: Navigation level. Enemies: 1 less than their gunner |
+| We have scanned them +2 | Moving across the line of fire: +1 for each 25 m/s, up to +4 |
+| From behind +2; a missile's seeker +4 | Big ships: −1 over 80 t, −2 over 300 t, −4 over 1,200 t |
+| Range −2 for each 200 m, down to −8 (lasers only) | Dead or stunned ships cannot dodge |
+
+- **Point defence and decoys:** the missile rolls d20 + our gunner's bonus against 13 (it was a flat 50 %).
+- **Damage control:** when 4 MJ or more gets through, d20 + Engineering against 5 + MJ ÷ 3 (14 at most), or a system breaks.
+- Crashes, mines, drones, flares and warned-about salvos have no roll: flying decides those.
+
+**Is there a ready-made open set?** Yes: the starship chapter of the d20 Modern reference document ("Future"), reported to be open under the same licence.
+Its pages are blocked from the build machine (23 Dec), so its text and licence line were NOT read and nothing was copied from it: the ship rules here are our own, built on 3.5.
+If we ever take from it, its own copyright line must first go in section 15 of the licence.
 
 ## Measured
 60 boarding fights a tier, squad on simple orders (`tools/dev/ai/probe.sh 10 <tier>`):
@@ -42,6 +63,9 @@ Support counts the faces that hit, Core works out chance and average damage, Str
 
 Ruins, 8 a tier: all won, as before. Vaurak are still the hardest (1 win in 20 on Stretch); Krellid rarely beat us.
 Found on the way: an enemy could stop just outside a door and both sides waited for ever. Fixed.
+
+Space, test pilot, 5 or 6 practice fights each: raiders all won in 22 to 27 s (before 22 to 24); Sylvari all won; Vaurak and Krellid as mixed as before.
+Average damage per shot against the old: ours 1.01 to 1.07 times, theirs 0.8 to 1.1 (few shots). A small sample: it shows nothing is broken, not fine balance.
 
 ## Licence
 The rules are open under the Open Game License 1.0a, which must travel with them: `docs/licences/OGL-1.0a.md`, and LICENCES on the title screen.
