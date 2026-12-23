@@ -27,5 +27,9 @@ Trade-off: textures that were VRAM-compressed are now decoded to full size on th
 its own deck set, so this is tens of MB of GPU memory. On phones without S3TC the old textures were
 decoded too.
 
+23 December: the new art (starport paintings, weapons, armour, intro halls, colonies) came in lossless again; 89 files
+set to lossy (0.8, cut-outs 0.85, normal maps 0.9): estimate 133.7 → 125.5 MB, stills before and after at 40 dB or better.
+Every new picture over 16 KB needs `compress/mode=1` in its `.import`. Check with `tools/dev/pcksize.py`.
+
 Not measured here: the real `index.pck` (no web export templates on this machine). The publish workflow
 prints `ls -la build/web` after export.
