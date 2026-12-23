@@ -173,6 +173,8 @@ static func busy_tiles(L: Dictionary) -> Dictionary:
 		b[Vector2i(v)] = true
 	for f in L.get("foes", []):
 		b[Vector2i(f["tile"])] = true
+	for s in L.get("slabs", []):
+		b[Vector2i(s["tile"])] = true
 	if not (L.get("lift", {}) as Dictionary).is_empty():
 		b[Vector2i(L["lift"]["tile"])] = true
 	for tl in L["tiles"].get("R1", []):

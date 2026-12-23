@@ -22,6 +22,7 @@ var colonies: Array = []           # Sol's settlements (src/sim/Colonies.gd has 
 var difficulty := "core"
 var flags: Dictionary = {}         # story beats that have happened
 var clues: Array = []              # clue ids found (see story.json)
+var signs: Dictionary = load("res://src/sim/SignBook.gd").fresh()     # the notebook of Forebear signs
 var lexicon: Dictionary = {}       # race -> 0..1 of their words you understand
 var standing: Dictionary = {}      # race -> -100..100
 var met: Dictionary = {}           # race -> true
@@ -229,7 +230,7 @@ func path_progress() -> Dictionary:
 	}
 
 const SAVE_KEYS := ["difficulty", "day", "flags", "clues", "lexicon", "standing", "met", "flares_scanned", "samples", "ending",
-	"mail", "quests", "counts", "artefacts", "bestiary", "history_seen", "colonies", "ruins", "archives"]
+	"mail", "quests", "counts", "artefacts", "bestiary", "history_seen", "colonies", "ruins", "archives", "signs"]
 
 func to_dict() -> Dictionary:
 	var d := {}
@@ -241,6 +242,7 @@ func from_dict(d: Dictionary) -> void:
 	for k in SAVE_KEYS:
 		if d.has(k):
 			set(k, d[k])
+	signs = load("res://src/sim/SignBook.gd").fix(d.get("signs"))
 
 # --- comms: mail, side quests and what counts towards them --------------------
 

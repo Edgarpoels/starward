@@ -522,6 +522,14 @@ func _quests() -> void:
 
 # --- ARCHIVE -------------------------------------------------------------------------------------
 
+func _notebook() -> void:
+	var n = load("res://src/scenes/SignNotebook.gd").new()
+	n.setup("signs")
+	n.closed.connect(func():
+		n.queue_free()
+		_build())
+	add_child(n)
+
 func _archive() -> void:
 	var st = GameState.story
 	var L = load("res://src/scenes/SurfaceLife.gd")
@@ -540,6 +548,9 @@ func _archive() -> void:
 	list.add_theme_constant_override("separation", 2)
 	sc.add_child(list)
 	body.add_child(sc)
+	var sb: Dictionary = st.signs
+	list.add_child(UI.label("FOREBEAR SIGNS (%d of 14 known, %d of 8 tablets read)" % [sb["known"].size(), sb["tablets"].values().count("full")], UI.GOLD, 9))
+	list.add_child(UI.row([UI.label("   The notebook: carvings, guesses and tablets from the ruins.", UI.CREAM, 8), UI.button("Open", _notebook, 60)]))
 	list.add_child(UI.label("HISTORY SCENES (%d)" % st.history_seen.size(), UI.GOLD, 9))
 	var h: Dictionary = L.data().get("history", {})
 	for id in st.history_seen:

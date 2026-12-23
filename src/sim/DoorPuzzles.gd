@@ -369,16 +369,10 @@ static func _make_glyphs(level: int, rng: RandomNumberGenerator) -> Dictionary:
 				most = maxi(most, same)
 		if not ok or (level > 0 and most > 1 and tries < 2000):
 			continue
-		var signs: Array = range(12)
-		for i in range(11, 0, -1):
-			var j := rng.randi() % (i + 1)
-			var x = signs[i]
-			signs[i] = signs[j]
-			signs[j] = x
-		var word := {}                                  # [slot, value] -> sign
+		var word := {}                                  # [slot, value] -> sign: the same signs in every ruin (SignBook)
 		for slot in 3:
 			for v in int(sizes[slot]):
-				word[[slot, v]] = signs.pop_back()
+				word[[slot, v]] = [0, 4, 7][slot] + v
 		var s := {"shown": shown, "want": want, "picked": [], "texts": [], "answer": [], "bank": []}
 		for c in shown:
 			var tx := [word[[0, c[0]]], word[[1, c[1]]], word[[2, c[2]]]]
@@ -389,7 +383,11 @@ static func _make_glyphs(level: int, rng: RandomNumberGenerator) -> Dictionary:
 			for g in tx:
 				if not s["bank"].has(g):
 					s["bank"].append(g)
-		s["bank"].sort()
+		for i in range(s["bank"].size() - 1, 0, -1):       # shuffled: their order must not give them away
+			var j := rng.randi() % (i + 1)
+			var x = s["bank"][i]
+			s["bank"][i] = s["bank"][j]
+			s["bank"][j] = x
 		for z in 3:
 			s["answer"].append(word[[z, want[z]]])
 		return s
