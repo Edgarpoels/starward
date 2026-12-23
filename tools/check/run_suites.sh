@@ -9,7 +9,7 @@ if [ "$1" = "--one" ]; then
   shift; n=$1; shift
   case $n in *-support) export AUD_TIER=SUPPORT;; *-core) export AUD_TIER=CORE;; *-stretch) export AUD_TIER=STRETCH;; esac
   export XDG_DATA_HOME="$OUT/home-$n"; mkdir -p "$XDG_DATA_HOME"; s=$(date +%s)
-  timeout 1500 "$GODOT" --headless --path "$ROOT" "$@" > "$OUT/$n.log" 2>&1; rc=$?
+  timeout 900 "$GODOT" --headless --path "$ROOT" "$@" > "$OUT/$n.log" 2>&1; rc=$?
   err=$(grep -c "SCRIPT ERROR" "$OUT/$n.log")
   last=$(grep -E "RESULT|SMOKE_DONE|AUTO ENDING|[0-9]+/[0-9]+" "$OUT/$n.log" | tail -1 | cut -c1-110)
   ok=ok; { [ $rc -ne 0 ] || [ "$err" -ne 0 ] || [ -z "$last" ]; } && ok=FAIL

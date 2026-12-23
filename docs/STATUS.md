@@ -7,8 +7,8 @@ Older plans and notes in `docs/` are history; where they disagree with this page
 - Starward is a space STEM game by DNEP Education, made in Godot 4.3. It plays in the browser:
   <https://edgarpoels.github.io/starward/>
 - Work branch: `claude/continue-build`. It holds everything. `master` is the live site.
-- Live now: master `8e7ddb0` = `claude/depot-comms` `a31d2cd`.
-- On its way to the site, 23 December: the full starport with the owner's set E pictures, and the smaller download.
+- Live now: master `daa5b55` = `claude/continue-build` `3912110` (23 December). To go back: `8e7ddb0` = `a31d2cd`.
+- On the branch but **not live**: `2d2735b`, boarding fighters who make up their own minds (the new build chat's work).
 - The owner is not a programmer: short, plain answers in UK English, one question at a time, pictures or a short clip
   of anything visual.
 
