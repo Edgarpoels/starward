@@ -14,6 +14,8 @@ extends Control
 const EnvMaterials = preload("res://src/render/EnvMaterials.gd")
 const EnvKit = preload("res://src/render/EnvKit.gd")
 const F3 = preload("res://src/render/Fighter3D.gd")
+const PortProps = preload("res://src/render/PortProps.gd")
+const PortArt = preload("res://src/render/PortArt.gd")        # the owner's set E pictures
 const Fig3D = preload("res://src/render/Fig3D.gd")
 
 const R_IN := 9.0           # the atrium's glass edge (a low rail)
@@ -27,6 +29,7 @@ const WALK_MS := 1.7        # m/s, a brisk walk
 const RUN_MULT := 2.1
 const PX_PER_M := 30.0      # `px` (the tutorial's walk counter) grows 30 a metre
 const PITCH := 52.0
+const R_SHOP := R_OUT + 3.6   # the shops between the doors: open fronts on the ring, a wall behind
 const STYLE := "starport"
 
 var doors: Array = []       # {id, name, ang (deg)} from StarportDeck.DOORS
@@ -81,6 +84,9 @@ func setup(door_list: Array, rect: Rect2) -> void:
 	cam.far = 400.0
 	world.add_child(cam)
 	ang = deg_to_rad(float(_door("airlock").get("ang", 0.0))) + deg_to_rad(14.0)     # arrive by the docks
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--ringang="):                 # recordings: stand at this angle (degrees)
+			ang = deg_to_rad(float(arg.substr(10)))
 	cam_ang = ang
 	_place_captain(0.0)
 	_place_cam(1.0)
@@ -220,7 +226,9 @@ func _build() -> void:
 	for k in gaps.size():
 		var s: float = gaps[k][1]
 		var e: float = gaps[(k + 1) % gaps.size()][0] + (TAU if k == gaps.size() - 1 else 0.0)
-		world.add_child(wall_arc(R_OUT, s, e, WALL_H, wall_m))
+		var edge := 0.3 / R_OUT                    # a pillar's width beside each door, then the open shop front
+		world.add_child(wall_arc(R_OUT, s, s + edge, WALL_H, wall_m))
+		world.add_child(wall_arc(R_OUT, e - edge, e, WALL_H, wall_m))
 	# the wedges
 	for d in doors:
 		_wedge(d, floor_m, wall_m)
@@ -230,6 +238,9 @@ func _build() -> void:
 	if roof_m is StandardMaterial3D:
 		(roof_m as StandardMaterial3D).albedo_color = Color(0.4, 0.42, 0.47)     # well darker than the ring, so the walk, the doors and the crew stand out
 		(roof_m as StandardMaterial3D).uv1_scale = Vector3.ONE * 0.6
+	var shop_m: Material = floor_m.duplicate()           # the shops: warm boards against the ring's pale plates
+	if shop_m is StandardMaterial3D:
+		(shop_m as StandardMaterial3D).albedo_color = Color(0.86, 0.68, 0.5)
 	var spans: Array = []
 	for d in doors:
 		var da := deg_to_rad(float(d["ang"]))
@@ -240,12 +251,14 @@ func _build() -> void:
 	for k in spans.size():
 		var s0: float = spans[k][1]
 		var e0: float = spans[(k + 1) % spans.size()][0] + (TAU if k == spans.size() - 1 else 0.0)
-		world.add_child(annulus(R_OUT, R_W, s0, e0, WALL_H, roof_m))
+		world.add_child(annulus(R_SHOP, R_W, s0, e0, WALL_H, roof_m))
+		world.add_child(annulus(R_OUT, R_SHOP, s0, e0, 0.0, shop_m))
+		world.add_child(wall_arc(R_SHOP, s0, e0, WALL_H, wall_m))
 	world.add_child(wall_arc(R_W, 0.0, TAU, WALL_H, wall_m))
 	# lamps along the ring between the doors: soft pools, no shadows (the phone budget)
 	for k in doors.size():
 		var a := deg_to_rad(float(doors[k]["ang"]) + 180.0 / doors.size())
-		_lamp(ring_xf(a, R_OUT - 0.6, 2.3), Color(1.0, 0.86, 0.68), 0.9, 8.5)     # warm pools along the ring
+		_lamp(ring_xf(a, R_OUT + 1.0, 2.6), Color(1.0, 0.88, 0.72), 1.1, 8.5)     # warm pools along the ring
 	_furnish()
 	# a soft warm glow on the floor along the atrium rail, and a cool one under the glass edge
 	var under := _glow(Color(1.0, 0.75, 0.5), 0.35)
@@ -259,63 +272,55 @@ func _build() -> void:
 	below.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
 	world.add_child(annulus(R_IN - 1.2, R_IN, 0.0, TAU, -0.05, below))
 
-## planters and benches along the ring wall between the doors: life and colour, clear of the walking line
+## a shop in every space between two doors, lamp posts at their corners, benches along the glass, and
+## something to see in each corridor
 func _furnish() -> void:
-	var brass := StandardMaterial3D.new()
-	brass.albedo_color = Color(0.74, 0.58, 0.32)
-	brass.metallic = 0.3
-	brass.roughness = 0.45
-	var pot := StandardMaterial3D.new()
-	pot.albedo_color = Color(0.86, 0.83, 0.75)
-	var seat := StandardMaterial3D.new()
-	seat.albedo_color = Color(0.36, 0.5, 0.33)
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 77
-	for k in doors.size():
-		var mid := float(doors[k]["ang"]) + 180.0 / doors.size()
-		for off in [-7.5, 7.5]:                      # a planter each side of the lamp
-			var a := deg_to_rad(mid + off)
-			var at := ring_xf(a, R_OUT - 0.45)
-			_piece(_drum(0.34, 0.26, 0.5), at + Vector3(0, 0.25, 0), pot)
-			_piece(_drum(0.36, 0.36, 0.06), at + Vector3(0, 0.5, 0), brass)
-			for j in 7:
-				var sm := SphereMesh.new()
-				sm.radius = rng.randf_range(0.16, 0.26)
-				sm.height = sm.radius * 2.0
-				sm.radial_segments = 10
-				sm.rings = 5
-				var mt := StandardMaterial3D.new()
-				mt.albedo_color = Color(0.2, 0.5, 0.22).lerp(Color(0.5, 0.72, 0.28), rng.randf())
-				mt.roughness = 0.9
-				_piece(sm, at + Vector3(rng.randf_range(-0.24, 0.24), rng.randf_range(0.62, 1.1), rng.randf_range(-0.24, 0.24)), mt)
-		var b := deg_to_rad(mid)                     # a bench under the lamp, its back to the wall
-		var bm := BoxMesh.new()
-		bm.size = Vector3(1.7, 0.1, 0.45)
-		_piece(bm, ring_xf(b, R_OUT - 0.45, 0.46), seat, -b - PI * 0.5)
-		var bk := BoxMesh.new()
-		bk.size = Vector3(1.7, 0.4, 0.07)
-		_piece(bk, ring_xf(b, R_OUT - 0.2, 0.78), seat, -b - PI * 0.5)
-		for sgn in [-1.0, 1.0]:
-			var lg := BoxMesh.new()
-			lg.size = Vector3(0.08, 0.42, 0.4)
-			_piece(lg, ring_xf(b + sgn * 0.7 / R_OUT, R_OUT - 0.45, 0.21), brass, -b - PI * 0.5)
+	var by := doors.duplicate()
+	by.sort_custom(func(x, y): return float(x["ang"]) < float(y["ang"]))
+	var art := PortArt.new()
+	var pictures: Array = []
+	for k in by.size():
+		var a := deg_to_rad(float(by[k]["ang"]) + 180.0 / by.size())
+		var shop: Dictionary = PortProps.BAYS[k % PortProps.BAYS.size()]
+		var p := PortProps.new()
+		p.at(0.0, -(R_OUT - R_IN - 0.42))
+		p.bench()
+		p.at(0.0, 0.0)
+		p.skylights()
+		var mi := _prop(p)
+		mi.position = ring_xf(a, R_OUT)
+		mi.rotation.y = PI * 0.5 - a
+		shops.append({"ang": a, "shop": shop, "node": mi})
+		for e in shop["props"] + [["lamp", -3.9, 0.3, 0.5], ["lamp", 3.9, 0.3, 0.5]]:
+			art.stand(String(e[0]), mi.transform * Vector3(-float(e[1]), 0, float(e[2])), float(e[3]))
+		for e in shop["walls"]:
+			var wa := a + float(e[1]) / R_SHOP
+			pictures.append([e[0], ring_xf(wa, R_SHOP - 0.06, 0.95), Vector3(-sin(wa), 0, cos(wa)), 1.95])
+		var lb := Label3D.new()
+		lb.text = String(shop["sign"])
+		lb.font_size = 40
+		lb.pixel_size = 0.0065
+		lb.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		lb.modulate = shop["col"]
+		lb.outline_size = 10
+		lb.outline_modulate = Color(0.05, 0.05, 0.05, 0.9)
+		lb.position = Vector3(0, WALL_H + 0.25, PortProps.DEPTH - 0.1)
+		mi.add_child(lb)
+	for d in doors:
+		var da := deg_to_rad(float(d["ang"]))
+		for e in PortProps.LANDMARKS.get(String(d["id"]), []):
+			art.stand(String(e[0]), ring_xf(da, R_OUT + float(e[2])) + Vector3(-sin(da), 0, cos(da)) * float(e[1]), float(e[3]))
+	art.finish(world)
+	world.add_child(PortArt.wall_pictures(pictures))
 
-static func _drum(top: float, bot: float, h: float) -> CylinderMesh:
-	var c := CylinderMesh.new()
-	c.top_radius = top
-	c.bottom_radius = bot
-	c.height = h
-	c.radial_segments = 16
-	return c
-
-func _piece(mesh: Mesh, at: Vector3, m: Material, yaw := 0.0) -> void:
+func _prop(p: RefCounted) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
-	mi.mesh = mesh
-	mi.material_override = m
-	mi.position = at
-	mi.rotation.y = yaw
+	mi.mesh = p.build()
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	world.add_child(mi)
+	return mi
+
+var shops: Array = []          # {ang, shop (PortProps.BAYS), node}
 
 func _strip_arc(r: float, a0: float, a1: float, y: float, mat: Material) -> MeshInstance3D:
 	var st := SurfaceTool.new()
@@ -480,8 +485,6 @@ func _memorial_wall(da: float, r_end: float) -> void:
 	ml.rotation.y = -da - PI * 0.5
 	world.add_child(ml)
 
-var holo_spin: MeshInstance3D
-
 # --- the backdrop: stars and Earth under the glass ---------------------------------------------------
 
 func _backdrop() -> void:
@@ -541,30 +544,70 @@ func _people() -> void:
 			"name": String(m.get("name", "")), "portrait": int(m.get("portrait", 0))})
 		var f := _fighter(Fig3D.CREW_DIR % key2 if key2 != "" else "", Color(0.4, 0.6, 0.8))
 		var oa := deg_to_rad(float(d["ang"]) + (11.0 if k % 2 == 0 else -11.0))   # beside the door, on the ring
-		f.position = ring_xf(oa, R_OUT - 0.9)
+		f.position = ring_xf(oa, R_OUT - 0.55)
 		f.set("heading", _heading_to(f.position, ring_xf(oa, R_MID)))
 		officers.append({"fig": f, "ang": oa, "door": dk, "name": String(m.get("name", "")), "role": String(m.get("role", ""))})
 		k += 1
 
-## a few people strolling the ring (crew off duty, dock hands): slow, some each way, at their own lanes
+## people strolling the ring in two lanes (one each way, everyone in a lane at one pace so nobody bumps),
+## a porter robot and a cleaning robot among them, a keeper in every shop and customers at the counters
+const LOOKS := ["human_ochre_f", "oort_m", "human_aurel_x", "sylvari_f", "human_cerul_m", "vaurak_m", "human_viola_f", "krellid_x", "human_alba_m", "aethel_f"]
+const LANES := [{"r": 11.85, "dir": -1.0, "ms": 0.85}, {"r": 10.15, "dir": 1.0, "ms": 0.75}]
+const SEEN := 1.05             # rad: people further round the ring than this are off screen and rest
 var walkers: Array = []        # {fig, ang, r, dir, ms}
+var folk: Array = []           # {fig, ang}: standing at the shops
+var folk_turn := 0
+var robots: Array = []         # {node, ang, r, dir, ms}
 func _walkers() -> void:
-	var looks := [["terran", "f", "Science"], ["oort", "m", "Engineering"], ["sylvari", "x", "Medicine"], ["terran", "m", "Navigation"]]
-	for k in 3:
-		var lk: Array = looks[k]
-		var key := Fig3D.model_key({"race": lk[0], "sex": lk[1], "role": lk[2], "name": "Walker %d" % k})
-		var f := _fighter(Fig3D.CREW_DIR % key if key != "" else "", Color(0.5, 0.55, 0.6))
-		walkers.append({"fig": f, "ang": TAU * (0.15 + 0.31 * k), "r": [R_MID - 1.3, R_MID + 1.2, R_MID - 0.6][k], "dir": [1.0, -1.0, 1.0][k], "ms": [0.8, 0.95, 0.7][k]})
+	for k in 9:
+		var ln: Dictionary = LANES[k % 2]
+		var f := _fighter(Fig3D.CREW_DIR % LOOKS[k % LOOKS.size()], Color(0.5, 0.55, 0.6))
+		var pair := 0.11 if k % 4 >= 2 else 0.0      # some walk in twos, one a step behind the other
+		walkers.append({"fig": f, "ang": TAU * float(k / 2) / 5.0 + 0.5 * (k % 2) - pair, "r": ln["r"], "dir": ln["dir"], "ms": ln["ms"]})
+	for k in 2:
+		var ln: Dictionary = LANES[k]
+		var node := PortArt.mover("porter" if k == 0 else "cleaner", 0.95 if k == 0 else 0.85)
+		world.add_child(node)
+		Fig3D.contact_shadow(node, 0.45)
+		robots.append({"node": node, "ang": 5.75 + 0.5 * k, "r": ln["r"], "dir": ln["dir"], "ms": ln["ms"]})
+	var n := 3
+	for s in shops:
+		var spots: Array = [s["shop"]["keeper"]]
+		spots.append_array(s["shop"]["guests"])
+		for sp in spots:
+			var f := _fighter(Fig3D.CREW_DIR % LOOKS[n % LOOKS.size()], Color(0.5, 0.55, 0.6))
+			n += 1
+			var node: Node3D = s["node"]
+			f.position = node.transform * Vector3(-float(sp[0]), 0, float(sp[1]))      # x grows to the right, seen from the ring
+			var face := node.transform.basis * Vector3(0, 0, -1).rotated(Vector3.UP, deg_to_rad(-float(sp[2])))
+			f.set("heading", atan2(face.x, face.z))
+			f.call("set_ground_speed", 0.0)
+			f.call("step", 0.03 * n)                  # each at their own moment of the idle loop
+			folk.append({"fig": f, "ang": s["ang"]})
 
 func _step_walkers(delta: float) -> void:
-	for w in walkers:
+	var arriving := intro_t < INTRO_S and not "--nointro" in OS.get_cmdline_user_args()      # the whole ring is in view
+	for w in walkers + robots:
 		w["ang"] = fposmod(float(w["ang"]) + float(w["dir"]) * float(w["ms"]) * delta / float(w["r"]), TAU)
-		var f: Node3D = w["fig"]
+		var f: Node3D = w["fig"] if w.has("fig") else w["node"]
+		f.visible = arriving or absf(_wrap(float(w["ang"]) - ang)) < SEEN
 		f.position = ring_xf(float(w["ang"]), float(w["r"]))
 		var tg := Vector3(-sin(float(w["ang"])), 0, cos(float(w["ang"]))) * float(w["dir"])
+		if not w.has("fig"):
+			continue
+		if not f.visible:
+			continue
 		f.set("heading", atan2(tg.x, tg.z))
 		f.call("set_ground_speed", float(w["ms"]))
 		f.call("step", delta)
+	folk_turn = (folk_turn + 1) % 2
+	for i in folk.size():
+		var w: Dictionary = folk[i]
+		var f: Node3D = w["fig"]
+		var near := absf(_wrap(float(w["ang"]) - ang)) < SEEN
+		f.visible = near or arriving
+		if near and i % 2 == folk_turn:              # standing people move every other frame: half the work, looks the same
+			f.call("step", delta * 2.0)
 
 ## Fighter3D heading (StrikeClock convention: atan2(x, z) of the direction faced)
 static func _heading_to(from: Vector3, to: Vector3) -> float:
@@ -680,6 +723,9 @@ func step(delta: float) -> void:
 		(fx["label"] as Label3D).modulate.a = 0.55 + 0.45 * k
 	for o in officers:
 		var f: Node3D = o["fig"]
+		f.visible = intro_t < INTRO_S or absf(_wrap(float(o["ang"]) - ang)) < SEEN
+		if not f.visible:
+			continue
 		var want := _heading_to(f.position, ring_xf(float(o["ang"]), R_MID))
 		if f.position.distance_to(captain.position) < 5.5:
 			want = _heading_to(f.position, captain.position)            # turn to face the captain as they pass
@@ -687,8 +733,6 @@ func step(delta: float) -> void:
 		f.set("heading", h + _wrap(want - h) * (1.0 - exp(-delta * 5.0)))
 		f.call("set_ground_speed", 0.0)
 		f.call("step", delta)
-	if holo_spin:
-		holo_spin.rotation.y += delta * 0.4
 	_step_walkers(delta)
 	if earth:
 		earth_spin += delta * 0.01
@@ -711,6 +755,7 @@ func _place_captain(delta: float) -> void:
 var cam_fwd := Vector3.ZERO
 var intro_t := 0.0             # on arrival: the station from high above, sinking down behind the captain
 const INTRO_S := 3.5
+const ZOOM := 13.5            # m from the captain (19 until 23 Dec): the ring and its shops fill the screen, not the roof
 func _place_cam(delta: float) -> void:
 	# above and behind the captain, looking a few metres ahead along the ring: the ring curves away
 	# in front, the wedge doors pass on one side and the atrium on the other. Close enough that the
@@ -727,8 +772,8 @@ func _place_cam(delta: float) -> void:
 		print("peek ", peek, " walking ", walking(), " near ", door_near(), " speed ", speed)
 	var out := Vector3(cos(ang), 0, sin(ang))
 	var f := cam_fwd.rotated(Vector3.UP, drag_yaw).slerp(out, 0.4 * pk).normalized()
-	var focus := captain.position + f * (2.5 + 1.5 * pk) + Vector3(0, 0.9 - 1.0 * pk, 0)
-	var dist := 19.0
+	var focus := captain.position + f * (1.6 + 2.4 * pk) - out * 0.5 * (1.0 - pk) + Vector3(0, 0.9 - 1.0 * pk, 0)
+	var dist := ZOOM
 	var pr := deg_to_rad(46.0 - 4.0 * pk)     # leaning in: a little flatter, to see to the far wall
 	var want := focus - f * dist * cos(pr) + Vector3(0, dist * sin(pr), 0)
 	if delta < 1.0:

@@ -1,5 +1,8 @@
 # Gemini prompts: filling the starport (set E)
 
+**Done, 23 December 2026.** The owner made all six sheets and they are in the starport: `tools/env/cut_props.py` cuts them into
+`assets/port/props.png` and `walls.jpg`, `src/render/PortArt.gd` draws them, and `src/render/PortProps.gd` says where each one stands.
+
 Six sheets of things that belong on a busy station. The walk ring is 4 m wide, so everything stands along the outer wall,
 between the doors, or in the short corridors behind them; the middle stays clear for walking. Send the sheets in the chat or
 put them in the Drive folder. Generate **one sheet per chat**, in this order: E1 and E2 make the biggest difference.
