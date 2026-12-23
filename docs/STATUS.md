@@ -7,10 +7,9 @@ Older plans and notes in `docs/` are history; where they disagree with this page
 - Starward is a space STEM game by DNEP Education, made in Godot 4.3. It plays in the browser:
   <https://edgarpoels.github.io/starward/>
 - Work branch: `claude/continue-build`. It holds everything. `master` is the live site.
-- Live now: master `daa5b55` = `claude/continue-build` `3912110` (23 December). To go back: `8e7ddb0` = `a31d2cd`.
-- **Finished on the work branch, being published (23 December, the owner said yes):** fighters who decide for
-  themselves, the ship flown across the star map, the ship speeding away after a fight, the hull mended with mined metal, and
-  real puzzles on locked doors (`docs/door-puzzles.md`).
+- Live now: master `fa50948` = `claude/continue-build` `7f2fc2d` (23 December; the live page was checked). To go back: `daa5b55` = `3912110`.
+- **On the work branch, not published: the fight dice** (`docs/d20-fights.md`): boarding and ruin fights roll a d20, in real time with a pause,
+  auto-pause, and the licence on the title screen. Publishing needs the owner's yes.
 - The owner is not a programmer: short, plain answers in UK English, one question at a time, pictures or a short clip
   of anything visual.
 
@@ -40,8 +39,7 @@ Demo flags: `--stationdemo --createdemo --recruitdemo --surfdemo --roverdemo --d
 After every merge: import, then every suite. Any flag turns the tutorial off, so tutorial tests run without one.
 
 ## Publishing
-**The live check needs the network to allow `edgarpoels.github.io`.** The "Default" cloud set-up allows it. The "starward" set-up,
-where the new build chat runs, does not yet (seen 23 December): ask the owner to allow it there before that chat publishes.
+The live check needs the network to allow `edgarpoels.github.io`: both cloud set-ups now do.
 
 Every step, with commands: **`docs/publishing.md`**. In short: test the exact commit, get the owner's yes, put its files on
 `master` as one "Publish ..." commit, let GitHub Actions build it, then look at the live page with `tools/check/live_check.sh`.

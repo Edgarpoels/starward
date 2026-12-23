@@ -113,6 +113,7 @@ func setup(p: Dictionary) -> void:
 	params = p
 
 func _ready() -> void:
+	dice_rng.seed = randi()                    # (a test that sets the seed gets the same rolls again)
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	if params.is_empty():
@@ -410,6 +411,7 @@ func _make_party() -> void:
 		var rb: Dictionary = Tactics.rank_bonus(int(src.get("missions", 0)))
 		m["hp"] = 100.0 + float(rb["hp"]) + float(m["st"].get("hp", 0.0))
 		m["rank_dmg"] = float(rb["dmg"])
+		m["src"] = src                             # their Combat level and missions, for the dice
 		m["missions"] = int(src.get("missions", 0))
 		m["hp_max"] = float(m["hp"])
 		var carry: Dictionary = (params.get("carry", {}) as Dictionary).get(String(m["name"]), {})
@@ -543,6 +545,13 @@ func _next_to_seen(tl: Vector2i) -> bool:
 func _input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
 		match event.keycode:
+			KEY_SPACE, KEY_P:
+				if briefed and puzzle_box == null:
+					toggle_pause()
+					get_viewport().set_input_as_handled()
+			KEY_U:
+				GameState.set_auto_pause(not GameState.auto_pause)
+				_say("Auto-pause %s." % ("on: the ruin stops when an enemy is first seen or someone falls" if GameState.auto_pause else "off"))
 			KEY_M: map_open = not map_open
 			KEY_D: disarm_nearest()
 			KEY_X: exit_ruin()
@@ -605,8 +614,44 @@ func _say(text: String) -> void:
 	if "--ruindemo" in OS.get_cmdline_user_args():
 		print("  ruin %5.1f  %s" % [t, text])
 
+# --- the dice and the pause (src/sim/D20.gd, docs/d20-fights.md) ---------------------------------------------
+const D20 = preload("res://src/sim/D20.gd")
+var dice_rng := RandomNumberGenerator.new()
+var dice_line := {}              # {text, life}: the last roll that matters to the player
+var dice_t := -9.0
+var paused := false              # Space: the ruin stops, orders still work (like the boarding fights)
+var pause_btn: Button
+var seen_foe := false
+
+func _dmg_k(m: Dictionary, gun: bool) -> float:
+	return Tactics.CLASH * (1.15 if String(m["race"]) == "krellid" and not gun else 1.0)
+
+func _rolled(m: Dictionary, f: Dictionary, at: Dictionary, a: Dictionary) -> void:
+	if not bool(a["hit"]):
+		pops.append({"at": at["spr"].position + Vector3(0, 2.4, 0), "text": "miss", "col": Color(0.75, 0.8, 0.8), "life": 0.8})
+	var picked := sel >= 0 and sel < party.size() and is_same(party[sel]["m"], m)
+	if t - dice_t > (0.8 if picked or bool(a["crit"]) else 2.0) and (int(m["team"]) == 0 or bool(a["crit"])):
+		dice_t = t
+		dice_line = {"text": D20.line(m, f, a, Downed.tier()), "life": 3.0}
+
+func toggle_pause() -> void:
+	paused = not paused
+	if pause_btn:
+		pause_btn.text = "GO ON" if paused else "PAUSE"
+	dice_line = {"text": "PAUSED. Orders still work; Space goes on.", "life": 4.0} if paused else {}
+
+func _auto_pause(why: String) -> void:
+	if not GameState.auto_pause or paused or leaving or GameState.test_mode("--ruintest") or GameState.test_mode("--boardtest") or "--ruindemo" in OS.get_cmdline_user_args():
+		return
+	toggle_pause()
+	dice_line = {"text": "PAUSED: %s. Give your orders, then PAUSE to go on." % why, "life": 6.0}
+
 # --- every frame -----------------------------------------------------------------------------
 func _process(delta: float) -> void:
+	if not dice_line.is_empty():
+		dice_line["life"] = float(dice_line["life"]) - delta
+		if float(dice_line["life"]) <= 0.0:
+			dice_line = {}
 	if not briefed:
 		_place_cam(delta)
 		if "--ruindemo" in OS.get_cmdline_user_args() and t > 2.0:
@@ -618,8 +663,17 @@ func _process(delta: float) -> void:
 		if "--ruindemo" in OS.get_cmdline_user_args():
 			_demo(delta)
 		return
+	if paused:                                         # everything waits; the camera and your orders do not
+		t -= delta
+		_place_cam(delta)
+		queue_redraw()
+		overlay.queue_redraw()
+		return
 	var moved := false
 	var threat := _threat_seen()
+	if threat and not seen_foe:
+		seen_foe = true
+		_auto_pause("enemy in sight")
 	_slots()
 	for p in party:
 		var m: Dictionary = p["m"]
@@ -1508,6 +1562,7 @@ func _casualties(delta: float) -> void:
 			p["path"] = []
 			m["path"] = []
 			_say("%s is down! %s" % [m["name"], "Get someone beside them for %d s." % int(Downed.STAB_S) if not is_inf(float(m["bleed"])) else "They will be carried out."])
+			_auto_pause("%s is down" % m["name"])
 		if not bool(m.get("downed", false)):
 			continue
 		match Downed.step(m, delta, _nearest_up(p) if not is_inf(float(m["bleed"])) else INF):
@@ -1604,7 +1659,7 @@ var aiming_grenade := false
 func _touch_bar() -> void:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 2)
-	var cmds := [["MAP", func(): map_open = not map_open], ["DISARM", disarm_nearest], ["WELD", weld_nearest],
+	var cmds := [["PAUSE", toggle_pause], ["MAP", func(): map_open = not map_open], ["DISARM", disarm_nearest], ["WELD", weld_nearest],
 		["SENTRY", deploy_sentry], ["GRENADE", func(): aiming_grenade = true; _say("Tap where the grenade should land.")],
 		["DODGE", dodge], ["LIFT", take_lift], ["SQUAD", func(): sel = -1], ["EXIT ⇧", exit_ruin]]
 	for c in cmds:
@@ -1613,7 +1668,9 @@ func _touch_bar() -> void:
 		b.custom_minimum_size = Vector2(36, 13)
 		b.focus_mode = Control.FOCUS_NONE
 		row.add_child(b)
-	row.position = Vector2(232, 2)
+		if String(c[0]) == "PAUSE":
+			pause_btn = b
+	row.position = Vector2(194, 2)
 	add_child(row)
 	exit_btn.visible = false                     # EXIT is the last button of the bar now
 
@@ -2267,39 +2324,51 @@ func _combat(delta: float) -> void:
 			u["path"] = []
 		m["act"] = "fight"
 		var mods: Dictionary = Tactics.hit_mods(L, fighters, m, e2, use_gun)
-		mods["mult"] = float(mods["mult"]) * float(m.get("rank_dmg", 1.0)) * (Tactics.HIGH_DMG if use_gun and h_me > h_them + 0.5 else 1.0)
 		var ei: int = fighters.find(e2)
 		var hp_before := float(e2["hp"])
+		var sit := D20.situation(m, e2, use_gun, mods, Mind.aim(m, delta) if minds and use_gun else 1.0, Downed.tier())
+		sit["high"] = use_gun and h_me > h_them + 0.5
+		if float(mods["mult"]) <= 0.0:
+			continue                                      # waiting behind a comrade at a doorway
 		if use_gun:
-			var dmg := Tactics.dps(m, e2, use_gun, false, mods) * delta * Gear.hit_k(st, e2, true)
-			if minds:
-				dmg *= Mind.aim(m, delta) * (0.65 if float(e2.get("spd", 0.0)) > 1.0 else 1.0)
-			e2["hp"] = float(e2["hp"]) - dmg
-			Gear.on_hit(m, e2, dmg, true)
-			for sp in Gear.splash(m, e2, fighters):
-				var e4: Dictionary = sp[0]
-				e4["hp"] = float(e4["hp"]) - dmg * float(sp[1])
-				dmg_acc[fighters.find(e4)] = float(dmg_acc.get(fighters.find(e4), 0.0)) + dmg * float(sp[1])
-			dmg_acc[ei] = float(dmg_acc.get(ei, 0.0)) + dmg
+			if D20.gun_step(m, delta, ei):
+				var a := D20.attack(m, e2, true, D20.gun_s(m), _dmg_k(m, true), sit, dice_rng)
+				_rolled(m, e2, best, a)
+				if bool(a["hit"]):
+					var dmg := float(a["dmg"]) * (1.0 + Gear.ab(st, true, "finish") if float(e2["hp"]) < 30.0 else 1.0)
+					e2["hp"] = float(e2["hp"]) - dmg
+					Gear.on_hit(m, e2, dmg, true)
+					for sp in Gear.splash(m, e2, fighters):
+						var e4: Dictionary = sp[0]
+						e4["hp"] = float(e4["hp"]) - dmg * float(sp[1])
+						dmg_acc[fighters.find(e4)] = float(dmg_acc.get(fighters.find(e4), 0.0)) + dmg * float(sp[1])
+					dmg_acc[ei] = float(dmg_acc.get(ei, 0.0)) + dmg
 			Tactics.melee_reset(m)
 			m["strike"] = null
 		else:
-			# hand to hand through StrikeClock: wind-up with a glint, aim lock, one strike, recovery (punish window)
-			for ev in Strikes.engage(m, e2, Tactics.dps(m, e2, false, false, mods), delta, Downed.tier(), fighters, randf()):
+			# hand to hand through StrikeClock: wind-up with a glint, aim lock, one strike, recovery (punish window);
+			# a blow that reaches them is one roll of the d20
+			for ev in Strikes.engage(m, e2, 1.0, delta, Downed.tier(), fighters, randf()):
 				match String(ev["ev"]):
 					"windup":
 						Tactics.push_ev(m, {"ev": "windup", "foe": ei, "impact_s": ev["impact_s"], "glint_s": ev["glint_s"], "move": ev["move"]})
 					"lock":
 						Tactics.push_ev(m, {"ev": "lock", "foe": ei})
 					"hit":
-						var hit := float(ev["dmg"]) * Gear.hit_k(st, e2, false, randf())
+						var a2 := D20.attack(m, e2, false, D20.blow_s(m, Downed.tier()), _dmg_k(m, false), sit, dice_rng)
+						_rolled(m, e2, best, a2)
+						if not bool(a2["hit"]):
+							Tactics.push_ev(e2, {"ev": "block", "from": fighters.find(m)})
+							continue
+						var hit := float(a2["dmg"]) * float(ev["mult"]) * (1.0 + Gear.ab(st, false, "finish") if float(e2["hp"]) < 30.0 else 1.0)
 						e2["hp"] = float(e2["hp"]) - hit
 						Gear.on_hit(m, e2, hit, false)
 						Tactics.push_ev(e2, {"ev": "hurt", "dmg": hit, "from": fighters.find(m), "mult": ev["mult"], "stagger": ev["stagger"]})
 						var note := "" if float(ev["mult"]) <= 1.0 else (" ×2" if bool(ev["behind"]) else " ×1.6")
 						pops.append({"at": best["spr"].position + Vector3(0, 2.4, 0), "text": "-%d%s" % [roundi(hit), note], "col": Color(1, 0.6, 0.4) if int(e2["team"]) == 0 else Color(1, 0.95, 0.75), "life": 1.0})
-						_say("%s hits %s (−%d%s)%s" % [m["name"], e2["name"], roundi(hit), " from behind" if bool(ev["behind"]) else (" staggered" if note != "" else ""), " — staggered!" if bool(ev["stagger"]) else ""])
-						shake = maxf(shake, 0.1 if note == "" else 0.2)
+						if bool(a2["crit"]) or note != "" or bool(ev["stagger"]):
+							_say("%s %s %s (−%d)%s%s" % [m["name"], "lands a critical on" if bool(a2["crit"]) else "hits", e2["name"], roundi(hit), " from behind" if bool(ev["behind"]) else "", " — staggered!" if bool(ev["stagger"]) else ""])
+						shake = maxf(shake, 0.1 if note == "" and not bool(a2["crit"]) else 0.2)
 					"block":
 						Tactics.push_ev(e2, {"ev": "block", "from": fighters.find(m)})
 					"dodge":
@@ -2792,6 +2861,12 @@ func _on_overlay_draw() -> void:
 			var sw: Vector3 = (u["spr"] as Node3D).position + Vector3(0, 2.6, 0)
 			if float(sm.get("said_t", 0.0)) > 0.0 and float(sm["hp"]) > 0.0 and not cam.is_position_behind(sw):
 				UI.speech(overlay, font, cam.unproject_position(sw) / float(SS) + VIEW.position + Vector2(0, -6), String(sm["said"]), int(sm["team"]) == 0, float(sm["said_t"]))
+		if not dice_line.is_empty():
+			var dw := font.get_string_size(String(dice_line["text"]), HORIZONTAL_ALIGNMENT_LEFT, -1, 8).x
+			var dp := Vector2(320.0 - dw * 0.5, VIEW.position.y + 26.0)
+			var da := minf(1.0, float(dice_line["life"]))
+			overlay.draw_rect(Rect2(dp + Vector2(-6, -9), Vector2(dw + 12, 13)), Color(0.02, 0.06, 0.05, 0.8 * da))
+			overlay.draw_string(font, dp, String(dice_line["text"]), HORIZONTAL_ALIGNMENT_LEFT, -1, 8, Color(UI.GOLD, da))
 		for pp in pops:
 			var w2: Vector3 = pp["at"]
 			if cam.is_position_behind(w2):

@@ -38,6 +38,7 @@ func _init() -> void:
 	_ruin_foe_bands()
 	_tracker_weld()
 	_sentry_throw()
+	_d20()
 	_step12()
 	_locomotion()
 	print("RESULT passes=%d fails=%d" % [passes, fails])
@@ -1769,3 +1770,56 @@ func _sol_moons() -> void:
 				order_ok = false
 	check("every moon has its distance on the map", order_ok)
 	check("Saturn's moons in real order: Mimas, Enceladus, Tethys, Dione, Rhea, Titan, Iapetus", float(by["mimas"]["moon_px"]) < float(by["enceladus"]["moon_px"]) and float(by["enceladus"]["moon_px"]) < float(by["tethys"]["moon_px"]) and float(by["rhea"]["moon_px"]) < float(by["titan"]["moon_px"]) and float(by["titan"]["moon_px"]) < float(by["iapetus"]["moon_px"]))
+
+## the fight dice (src/sim/D20.gd): the rules, and that the rolls follow the odds they show
+func _d20() -> void:
+	var D = load("res://src/sim/D20.gd")
+	var G = load("res://src/sim/Gear.gd")
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7
+	var mk := func(race: String, gear: Dictionary, sh: Dictionary) -> Dictionary:
+		var g: Dictionary = G.default_gear()
+		g.merge(gear, true)
+		return {"name": "T", "race": race, "hp": 100.0, "stance": "", "team": 0, "gear": g, "st": G.stats(g, "terran" if race == "human" else race), "d20": sh}
+	var plain := {"str": 10, "dex": 10, "con": 10, "level": 2, "bab": 2, "fort": 3, "ref": 0}
+	var a: Dictionary = mk.call("human", {"gun": "carbine"}, plain)
+	var b: Dictionary = mk.call("human", {}, plain)
+	check("ability 10 gives 0, 15 gives +2, 7 gives -2", D.mod(10) == 0 and D.mod(15) == 2 and D.mod(7) == -2)
+	check("bare defence is 10", D.total(D.defence(b, {})) == 10)
+	check("cover adds 4", D.total(D.defence(b, {"cover": true})) == 14)
+	check("a hit from behind adds 2 to the roll", D.total(D.to_hit(a, false, {"flank": true})) - D.total(D.to_hit(a, false, {})) == 2)
+	b["stance"] = "guard"
+	check("guard adds 5 defence and takes 5 off the roll", D.total(D.defence(b, {})) == 15 and D.total(D.to_hit(b, false, {})) == -3)
+	b["stance"] = ""
+	var sh: Dictionary = mk.call("human", {"hand": "riot_shield"}, plain)
+	check("a riot shield is +4 from the front, nothing from behind", D.total(D.defence(sh, {})) == 14 and D.total(D.defence(sh, {"flank": true})) == 10)
+	check("armour adds less each time: 0.3, 1 and 3 give 3, 6 and 8", D.armour_bonus(0.3) == 3 and D.armour_bonus(1.0) == 6 and D.armour_bonus(3.0) == 8)
+	check("needing 8 is 65%", near(D.chance(2, 10), 0.65, 1e-6))
+	check("a 20 always hits and a 1 always misses: 5% to 95%", near(D.chance(0, 60), 0.05, 1e-6) and near(D.chance(60, 10), 0.95, 1e-6))
+	var worst := 0.0
+	for k in range(4, 90):
+		worst = maxf(worst, absf(D.avg(D.dice_for(float(k))) - k))
+	check("the damage dice average what the weapon should do (within 1.5)", worst <= 1.5)
+	for tgt in [b, sh]:
+		var hits := 0
+		var dmg := 0
+		var last := {}
+		for k in 4000:
+			last = D.attack(a, tgt, true, 1.5, 1.8, {"no_crit": true}, rng)
+			hits += int(last["hit"])
+			dmg += int(last["dmg"])
+		var p: float = D.chance(last["bonus"], last["def"])
+		check("4000 rolls hit as often as the card says (%.0f%%)" % (p * 100), absf(hits / 4000.0 - p) < 0.03)
+		check("and do the average it says", absf(dmg / 4000.0 / (p * D.avg(last["dice"])) - 1.0) < 0.06)
+	var crits := 0
+	for k in 4000:
+		crits += int(D.attack(a, b, true, 1.5, 1.8, {}, rng)["crit"])
+	check("a critical is a 20 and a second roll that hits (about 3.5%)", absf(crits / 4000.0 - 0.05 * 0.7) < 0.012)
+	# an old save: crew with no D20 numbers of their own get them from what the save already has
+	var old := {"name": "Rin", "race": "human", "src": {"role": "Medicine", "skills": {"Combat": {"level": 3}}, "missions": 0}}
+	var s1: Dictionary = D.sheet(old)
+	check("an old save's crew get a sheet from their Combat level", int(s1["level"]) == 4 and int(s1["bab"]) == 3)
+	check("the sheet is the same every time", D.sheet({"name": "Rin", "race": "human", "src": old["src"]}) == s1)
+	for tier in ["support", "core", "stretch"]:
+		var x: Dictionary = D.attack(a, b, true, 1.5, 1.8, {}, rng)
+		check("the %s card has its lines" % tier, D.card(a, b, x, x, 1.5, 1.5, tier).size() >= 4 and D.line(a, b, x, tier) != "")

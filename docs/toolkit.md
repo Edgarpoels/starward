@@ -103,6 +103,32 @@ Links ending in "…" were shortened in the owner's own post; the full address w
 | MuJoCo (DeepMind) | github.com/google-deepmin… | Robot physics simulator; not for us. |
 | Tripo | (paid) | **Refused by the owner:** "I don't want to use money for this". |
 
+### Making 3D models with Claude and Blender (owner's link, 23 Dec: "How to Make 3D in Blender With Claude", @semichenkko)
+
+**Verdict: useful as a way of working. Nothing to install.** We already use its "headless" route (Claude writes a script, Blender runs it
+with no window), which it calls the better one for repeatable work. Its view counts and model rankings are the author's claims, not checked.
+
+Rules to follow from now on when a chat builds a model (`tools/blender/`, `tools/env/`):
+1. **Ruler or sculpt?** Anything you could measure (crates, doors, consoles, ships, buildings) is built in code. People and creatures are not:
+   they come out as toy robots. Ours start from the free Quaternius body.
+2. **A flat reference.** Ask Gemini for a side, front and top view, "orthographic, perfectly flat, no perspective, white background, no shadows,
+   same scale", one view per file. A picture in perspective cannot be measured.
+3. **Numbers before shapes.** Write `parts.json` first: each part's start, end, height, width, colour and what it joins. Agree it, then build.
+4. **One part at a time.** Render it beside the reference, list the differences in cm, fix, at most 3 rounds, then show the owner.
+5. **Count, don't admire.** Gap between each part and its parent = 0; triangles within budget; size matches `parts.json`; proportions
+   as fractions of the length; dark pixels in the outline at least 0.8 of the reference's.
+6. **Someone else marks it.** A fresh chat or helper that saw none of the work compares render and reference and names at most 5 faults, each with a number.
+7. **Corrections are kept.** What the owner corrects goes into this list.
+8. **Clothes on characters:** body and coat get no weight on arm bones, hands 100 % on hand bones; check foot slide and loop joins in numbers.
+
+| Tool in the guide | Verdict |
+|---|---|
+| Official Blender MCP (Blender Lab, blender.org/lab/mcp-server) | **Maybe later, owner's PC only.** Lets Claude work live in an open Blender window. Needs Blender 5.1+ and Claude Desktop. Blender warns it runs AI-written code with no guards, so only on copies of files. Ask before installing. |
+| MCP for Blender (community) | Same idea for older Blender; see row 10. Never run both: they share port 9876. |
+| Hunyuan3D | Free, but needs a strong graphics card; not possible here. |
+| Tripo, Meshy | Paid: refused. |
+| Mixamo | Skipped, as before (owner's rule). |
+
 ### Motion design (owner's "20 repos for motion designers" post, 20 Dec; all links shortened)
 
 HyperFrames (heygen-com/hyp…), Remotion skills (remotion-dev/s…), GSAP (greensock/gsap…), LottieFiles (LottieFiles/mo…),

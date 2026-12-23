@@ -38,12 +38,24 @@ func _add_symbol_fonts() -> void:
 var flight_mode := "free"
 # the finisher cam in close combat (push-in and slow motion on a knockdown); some players get motion sick
 var finisher_cam := true
+# boarding and ruins stop by themselves when an enemy is first seen or one of ours falls (U in a fight)
+var auto_pause := true
+
+func set_auto_pause(on: bool) -> void:
+	auto_pause = on
+	if "--smoke" in OS.get_cmdline_user_args() or "--autoplay" in OS.get_cmdline_user_args():
+		return
+	var cf := ConfigFile.new()
+	cf.load("user://settings.cfg")
+	cf.set_value("fight", "auto_pause", on)
+	cf.save("user://settings.cfg")
 
 func load_settings() -> void:
 	var cf := ConfigFile.new()
 	if cf.load("user://settings.cfg") == OK:
 		flight_mode = String(cf.get_value("controls", "flight", "free"))
 		finisher_cam = bool(cf.get_value("view", "finisher_cam", true))
+		auto_pause = bool(cf.get_value("fight", "auto_pause", true))
 
 func set_flight_mode(m: String) -> void:
 	flight_mode = m
