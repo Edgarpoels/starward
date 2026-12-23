@@ -1,0 +1,26 @@
+autoplay -- --autoplay
+boarding --fixed-fps 30 res://tests/test_boarding.tscn -- --boardtest
+lander --fixed-fps 30 res://tests/test_lander.tscn
+layout --script tests/test_ship_layout.gd
+flow --fixed-fps 30 res://tests/test_fight_flow.tscn -- --boardtest
+unit --script tests/run_tests.gd
+specials --fixed-fps 30 res://tests/test_specials.tscn -- --boardtest
+sweep --fixed-fps 30 res://tests/test_touch_sweep.tscn
+smoke -- --smoke
+ruins --fixed-fps 30 res://tests/test_ruins.tscn -- --boardtest
+touch --fixed-fps 30 res://tests/test_touch.tscn -- --touchdpi=2.625
+envkit --script tests/test_envkit.gd
+hangar --script tests/test_hangar.gd
+fighter --script tests/test_fighter3d.gd
+dungeon --script tests/test_space_dungeon.gd
+station --fixed-fps 30 res://tests/test_station_ring.tscn
+crew --fixed-fps 30 res://tests/test_crew_room.tscn
+ally --fixed-fps 30 res://tests/test_ally_quests.tscn -- --boardtest
+artefacts --fixed-fps 30 res://tests/test_artefacts.tscn -- --boardtest
+fightsound --fixed-fps 30 res://tests/test_fight_sound.tscn -- --boardtest
+trip --fixed-fps 30 res://tests/test_trip_save.tscn
+warp --fixed-fps 30 res://tests/test_warp_station.tscn -- --boardtest
+route --fixed-fps 30 res://tests/test_pluto_route.tscn -- --boardtest
+newplayer-core --fixed-fps 30 res://tests/test_newplayer_touch.tscn
+newplayer-support --fixed-fps 30 res://tests/test_newplayer_touch.tscn
+newplayer-stretch --fixed-fps 30 res://tests/test_newplayer_touch.tscn
