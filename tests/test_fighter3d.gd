@@ -64,6 +64,7 @@ func _run() -> void:
 	_events(f)
 	_bare(f)
 	_captain()
+	_moves()
 	print("RESULT passes=%d fails=%d" % [passes, fails])
 	quit(1 if fails > 0 else 0)
 
@@ -76,7 +77,7 @@ func _walk(f: Node3D) -> void:
 	for v in [0.7, 1.05, 1.2, 1.4, 1.7]:
 		f.set_ground_speed(v)
 		f.step(0.0)
-		var made: float = f.walk_playback_rate() * f.gait_stride() / float(f.info["length"]["band_walk"])
+		var made: float = f.walk_playback_rate() * f.stride_scale() * stride
 		check("steps cover the ground at %.2f m/s" % v, absf(made - v) < 1e-6, "%.3f" % made)
 	# each band plays the loop whose planted-foot speed is closest to the band's speed
 	for bd in F.BANDS:
@@ -93,7 +94,15 @@ func _walk(f: Node3D) -> void:
 		check("foot lock: slide < 1 cm at %.1f m/s" % v, held[0] < 0.01 and held[1] >= 4,
 			"%.4f m over %d contacts (without the lock %.3f m)" % [held[0], held[1], free[0]])
 	f.foot_lock = true
-	_gait(f)
+	# the measured-legs walk, for a figure without the Mesh2Motion clips
+	var g: Node3D = F.new()
+	g.manual = true
+	g.model_path = GLB
+	g.moves_path = ""
+	root.add_child(g)
+	check("no new clips: the measured-legs walk", g.gait_on() and not f.gait_on())
+	_gait(g)
+	g.free()
 
 ## the walk against people measured walking: the knee gives as it takes the weight, starts to bend again before
 ## the foot leaves the floor, folds as it swings, and never snaps; the hips ride up and down 3 to 6 cm
@@ -334,3 +343,65 @@ func _captain() -> void:
 			at = t
 	check("captain: hook lands within 1 tick of impact", absf(at - c["impact"]) <= 1, "tick %d, impact %d" % [at, c["impact"]])
 	g.queue_free()
+
+## the Mesh2Motion moves (24 Dec): they are there, the legs move smoothly, a pose fades in and out, a limp covers the ground
+func _moves() -> void:
+	var f: Node3D = F.new()
+	f.manual = true
+	f.model_path = "res://assets/models/crew/captain.glb"
+	root.add_child(f)
+	for role in ["throw", "push", "cheer", "fall_b", "fall_c", "limp", "hurt", "talk", "listen", "foldarms", "kneel"]:
+		check("move " + role, f.clips.has(role))
+	check("walks and runs with the new clips", f.band_clip("walk") == "M2M_walk" and f.band_clip("run") == "M2M_jog")
+	for v in [0.8, 1.4, 2.4, 3.5]:
+		f.set_ground_speed(v)
+		var turns: Array = []
+		var last := Quaternion.IDENTITY
+		for i in 180:
+			f.position.z += v / 60.0
+			f.step(1.0 / 60.0)
+			var q: Quaternion = f.skeleton.get_bone_global_pose(f.bone["thigh_l"]).basis.get_rotation_quaternion()
+			var d := (q * last.inverse()).normalized()
+			d = -d if d.w < 0.0 else d
+			turns.append(Vector3(d.x, d.y, d.z) * 2.0)
+			last = q
+		var worst := 0.0
+		for i in range(60, 180):
+			worst = maxf(worst, rad_to_deg((turns[i] - turns[i - 1]).length()))
+		check("legs do not shake at %.1f m/s" % v, worst < 12.0, "%.1f degrees in one frame (it was 19 to 51)" % worst)
+	f.set_ground_speed(0.0)
+	for i in 40:
+		f.step(1.0 / 60.0)
+	var tall: float = f.to_local(f.bone_world_position("head")).y
+	f.stand_as("kneel")
+	for i in 60:
+		f.step(1.0 / 60.0)
+	var low: float = f.to_local(f.bone_world_position("head")).y
+	check("kneels to work", low < tall - 0.3, "head %.2f, standing %.2f" % [low, tall])
+	f.stand_as("")
+	for i in 60:
+		f.step(1.0 / 60.0)
+	check("stands up again", absf(f.to_local(f.bone_world_position("head")).y - tall) < 0.05)
+	f.hurt = true
+	f.step(1.0 / 60.0)
+	check("badly hurt people limp", f.band_clip("walk") == "M2M_walk_injured")
+	var held := _slide(f, 1.0, true)
+	check("limping feet do not slide", held[0] < 0.015 and held[1] >= 3, str(held))
+	f.hurt = false
+	f.step(1.0 / 60.0)
+	check("healed people walk", f.band_clip("walk") == "M2M_walk")
+	for how in ["fall_b", "fall_c"]:
+		f.knock_down(how)
+		for i in 180:
+			f.step(1.0 / 60.0)
+		check(how + " ends lying down", f.to_local(f.bone_world_position("head")).y < 0.5)
+		f.get_up()
+		for i in 150:
+			f.step(1.0 / 60.0)
+	f.play("push")
+	f.step(1.0 / 60.0)
+	f.stop_action()
+	for i in 20:
+		f.step(1.0 / 60.0)
+	check("a push can be left off", not f.is_busy())
+	f.free()

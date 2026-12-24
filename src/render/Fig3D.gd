@@ -38,6 +38,7 @@ var race := "human"
 var was_down := false
 var last_pos := Vector3.INF
 var gun_t := 0.0
+var work_t := 0.0
 var key := ""
 
 ## the model for this body: assets/models/crew/<key>.glb named after the art folders, as RigSprite3D.key_for
@@ -222,7 +223,8 @@ func step(m: Dictionary, delta: float, pos: Vector3, _cam: Camera3D) -> void:
 	last_pos = pos
 	var down: bool = float(m["hp"]) <= 0.0 or float(m.get("down", 0.0)) > 0.0
 	if down and not was_down:
-		fig.knock_down()
+		# stunned = knocked flat and up again; out of the fight = one of three falls, always the same one for each person
+		fig.knock_down("knockdown" if float(m["hp"]) > 0.0 else ["knockdown", "fall_b", "fall_c"][absi(String(m["name"]).hash()) % 3])
 		felled = true
 	elif was_down and not down:
 		fig.get_up()
@@ -232,7 +234,15 @@ func step(m: Dictionary, delta: float, pos: Vector3, _cam: Camera3D) -> void:
 	# the gun is out whenever they have one, unless they are fighting hand to hand
 	var fighting := String(m.get("act", "")) in ["fight", "close_in", "held_ground"]
 	var gun_up := fighting and bool(m.get("gun_on", false)) and not down
-	var want := "gun" if String(m.get("st", {}).get("gun", "")) != "" and not (fighting and not gun_up) else "hand"
+	# hands on a job (mending, a trap, a weld): down on one knee, weapon put away; badly hurt: a limp
+	work_t = maxf(0.0, work_t - delta)
+	var busy := String(fig.act.get("role", "")) in ["push", "throw", "cheer"]
+	if busy and spd > 0.3:
+		fig.stop_action()
+	var working := not down and not fighting and spd < 0.1 and (work_t > 0.0 or String(m.get("act", "")) == "fix")
+	fig.stand_as("kneel" if working else "")
+	fig.hurt = not down and float(m["hp"]) < 0.3 * float(m.get("hp_max", 100.0))
+	var want := "" if working or busy else "gun" if String(m.get("st", {}).get("gun", "")) != "" and not (fighting and not gun_up) else "hand"
 	if fig.using != want:
 		fig.use(want)
 	fig.aiming = gun_up
@@ -263,6 +273,11 @@ func _events(m: Dictionary) -> void:
 				struck = true
 			"hurt":
 				react(Vector3.ZERO, clampf(float(ev.get("dmg", 10.0)) / 25.0, 0.2, 0.6))
+			"work":
+				work_t = float(ev.get("s", 1.5))
+			"throw", "push", "cheer":
+				if fig.act.is_empty() or String(ev["ev"]) == "throw":
+					fig.play(String(ev["ev"]), float(ev.get("from", 0.0)), false, 0.12)
 			"block":
 				fig.on_strike_event({"kind": "block"}, "target")
 			"dodge", "roll":

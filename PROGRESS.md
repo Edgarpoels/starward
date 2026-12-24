@@ -24,6 +24,10 @@ Godot: `E:\Tools\Godot\Godot_v4.3-stable_win64.exe` (console build alongside for
 - [x] tests/run_tests.gd: Earth 1.00 g, Moon 0.165 g, fuel vs mass, electrolysis, descent,
       determinism, save round trip, Earth → Moon ice → refine → sell → upgrade loop
 
+## Halls of light and the Forebear signs (23 Dec, clip: docs/hall-of-light.mp4, picture: docs/forebear-signs.jpg)
+- A puzzle as big as a room in every ruin, worked by the squad on foot, and a language to learn across all the Forebear ruins,
+  with a notebook and eight tablets that tell their story. Design and files: docs/door-puzzles.md.
+
 ## Real puzzles on the doors (23 Dec, clip: docs/door-puzzles.mp4, design: docs/door-puzzles.md)
 - Seven puzzles with three steps of hints replace the number sliders in ruins and the self-opening code door on ships.
 - `LockPanel.gd` now only serves the alien signals in conversations (sequence, binary, resonance).

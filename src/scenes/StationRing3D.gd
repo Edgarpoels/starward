@@ -576,7 +576,8 @@ func _walkers() -> void:
 	for s in shops:
 		var spots: Array = [s["shop"]["keeper"]]
 		spots.append_array(s["shop"]["guests"])
-		for sp in spots:
+		for si in spots.size():
+			var sp = spots[si]
 			var f := _fighter(Fig3D.CREW_DIR % LOOKS[n % LOOKS.size()], Color(0.5, 0.55, 0.6))
 			n += 1
 			var node: Node3D = s["node"]
@@ -584,6 +585,7 @@ func _walkers() -> void:
 			var face := node.transform.basis * Vector3(0, 0, -1).rotated(Vector3.UP, deg_to_rad(-float(sp[2])))
 			f.set("heading", atan2(face.x, face.z))
 			f.call("set_ground_speed", 0.0)
+			f.call("stand_as", (["talk", "foldarms", "listen"] if si == 0 else ["listen", "talk", "", "foldarms"])[n % (3 if si == 0 else 4)])
 			f.call("step", 0.03 * n)                  # each at their own moment of the idle loop
 			folk.append({"fig": f, "ang": s["ang"]})
 

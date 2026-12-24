@@ -27,7 +27,11 @@ Older plans and notes in `docs/` are history; where they disagree with this page
   east to west (`round_world`, `_rewrap` in `RoverSurface`), bigger worlds keep the 512 m landing area with cliffs behind and a drop in front
   (`Terrain.RIM`); the walk follows measured human legs (`GAIT_*` in `Fighter3D`), the captain stops before turning round, people step aside.
   Test: `test_maps`. Demos: `--mapdemo --near=ceres --bigmap`, `--roverdemo --drivedemo --body=ceres --go=east`.
-- Not merged and not live: `claude/depot-comms` `11b7774` (light halls and Forebear signs). Publishing needs the owner's yes.
+- Not merged and not live: `claude/depot-comms` (light halls, Forebear signs, and the new walk, 24 December). Publishing needs the owner's yes.
+  It contains everything live (merged from `claude/worlds-and-maps`). The new walk: Mesh2Motion's walk and run on our crew, in place of the
+  measured-legs walk (`GAIT_*` stays for a figure without those clips), leg shake gone (`_two_bone`, `soft_reach` in `Fighter3D`), the hands painted on every hip
+  taken off (`tools/gear/unhand_crew.py`), and new moves (`stand_as`, `hurt`, events `work`/`throw`/`push`/`cheer` in `Fig3D`). Leg smoothness in
+  numbers: `tests/probe_steps.tscn`. Known: dark enemy armour has faint painted hands on the thighs too; only the human captain's were bright enough to fix.
 - The owner is not a programmer: short, plain answers in UK English, one question at a time, pictures or a short clip
   of anything visual.
 

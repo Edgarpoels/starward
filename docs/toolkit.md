@@ -191,6 +191,39 @@ the hero first, one timeline file, motion, camera, light, sound, self-check, fin
 - Measure floating and touching. **Test the test:** break it on purpose; if the check stays quiet, the check is broken. (Done for the walk checks in `test_station_ring`.)
 - Sound sits just after its picture, never before. A quiet part makes the big hit bigger.
 
+## Owner-shared list of 20 repos, 23 Dec 2026 (night)
+
+Checked from each project's GitHub page. Nothing installed. Only the ones worth keeping are here.
+
+| Tool | Link | Verdict |
+|---|---|---|
+| ACE-Step 1.5 | https://github.com/ACE-Step/ACE-Step-1.5 | **Useful: could make our music.** Turns a description into music on your own PC, free, no account. Windows package offered; asks for a graphics card with 4 GB or more (6 GB for the full helper), slow without one. Write `[Instrumental]` in the lyrics box for music with no singing. Code is MIT; **the licence of the model itself was not checked (Hugging Face is blocked here): check it before any track ships.** Prompts are ready in `docs/music-prompts.md`. Owner's PC only; ask before installing. |
+| Mesh2Motion | https://github.com/Mesh2Motion/mesh2motion-app (runs at app.mesh2motion.org) | **Useful: more moves for the crew we have, and animals.** **In use since 24 Dec: our walk, run and 11 everyday moves** (clip: `docs/new-walk-and-moves.mp4`; first sample: `docs/mesh2motion-sample.mp4`). See "Mesh2Motion against ours" below. |
+| ez-tree | https://github.com/dgreenheck/ez-tree (runs at eztree.dev) | **Useful, small: 3D trees** for the station garden and living worlds. Set the sliders in the browser, save a GLB. MIT. Watch the triangle count for phones. |
+| butler | https://github.com/itchio/butler | **Maybe later:** uploads builds to itch.io, only if the owner wants Starward there. Free, MIT, needs an itch.io account. |
+| Claude Code Game Studios | https://github.com/Donchitos/Claude-Code-Game-Studios | **Read for ideas, do not install.** 49 agents and 75 skills, with Godot ones; MIT. Installing it adds 15 automatic hooks and its own permission rules, which would clash with how our chats work. |
+| Godogen | https://github.com/htdt/godogen | **Read its Godot guide only.** MIT. The part that makes art uses paid services (OpenAI, xAI, Gemini, Tripo) or an NVIDIA card, so not that part. |
+
+### Mesh2Motion against ours (sample, 24 Dec)
+
+- **Size:** 250 human moves; our crew use 17. About 77 of theirs share a name with the free Quaternius packs we already hold (branch
+  `claude/assets-cc0`), and the basics (walk, sword, punch, hit) are the same moves, many saved about a quarter slower. So about 170 are new to us.
+- **Walk, run and sprint: theirs, in the game** (owner, 24 Dec: "their walk is better … their running as well"; not `walk-relaxed`). Sword, punch and
+  hit: keep ours, they are the same moves. Our touches stay on top: feet close together, steady head, no sliding, gun in hand.
+- **Added:** grenade throw, push (statues), kneel and work (mend, weld, disarm), celebrate, two falls, limp and hurt stance (under 30% health), talking,
+  listening, arms folded (station shops). In `assets/models/base/moves.res` (290 KB), made by `tools/anim/make_moves.tscn`; roles in `Fighter3D.RIGS`.
+- **Worth taking later:** dodge left and right; kicks; help someone up; ladder; sitting and leaning on a rail (needs benches and rails placed to fit).
+- **Not needed:** rifle walk and fire (our crew already hold and aim each gun properly) and reload (the game has no ammunition).
+- **Fits our crew:** all 250 convert onto our skeleton, aliens included. About 50 to 65 KB a move before conversion.
+- **Leave out `salute`:** a straight arm thrown forward, which reads as a fascist salute. Watch every move before using it.
+- **Their characters: no.** Cartoon and old-console looks that do not match ours. Their licence file says CC0 for all models, but some seem to come
+  from elsewhere (one is named after Blender's film character Sintel), so check any single model first.
+- **Their creatures: good.** Fox, dog, cat, horse, panda, eagle, seagull, spider, snake, shark, dragon and a giant, 8 to 21 moves each. Bodies could be repainted or
+  reshaped as aliens on the same skeletons.
+- **Tools:** Godot 4.3 cannot open their files; `tools/anim/unpack_meshopt.py` makes them plain. `tests/sample_m2m.tscn` converts and shows them.
+
+Already listed above, verdict unchanged: Pixelorama (useful for the owner), Tiled (low), three.js, Phaser, Rapier, Colyseus (not for us).
+
 ## How to add to this file (when the owner posts a list)
 
 Screen every item first; don't paste whole lists in.
@@ -204,6 +237,7 @@ Screen every item first; don't paste whole lists in.
 - 21 Dec 2026: Codex CLI, Bevy, Phaser, PixiJS, Three.js, React Three Fiber, Drei, Babylon.js, Rapier, Matter.js, Colyseus, Zustand, Howler.js (other engines or web-only); prisma-render (no licence, offline renderer).
 - 21 Dec 2026: OpenAI "The next generation of game development" (GPT-Ada, Voyager early access): invite-only for selected partner companies, used through OpenAI's paid API or Codex; demos were Unreal games. Not available to us, paid, and nothing for Godot. openai.com is also blocked from the cloud chats; checked through news reports (Digital Trends, iClarified, Wccftech).
 - 23 Dec 2026 (from the "16 repos" post): sloemo01/diorama, lhlGitHub/threejs-architecture-effects, gokayfem/reference-to-game (three.js, not Godot); michaelrubloff/splat-walkthrough (needs a graphics card, video only); Motionsites-AI/walk-in-skill (websites); TubeLabHQ/youtube-research-skills (needs an account and credits); jasonc00person/claude-copy-style, Butter-Creatives/wrap-anything (video editing).
+- 23 Dec 2026 (from the 20 repos list): threejs-game-skills, three.quarks, three-vrm (three.js only); Yuka (JavaScript game AI; ours is `Mind.gd`); Tone.js (browser music code; ours is `Sound.gd`); Tauri, Capacitor (wrap websites as apps; Godot makes our PC and Android versions itself); Jolt Physics (for Godot 4.3 only as an add-on that lists no web support; Godot's own physics covers us).
 
 ## Our own test and picture scripts (`tools/dev`, Linux)
 - `suites.sh` runs every test suite; `shot.sh` records a demo and takes stills; `sheet.py` lays stills on one sheet; `perf_station.gd` times the station.

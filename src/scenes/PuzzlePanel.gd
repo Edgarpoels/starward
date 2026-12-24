@@ -10,13 +10,14 @@ signal closed                   # left it; the door stays shut
 
 const DP = preload("res://src/sim/DoorPuzzles.gd")
 const UI = preload("res://src/scenes/ui_kit.gd")
+const SignArt = preload("res://src/render/SignArt.gd")
+const SignBook = preload("res://src/sim/SignBook.gd")
 const BOARD := Rect2(20, 58, 474, 218)
 const STUCK_S := {"support": 25.0, "core": 45.0, "stretch": 75.0}
 const GOLD_L := Color(1.0, 0.86, 0.45)
 const BEAM := Color(1.0, 0.93, 0.6)
 const CYAN := Color(0.45, 0.9, 1.0)
 const GREEN := Color(0.45, 1.0, 0.6)
-const SIGN_COLS := [Color(1.0, 0.78, 0.25), Color(0.4, 0.75, 1.0), Color(1.0, 0.42, 0.38)]
 
 var s: Dictionary = {}
 var place := "forebear"          # forebear (carved stone) · federation / ship (steel)
@@ -42,6 +43,7 @@ var hint_b: Button
 var open_b: Button
 var undo_b: Button
 var sparks: Array = []
+var known: Array = []             # signs the notebook has worked out: their words show under them
 
 func setup(kind: String, level: int, seed_n: int, where: String, tier_name: String = "core") -> void:
 	place = where
@@ -583,46 +585,11 @@ func _polar(p0: Array, p1: Array, f: float, rr: Array, n: int) -> Array:
 		a += float(show_v.get(ring, 0.0))
 	return [_mid() + Vector2(cos(a), sin(a)) * minf(r, 103.0), ring]
 
-const SIGNS := [
-	[[[2, 1], [2, 9]], [[2, 3], [8, 5], [2, 7]]], [[[1, 2], [5, 8], [9, 2]], [[5, 8], [5, 3]]], [[[2, 2], [8, 2], [8, 8], [2, 8]], [[5, 2], [5, 5]]],
-	[[[1, 5], [4, 2], [6, 8], [9, 5]]], [[[5, 1], [5, 9]], [[1, 4], [9, 4]], [[3, 7], [7, 7]]], [[[2, 9], [2, 2], [8, 2], [8, 6], [5, 6]]],
-	[[[5, 1], [9, 5], [5, 9], [1, 5], [5, 1]], [[5, 4], [5, 6]]], [[[1, 2], [9, 2]], [[3, 2], [3, 9]], [[7, 2], [7, 6]]], [[[1, 8], [5, 1], [9, 8]], [[3, 5], [7, 5]]],
-	[[[2, 2], [8, 8]], [[8, 2], [2, 8]]], [[[1, 3], [5, 3], [5, 8], [9, 8]], [[8, 2], [8, 4]]], [[[8, 1], [3, 1], [3, 5], [8, 5], [8, 9], [3, 9]]]]
-
 func _sign(g: int, r: Rect2, col: Color) -> void:
-	for l in SIGNS[g]:
-		var pts := PackedVector2Array()
-		for q in l:
-			pts.append(r.position + Vector2(q[0], q[1]) * r.size * 0.1)
-		board.draw_polyline(pts, Color(0, 0, 0, 0.5), 4.0, true)
-		board.draw_polyline(pts, col, 2.0, true)
+	SignArt.sign(board, g, r, col)
 
-## a carving: so many things of one kind and colour
 func _scene(c: Array, r: Rect2) -> void:
-	var n := int(c[1]) + 1
-	var col: Color = SIGN_COLS[int(c[2])]
-	for i in n:
-		var m := r.get_center() + Vector2((i - (n - 1) * 0.5) * r.size.x * 0.3, 0)
-		var h: float = r.size.x * [0.2, 0.13, 0.09][n - 1]
-		match int(c[0]):
-			0:                                        # a sun
-				for k in 8:
-					var d := Vector2.from_angle(TAU * k / 8.0)
-					board.draw_line(m + d * h * 1.15, m + d * h * 1.6, col, 1.5, true)
-				board.draw_circle(m, h * 0.9, col)
-			1:                                        # a ringed world
-				board.draw_circle(m, h * 0.8, col)
-				board.draw_set_transform(m, -0.35, Vector2(1.0, 0.3))
-				board.draw_arc(Vector2.ZERO, h * 1.45, 0, TAU, 30, col.lightened(0.45), 2.0, true)
-				board.draw_set_transform(Vector2.ZERO)
-			2:                                        # a ship
-				board.draw_colored_polygon(PackedVector2Array([m + Vector2(0, -h * 1.5), m + Vector2(h * 0.55, 0), m + Vector2(h * 0.45, h), m + Vector2(-h * 0.45, h), m + Vector2(-h * 0.55, 0)]), col)
-				board.draw_colored_polygon(PackedVector2Array([m + Vector2(h * 0.4, h * 0.2), m + Vector2(h * 1.1, h * 1.3), m + Vector2(h * 0.4, h)]), col.darkened(0.25))
-				board.draw_colored_polygon(PackedVector2Array([m + Vector2(-h * 0.4, h * 0.2), m + Vector2(-h * 1.1, h * 1.3), m + Vector2(-h * 0.4, h)]), col.darkened(0.25))
-			_:                                        # a tree
-				board.draw_rect(Rect2(m + Vector2(-h * 0.15, 0), Vector2(h * 0.3, h * 1.4)), col.darkened(0.3))
-				for q in [Vector2(0, -0.8), Vector2(-0.6, -0.1), Vector2(0.6, -0.1)]:
-					board.draw_circle(m + q * h, h * 0.62, col)
+	SignArt.carving(board, {"a": [c[0], int(c[1]) + 1, c[2]]}, r)
 
 func _draw_glyphs() -> void:
 	var n: int = (s["shown"] as Array).size()
@@ -634,7 +601,8 @@ func _draw_glyphs() -> void:
 		board.draw_rect(Rect2(r.position + Vector2(5, 5), Vector2(w - 10, 54)), Color(0.08, 0.08, 0.1))
 		_scene(s["shown"][i], Rect2(r.position + Vector2(5, 5), Vector2(w - 10, 54)))
 		for k in 3:
-			_sign(int(s["texts"][i][k]), Rect2(r.position + Vector2(7 + k * 24, 67), Vector2(20, 22)), Color(0.95, 0.9, 0.75))
+			_sign(int(s["texts"][i][k]), Rect2(r.position + Vector2(7 + k * 24, 67), Vector2(20, 22 if known.is_empty() else 18)), Color(0.95, 0.9, 0.75))
+			_word(int(s["texts"][i][k]), Vector2(r.position.x + 3 + k * 25, r.end.y - 2), 27)
 	# the door: its picture, and three empty places to fill from the row of signs
 	var dr := Rect2(16, 114, 100, 96)
 	_slab(dr, Color(0.5, 0.4, 0.2) if not done else Color(0.3, 0.6, 0.35))
@@ -649,8 +617,13 @@ func _draw_glyphs() -> void:
 		var on: bool = (s["picked"] as Array).has(g[0])
 		_slab(g[1], _base().lightened(0.0 if on else 0.18))
 		_sign(int(g[0]), (g[1] as Rect2).grow(-7), Color(0.95, 0.9, 0.75, 0.3 if on else 1.0))
+		_word(int(g[0]), Vector2(g[1].position.x, g[1].end.y - 1), g[1].size.x)
 		if mark != null and int(mark) == int(g[0]):
 			_ptr(g[1])
+
+func _word(g: int, at: Vector2, w: float) -> void:
+	if known.has(g):
+		board.draw_string(get_theme_default_font(), at, SignBook.WORDS[g], HORIZONTAL_ALIGNMENT_CENTER, w, 6, GOLD_L)
 
 func _draw_glide() -> void:
 	var c := _cs()

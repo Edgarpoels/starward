@@ -8,6 +8,9 @@ extends Control
 ## Steps 6–7 add traps, hazards, puzzles, artefacts and archives on top of this.
 
 const PuzzlePanel = preload("res://src/scenes/PuzzlePanel.gd")
+const RuinHall = preload("res://src/scenes/RuinHall.gd")
+const RuinSigns = preload("res://src/scenes/RuinSigns.gd")
+const SignBook = preload("res://src/sim/SignBook.gd")
 const DoorPuzzles = preload("res://src/sim/DoorPuzzles.gd")
 const RuinGen = preload("res://src/sim/RuinGen.gd")
 const RuinRules = preload("res://src/sim/RuinRules.gd")
@@ -67,6 +70,8 @@ var keys_held: Array = []                  # keys the party carries
 var pops: Array = []                       # floating numbers: {at (Vector3), text, col, life}
 var puzzle_lock := {}                      # the lock whose puzzle is on screen
 var puzzle_box: Control
+var hall: Node3D                           # the hall of light, if this level has one
+var slabs: Node3D                          # the Forebears' carved walls and tablets
 var puzzle_wait := 0.0                     # after leaving a puzzle: a moment before it comes up again
 var trap_nodes := {}                       # tile -> MeshInstance3D (spotted traps)
 var lock_nodes: Array = []                 # [lock, glow material]
@@ -167,6 +172,15 @@ func _ready() -> void:
 	_make_party()
 	_make_torches()
 	_make_foes()
+	hall = RuinHall.new()
+	vp.add_child(hall)
+	if not hall.setup(self):
+		hall.queue_free()
+		hall = null
+		L["hall"] = {}
+	slabs = RuinSigns.new()
+	vp.add_child(slabs)
+	slabs.setup(self)
 	_look()
 	_brief()
 	_say("%s RUINS. Click a spot to walk there. M: map. Q / E: turn. Wheel: zoom." % ("SOL GATE" if station else ("FOREBEAR" if kind == "forebear" else "FEDERATION")))
@@ -479,11 +493,14 @@ func go_to(tile: Vector2i) -> void:
 func _place_cam(delta: float) -> void:
 	var k := 1.0 - exp(-delta * 6.0)
 	yaw = lerpf(yaw, yaw_i * 90.0, k)
-	zoom = lerpf(zoom, zoom_to, k)
+	var hv: Array = hall.view() if hall and briefed else []
+	zoom = lerpf(zoom, zoom_to if hv.is_empty() else minf(zoom_to, hv[1]), k)
 	var c := Vector3.ZERO
 	for p in party:
 		c += (p["spr"] as Node3D).position
 	c /= maxf(1.0, float(party.size()))
+	if not hv.is_empty():
+		c = hv[0]
 	focus = focus.lerp(c, 1.0 - exp(-delta * 3.0)) if focus != Vector3.ZERO else c    # a soft follow, no jumps
 	var yr := deg_to_rad(yaw)
 	var pr := deg_to_rad(PITCH)
@@ -532,6 +549,8 @@ func _gui_input(event: InputEvent) -> void:
 				aiming_grenade = false
 				throw_at(tl)
 				return
+			if hall and hall.tap(event.position):
+				return
 			for k in foes.size():
 				if float((foes[k]["m"] as Dictionary)["hp"]) > 0.0 and fog.now.has(Vector2i(foes[k]["tile"])) and Vector2i(foes[k]["tile"]) == tl:
 					attack(k)
@@ -556,6 +575,8 @@ func _input(event: InputEvent) -> void:
 				GameState.set_auto_pause(not GameState.auto_pause)
 				_say("Auto-pause %s." % ("on: the ruin stops when an enemy is first seen or someone falls" if GameState.auto_pause else "off"))
 			KEY_M: map_open = not map_open
+			KEY_B: RuinSigns.open_on(self)
+			KEY_H: if hall and hall.box.visible: hall.hint()
 			KEY_D: disarm_nearest()
 			KEY_X: exit_ruin()
 			KEY_W: weld_nearest()
@@ -701,6 +722,9 @@ func _process(delta: float) -> void:
 	_hazards(delta)
 	_traps(delta)
 	_locks_near()
+	if hall:
+		hall.step(delta)
+	slabs.step(delta)
 	_finds(delta)
 	_exit_check()
 	_combat(delta)
@@ -824,6 +848,7 @@ func disarm_nearest() -> void:
 		if String((party[k]["m"] as Dictionary)["role"]) == "Engineering":
 			who = k
 	disarm = {"tile": best, "who": who, "left": 1.2 if who > 0 or String((party[0]["m"] as Dictionary)["role"]) == "Engineering" else 2.4}
+	Tactics.push_ev(party[who]["m"], {"ev": "work", "s": float(disarm["left"]) + 0.2})
 	_say("%s starts to disarm it…" % String((party[who]["m"] as Dictionary)["name"]))
 
 func _trap_mark(tl: Vector2i, tr: Dictionary) -> void:
@@ -913,6 +938,10 @@ func _open_puzzle(lk: Dictionary) -> void:
 	var pz: Dictionary = lk["puzzle"]
 	var pp := PuzzlePanel.new()
 	pp.setup(String(pz["kind"]), DoorPuzzles.level_for(_tier(), int(pz["nth"])), int(pz["seed"]), kind, _tier())
+	if String(pz["kind"]) == "glyphs":              # the door speaks the same signs as the walls: into the notebook
+		var b: Dictionary = GameState.story.signs
+		SignBook.see(b, (pp.s["shown"] as Array).map(func(c): return "d%d,%d,%d" % [c[0], int(c[1]) + 1, c[2]]))
+		pp.known = b["known"]
 	pp.solved.connect(_puzzle_done)
 	pp.closed.connect(func():
 		_shut_puzzle()
@@ -1155,6 +1184,7 @@ func weld_nearest() -> void:
 	mi.position = ((deck as Node3D).tile3(Vector2(best[0])) + (deck as Node3D).tile3(Vector2(best[1]))) * 0.5 + Vector3(0, 0.7, 0)
 	vp.add_child(mi)
 	weld_marks[key] = mi
+	Tactics.push_ev(party[0]["m"], {"ev": "work", "s": 1.6})
 	_say("Door welded shut: strength %d. A guardian cuts %d a second: %d ÷ %d = %d s to get through." % [int(Tactics.WELD_STRENGTH), int(Tactics.CUT_RATE["guardian"]), int(Tactics.WELD_STRENGTH), int(Tactics.CUT_RATE["guardian"]), int(Tactics.cut_time(Tactics.WELD_STRENGTH, Tactics.CUT_RATE["guardian"]))])
 
 func _unweld(key: String) -> void:
@@ -1230,6 +1260,9 @@ func throw_at(tile: Vector2i) -> void:
 		_say("Out of reach: the furthest throw here is v² ÷ g = %d² ÷ %.1f = %.0f m." % [int(Tactics.THROW_V), g_ms2, Tactics.max_range(Tactics.THROW_V, g_ms2)])
 		return
 	grenades_left -= 1
+	Tactics.push_ev(party[0]["m"], {"ev": "throw", "from": 0.7})
+	if from.distance_to(Vector2(tile)) > 0.1:
+		(party[0]["m"] as Dictionary)["face"] = (Vector2(tile) - from).normalized()
 	var v := Tactics.THROW_V
 	var vx := v * cos(deg_to_rad(th))
 	var vy := v * sin(deg_to_rad(th))
@@ -1664,10 +1697,10 @@ func _exit_mark() -> void:
 var aiming_grenade := false
 func _touch_bar() -> void:
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 2)
+	row.add_theme_constant_override("separation", 1)
 	var cmds := [["PAUSE", toggle_pause], ["MAP", func(): map_open = not map_open], ["DISARM", disarm_nearest], ["WELD", weld_nearest],
 		["SENTRY", deploy_sentry], ["GRENADE", func(): aiming_grenade = true; _say("Tap where the grenade should land.")],
-		["DODGE", dodge], ["LIFT", take_lift], ["SQUAD", func(): sel = -1], ["EXIT ⇧", exit_ruin]]
+		["DODGE", dodge], ["LIFT", take_lift], ["SIGNS", func(): RuinSigns.open_on(self)], ["SQUAD", func(): sel = -1], ["EXIT ⇧", exit_ruin]]
 	for c in cmds:
 		var b: Button = UI.button(String(c[0]), c[1], 36)
 		b.add_theme_font_size_override("font_size", 6)
@@ -1676,8 +1709,8 @@ func _touch_bar() -> void:
 		row.add_child(b)
 		if String(c[0]) == "PAUSE":
 			pause_btn = b
-	row.position = Vector2(194, 2)
 	add_child(row)
+	row.position = Vector2(637.0 - row.get_combined_minimum_size().x, 2)      # twelve buttons: hard against the right edge
 	exit_btn.visible = false                     # EXIT is the last button of the bar now
 
 ## EXIT: at the entrance the party leaves now; anywhere else they walk back to it first
@@ -1759,6 +1792,8 @@ func _load_state() -> void:
 			L["keys"][kk]["taken"] = true
 			keys_held.append(kk)
 	L["find"]["taken"] = bool(d.get("loot", false))
+	if L["hall"].has("room"):
+		L["hall"]["done"] = bool(d.get("hall", false))
 	for id in L["terminals"]:
 		if (d.get("terms", []) as Array).has(id):
 			L["terminals"][id]["read"] = true
@@ -1784,6 +1819,8 @@ func _save_state() -> void:
 	d["traps"] = tr
 	d["keys"] = keys_held.duplicate()
 	d["loot"] = bool(L["find"]["taken"])
+	d["hall"] = bool(L["hall"].get("done", false))
+	d["slabs"] = L.get("slab_k", (st.ruins.get(save_key, {}) as Dictionary).get("slabs", {}))
 	d["terms"] = terms
 	var down: Array = []
 	for f in foes:
@@ -2644,9 +2681,46 @@ func attack(fi: int) -> void:
 	go_to(f["tile"])
 	_say("Attack %s!" % String((f["m"] as Dictionary)["name"]))
 
+func _put_squad(tile: Vector2i) -> void:
+	var rn: String = L["walk"][tile]
+	var free: Array = (L["tiles"][rn] as Array).filter(func(c): return c != tile and L["walk"].has(c) and (hall == null or LightHallS.at(hall.h, c) < 0))
+	free.sort_custom(func(a, b): return Vector2(a).distance_to(Vector2(tile)) < Vector2(b).distance_to(Vector2(tile)))
+	for k in party.size():
+		party[k]["tile"] = tile if k == 0 else free[mini(k - 1, free.size() - 1)]
+		party[k]["pos"] = Vector2(party[k]["tile"])
+		party[k]["path"] = []
+	_look()
+
+const LightHallS = preload("res://src/sim/LightHall.gd")
+func _hall_demo() -> void:
+	if not has_meta("in_hall"):
+		set_meta("in_hall", t)
+		for d in L["doors"]:
+			for e in d:
+				if String(L["walk"][e]) == String(L["hall"]["room"]):
+					_put_squad(e)
+					return
+	if hall.done or t - float(get_meta("in_hall")) < 2.0 or not hall.job.is_empty() or not hall.moving.is_empty() or demo_t > 0.0:
+		return
+	demo_t = 0.5
+	var mv: Array = LightHallS.next_move(hall.h)
+	if not mv.is_empty():
+		hall.sel = mv[1]
+		hall.order(mv)
+
 ## the recorded demo: walk to the nearest room not yet seen, open the map now and then
 func _demo(delta: float) -> void:
 	demo_t -= delta
+	for a in OS.get_cmdline_user_args():             # recordings: --halldemo, --slabdemo=wall|tablet
+		if a == "--halldemo" and hall:
+			_hall_demo()
+			return
+		if a.begins_with("--slabdemo=") and not has_meta("at_slab"):
+			set_meta("at_slab", true)
+			for s in slabs.slabs:
+				if s["what"] == a.substr(11).trim_suffix("-near"):
+					_put_squad(s["tile"] + (Vector2i(0, 1) if a.ends_with("-near") else Vector2i.ZERO))
+			return
 	if "--doordemo" in OS.get_cmdline_user_args() and not has_meta("at_door"):      # recordings: straight to a puzzle door
 		set_meta("at_door", true)
 		for lk in L["locks"]:
@@ -2656,7 +2730,7 @@ func _demo(delta: float) -> void:
 				party[0]["path"] = []
 				return
 	if puzzle_box != null:                        # play it through, a move at a time
-		if demo_t <= 0.0:
+		if demo_t <= 0.0 and puzzle_box.has_method("play"):
 			demo_t = 0.7
 			puzzle_box.play(puzzle_box.DP.next_move(puzzle_box.s))
 		return
@@ -2738,9 +2812,7 @@ func _draw() -> void:
 	var title := "%s RUINS" % ("FOREBEAR" if kind == "forebear" else "FEDERATION") + ("  L%d" % level if level > 1 else "")
 	draw_string(font, Vector2(6, 13), title, HORIZONTAL_ALIGNMENT_LEFT, -1, 8, UI.GOLD)
 	var share: float = fog.explored_share(L)
-	draw_string(font, Vector2(120, 13), "explored %d%%" % int(share * 100.0), HORIZONTAL_ALIGNMENT_LEFT, -1, 7, UI.CREAM)
-	draw_rect(Rect2(186, 7, 80, 5), Color(0, 0, 0, 0.7))
-	draw_rect(Rect2(186, 7, 80 * share, 5), UI.LOGO)
+	draw_string(font, Vector2(14 + font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, 8).x, 13), "%d%% seen" % int(share * 100.0), HORIZONTAL_ALIGNMENT_LEFT, -1, 7, UI.CREAM)
 	var kit := "grenades %d" % grenades_left + ("  ·  sentry %d rounds" % int(sentry["rounds"]) if not sentry.is_empty() else "")
 	draw_string(font, Vector2(300, VIEW.end.y + 10), kit, HORIZONTAL_ALIGNMENT_LEFT, -1, 6, UI.CREAM)
 	# (the commands are buttons along this bar now: M D W S G N L, 0 for the squad, 1–8 to drive one)
@@ -2882,6 +2954,8 @@ func _on_overlay_draw() -> void:
 			overlay.draw_string(font, sp2, String(pp["text"]), HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color(pp["col"], minf(1.0, float(pp["life"]) * 2.0)))
 	if briefed:
 		_draw_tracker()
+	if hall and not map_open:
+		hall.draw_over(overlay)
 	if map_open:
 		_draw_map(font)
 
