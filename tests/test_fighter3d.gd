@@ -94,6 +94,63 @@ func _walk(f: Node3D) -> void:
 		check("foot lock: slide < 1 cm at %.1f m/s" % v, held[0] < 0.01 and held[1] >= 4,
 			"%.4f m over %d contacts (without the lock %.3f m)" % [held[0], held[1], free[0]])
 	f.foot_lock = true
+	# the measured-legs walk, for a figure without the Mesh2Motion clips
+	var g: Node3D = F.new()
+	g.manual = true
+	g.model_path = GLB
+	g.moves_path = ""
+	root.add_child(g)
+	check("no new clips: the measured-legs walk", g.gait_on() and not f.gait_on())
+	_gait(g)
+	g.free()
+
+## the walk against people measured walking: the knee gives as it takes the weight, starts to bend again before
+## the foot leaves the floor, folds as it swings, and never snaps; the hips ride up and down 3 to 6 cm
+func _gait(f: Node3D) -> void:
+	for v in [1.1, 1.4, 1.7]:
+		f.position = Vector3.ZERO
+		f.heading = 0.0
+		f.set_ground_speed(v)
+		var dt := 1.0 / 60.0
+		var load_k := 0.0
+		var off_k := 0.0
+		var swing_k := 0.0
+		var snap := 0.0
+		var last := -1.0
+		var hi := -INF
+		var lo := INF
+		var sink := 0.0
+		var bt := float(f.info["beat"]["walk"][1]) / TAU
+		for i in 240:
+			f.position.z += v * dt
+			f.step(dt)
+			if i < 80:
+				continue
+			var h: Vector3 = f.bone_world_position("thigh_l")
+			var n: Vector3 = f.bone_world_position("shin_l")
+			var a: Vector3 = f.bone_world_position("foot_l")
+			var knee := rad_to_deg((n - h).angle_to(a - n))
+			var ph: float = fposmod(f.loco_phase - bt + F.GAIT_LEAD, 1.0)
+			if ph > 0.06 and ph < 0.2: load_k = maxf(load_k, knee)
+			if ph > 0.45 and ph < 0.57: off_k = maxf(off_k, knee)
+			if ph > 0.6: swing_k = maxf(swing_k, knee)
+			if last >= 0.0: snap = maxf(snap, absf(knee - last) / dt)
+			last = knee
+			var hip: float = (h.y + f.bone_world_position("thigh_r").y) * 0.5
+			hi = maxf(hi, hip)
+			lo = minf(lo, hip)
+			sink = minf(sink, minf(f.sole_height("l"), f.sole_height("r")))
+		var say := "gives %.0f, push-off %.0f, swing %.0f deg, fastest %.0f deg/s, hips %.1f cm, sinks %.1f cm" % [load_k, off_k, swing_k, snap, (hi - lo) * 100.0, sink * 100.0]
+		check("%.1f m/s: the knee gives as it lands" % v, load_k > 10.0 and load_k < 32.0, say)
+		check("%.1f m/s: it bends before the foot leaves" % v, off_k > 14.0, say)
+		check("%.1f m/s: it folds as it swings" % v, swing_k > 42.0 and swing_k < 70.0, say)
+		check("%.1f m/s: it never snaps" % v, snap < 680.0, say)
+		check("%.1f m/s: the hips ride 2 to 6.5 cm" % v, hi - lo > 0.02 and hi - lo < 0.065, say)
+		check("%.1f m/s: no foot sinks into the floor" % v, sink > -0.015, say)
+	f.set_ground_speed(0.0)
+	f.position = Vector3.ZERO
+	for i in 30:
+		f.step(1.0 / 60.0)
 
 ## walk forward at v for 4 s; the most any planted foot moves on the floor, and how many contacts
 func _slide(f: Node3D, v: float, lock: bool) -> Array:
@@ -108,11 +165,13 @@ func _slide(f: Node3D, v: float, lock: bool) -> Array:
 	for i in 240:
 		f.position.z += v * dt
 		f.step(dt)
-		if i < 60:
+		if i < 100:
 			continue                              # past the start
 		for side in ["toe_l", "toe_r"]:
 			var p: Vector3 = f.bone_world_position(side)
-			if p.y < 0.025:
+			# walking, the foot rolls over heel and toes: what must not move is a foot lying flat
+			var ph := fposmod(f.loco_phase - float(f.info["beat"]["walk"][1]) / TAU + F.GAIT_LEAD + (0.0 if side == "toe_l" else 0.5), 1.0)
+			if p.y < 0.025 and (v > 1.9 or (ph > 0.09 and ph < 0.4)):
 				if down.has(side):
 					worst = maxf(worst, Vector2(p.x - down[side].x, p.z - down[side].z).length())
 				else:

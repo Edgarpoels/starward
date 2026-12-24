@@ -45,6 +45,7 @@ var px := 0.0               # metres walked × PX_PER_M, signed: the tutorial wa
 var target := INF           # walk_to: the angle to stop at (INF = none)
 var heading_dir := 1.0      # +1 walking clockwise, −1 anticlockwise
 var speed := 0.0
+var turn_left := 0.0         # rad still to turn after setting off the other way
 var cam_ang := 0.0
 var peek := 0.0              # 0..1: how far the view has leant in through the door the captain stands at
 var drag_yaw := 0.0         # touch drag: turns the view a little either way
@@ -594,7 +595,9 @@ func _step_walkers(delta: float) -> void:
 		w["ang"] = fposmod(float(w["ang"]) + float(w["dir"]) * float(w["ms"]) * delta / float(w["r"]), TAU)
 		var f: Node3D = w["fig"] if w.has("fig") else w["node"]
 		f.visible = arriving or absf(_wrap(float(w["ang"]) - ang)) < SEEN
-		f.position = ring_xf(float(w["ang"]), float(w["r"]))
+		# they step aside a little as they pass the captain (0.3 m, eased in and out over 3 m)
+		var by := 1.0 - smoothstep(0.6, 3.0, absf(_wrap(float(w["ang"]) - ang)) * R_MID)
+		f.position = ring_xf(float(w["ang"]), float(w["r"]) + signf(float(w["r"]) - R_MID) * 0.3 * by)
 		var tg := Vector3(-sin(float(w["ang"])), 0, cos(float(w["ang"]))) * float(w["dir"])
 		if not w.has("fig"):
 			continue
@@ -623,18 +626,28 @@ static func _heading_to(from: Vector3, to: Vector3) -> float:
 func walk(dir: float, running: bool, delta: float) -> void:
 	if dir != 0.0:
 		target = INF
-		heading_dir = signf(dir)
 	var want := 0.0
+	var go := heading_dir
 	if dir != 0.0:
+		go = signf(dir)
 		want = WALK_MS * (RUN_MULT if running else 1.0)
 	elif target != INF:
 		var left := _wrap(target - ang)
 		if absf(left) * R_MID < 0.05:
 			target = INF
 		else:
-			heading_dir = signf(left)
+			go = signf(left)
 			want = minf(WALK_MS * RUN_MULT, maxf(0.4, absf(left) * R_MID * 1.4))
-	speed = move_toward(speed, want, delta * (WALK_MS / 0.25))
+	# turning back: stop, turn round, then set off (they used to slide backwards while they turned: owner, 23 Dec)
+	if go != heading_dir:
+		if speed > 0.25:
+			want = 0.0
+		else:
+			heading_dir = go
+			turn_left = PI - turn_left
+	turn_left *= exp(-delta * 9.0)      # as fast as _place_captain turns them
+	want *= clampf(cos(turn_left), 0.0, 1.0)
+	speed = move_toward(speed, want, delta * (WALK_MS / (0.38 if want > speed else 0.28)))
 	var da := heading_dir * speed * delta / R_MID
 	if target != INF and absf(da) > absf(_wrap(target - ang)):
 		da = _wrap(target - ang)

@@ -50,6 +50,10 @@ var b: Dictionary
 var site := Vector2(0.5, 0.5)
 var grid: Dictionary
 var W := 512.0
+var round_world := false        # a small world drawn whole: drive east and you come back from the west
+var rewrap_x := INF             # where the TV was when everything was last moved to its side of the map
+var gone_x := 0.0               # metres driven east (+) or west (−) since landing
+var laps := 0
 var mesh: ArrayMesh
 var atlas: ImageTexture
 var ground_mod := Color.WHITE
@@ -142,15 +146,16 @@ func _ready() -> void:
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	add_child(model)
 	model.setup(GameState.ship)
-	grid = Terrain.local_grid(b, site)
+	grid = Terrain.site_grid(b, site)
 	W = float(grid["size"])
+	round_world = bool(grid["wrap"])
 	ground_mod = PlanetArt.ground_tint(b)
 	plant_atlas = load("res://assets/life/plants_atlas.png")
 	lander_tex = load("res://assets/surface/lander_pod.png")   # tools/surface/render_lander.gd
 	_sky()
 	_build_mesh(PlanetArt.ground(b))
 	_ground_layers()
-	lander_pos = Vector2(W, W) * 0.5
+	lander_pos = grid["lander"]
 	rp = lander_pos + Vector2(1, 1).normalized() * (lander_r() + 6.0)    # the TV rolls off the lander's ramp
 	heading = (rp - lander_pos).angle()          # facing away from the lander: forwards drives off, not into it
 	rz = Terrain.surface(grid, rp)
@@ -192,6 +197,7 @@ func _ready() -> void:
 		if SurfaceLife.species(c["sp"]).get("draw", "") == "rockeater" and not deposits.is_empty():
 			# a silicon rock-eater sits on ore for years: a living ore marker
 			c["p"] = Vector2(deposits[randi() % deposits.size()]["pos"]) + Vector2(3, 3)
+	life.round_world = round_world
 	if not life.artefact.is_empty():
 		life.artefact["p"] = _dry_spot(life.artefact["p"])
 	if not life.critters.is_empty():
@@ -238,8 +244,11 @@ func _ready() -> void:
 		_msg("Welcome back, Captain. You are still on %s, where you left off." % String(b["name"]))
 	else:
 		_msg("Landed on %s. %s" % [String(info["name"]).to_lower(), info["text"]])
+		if round_world:
+			_msg("%s is small enough to drive right round. Its real girth is 2πr = 2 × π × %s km = %s km; this map shrinks it to %d m." % [String(b["name"]), _km(float(b["radius_m"])), _km(TAU * float(b["radius_m"])), int(W)])
 		if micro_g():
 			_msg("%s: gravity %.4f m/s², so friction μ m g is almost nothing. The downthrusters and an anchor line from the lander press the TV down instead (+%.1f kN). Jump jets only puff: escape speed is %.1f m/s." % [String(b["name"]), _g(), (_down_n() + ANCHOR_N) / 1000.0, escape_ms()])
+	_rewrap(true)
 	hud = UI.label("", UI.CREAM, 8)
 	hud.position = Vector2(12, 292)
 	add_child(hud)
@@ -295,19 +304,23 @@ func trip_state() -> Dictionary:
 		var c: Dictionary = (d as Dictionary).duplicate()
 		c["pos"] = [Vector2(d["pos"]).x, Vector2(d["pos"]).y]
 		deps.append(c)
-	return {"world": String(b["id"]), "site": [site.x, site.y], "rp": [last_dry.x, last_dry.y], "heading": heading,
+	return {"world": String(b["id"]), "site": [site.x, site.y], "rp": [last_dry.x, last_dry.y], "heading": heading, "map_m": W,
 		"load_t": load_t, "find_done": find_done, "deposits": deps}
 
 func _restore_trip(at: Dictionary) -> void:
 	deposits.clear()
+	# saves from before small worlds were drawn whole have places on the old 512 m map, lander in the middle
+	var shift := Vector2.ZERO
+	if round_world and not at.has("map_m"):
+		shift = lander_pos - Vector2(256, 256)
 	for d in at.get("deposits", []):
 		var c: Dictionary = (d as Dictionary).duplicate()
-		c["pos"] = Vector2(float(d["pos"][0]), float(d["pos"][1]))
+		c["pos"] = keep_in(Vector2(float(d["pos"][0]), float(d["pos"][1])) + shift)
 		deposits.append(c)
 	load_t = float(at.get("load_t", 0.0))
 	heading = float(at.get("heading", heading))
-	var p := Vector2(float(at["rp"][0]), float(at["rp"][1]))
-	rp = p.clamp(Vector2(20, 20), Vector2(W - 20, W - 20))
+	var p := Vector2(float(at["rp"][0]), float(at["rp"][1])) + shift
+	rp = keep_in(p)
 	rz = Terrain.surface(grid, rp)
 	last_dry = rp
 	cam = rp
@@ -330,15 +343,58 @@ func _sky() -> void:
 	for k in 70:
 		stars.append(Vector2(r.randf() * 640.0, r.randf() * 290.0))
 
+static func _km(m: float) -> String:
+	return ("%.1f" % (m / 1000.0)) if m < 100000.0 else ("%d" % int(round(m / 1000.0)))
+
+## inside the edges of the map: all four on a landing area, only the poles on a world drawn whole
+func keep_in(p: Vector2, rim := Terrain.RIM) -> Vector2:
+	return Vector2(p.x if round_world else clampf(p.x, rim, W - rim), clampf(p.y, rim, W - rim))
+
+## the same spot, on the copy of the map nearest the TV
+func _near_me(p: Vector2) -> Vector2:
+	return Vector2(p.x + W * roundf((rp.x - p.x) / W), p.y)
+
+## a world drawn whole has no left or right edge: everything on it is kept on the TV's side of the join, so
+## distances, the scanner and the drawing all just work
+func _rewrap(force := false) -> void:
+	if not round_world or (not force and absf(rp.x - rewrap_x) < 6.0):
+		return
+	rewrap_x = rp.x
+	for list in [grid["boulders"], life.critters, ev.vents]:
+		for o in list:
+			o["p"] = _near_me(o["p"])
+	for d in deposits:
+		d["pos"] = _near_me(d["pos"])
+	lander_pos = _near_me(lander_pos)
+	if find_kind != "":
+		find_pos = _near_me(find_pos)
+	if not life.artefact.is_empty():
+		life.artefact["p"] = _near_me(life.artefact["p"])
+	if has_goal():
+		auto_goal = _near_me(auto_goal)
+
+func has_goal() -> bool:
+	return auto_goal != Vector2(-1, -1)
+
+func _lap(dx: float) -> void:
+	gone_x += dx
+	if absf(gone_x) >= W * (laps + 1):
+		laps += 1
+		var km := TAU * float(b["radius_m"]) / 1000.0
+		_msg("Once round %s! %s km to a lap on the real thing: at your %d m/s that is %.1f hours of driving." % [String(b["name"]), _km(km * 1000.0), int(maxf(vel.length(), 1.0)), km * 1000.0 / maxf(vel.length(), 1.0) / 3600.0])
+		if laps == 1:
+			GameState.ship.xp_for("Science", 15.0)
+
 func _dry_spot(p: Vector2) -> Vector2:
 	# move a point off liquid and away from the edge
 	var r := RandomNumberGenerator.new()
 	r.seed = int(p.x * 13.0 + p.y * 7.0)
-	var q := p.clamp(Vector2(20, 20), Vector2(W - 20, W - 20))
+	var q := keep_in(p)
 	for k in 40:
 		if Terrain.ground(grid, q) > float(grid["sea"]) + 1.0:
 			return q
-		q = (p + Vector2(r.randf_range(-1, 1), r.randf_range(-1, 1)) * (20.0 + k * 8.0)).clamp(Vector2(20, 20), Vector2(W - 20, W - 20))
+		q = (p + Vector2(r.randf_range(-1, 1), r.randf_range(-1, 1)) * (20.0 + k * 8.0))
+		q = keep_in(q)
 	return lander_pos + Vector2(30, 0)
 
 func _rare_sweep() -> void:
@@ -373,6 +429,8 @@ func _make_deposits() -> void:
 	r.seed = hash(String(b["id"]) + "|dep|" + str(site))
 	# the kind of ground changes what lies on it: mountains show more ore, plains less
 	var want := int(round(deposits.size() * float(info["ore"])))
+	if round_world:                        # a whole world to search: more ore, spread right round it
+		want = int(round(want * 1.6))
 	while deposits.size() > maxi(want, 2):
 		deposits.remove_at(r.randi() % deposits.size())
 	var base := deposits.duplicate()
@@ -381,11 +439,18 @@ func _make_deposits() -> void:
 		d["pos"] = Vector2(r.randf_range(30, W - 30), r.randf_range(30, W - 30))
 		d["tonnes"] = snappedf(float(d["tonnes"]) * r.randf_range(0.6, 1.2), 0.1)
 		deposits.append(d)
+	var seen_n := 0
 	for d in deposits:
 		# ore lies within a short drive of the lander, as the orbital map promised
 		# (by a shore the liquid is in the way, so the salts lie on the near, dry side)
 		var pull := 0.45 if info["cls"] == "shore" else 0.7
-		d["pos"] = _dry_spot(lander_pos + (Vector2(d["pos"]) - lander_pos) * pull)
+		var from := Vector2(W, W) * 0.5
+		if round_world:
+			seen_n += 1
+			pull = 0.5 if seen_n % 2 == 1 else 1.0
+			d["pos"] = _dry_spot(Vector2(lander_pos.x + (Vector2(d["pos"]).x - from.x) * pull, lerpf(Vector2(d["pos"]).y, lander_pos.y, 1.0 - pull)))
+		else:
+			d["pos"] = _dry_spot(lander_pos + (Vector2(d["pos"]) - from) * pull)
 		if info["cls"] == "mountains":
 			d["purity"] = minf(0.98, float(d["purity"]) + 0.1)
 			d["buried"] = false
@@ -447,7 +512,7 @@ func _draw_overview() -> void:
 	# callouts for the landform, worked out from the same shapes local_grid made
 	var info: Dictionary = grid["info"]
 	var tile := float(grid["tile"])
-	var c0 := Vector2(W, W) * 0.5
+	var c0 := lander_pos
 	var dir: Vector2 = grid.get("dir", Vector2.RIGHT)
 	var notes := []
 	match String(info["cls"]):
@@ -465,7 +530,11 @@ func _draw_overview() -> void:
 		draw_line(q, q + Vector2(14, -18), Color(1, 1, 1, 0.8), 1.0)
 		draw_string(font, q + Vector2(16, -20), nt[1], HORIZONTAL_ALIGNMENT_LEFT, -1, 8, Color.WHITE)
 	draw_rect(Rect2(150, 40, 340, 16), Color(0, 0, 0, 0.6))
-	draw_string(font, Vector2(150, 52), UI.words("SITE OVERVIEW — %s, %d m across   (Z: %s)") % [String(info["name"]).to_lower(), int(W), "close view" if overview_on else "keep this view"],
+	var hint := "close view" if overview_on else "keep this view"
+	var head := UI.words("SITE OVERVIEW — %s, %d m across   (Z: %s)") % [String(info["name"]).to_lower(), int(W), hint]
+	if round_world:
+		head = UI.words("THE WHOLE OF %s — once round = %s km, drawn as %d m   (Z: %s)") % [String(b["name"]).to_upper(), _km(TAU * float(b["radius_m"])), int(W), hint]
+	draw_string(font, Vector2(150, 52), head,
 		HORIZONTAL_ALIGNMENT_CENTER, 340, 8, UI.GOLD)
 
 func _iso_raw(x: float, y: float, z: float) -> Vector2:
@@ -516,7 +585,20 @@ func ground_xform() -> Transform2D:
 	return Transform2D(0.0, SCR_C - _iso_raw(cam.x, cam.y, cam_z))
 
 func _draw_ground(ci: CanvasItem) -> void:
-	ci.draw_mesh(mesh, atlas, ground_xform())
+	var x := ground_xform()
+	if not round_world:
+		ci.draw_mesh(mesh, atlas, x)
+		return
+	# the map again to the east and west of itself, back to front: only the copies in view
+	var zoom := x.get_scale().x
+	var k0 := floori((lander_pos.x if zoom < 0.99 else cam.x) / W)
+	for k in [k0 - 1, k0, k0 + 1]:
+		var at := x.translated_local(_iso_raw(W * k, 0.0, 0.0))
+		if zoom > 0.99:
+			var near := Rect2(Vector2(0, 0), Vector2(W, W)).grow(140.0)      # m: as far as the screen reaches
+			if not near.has_point(Vector2(cam.x - W * k, clampf(cam.y, 0.0, W))):
+				continue
+		ci.draw_mesh(mesh, atlas, at)
 
 func _ground_layers() -> void:
 	# real ground textures (beach, scree, lava rock, salt, marsh, forest floor, seabed and
@@ -560,6 +642,7 @@ func _ground_layers() -> void:
 	ground_mat.set_shader_parameter("flow", gl["flow"])
 	ground_mat.set_shader_parameter("gmod", ground_mod)
 	ground_mat.set_shader_parameter("site_m", W)
+	ground_mat.set_shader_parameter("whole", 1.0 if round_world else 0.0)
 	if grid.get("lava_pool", false):              # the lava lake in a caldera (lava worlds)
 		ground_mat.set_shader_parameter("cald", Vector2(grid["caldera"]) / W)
 		ground_mat.set_shader_parameter("cald_r", 4.0 * float(grid["tile"]) / W)
@@ -627,6 +710,8 @@ func _build_mesh(gtex: Texture2D) -> void:
 	for j in n + 1:
 		for i in n + 1:
 			var hx := hg[j * (n + 1) + mini(i + 1, n)] - hg[j * (n + 1) + maxi(i - 1, 0)]
+			if round_world and (i == 0 or i == n):
+				hx = hg[j * (n + 1) + 1] - hg[j * (n + 1) + n - 1]
 			var hy := hg[mini(j + 1, n) * (n + 1) + i] - hg[maxi(j - 1, 0) * (n + 1) + i]
 			var nrm := Vector3(-hx / (2.0 * tile), -hy / (2.0 * tile), 1.0).normalized()
 			shade[j * (n + 1) + i] = clampf(0.45 + 0.75 * nrm.dot(L), 0.35, 1.25)
@@ -686,7 +771,7 @@ func _build_mesh(gtex: Texture2D) -> void:
 						verts.append(wp[kk]); uvs.append(wuv[kk]); cols.append(wc[kk])
 	# the cut edge of the diorama, facing the camera
 	var bottom := hmin - 25.0
-	for e in 2:
+	for e in ([1] if round_world else [0, 1]):
 		for k in n:
 			var a: Vector2
 			var c: Vector2
@@ -788,7 +873,7 @@ func _lava() -> bool:
 
 func _controls() -> Vector3:
 	# x = throttle (-1..1), y = steer (-1..1), z = jets (0/1)
-	if auto_goal.x >= 0.0:
+	if has_goal():
 		var a := _autopilot()
 		return Vector3(a.x, a.y, maxf(a.z, 1.0 if jets_hold else 0.0))
 	if not input_on or dialog.visible or mining >= 0:
@@ -858,6 +943,17 @@ func _stand_h(p: Vector2) -> float:
 	if GameState.ship.rover_floats():
 		return float(grid["sea"]) - 0.3
 	return maxf(Terrain.ground(grid, p), float(grid["sea"]) - 0.8)
+
+## what stops the TV here, and what to do about it
+func _edge_say(p: Vector2) -> void:
+	var front := p.y > W * 0.5 if round_world else maxf(p.x, p.y) > W - minf(p.x, p.y)
+	var what := "The ground falls away in a sheer drop: the TV brakes itself." if front else "Cliffs: far too steep for any wheels."
+	if front and float(grid["sea"]) > -1.0e8 and Terrain.ground(grid, p + (p - Vector2(W, W) * 0.5).normalized() * 10.0) < float(grid["sea"]):
+		what = "Open %s from here on: too far for the TV." % String(grid["liquid"].get("name", "sea"))
+	if round_world:
+		_say_once("edge%d" % int(front), "The %s pole. %s Go east or west instead: that way leads right round." % ["south" if front else "north", what])
+	else:
+		_say_once("edge%d" % int(front), "%s This landing area ends here. For more ore, take off and land somewhere else on %s." % [what, String(b["name"])])
 
 func _physics(delta: float) -> void:
 	var s = GameState.ship
@@ -951,9 +1047,13 @@ func _physics(delta: float) -> void:
 		jet_fuel = minf(1.0, jet_fuel + delta * 0.12)
 	# move
 	var np := rp + vel * delta
-	if np.x < 6.0 or np.x > W - 6.0: vel.x *= -0.3
-	if np.y < 6.0 or np.y > W - 6.0: vel.y *= -0.3
-	np = np.clamp(Vector2(6, 6), Vector2(W - 6, W - 6))
+	var inside := keep_in(np)
+	if inside != np:                           # the edge of the map: cliffs at the back, a drop in front
+		if inside.x != np.x: vel.x *= -0.2
+		if inside.y != np.y: vel.y *= -0.2
+		np = inside
+		_edge_say(np)
+	_lap(np.x - rp.x)
 	# lava always stops a driving TV; deep water stops it without pontoons
 	if grounded and _blocked_liquid(np) and not _blocked_liquid(rp):
 		np = rp
@@ -1029,6 +1129,7 @@ func _physics(delta: float) -> void:
 				vel = Vector2.ZERO
 				rz = Terrain.ground(grid, np)
 	rp = np
+	_rewrap()
 	if not Terrain.wet(grid, rp):
 		last_dry = rp
 	# suspension: each wheel follows the ground under it
@@ -1050,7 +1151,7 @@ func _physics(delta: float) -> void:
 		tracks.append({"p": rp, "a": heading})
 		if tracks.size() > 300:
 			tracks.pop_front()
-	if auto_goal.x >= 0.0:                     # the autopilot notices being stuck
+	if has_goal():                     # the autopilot notices being stuck
 		if vel.length() < 0.6 and c.x != 0.0 and mining < 0:
 			auto_stuck += delta
 		else:
@@ -1225,7 +1326,7 @@ func _update_shots(delta: float) -> void:
 					_hit_boulder(bo, 3.0 if sh["kind"] == "mortar" else 0.6)
 					hit = true
 					break
-		if hit or float(sh["z"]) <= Terrain.surface(grid, p) or float(sh["life"]) <= 0.0 or p.x < 0 or p.y < 0 or p.x > W or p.y > W:
+		if hit or float(sh["z"]) <= Terrain.surface(grid, p) or float(sh["life"]) <= 0.0 or p.y < 0 or p.y > W or (not round_world and (p.x < 0 or p.x > W)):
 			if sh["kind"] == "mortar":
 				_blast(p)
 			elif sh["kind"] == "net" and not hit:
@@ -1378,7 +1479,7 @@ func _process(delta: float) -> void:
 					for c in life.critters:
 						has = has or c["sp"] == want
 					if not has and not SurfaceLife.species(want).is_empty():
-						life._spawn(SurfaceLife.species(want), (rp + Vector2(60, -40)).clamp(Vector2(30, 30), Vector2(W - 30, W - 30)))
+						life._spawn(SurfaceLife.species(want), keep_in(rp + Vector2(60, -40)))
 		if t > 0.8 and not said.has("fg_drive") and not life.critters.is_empty():
 			said["fg_drive"] = true
 			var target: Dictionary = life.critters[0]
@@ -1388,7 +1489,7 @@ func _process(delta: float) -> void:
 						if c["sp"] == a.substr(7):
 							target = c
 			var fl := float(SurfaceLife.species(target["sp"]).get("flight_m", 0.0))
-			tv = (Vector2(target["p"]) + Vector2(1, 1).normalized() * maxf(fl * 1.3, 12.0)).clamp(Vector2(20, 20), Vector2(W - 20, W - 20))
+			tv = keep_in(Vector2(target["p"]) + Vector2(1, 1).normalized() * maxf(fl * 1.3, 12.0))
 			cam = rp
 		if t > 3.5 and not said.has("fg"):
 			said["fg"] = true
@@ -1573,6 +1674,11 @@ func _hud() -> void:
 
 func _drive_demo() -> void:
 	overview_t = 0.0
+	for a in OS.get_cmdline_user_args():           # --go=east drives one way for ever: to the edge, or right round
+		if a.begins_with("--go="):
+			var way: Vector2 = {"east": Vector2.RIGHT, "west": Vector2.LEFT, "north": Vector2.UP, "south": Vector2.DOWN}.get(a.substr(5), Vector2.RIGHT)
+			auto_goal = rp + way * 60.0
+			return
 	var pts := [Vector2(0.72, 0.62), Vector2(0.8, 0.3), Vector2(0.45, 0.2), Vector2(0.2, 0.4), Vector2(0.3, 0.75), Vector2(0.6, 0.82)]
 	var k := int(said.get("lap", 0))
 	auto_goal = _dry_spot(Vector2(pts[k % pts.size()]) * W)
@@ -1590,7 +1696,7 @@ func _demo() -> void:
 		pulse_r = 0.0
 		pulse_cd = 1.2
 		overview_t = minf(overview_t, 1.0)
-	if t > 0.9 and auto_goal.x < 0.0 and mining < 0 and not said.has("demo_mined"):
+	if t > 0.9 and not has_goal() and mining < 0 and not said.has("demo_mined"):
 		var best := -1
 		for i in deposits.size():
 			var dd := rp.distance_to(deposits[i]["pos"])
@@ -1604,13 +1710,13 @@ func _demo() -> void:
 		if best >= 0:
 			deposits[best]["revealed"] = true
 		auto_goal = deposits[best]["pos"] if best >= 0 else rp + Vector2(-60, -40)
-	if auto_goal.x >= 0.0 and rp.distance_to(auto_goal) < 6.5 and mining < 0 and not said.has("demo_mined"):
+	if has_goal() and rp.distance_to(auto_goal) < 6.5 and mining < 0 and not said.has("demo_mined"):
 		auto_goal = Vector2(-1, -1)
 		vel = Vector2.ZERO
 		said["demo_mined"] = t
 		_interact()
 	if "--aptrace" in OS.get_cmdline_user_args() and int(t * 30.0) % 30 == 0:
-		print("RV t=%.1f v=%.1f goal=%.0f m mining=%d grounded=%s thr=%s dialog=%s back=%.1f stuck=%.1f" % [t, vel.length(), rp.distance_to(auto_goal) if auto_goal.x >= 0.0 else -1.0, mining, str(grounded), str(_controls()), str(dialog.visible), auto_back, auto_stuck])
+		print("RV t=%.1f v=%.1f goal=%.0f m mining=%d grounded=%s thr=%s dialog=%s back=%.1f stuck=%.1f" % [t, vel.length(), rp.distance_to(auto_goal) if has_goal() else -1.0, mining, str(grounded), str(_controls()), str(dialog.visible), auto_back, auto_stuck])
 	if not "--tricks" in OS.get_cmdline_user_args():
 		# drill done: drive back to the lander and stop
 		if said.has("demo_mined") and mining < 0 and arm < 0.3 and not said.has("demo_home"):
@@ -2175,7 +2281,7 @@ func _draw_arc_preview() -> void:
 		if k % 2 == 0:
 			draw_line(last, q, Color(1.0, 0.85, 0.4, 0.8), 1.0)
 		last = q
-		if z <= Terrain.surface(grid, p) or p.x < 0 or p.y < 0 or p.x > W or p.y > W:
+		if z <= Terrain.surface(grid, p) or p.y < 0 or p.y > W or (not round_world and (p.x < 0 or p.x > W)):
 			draw_set_transform_matrix(plane(p))
 			draw_arc(Vector2.ZERO, 4.0, 0, TAU, 24, Color(1.0, 0.5, 0.3), 0.8)
 			draw_set_transform_matrix(Transform2D())

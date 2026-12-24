@@ -25,6 +25,7 @@ uniform vec2 flow = vec2(1.0, 0.0);      // the way the river runs, in grid dire
 uniform vec4 gmod = vec4(1.0);           // the world's ground colour, already in the vertex colours
 uniform vec2 cald = vec2(-1.0);          // a lava lake in the caldera: its centre (site fraction)
 uniform float cald_r = 0.06;             // and its radius (site fraction)
+uniform float whole = 0.0;               // 1: the map joins up east to west, so the painting must too
 uniform float site_m = 512.0;            // the site's width in metres
 
 float hash(vec2 p) {
@@ -81,6 +82,9 @@ void fragment() {
 	vec2 g = water ? vec2((UV.x - 0.5) * 2.0, UV.y) : vec2(UV.x * 2.0, UV.y);
 	vec2 wuv = (g * wn + 0.5) / (wn + 1.0);
 	vec2 tuv = g * reps;
+	if (whole > 0.5 && !water) {
+		base = mix(base, texture(TEXTURE, vec2(fract(g.x + 0.5) * 0.496 + 0.002, UV.y)), smoothstep(0.3, 0.48, abs(g.x - 0.5)));
+	}
 	if (water) {
 		if (water_on < 0.5) {
 			COLOR = base * vcol;

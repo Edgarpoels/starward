@@ -213,6 +213,126 @@ static func classify(b: Dictionary, site: Vector2) -> Dictionary:
 	return out
 
 # --- the rover's patch of ground ------------------------------------------------
+# Two sorts of map (owner, 23 Dec). A small world is drawn whole, as a Mercator-like map that joins up east to
+# west: drive far enough and you come back round to the lander. A big world is far too wide for that, so you get
+# one landing area with real edges (cliffs behind, a sheer drop in front); for more ore, land somewhere else.
+
+const SMALL_M := 1.0e6                 # radius (m): worlds smaller than this are drawn whole
+const CLIFF := 20.0                    # m: how wide the cliffs are, round the edge of a map
+const RIM := 33.0                      # m: the TV stops this far from the edge, at the foot of the cliffs
+
+static func whole(b: Dictionary) -> bool:
+	return float(b.get("radius_m", 1.0e9)) < SMALL_M and bool(b.get("landable", true)) and liquid(b).is_empty()
+
+static func site_grid(b: Dictionary, site: Vector2) -> Dictionary:
+	return world_grid(b, site) if whole(b) else local_grid(b, site)
+
+## edges nothing can drive over: the ground climbs into cliffs at the back and falls away in front, so the
+## cliffs never hide the TV. round: the map joins up east to west, so only north and south have edges
+static func _edges(hgt: PackedFloat32Array, n: int, tile: float, round_: bool, sd: int) -> void:
+	var nz := FastNoiseLite.new()
+	nz.seed = sd
+	nz.frequency = 0.16
+	var r := CLIFF / tile
+	var from := hgt.duplicate()
+	var q := int(ceil(r + 0.6))             # the cliffs carry on from the last ground you can drive on
+	for j in n + 1:
+		for i in n + 1:
+			var crag := 1.0 + 0.35 * nz.get_noise_2d(i, j) if not round_ else 1.0 + 0.35 * nz.get_noise_3d(cos(TAU * i / n) * n / TAU, sin(TAU * i / n) * n / TAU, j)
+			var back := float(j) if round_ else float(mini(i, j))
+			var front := float(n - j) if round_ else float(n - maxi(i, j))
+			var up := 1.0 - smoothstep(r - 1.6, r + 0.6, back)
+			var down := 1.0 - smoothstep(r - 2.0, r + 0.1, front)
+			hgt[j * (n + 1) + i] = from[clampi(j, q, n - q) * (n + 1) + (i if round_ else clampi(i, q, n - q))] + (up * 34.0 - down * 70.0) * crag
+
+## the whole of a small world: heights from the same map you saw from orbit, x = longitude, y = latitude
+static func world_grid(b: Dictionary, site: Vector2, n: int = 80, tile: float = 8.0) -> Dictionary:
+	var info := classify(b, site)
+	var cls := String(info["cls"])
+	var w := String(b.get("world", ""))
+	var id := String(b["id"])
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(id + "|whole")
+	var nz := FastNoiseLite.new()
+	nz.seed = rng.randi()
+	nz.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	nz.fractal_octaves = 4
+	nz.frequency = 0.045
+	var hm: PackedFloat32Array = _gal().height_map(id, n, n)
+	var hgt := PackedFloat32Array()
+	hgt.resize((n + 1) * (n + 1))
+	for j in n + 1:
+		for i in n:
+			var a := TAU * i / n
+			hgt[j * (n + 1) + i] = (hm[mini(j, n - 1) * n + i] - 0.5) * 48.0 + nz.get_noise_3d(cos(a) * n / TAU, sin(a) * n / TAU, j) * 5.0
+	# the lander stands at the very spot picked on the orbital map (kept off the poles)
+	var c := Vector2(int(fposmod(site.x, 1.0) * n), clampi(int(site.y * n), 12, n - 12))
+	var dir := Vector2.from_angle(float(hash("%s|%d|%d" % [id, int(c.x), int(c.y)]) % 628) / 100.0)
+	var feature := Vector2(c.x + dir.x * 14.0, clampf(c.y + dir.y * 14.0, 10.0, n - 10.0))
+	for j in n + 1:
+		for i in n:
+			var p := Vector2(wrapf(i - c.x, -n * 0.5, n * 0.5), j - c.y)
+			var env := 1.0 - smoothstep(15.0, 26.0, p.length())
+			if env <= 0.0:
+				continue
+			var k0 := j * (n + 1) + i
+			var along := p.dot(dir)
+			var across := p.dot(dir.orthogonal())
+			match cls:
+				"canyon":
+					var half := 5.0 + sin(along * 0.12)
+					var raw := smoothstep(half, half + 6.0, absf(across)) * 48.0
+					hgt[k0] += (floor(raw / LAYER_M) * LAYER_M + fmod(raw, LAYER_M) * 0.25) * env
+				"plateau":
+					var edge := 11.0 + sin(across * 0.15) * 2.0
+					hgt[k0] += (1.0 - smoothstep(edge, edge + 2.5, p.length())) * 26.0
+				"valley":
+					hgt[k0] -= 12.0 * env
+				"mountains":
+					var v := 1.0 - absf(nz.get_noise_2d(p.x * 0.8 + 400.0, p.y * 0.8)) * 2.0
+					hgt[k0] += (v * v * 1.4 - 0.3) * 30.0 * env
+				"glacier":
+					if absf(fposmod(along + sin(across * 0.3) * 1.5, 6.0) - 3.0) < 0.5 and p.length() > 6.5:
+						hgt[k0] -= 5.0 * env
+				"volcano":
+					var d := Vector2(wrapf(i - feature.x, -n * 0.5, n * 0.5), j - feature.y).length()
+					hgt[k0] += maxf(0.0, 1.0 - d / 14.0) * 55.0
+					if d < 5.0:
+						hgt[k0] -= (1.0 - pow(d / 5.0, 2.0)) * 24.0
+	# craters: small airless worlds are covered in them. The same ones every time you land
+	var holes: Array = []
+	for k in 22:
+		holes.append([Vector2(rng.randf_range(0, n), rng.randf_range(5, n - 5)), rng.randf_range(2.5, 7.5)])
+	for hole in holes:
+		var cc: Vector2 = hole[0]
+		var r: float = hole[1]
+		if Vector2(wrapf(cc.x - c.x, -n * 0.5, n * 0.5), cc.y - c.y).length() < 7.0 + r:
+			continue                          # (nobody lands in one)
+		for j in range(maxi(0, int(cc.y - r * 1.7)), mini(n, int(cc.y + r * 1.7)) + 1):
+			for q in range(int(cc.x - r * 1.7), int(cc.x + r * 1.7) + 1):
+				var d := Vector2(q, j).distance_to(cc) / r
+				if d < 1.6:
+					var k0 := j * (n + 1) + posmod(q, n)
+					hgt[k0] += -r * 0.9 * (1.0 - d * d) if d < 1.0 else maxf(r * 0.45 * (1.0 - absf(d - 1.15) / 0.45), 0.0)
+	for j in n + 1:
+		hgt[j * (n + 1) + n] = hgt[j * (n + 1)]      # east meets west
+	var pad := hgt[int(c.y) * (n + 1) + int(c.x)]
+	for j in n + 1:
+		for i in n + 1:
+			var d := Vector2(wrapf(i - c.x, -n * 0.5, n * 0.5), j - c.y).length()
+			if d < 6.0:
+				var k0 := j * (n + 1) + i
+				hgt[k0] = lerpf(hgt[k0], pad, clampf((6.0 - d) / 3.0, 0.0, 1.0))
+	_edges(hgt, n, tile, true, hash(id) & 0xffff)
+	var boulders: Array = []
+	for k in 34:
+		var p := Vector2(rng.randf_range(0, n), rng.randf_range(4, n - 4))
+		if Vector2(wrapf(p.x - c.x, -n * 0.5, n * 0.5), p.y - c.y).length() < 7.0:
+			continue
+		boulders.append({"p": p * tile, "r": rng.randf_range(1.2, 2.8), "hp": 3.0, "seed": rng.randi()})
+	return {"n": n, "tile": tile, "h": hgt, "sea": -1.0e9, "liquid": {}, "info": info, "boulders": boulders, "size": n * tile, "pad": pad, "dir": dir,
+		"biome": {}, "tufts": [], "world": w, "chan": PackedFloat32Array(), "caldera": feature * tile if cls == "volcano" else Vector2(-1, -1), "lava_pool": false,
+		"wrap": true, "lander": c * tile}
 
 static func local_grid(b: Dictionary, site: Vector2, n: int = 64, tile: float = 8.0) -> Dictionary:
 	var info := classify(b, site)
@@ -342,6 +462,7 @@ static func local_grid(b: Dictionary, site: Vector2, n: int = 64, tile: float = 
 		sea = pad - 7.0
 	elif w == "volcanic" and river:
 		sea = pad - 7.0
+	_edges(hgt, n, tile, false, hash(b["id"]) & 0xffff)
 	# boulders: more on rough ground
 	var boulders: Array = []
 	var nb := int({"mountains": 26, "hills": 18, "valley": 10, "shore": 6, "canyon": 14, "volcano": 16, "dunes": 2, "glacier": 4, "delta": 3, "lake": 6, "plateau": 8}.get(cls, 9))
@@ -405,7 +526,8 @@ static func local_grid(b: Dictionary, site: Vector2, n: int = 64, tile: float = 
 				tufts.append({"p": p * tile, "kind": "ripple" if cls == "dunes" else "sastrugi", "s": rng.randf_range(0.7, 1.4)})
 	return {"n": n, "tile": tile, "h": hgt, "sea": sea, "liquid": l, "info": info, "boulders": boulders,
 		"size": n * tile, "pad": pad, "dir": dir, "biome": bio, "tufts": tufts, "world": w, "chan": chan,
-		"caldera": feature * tile if cls == "volcano" else Vector2(-1, -1), "lava_pool": cls == "volcano" and not l.is_empty()}
+		"caldera": feature * tile if cls == "volcano" else Vector2(-1, -1), "lava_pool": cls == "volcano" and not l.is_empty(),
+		"wrap": false, "lander": c * tile}
 
 # --- colour and science of the ground --------------------------------------------
 
@@ -457,6 +579,8 @@ static func _h(hgt: PackedFloat32Array, n: int, fi: float, fj: float) -> float:
 
 static func ground(g: Dictionary, p: Vector2) -> float:
 	# height of the solid ground (m) at world point p (m)
+	if g.get("wrap", false):
+		p.x = fposmod(p.x, float(g["size"]))
 	return _h(g["h"], int(g["n"]), p.x / float(g["tile"]), p.y / float(g["tile"]))
 
 static func surface(g: Dictionary, p: Vector2) -> float:
