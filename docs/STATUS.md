@@ -6,10 +6,10 @@ Older plans and notes in `docs/` are history; where they disagree with this page
 ## In one minute
 - Starward is a space STEM game by DNEP Education, made in Godot 4.3. It plays in the browser:
   <https://edgarpoels.github.io/starward/>
-- Work branch: `claude/drive-and-distance`. It holds everything. `master` is the live site.
-- Live now: master `12bd14d` = `claude/drive-and-distance` `3e617fc` (24 December; the live page was checked). To go back: `30a60df` = `726cf4b`.
-  `claude/continue-build` is older than the live game: start from `claude/drive-and-distance`.
-- **On `claude/sell-refined`, not published (owner's points, 24 December):**
+- Work branch: `claude/sell-refined`. It holds everything. `master` is the live site.
+- Live now: master `4d5ef28` = `claude/sell-refined` `df77bc2` (24 December; the live page was checked). To go back: `12bd14d` = `3e617fc`.
+  `claude/continue-build` is older than the live game: start from `claude/sell-refined`.
+- **Newest, live since 24 December (owner's points):**
   1. The Trade Depot has a MARKET: sell ore, refined metal and things made in the workshop (`prices` and `goods` in `crafting.json`); it shows what
      each step of work adds. Refining pays about 40% more, except sulfate salts. Test: `test_market`.
   2. Leaving an orbit or the Spaceport asks "Where to?" (`WhereTo`, T or the DESTINATION button in flight). The way there is green: line, ring, arrow and the
@@ -28,7 +28,7 @@ Older plans and notes in `docs/` are history; where they disagree with this page
   REVERSE; COMMS clears the thumb buttons and shuts the sign notebook with it; in the hall of light long walks are finished, statues are pushed
   from behind and never on to anyone, nobody is sent to a statue's tile, clicks in a fight are for the enemy, the camera follows the one you drive.
   Tests: `_covers` in `test_touch`, `_hall_manners` in `test_ruins`.
-- **Newest, live since 24 December:** by touch the rover has DRIVE and REVERSE, the
+- **Live since 24 December:** by touch the rover has DRIVE and REVERSE, the
   stick only steers (`_thumbs` in `RoverSurface`, stick "point" and "more" buttons in `TouchPad`); the flight map is 3.4 times wider
   (`GalaxyGenerator.orbit_px`: 740 px x AU^(2/3)), Sun to Pluto 34 s empty and 40 s full; the view draws back with speed; signposts, a STOP
   mark and a brake countdown (`aim_at`); side thrusters take out sideways drift; the Sun pulls less close in. Demos: `--mapdemo --near=mars
