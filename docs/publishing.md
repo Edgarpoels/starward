@@ -4,7 +4,7 @@ The test page is https://edgarpoels.github.io/starward/ (GitHub Pages). It is no
 
 ## 1. Test the exact commit
 `tools/check/run_suites.sh` imports the project and runs every suite in `tools/check/suites.txt`, three at a time (about 8 minutes).
-It must end "31 of 31 suites ok". Name suites to run only those. Add each new suite to the list.
+It must end "32 of 32 suites ok". Name suites to run only those. Add each new suite to the list.
 
 ## 2. Get the owner's yes
 Ask before every publish, and say what is in it and what is not tested. A branch is not on the page until it is on `master`.

@@ -6,9 +6,14 @@ Older plans and notes in `docs/` are history; where they disagree with this page
 ## In one minute
 - Starward is a space STEM game by DNEP Education, made in Godot 4.3. It plays in the browser:
   <https://edgarpoels.github.io/starward/>
-- Work branch: `claude/sell-refined`. It holds everything. `master` is the live site.
+- Work branch: `claude/chemistry`. It holds everything. `master` is the live site.
 - Live now: master `4d5ef28` = `claude/sell-refined` `df77bc2` (24 December; the live page was checked). To go back: `12bd14d` = `3e617fc`.
-  `claude/continue-build` is older than the live game: start from `claude/sell-refined`.
+  `claude/continue-build` is older than the live game: start from `claude/chemistry`.
+- **Built on `claude/chemistry`, NOT live yet (owner: "this is our chemistry game"):** a LAB in the Trade Depot (`ChemLab`). Split ore into its elements, tap
+  atoms into a formula (25 real substances; clues in the book: formula at Support, elements at Core, words only at Stretch), heat it by hand. The WORKSHOP
+  makes 28 things, some from other made things. Quality (Rough, Good, Fine, Superb, Masterwork; price x 0.7 to 2.3) comes from the officer's skill level, the
+  hand and the parts; the maker earns XP. Selling many of one thing lowers its price for a while. Data: `elements`, `split`, `chem`, `goods` in
+  `crafting.json`; rules: `make_score`, `score_cap`, `demand` in `ShipState`. Test: `test_chemistry`.
 - **Newest, live since 24 December (owner's points):**
   1. The Trade Depot has a MARKET: sell ore, refined metal and things made in the workshop (`prices` and `goods` in `crafting.json`); it shows what
      each step of work adds. Refining pays about 40% more, except sulfate salts. Test: `test_market`.
@@ -52,10 +57,10 @@ git fetch origin && git checkout claude/drive-and-distance
 tools/dev/setup.sh                                                  # Godot if missing, then import (about a minute)
 nohup tools/dev/suites.sh > /tmp/starward/suites.out 2>&1 &         # every suite, about 2.5 to 5 minutes
 ```
-That is the quick set. Before a publish, run `tools/check/run_suites.sh` instead: 31 suites, about 8 minutes, with the
+That is the quick set. Before a publish, run `tools/check/run_suites.sh` instead: 32 suites, about 8 minutes, with the
 tutorial on all three tiers and a whole career on autopilot.
 
-Good = 27 lines, each `fails=0 script-errors=0` (smoke prints no RESULT). Last full run, 23 December: all passed.
+Good = 28 lines, each `fails=0 script-errors=0` (smoke prints no RESULT). Last full run, 23 December: all passed.
 
 | Need | Command |
 |---|---|
@@ -85,7 +90,7 @@ The Android app and the PC version are built only on the owner's PC.
 |---|---|---|
 | Title, crew creation and recruiting in a 3D room | `CrewCreate`, `Recruit`, `CrewRoom3D` | `test_crew_room` |
 | Round starport: seven doors, seven shops to look at (owner's set E pictures) | `StarportDeck`, `StationRing3D`, `PortProps`, `PortArt` | `test_station_ring` |
-| Hangar, Trade Depot with its MARKET and SHIP GUNS, Foundry | `Hangar`, `Depot` | `test_hangar`, `test_market`, `test_guns` |
+| Hangar, Trade Depot with its LAB, MARKET and SHIP GUNS, Foundry | `Hangar`, `Depot`, `ChemLab` | `test_hangar`, `test_market`, `test_guns`, `test_chemistry` |
 | Armoury: 15 weapon families, armour, loot with abilities | `Armoury`, `LootCard`, `Gear`, `data/gear.json` | `run_tests` |
 | Flying in Sol, system map in the corner, star map | `SpaceFlight`, `WhereTo`, `MiniMap`, `StarMap` | `test_flight`, `run_tests` |
 | How people walk and run | `Fighter3D` (`stride_scale`, `_stride`) | `test_fighter3d`, `test_station_ring` |
