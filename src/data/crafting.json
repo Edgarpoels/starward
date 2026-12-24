@@ -17,6 +17,23 @@
     "iron": "Iron", "titanium": "Titanium", "steel": "Steel", "magnesium": "Magnesium", "neodymium": "Neodymium",
     "sulfuric_acid": "Sulfuric acid", "optics": "Diamond optics", "glass": "Glass", "catalyst": "Platinum catalyst"
   },
+  "prices": {"iron": 120, "titanium": 550, "steel": 220, "magnesium": 320, "neodymium": 2000, "sulfuric_acid": 45, "optics": 2500, "glass": 65, "catalyst": 1700},
+  "goods": [
+    {"id": "beams", "name": "Steel beams", "needs": {"steel": 2.0}, "gives": "goods", "price": 640,
+     "text": "Rolled beams for the ring's new decks. An I shape keeps most of the strength with far less steel."},
+    {"id": "motors", "name": "Electric motors (box of 10)", "needs": {"iron": 0.5, "neodymium": 0.1}, "gives": "goods", "price": 420,
+     "text": "Iron cores and neodymium magnets: a current in a magnetic field makes a force, and the motor turns."},
+    {"id": "greenhouse", "name": "Greenhouse panels", "needs": {"glass": 1.0, "magnesium": 0.2}, "gives": "goods", "price": 210,
+     "text": "Glass in light magnesium frames: sunlight comes in, the warmth and the air stay."},
+    {"id": "hips", "name": "Titanium hip joints (20)", "needs": {"titanium": 0.3}, "gives": "goods", "price": 300,
+     "text": "Titanium is light, strong and never rusts in the body, so surgeons use it for new hips."},
+    {"id": "fertiliser", "name": "Fertiliser", "needs": {"sulfuric_acid": 2.0}, "gives": "goods", "price": 150,
+     "text": "Most of the world's sulfuric acid goes into fertiliser: it frees the phosphate that plants need."},
+    {"id": "telescope", "name": "Telescope lenses", "needs": {"optics": 0.1, "glass": 0.2}, "gives": "goods", "price": 420,
+     "text": "Two lenses of different materials bend the colours back together, so stars look sharp."},
+    {"id": "fuel_cells", "name": "Fuel cells", "needs": {"catalyst": 0.1, "titanium": 0.2}, "gives": "goods", "price": 450,
+     "text": "Hydrogen and oxygen meet on platinum and give electricity and clean water, with no flame."}
+  ],
   "build": [
     {"id": "hull_patch", "name": "Hull patch (+40% hull)", "needs": {"steel": 1.0, "glass": 0.3}, "gives": "repair",
      "text": "Steel plates sealed with glass: cheaper than a Spaceport repair."},

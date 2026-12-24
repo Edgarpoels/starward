@@ -419,7 +419,7 @@ func _script() -> Array:
 		{"scene": "StarportDeck", "wait": "next", "title": "Fuel", "target": "Fill tank",
 		"text": "'Fill tank' buys fuel. Your tank is full today, but after every trip come here first. Fuel costs MU per tonne. Every [?] button in the game shows you the sum behind a number — try one whenever you are curious."},
 		{"scene": "StarportDeck", "wait": "next", "title": "Selling",
-		"text": "When you come back with ore, you sell it here. Its price is tonnes × price per tonne × purity, so pure ore from a good site is worth far more."},
+		"text": "When you come back with ore, you sell it here. Its price is tonnes × price per tonne × purity, so pure ore from a good site is worth far more. Refine it here first and the metal sells for more still, at the MARKET."},
 		{"scene": "StarportDeck", "wait": func(sc): return sc.open_door == "yard", "title": "The yard",
 		"target": func(sc): return _door(sc, "yard"),
 		"text": "Close the depot (Esc) and walk round to the SHIP & TV YARD."},

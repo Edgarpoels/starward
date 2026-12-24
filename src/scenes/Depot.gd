@@ -2,7 +2,8 @@ extends Control
 ## The Trade Depot at the Earth Spaceport: the hold (a card for every mined resource with its
 ## element, samples, where it was mined, uses, density and price), the refinery (ore hopper →
 ## furnace → ingots, with the sums shown as it runs) and the workshop (stores on shelves, parts
-## built on the bench). Opened from the TRADE DEPOT door in StarportDeck; emits `closed`.
+## built on the bench) and the market (sell ore, refined metal and things you made, with what each
+## step of work adds). Opened from the TRADE DEPOT door in StarportDeck; emits `closed`.
 ## Every number on screen comes from the ship: nothing here is a quiz.
 
 signal closed
@@ -82,14 +83,14 @@ func _build() -> void:
 	add_child(ui)
 	var s = GameState.ship
 	# header: tabs and the way out
-	var x := 150.0
-	for tb in [["hold", "HOLD & SALES"], ["refinery", "REFINERY"], ["workshop", "WORKSHOP"]]:
+	var x := 138.0
+	for tb in [["hold", "HOLD"], ["refinery", "REFINERY"], ["workshop", "WORKSHOP"], ["market", "MARKET"]]:
 		var id: String = tb[0]
-		var b := _btn(tb[1], func(): tab = id; _build(), Vector2(x, 3), 88)
+		var b := _btn(tb[1], func(): tab = id; _build(), Vector2(x, 3), 70)
 		if tab == id:
 			b.add_theme_stylebox_override("normal", UI.key(true))
 			b.add_theme_color_override("font_color", UI.INK)
-		x += 92.0
+		x += 74.0
 	_btn("Back to the deck", func(): closed.emit(), Vector2(436, 3), 100)
 	# fuel strip
 	_btn("Buy 5 t", func():
@@ -109,6 +110,7 @@ func _build() -> void:
 		"hold": _build_hold()
 		"refinery": _build_refinery()
 		"workshop": _build_workshop()
+		"market": _build_market()
 
 func _btn(text: String, cb: Callable, at: Vector2, w: float) -> Button:
 	var b := UI.button(text, cb, w)
@@ -175,7 +177,7 @@ func _game_use(id: String) -> String:
 	if r["to"] == "FUEL":
 		return "Refined straight into the fuel tank as propellant."
 	var uses := []
-	for b in cd["build"]:
+	for b in cd["build"] + cd["goods"]:
 		if b["needs"].has(r["to"]):
 			uses.append(String(b["name"]).get_slice(" (", 0))
 	return "Refines to %s for %s." % [_to_name(r["to"]).to_lower(), ", ".join(uses) if not uses.is_empty() else "the stores"]
@@ -203,6 +205,7 @@ func _draw() -> void:
 		"hold": _draw_hold(font)
 		"refinery": _draw_refinery(font)
 		"workshop": _draw_workshop(font)
+		"market": _draw_market(font)
 	_draw_xp_fx(font)
 
 func _draw_fuel(font: Font) -> void:
@@ -276,7 +279,8 @@ func _build_hold() -> void:
 	var p: Dictionary = s.refine_preview(cur)
 	if not p.is_empty():
 		var i0 := sel
-		_btn("Refine → %s" % _to_name(p["to"]), func():
+		var rv: float = s.refined_value(cur)
+		_btn("Refine → %s%s" % [_to_name(p["to"]), " (worth %s)" % TelemetryExplain.mu(rv) if rv > 0.0 else ""], func():
 			tab = "refinery"
 			_refine(i0), Vector2(294, 304), 0)
 	var hb := UI.help(func(): TelemetryExplain.show_card("trade", {"name": md["name"], "tonnes": float(cur["tonnes"]), "purity": float(cur["purity"]), "price": float(md["price"])}))
@@ -371,7 +375,8 @@ func _draw_hold(font: Font) -> void:
 	draw_string(font, Vector2(252, y), "%.1f t × %d%% pure × %s per t = %s" % [tonnes, int(pu * 100.0), TelemetryExplain.mu(price), TelemetryExplain.mu(s.lot_value(lot))], HORIZONTAL_ALIGNMENT_LEFT, 370, 8, UI.CREAM)
 	if not p.is_empty():
 		draw_string(font, Vector2(196, y + 12), "Refined", HORIZONTAL_ALIGNMENT_LEFT, -1, 7, GLOW)
-		draw_string(font, Vector2(252, y + 12), "%.1f t × %d%% = %.2f t pure → × %s = %.2f t %s" % [tonnes, int(pu * 100.0), float(p["pure"]), _pct(float(p["yield"])), float(p["t"]), _to_name(p["to"])], HORIZONTAL_ALIGNMENT_LEFT, 370, 8, UI.CREAM)
+		draw_string(font, Vector2(252, y + 12), "%.1f t × %d%% = %.2f t pure → × %s = %.2f t %s%s" % [tonnes, int(pu * 100.0), float(p["pure"]), _pct(float(p["yield"])), float(p["t"]), _to_name(p["to"]),
+			" = " + TelemetryExplain.mu(s.refined_value(lot)) if s.refined_value(lot) > 0.0 else ""], HORIZONTAL_ALIGNMENT_LEFT, 370, 8, _better_col(s.lot_value(lot), s.refined_value(lot)))
 	y += 28.0
 	draw_string(font, Vector2(196, y), "IN THE GAME", HORIZONTAL_ALIGNMENT_LEFT, -1, 6, UI.GOLD)
 	draw_multiline_string(font, Vector2(252, y), _game_use(id), HORIZONTAL_ALIGNMENT_LEFT, 372, 7, 2, UI.CREAM)
@@ -483,8 +488,14 @@ func _refine(i: int) -> void:
 	sel = 0
 	_changed()
 
+## green when the work adds value, amber when the ore is worth more as it is
+func _better_col(raw: float, refined: float) -> Color:
+	return UI.CREAM if refined <= 0.0 else (OK if refined >= raw else Color("#e0b070"))
+
 func _build_refinery() -> void:
 	var s = GameState.ship
+	if not s.materials.is_empty():
+		_btn("Sell refined metal →", func(): tab = "market"; _build(), Vector2(536, 104), 90)
 	var sc := ScrollContainer.new()
 	sc.position = Vector2(8, 260)
 	sc.size = Vector2(624, 68)
@@ -508,7 +519,8 @@ func _build_refinery() -> void:
 		ic.draw.connect(func():
 			var f := get_theme_default_font()
 			MA.draw_ore(ic, Rect2(0, 0, 24, 22), lot["id"], Color(String(md.get("colour", "#888888"))), t)
-			ic.draw_string(f, Vector2(28, 14), "%.1f t %s (%d%% pure)  →  %.2f t %s" % [float(lot["tonnes"]), md["name"], int(float(lot["purity"]) * 100.0), float(p["t"]), _to_name(p["to"])], HORIZONTAL_ALIGNMENT_LEFT, 440, 8, UI.CREAM))
+			ic.draw_string(f, Vector2(28, 14), "%.1f t %s (%d%% pure)  →  %.2f t %s%s" % [float(lot["tonnes"]), md["name"], int(float(lot["purity"]) * 100.0), float(p["t"]), _to_name(p["to"]),
+				"  ·  raw %s, refined %s" % [TelemetryExplain.mu(s.lot_value(lot)), TelemetryExplain.mu(s.refined_value(lot))] if s.refined_value(lot) > 0.0 else ""], HORIZONTAL_ALIGNMENT_LEFT, 440, 8, _better_col(s.lot_value(lot), s.refined_value(lot))))
 		row.add_child(ic)
 		var b := UI.button("Refine", func(): _refine(i), 60)
 		b.add_theme_font_size_override("font_size", 8)
@@ -649,7 +661,8 @@ func _belt_marks(belt: Array, moving: bool) -> void:
 func _build_workshop() -> void:
 	var s = GameState.ship
 	var cd: Dictionary = s.craft_data()
-	bench_sel = clampi(bench_sel, 0, cd["build"].size() - 1)
+	var list := _recipes()
+	bench_sel = clampi(bench_sel, 0, list.size() - 1)
 	var sc := ScrollContainer.new()
 	sc.position = Vector2(12, 217)
 	sc.size = Vector2(346, 108)
@@ -659,8 +672,19 @@ func _build_workshop() -> void:
 	sc.add_child(v)
 	ui.add_child(sc)
 	var busy: bool = not build_fx.is_empty() and t - float(build_fx["t0"]) < BUILD_TIME
-	for i in cd["build"].size():
-		var r: Dictionary = cd["build"][i]
+	var kinds := HBoxContainer.new()
+	kinds.add_theme_constant_override("separation", 4)
+	for kd in [["ship", "FOR THE SHIP"], ["goods", "THINGS TO SELL"]]:
+		var kid: String = kd[0]
+		var kb := UI.button(kd[1], func(): bench_list = kid; bench_sel = 0; _build(), 156)
+		kb.add_theme_font_size_override("font_size", 8)
+		if bench_list == kid:
+			kb.add_theme_stylebox_override("normal", UI.key(true))
+			kb.add_theme_color_override("font_color", UI.INK)
+		kinds.add_child(kb)
+	v.add_child(kinds)
+	for i in list.size():
+		var r: Dictionary = list[i]
 		var lock := _lock_of(r)
 		var ok: bool = s.can_build(r, GameState.story.artefacts) and lock == ""
 		var row := HBoxContainer.new()
@@ -675,11 +699,12 @@ func _build_workshop() -> void:
 				bench_sel = i
 				_build())
 		row.add_child(c)
-		var bb := UI.button("Build" if lock == "" else "Locked", func():
+		var bb := UI.button(("Make" if r.has("price") else "Build") if lock == "" else "Locked", func():
 			bench_sel = i
 			var xp0 := _craft_xp()
 			if s.build(r, GameState.story.artefacts):
-				GameState.say("Built: %s. %s%s" % [r["name"], r["text"], _xp_gained(xp0, Vector2(470, 196))])
+				GameState.say(("Made: %s. Sell it at the MARKET for %s.%s" % [r["name"], TelemetryExplain.mu(s.good_price(r["id"])), _xp_gained(xp0, Vector2(470, 196))]) if r.has("price")
+					else "Built: %s. %s%s" % [r["name"], r["text"], _xp_gained(xp0, Vector2(470, 196))])
 				GameState.story.note("crafted")
 				build_fx = {"t0": t, "r": r}
 			elif _lock_of(r) != "":
@@ -690,6 +715,10 @@ func _build_workshop() -> void:
 		bb.disabled = not ok or busy
 		row.add_child(bb)
 		v.add_child(row)
+
+var bench_list := "ship"        # which recipes the bench shows: parts for the ship, or things to sell
+func _recipes() -> Array:
+	return GameState.ship.craft_data()["goods" if bench_list == "goods" else "build"]
 
 ## why the yard would not let this part be built yet ("" if it may be); repairs and reloads are never locked
 func _lock_of(r: Dictionary) -> String:
@@ -712,6 +741,8 @@ func _draw_recipe(c: Control, i: int, r: Dictionary, ok: bool, lock := "") -> vo
 	c.draw_rect(Rect2(Vector2.ZERO, c.size), BRASS if on else BRASS_D, false, 1.0)
 	var cls: int = int(s.module_table.get(String(r["gives"]), {}).get("class", 0))
 	var title := String(r["name"]) + ("  · class %d" % cls if cls > 0 else "")
+	if r.has("price"):
+		title += "  · sells for %s" % TelemetryExplain.mu(s.good_price(String(r["id"])))
 	c.draw_string(font, Vector2(5, 10), title, HORIZONTAL_ALIGNMENT_LEFT, 258, 8, UI.GOLD if ok else (Color(UI.PALE, 0.6) if lock != "" else UI.CREAM))
 	if lock != "":
 		c.draw_multiline_string(font, Vector2(5, 31), "Locked: " + lock, HORIZONTAL_ALIGNMENT_LEFT, 258, 5, 2, Color("#e0b070"))
@@ -771,7 +802,8 @@ func _draw_workshop(font: Font) -> void:
 	# recipes sit on a dark board under the shelves
 	draw_rect(Rect2(8, 214, 352, 112), Color(0.03, 0.05, 0.03, 0.72))
 	# the bench: the plate on the wall says what is being built
-	var r: Dictionary = cd["build"][clampi(bench_sel, 0, cd["build"].size() - 1)]
+	var list := _recipes()
+	var r: Dictionary = list[clampi(bench_sel, 0, list.size() - 1)]
 	var fx := build_fx
 	var k := 2.0
 	if not fx.is_empty() and fx["r"]["id"] == r["id"]:
@@ -818,9 +850,278 @@ func _draw_workshop(font: Font) -> void:
 		draw_circle(centre, 5.0 + 2.0 * sin(t * 30.0), Color(0.8, 0.9, 1.0, 0.8))
 	if k >= 0.7 and k < 2.0:
 		var a := clampf((k - 0.7) / 0.3, 0.0, 1.0)
-		_draw_part(String(r["gives"]), centre - Vector2(0, 4), a)
+		if r.has("price"):
+			draw_circle(centre - Vector2(0, 4), 34.0, Color(1, 0.9, 0.5, 0.12 * a))
+			draw_good(self, Rect2(centre - Vector2(26, 26), Vector2(52, 44)), String(r["id"]))
+		else:
+			_draw_part(String(r["gives"]), centre - Vector2(0, 4), a)
 		if k < 1.6:
 			_plate(font, Rect2(centre.x - 30, 196, 60, 13), "BUILT ✓", Color(OK, a), 8)
+
+# --- MARKET: sell ore, refined metal and finished goods ------------------------------------------------
+
+var mk := ""                    # the row looked at: "ore:3", "mat:iron" or "good:beams"
+
+## everything on the shelves and in the hold that somebody would buy
+func _stock() -> Array:
+	var s = GameState.ship
+	var out := []
+	for g in s.craft_data()["goods"]:
+		var n := int(s.goods.get(g["id"], 0))
+		if n > 0:
+			out.append({"key": "good:" + String(g["id"]), "kind": "good", "id": g["id"], "name": g["name"], "n": n, "each": s.good_price(g["id"]), "mu": n * s.good_price(g["id"])})
+	for m in SHELF_ORDER:
+		var have := float(s.materials.get(m, 0.0))
+		if have > 0.0:
+			out.append({"key": "mat:" + m, "kind": "mat", "id": m, "name": _to_name(m), "n": have, "each": s.material_price(m), "mu": have * s.material_price(m)})
+	for i in s.cargo.size():
+		var lot: Dictionary = s.cargo[i]
+		out.append({"key": "ore:%d" % i, "kind": "ore", "id": lot["id"], "name": String(_md(lot["id"]).get("name", lot["id"])), "n": float(lot["tonnes"]), "i": i, "lot": lot, "mu": s.lot_value(lot)})
+	return out
+
+func _build_market() -> void:
+	var s = GameState.ship
+	var stock := _stock()
+	if stock.is_empty():
+		return
+	if not stock.any(func(e): return e["key"] == mk):
+		mk = stock[0]["key"]
+	var sc := ScrollContainer.new()
+	sc.position = Vector2(10, 78)
+	sc.size = Vector2(372, 246)
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 3)
+	sc.add_child(v)
+	ui.add_child(sc)
+	for e in stock:
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 4)
+		var c := Control.new()
+		c.custom_minimum_size = Vector2(238, 30)
+		c.mouse_filter = Control.MOUSE_FILTER_STOP
+		c.draw.connect(_draw_stock.bind(c, e))
+		c.gui_input.connect(func(ev):
+			if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
+				mk = e["key"]
+				_build())
+		row.add_child(c)
+		_animated.append(c)
+		var some: bool = float(e["n"]) > 1.0 and e["kind"] != "ore"
+		var one := UI.button("Sell 1" + (" t" if e["kind"] == "mat" else ""), func(): _sell(e, 1.0), 50)
+		one.add_theme_font_size_override("font_size", 8)
+		one.disabled = not some
+		one.modulate.a = 1.0 if some else 0.0            # keeps the column straight
+		row.add_child(one)
+		var all := UI.button("Sell all" if some else "Sell", func(): _sell(e, float(e["n"])), 56)
+		all.add_theme_font_size_override("font_size", 8)
+		row.add_child(all)
+		v.add_child(row)
+	_place(UI.help(_market_card), Vector2(604, 304))
+
+func _sell(e: Dictionary, n: float) -> void:
+	var s = GameState.ship
+	var mu := 0.0
+	match String(e["kind"]):
+		"good": mu = s.sell_good(e["id"], int(n))
+		"mat": mu = s.sell_material(e["id"], n)
+		_: mu = s.sell_lot(int(e["i"]))
+	if mu > 0.0:
+		Sound.play("zz_reward", -8.0)
+		var what := "%d × %s" % [int(n), e["name"]] if e["kind"] == "good" else "%.2f t of %s" % [minf(n, float(e["n"])), String(e["name"]).to_lower()]
+		GameState.say("Sold %s for %s." % [what, TelemetryExplain.mu(mu)])
+	_changed()
+
+func _draw_stock(c: Control, e: Dictionary) -> void:
+	var font := get_theme_default_font()
+	var on: bool = e["key"] == mk
+	c.draw_rect(Rect2(Vector2.ZERO, c.size), Color("#26361f") if on else Color("#1b2618"))
+	c.draw_rect(Rect2(Vector2.ZERO, c.size), BRASS if on else BRASS_D, false, 1.5 if on else 1.0)
+	var ic := Rect2(4, 2, 30, 26)
+	match String(e["kind"]):
+		"good": draw_good(c, ic, e["id"])
+		"mat": MA.draw_product(c, ic, e["id"], t, 2)
+		_: MA.draw_ore(c, ic, e["id"], Color(String(_md(e["id"]).get("colour", "#888888"))), t)
+	var tag: String = {"good": "MADE", "mat": "REFINED", "ore": "RAW ORE"}[e["kind"]]
+	var sum := ""
+	match String(e["kind"]):
+		"good": sum = "%d × %s" % [int(e["n"]), TelemetryExplain.mu(e["each"])]
+		"mat": sum = "%.2f t × %s" % [float(e["n"]), TelemetryExplain.mu(e["each"])]
+		_: sum = "%.1f t × %d%% × %s" % [float(e["n"]), int(float(e["lot"]["purity"]) * 100.0), TelemetryExplain.mu(float(_md(e["id"]).get("price", 0.0)) * GameState.ship.diff_sell)]
+	c.draw_string(font, Vector2(38, 12), e["name"], HORIZONTAL_ALIGNMENT_LEFT, 150, 8, UI.GOLD if on else UI.CREAM)
+	c.draw_string(font, Vector2(38, 23), sum + " =", HORIZONTAL_ALIGNMENT_LEFT, 140, 7, UI.PALE)
+	c.draw_string(font, Vector2(150, 12), tag, HORIZONTAL_ALIGNMENT_RIGHT, 82, 5, {"good": OK, "mat": GLOW, "ore": UI.PALE}[e["kind"]])
+	c.draw_string(font, Vector2(150, 24), TelemetryExplain.mu(e["mu"]), HORIZONTAL_ALIGNMENT_RIGHT, 82, 9, UI.GOLD)
+
+## the chain a thing belongs to: {ore, metal, good}, any of them "" when there is none
+func _chain(e: Dictionary) -> Dictionary:
+	var cd: Dictionary = GameState.ship.craft_data()
+	var out := {"ore": "", "metal": "", "good": ""}
+	match String(e["kind"]):
+		"ore":
+			out["ore"] = e["id"]
+			out["metal"] = String(cd["refine"].get(e["id"], {}).get("to", ""))
+		"mat": out["metal"] = e["id"]
+		_:
+			out["good"] = e["id"]
+			# the metal that costs most in it
+			var top := -1.0
+			var needs: Dictionary = GameState.ship.good(e["id"])["needs"]
+			for k in needs:
+				var v: float = float(needs[k]) * GameState.ship.material_price(k)
+				if v > top:
+					top = v
+					out["metal"] = k
+	if out["ore"] == "":
+		var gain := -1.0
+		for o in cd["refine"]:                      # the ore this metal is best made from
+			var r: Dictionary = cd["refine"][o]
+			if r["to"] == out["metal"] and float(r["yield"]) / float(_md(o).get("price", 1.0)) > gain:
+				gain = float(r["yield"]) / float(_md(o).get("price", 1.0))
+				out["ore"] = o
+	if out["good"] == "":
+		var gain2 := -1.0
+		for g in cd["goods"]:
+			if g["needs"].has(out["metal"]) and float(g["price"]) / GameState.ship.needs_value(g) > gain2:
+				gain2 = float(g["price"]) / GameState.ship.needs_value(g)
+				out["good"] = g["id"]
+	return out
+
+func _draw_market(font: Font) -> void:
+	var stock := _stock()
+	if stock.is_empty():
+		_screen(Rect2(8, 60, 624, 266))
+		draw_string(font, Vector2(8, 150), "NOTHING TO SELL YET", HORIZONTAL_ALIGNMENT_CENTER, 624, 12, UI.GOLD)
+		draw_string(font, Vector2(8, 172), "Mine ore, refine it here, then make things from the metal in the workshop.", HORIZONTAL_ALIGNMENT_CENTER, 624, 9, UI.CREAM)
+		draw_string(font, Vector2(8, 188), "Each step of work makes it worth more.", HORIZONTAL_ALIGNMENT_CENTER, 624, 9, OK)
+		return
+	_panel(Rect2(8, 60, 376, 266), Color("#141c12"))
+	var sum := 0.0
+	var cur: Dictionary = stock[0]
+	for e in stock:
+		sum += float(e["mu"])
+		if e["key"] == mk:
+			cur = e
+	draw_string(font, Vector2(14, 72), "ALL YOU CAN SELL: %s" % TelemetryExplain.mu(sum), HORIZONTAL_ALIGNMENT_LEFT, 360, 8, UI.GOLD)
+	_screen(Rect2(392, 60, 240, 266))
+	var s = GameState.ship
+	var ch := _chain(cur)
+	var tier := String(GameState.story.difficulty)
+	draw_string(font, Vector2(400, 74), "WHAT YOUR WORK ADDS", HORIZONTAL_ALIGNMENT_LEFT, 220, 9, UI.GOLD)
+	var steps := _steps(ch)
+	var top := 1.0
+	for st in steps:
+		top = maxf(top, float(st["mu"]))
+	var y := 82.0
+	for i in steps.size():
+		var st: Dictionary = steps[i]
+		var ic := Rect2(400, y + 2, 36, 32)
+		match i:
+			0: MA.draw_ore(self, ic, ch["ore"], Color(String(_md(ch["ore"]).get("colour", "#888888"))), t)
+			1: MA.draw_product(self, ic, ch["metal"], t, 2)
+			_: draw_good(self, ic, ch["good"])
+		draw_string(font, Vector2(442, y + 10), st["name"], HORIZONTAL_ALIGNMENT_LEFT, 184, 8, UI.CREAM)
+		draw_string(font, Vector2(442, y + 20), st["sum"], HORIZONTAL_ALIGNMENT_LEFT, 184, 6, UI.PALE)
+		var bw := 118.0 * float(st["mu"]) / top
+		draw_rect(Rect2(442, y + 25, 118, 8), Color("#0a1010"))
+		draw_rect(Rect2(442, y + 25, bw, 8), [Color("#8a7a5a"), Color("#4f9fd0"), OK][i])
+		draw_string(font, Vector2(564, y + 32), TelemetryExplain.mu(st["mu"]), HORIZONTAL_ALIGNMENT_LEFT, 64, 7, UI.GOLD)
+		y += 40.0
+		if i < steps.size() - 1:
+			var gain: float = float(steps[i + 1]["mu"]) / maxf(0.01, float(st["mu"])) - 1.0
+			var word: String = ("↓ refine it" if i == 0 else "↓ make something of it") + (": worth more" if gain > 0.0 else ": worth LESS, sell this one raw")
+			if tier != "support":
+				word = ("↓ refine it" if i == 0 else "↓ make something of it") + ":  (%s − %s) ÷ %s = %+d%%" % [_n(steps[i + 1]["mu"]), _n(st["mu"]), _n(st["mu"]), roundi(gain * 100.0)]
+			draw_string(font, Vector2(404, y + 6), word, HORIZONTAL_ALIGNMENT_LEFT, 224, 7, OK if gain > 0.0 else Color("#e0b070"))
+			y += 14.0
+	if ch["metal"] == "FUEL":
+		draw_multiline_string(font, Vector2(404, y + 12), "This one refines into fuel. It goes straight into your tank, which saves you %s a tonne." % TelemetryExplain.mu(s.FUEL_PRICE), HORIZONTAL_ALIGNMENT_LEFT, 220, 8, 4, UI.CREAM)
+	elif ch["metal"] == "":
+		draw_multiline_string(font, Vector2(404, y + 12), "The Depot cannot refine this one yet, so it is sold as it is.", HORIZONTAL_ALIGNMENT_LEFT, 220, 8, 3, UI.CREAM)
+	elif cur["kind"] == "good":
+		draw_multiline_string(font, Vector2(400, y + 12), String(s.good(ch["good"])["text"]), HORIZONTAL_ALIGNMENT_LEFT, 196, 7, 4, UI.PALE)
+	elif ch["good"] != "":
+		var bits := []
+		for k in s.good(ch["good"])["needs"]:
+			bits.append(_need_text(String(k), s.good(ch["good"])["needs"][k]))
+		draw_multiline_string(font, Vector2(400, y + 12), "%s: needs %s. Make it in the WORKSHOP." % [String(s.good(ch["good"])["name"]), " and ".join(bits)], HORIZONTAL_ALIGNMENT_LEFT, 196, 7, 4, UI.PALE)
+
+static func _n(v: float) -> String:
+	return str(roundi(v))
+
+## the value of the same tonne of pure ore at each step: as ore, as metal, as finished goods
+func _steps(ch: Dictionary) -> Array:
+	var s = GameState.ship
+	var out := []
+	var price: float = float(_md(ch["ore"]).get("price", 0.0)) * s.diff_sell
+	out.append({"name": "1 t of pure %s" % String(_md(ch["ore"]).get("name", ch["ore"])).to_lower(), "sum": "sold as it is", "mu": price})
+	if ch["metal"] in ["", "FUEL"]:
+		return out
+	var yl := float(s.craft_data()["refine"][ch["ore"]]["yield"])
+	var mp: float = s.material_price(ch["metal"])
+	out.append({"name": "%s t of %s" % [str(snappedf(yl, 0.001)), _to_name(ch["metal"]).to_lower()], "sum": "%s t × %s a tonne" % [str(snappedf(yl, 0.001)), TelemetryExplain.mu(mp)], "mu": yl * mp})
+	if ch["good"] == "":
+		return out
+	var g: Dictionary = s.good(ch["good"])
+	var k: float = s.good_price(ch["good"]) / s.needs_value(g)
+	out.append({"name": String(g["name"]), "sum": "metal worth %s sells for %s" % [_n(s.needs_value(g)), TelemetryExplain.mu(s.good_price(ch["good"]))], "mu": yl * mp * k})
+	return out
+
+func _market_card() -> void:
+	TelemetryExplain.show_custom("Adding value", "profit % = (new value − old value) ÷ old value × 100", [
+		"Ore is cheap because most of it is waste: rock, and oxygen joined to the metal.",
+		"Refining takes the waste out, so a tonne of metal is worth more than a tonne of ore.",
+		"Making something people need adds more again. The bars follow the same tonne of ore through each step.",
+		"It is not always worth it. Sulfate salts are only 20% magnesium: they sell better raw.",
+		"Keep back what you need for your own ship before you sell."])
+
+## a finished thing to sell, drawn from simple shapes
+static func draw_good(ci: CanvasItem, r: Rect2, id: String) -> void:
+	var c := r.get_center()
+	var u := minf(r.size.x, r.size.y * 1.1) / 30.0
+	var steel := Color("#a9b4c0")
+	var dark := Color("#4a535e")
+	ci.draw_colored_polygon(PackedVector2Array([c + Vector2(-13, 10) * u, c + Vector2(13, 10) * u, c + Vector2(10, 13) * u, c + Vector2(-10, 13) * u]), Color(0, 0, 0, 0.35))
+	match id:
+		"beams":
+			for j in 3:
+				var o := c + Vector2(-12 + j * 2, 7 - j * 7) * u
+				ci.draw_rect(Rect2(o, Vector2(22, 1.8) * u), steel)
+				ci.draw_rect(Rect2(o + Vector2(0, 1.8) * u, Vector2(22, 1.8) * u), dark)
+				ci.draw_rect(Rect2(o + Vector2(0, 3.6) * u, Vector2(22, 1.6) * u), steel.darkened(0.2))
+		"motors":
+			ci.draw_rect(Rect2(c + Vector2(-10, -7) * u, Vector2(17, 14) * u), Color("#3f7a5a"))
+			for j in 5:
+				ci.draw_line(c + Vector2(-8 + j * 3.4, -7) * u, c + Vector2(-8 + j * 3.4, 7) * u, Color("#2a5540"), 1.2 * u)
+			ci.draw_rect(Rect2(c + Vector2(7, -2) * u, Vector2(6, 4) * u), steel)
+			ci.draw_rect(Rect2(c + Vector2(-8, 7) * u, Vector2(13, 2.5) * u), dark)
+		"greenhouse":
+			for q in [Vector2(-12, -8), Vector2(0.5, -8), Vector2(-12, 1), Vector2(0.5, 1)]:
+				ci.draw_rect(Rect2(c + q * u, Vector2(11.5, 8) * u), Color(0.6, 0.9, 0.85, 0.75))
+				ci.draw_line(c + (q + Vector2(2, 6)) * u, c + (q + Vector2(6, 2)) * u, Color(1, 1, 1, 0.6), 1.0 * u)
+				ci.draw_rect(Rect2(c + q * u, Vector2(11.5, 8) * u), Color("#d9dde2"), false, 1.0 * u)
+		"hips":
+			ci.draw_circle(c + Vector2(5, -7) * u, 5.0 * u, Color("#d5dae2"))
+			ci.draw_circle(c + Vector2(3.6, -8.4) * u, 1.6 * u, Color.WHITE)
+			ci.draw_line(c + Vector2(3, -4) * u, c + Vector2(-3, 1) * u, steel, 4.0 * u)
+			ci.draw_line(c + Vector2(-3, 0) * u, c + Vector2(-5, 11) * u, steel.darkened(0.15), 4.5 * u)
+		"fertiliser":
+			ci.draw_colored_polygon(PackedVector2Array([c + Vector2(-9, 10) * u, c + Vector2(9, 10) * u, c + Vector2(8, -7) * u, c + Vector2(-8, -7) * u]), Color("#d8c79a"))
+			ci.draw_rect(Rect2(c + Vector2(-8, -10) * u, Vector2(16, 3.5) * u), Color("#b39d68"))
+			ci.draw_line(c + Vector2(0, 6) * u, c + Vector2(0, -2) * u, Color("#3d8a45"), 1.6 * u)
+			ci.draw_circle(c + Vector2(-3, -1) * u, 2.4 * u, Color("#4fae58"))
+			ci.draw_circle(c + Vector2(3, -3) * u, 2.4 * u, Color("#4fae58"))
+		"telescope":
+			for q in [Vector2(-5, 1), Vector2(6, -1)]:
+				ci.draw_circle(c + q * u, 7.5 * u, Color("#c9a24a"))
+				ci.draw_circle(c + q * u, 6.0 * u, Color("#9fd8f2"))
+				ci.draw_circle(c + (q + Vector2(-2, -2)) * u, 1.8 * u, Color(1, 1, 1, 0.85))
+		"fuel_cells":
+			for j in 3:
+				var o2 := c + Vector2(-12 + j * 8.4, -8) * u
+				ci.draw_rect(Rect2(o2, Vector2(7, 17) * u), Color("#39536b"))
+				ci.draw_rect(Rect2(o2 + Vector2(1.2, 7) * u, Vector2(4.6, 8) * u), Color("#7fd0ff"))
+				ci.draw_rect(Rect2(o2 + Vector2(2, -2.5) * u, Vector2(3, 2.5) * u), steel)
 
 ## a finished part on the bench, drawn by what it is
 func _draw_part(gives: String, c: Vector2, a: float) -> void:

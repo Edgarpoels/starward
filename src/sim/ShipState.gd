@@ -33,6 +33,7 @@ var crew: Array = []
 var location: String = "earth"
 var logged: Array = []
 var materials: Dictionary = {}  # refined materials kept at the Spaceport workshop (tonnes)
+var goods: Dictionary = {}      # things made in the workshop to sell: id -> how many
 var survey: Dictionary = {}   # body id -> {scan, analyse, land, tag, sold}
 var active: Array = []
 var done: Array = []
@@ -592,6 +593,62 @@ func refine_lot(i: int) -> Dictionary:
 	deed("refined_t", ore_t)
 	return p
 
+# --- Selling what you refine and make (owner, 24 Dec) ---------------------------------------------
+## Raw ore < refined metal < finished goods: each step of work adds value. Same difficulty factor as ore.
+
+func material_price(id: String) -> float:
+	return float(craft_data()["prices"].get(id, 0.0)) * diff_sell
+
+## sells up to t tonnes of a refined material from the workshop shelves; returns the MU earned
+func sell_material(id: String, t: float) -> float:
+	var have := float(materials.get(id, 0.0))
+	t = clampf(t, 0.0, have)
+	if t <= 0.0:
+		return 0.0
+	var mu := t * material_price(id)
+	credits += mu
+	materials[id] = snappedf(have - t, 0.01)
+	if float(materials[id]) < 0.005:
+		materials.erase(id)
+	return mu
+
+static func good(id: String) -> Dictionary:
+	for g in craft_data()["goods"]:
+		if g["id"] == id:
+			return g
+	return {}
+
+func good_price(id: String) -> float:
+	return float(good(id).get("price", 0.0)) * diff_sell
+
+func sell_good(id: String, n: int = 1) -> float:
+	var have := int(goods.get(id, 0))
+	n = clampi(n, 0, have)
+	if n <= 0:
+		return 0.0
+	var mu := n * good_price(id)
+	credits += mu
+	if have > n:
+		goods[id] = have - n
+	else:
+		goods.erase(id)
+	return mu
+
+## what the metals in a recipe would sell for as they are
+func needs_value(r: Dictionary) -> float:
+	var v := 0.0
+	for k in r["needs"]:
+		if not String(k).begins_with("artefact:"):
+			v += float(r["needs"][k]) * material_price(String(k))
+	return v
+
+## what a lot would fetch once refined (0 = it cannot be refined, or it turns into fuel)
+func refined_value(lot: Dictionary) -> float:
+	var p := refine_preview(lot)
+	if p.is_empty() or p["to"] == "FUEL":
+		return 0.0
+	return float(p["t"]) * material_price(String(p["to"]))
+
 func can_build(r: Dictionary, artefacts: Array) -> bool:
 	for k in r["needs"]:
 		if String(k).begins_with("artefact:"):
@@ -616,6 +673,10 @@ func build(r: Dictionary, artefacts: Array) -> bool:
 			hull = minf(100.0, hull + 40.0)
 		"missiles":
 			missiles += 4
+		"goods":
+			goods[r["id"]] = int(goods.get(r["id"], 0)) + 1
+			gain("craft", 4.0)
+			return true
 		"colony_kit":
 			colony_kits += 1
 			deed("built")
@@ -1384,7 +1445,7 @@ func empty_posts() -> Array:
 # --- Save -------------------------------------------------------------------
 
 const SAVE_KEYS := ["credits", "fuel_t", "hull", "modules", "cargo", "crew", "location",
-		"logged", "active", "done", "loan", "trips", "missiles", "captain", "cap", "star", "survey", "materials", "kit", "locker", "outfit", "hull_id", "impound", "track_xp", "deeds", "licences", "colony_kits", "memorial", "crew_day", "pool", "pool_day"]
+		"logged", "active", "done", "loan", "trips", "missiles", "captain", "cap", "star", "survey", "materials", "goods", "kit", "locker", "outfit", "hull_id", "impound", "track_xp", "deeds", "licences", "colony_kits", "memorial", "crew_day", "pool", "pool_day"]
 
 func to_dict() -> Dictionary:
 	var d := {}
