@@ -848,6 +848,7 @@ func disarm_nearest() -> void:
 		if String((party[k]["m"] as Dictionary)["role"]) == "Engineering":
 			who = k
 	disarm = {"tile": best, "who": who, "left": 1.2 if who > 0 or String((party[0]["m"] as Dictionary)["role"]) == "Engineering" else 2.4}
+	Tactics.push_ev(party[who]["m"], {"ev": "work", "s": float(disarm["left"]) + 0.2})
 	_say("%s starts to disarm it…" % String((party[who]["m"] as Dictionary)["name"]))
 
 func _trap_mark(tl: Vector2i, tr: Dictionary) -> void:
@@ -1183,6 +1184,7 @@ func weld_nearest() -> void:
 	mi.position = ((deck as Node3D).tile3(Vector2(best[0])) + (deck as Node3D).tile3(Vector2(best[1]))) * 0.5 + Vector3(0, 0.7, 0)
 	vp.add_child(mi)
 	weld_marks[key] = mi
+	Tactics.push_ev(party[0]["m"], {"ev": "work", "s": 1.6})
 	_say("Door welded shut: strength %d. A guardian cuts %d a second: %d ÷ %d = %d s to get through." % [int(Tactics.WELD_STRENGTH), int(Tactics.CUT_RATE["guardian"]), int(Tactics.WELD_STRENGTH), int(Tactics.CUT_RATE["guardian"]), int(Tactics.cut_time(Tactics.WELD_STRENGTH, Tactics.CUT_RATE["guardian"]))])
 
 func _unweld(key: String) -> void:
@@ -1258,6 +1260,9 @@ func throw_at(tile: Vector2i) -> void:
 		_say("Out of reach: the furthest throw here is v² ÷ g = %d² ÷ %.1f = %.0f m." % [int(Tactics.THROW_V), g_ms2, Tactics.max_range(Tactics.THROW_V, g_ms2)])
 		return
 	grenades_left -= 1
+	Tactics.push_ev(party[0]["m"], {"ev": "throw", "from": 0.7})
+	if from.distance_to(Vector2(tile)) > 0.1:
+		(party[0]["m"] as Dictionary)["face"] = (Vector2(tile) - from).normalized()
 	var v := Tactics.THROW_V
 	var vx := v * cos(deg_to_rad(th))
 	var vy := v * sin(deg_to_rad(th))

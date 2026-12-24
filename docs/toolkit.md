@@ -198,7 +198,7 @@ Checked from each project's GitHub page. Nothing installed. Only the ones worth 
 | Tool | Link | Verdict |
 |---|---|---|
 | ACE-Step 1.5 | https://github.com/ACE-Step/ACE-Step-1.5 | **Useful: could make our music.** Turns a description into music on your own PC, free, no account. Windows package offered; asks for a graphics card with 4 GB or more (6 GB for the full helper), slow without one. Write `[Instrumental]` in the lyrics box for music with no singing. Code is MIT; **the licence of the model itself was not checked (Hugging Face is blocked here): check it before any track ships.** Prompts are ready in `docs/music-prompts.md`. Owner's PC only; ask before installing. |
-| Mesh2Motion | https://github.com/Mesh2Motion/mesh2motion-app (runs at app.mesh2motion.org) | **Useful: more moves for the crew we have, and animals.** Sampled 24 Dec, **nothing of it is in the game** (clip: `docs/mesh2motion-sample.mp4`). See "Mesh2Motion against ours" below. |
+| Mesh2Motion | https://github.com/Mesh2Motion/mesh2motion-app (runs at app.mesh2motion.org) | **Useful: more moves for the crew we have, and animals.** **In use since 24 Dec: our walk, run and 11 everyday moves** (clip: `docs/new-walk-and-moves.mp4`; first sample: `docs/mesh2motion-sample.mp4`). See "Mesh2Motion against ours" below. |
 | ez-tree | https://github.com/dgreenheck/ez-tree (runs at eztree.dev) | **Useful, small: 3D trees** for the station garden and living worlds. Set the sliders in the browser, save a GLB. MIT. Watch the triangle count for phones. |
 | butler | https://github.com/itchio/butler | **Maybe later:** uploads builds to itch.io, only if the owner wants Starward there. Free, MIT, needs an itch.io account. |
 | Claude Code Game Studios | https://github.com/Donchitos/Claude-Code-Game-Studios | **Read for ideas, do not install.** 49 agents and 75 skills, with Godot ones; MIT. Installing it adds 15 automatic hooks and its own permission rules, which would clash with how our chats work. |
@@ -208,9 +208,12 @@ Checked from each project's GitHub page. Nothing installed. Only the ones worth 
 
 - **Size:** 250 human moves; our crew use 17. About 77 of theirs share a name with the free Quaternius packs we already hold (branch
   `claude/assets-cc0`), and the basics (walk, sword, punch, hit) are the same moves, many saved about a quarter slower. So about 170 are new to us.
-- **Basics: keep ours.** Same source, and our figures add their own touches (foot placing, standing at ease, gun in hand).
-- **Worth taking later:** rifle walk, fire and reload; grenade throw; dodge left and right; kicks; limp; help someone up; kneel and repair;
-  push (the Hall of Light statues); ladder; several falls; talking.
+- **Walk, run and sprint: theirs, in the game** (owner, 24 Dec: "their walk is better … their running as well"; not `walk-relaxed`). Sword, punch and
+  hit: keep ours, they are the same moves. Our touches stay on top: feet close together, steady head, no sliding, gun in hand.
+- **Added:** grenade throw, push (statues), kneel and work (mend, weld, disarm), celebrate, two falls, limp and hurt stance (under 30% health), talking,
+  listening, arms folded (station shops). In `assets/models/base/moves.res` (290 KB), made by `tools/anim/make_moves.tscn`; roles in `Fighter3D.RIGS`.
+- **Worth taking later:** dodge left and right; kicks; help someone up; ladder; sitting and leaning on a rail (needs benches and rails placed to fit).
+- **Not needed:** rifle walk and fire (our crew already hold and aim each gun properly) and reload (the game has no ammunition).
 - **Fits our crew:** all 250 convert onto our skeleton, aliens included. About 50 to 65 KB a move before conversion.
 - **Leave out `salute`:** a straight arm thrown forward, which reads as a fascist salute. Watch every move before using it.
 - **Their characters: no.** Cartoon and old-console looks that do not match ours. Their licence file says CC0 for all models, but some seem to come

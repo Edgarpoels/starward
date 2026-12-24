@@ -53,11 +53,15 @@ const RIGS := {
 			"hand_l": "DEF-hand.L", "hand_r": "DEF-hand.R", "foot_l": "DEF-foot.L", "foot_r": "DEF-foot.R",
 			"toe_l": "DEF-toe.L", "toe_r": "DEF-toe.R", "thigh_l": "DEF-thigh.L", "thigh_r": "DEF-thigh.R",
 			"shin_l": "DEF-shin.L", "shin_r": "DEF-shin.R"},
-		"clips": {"idle": ["Idle"], "walk": ["Walk"], "run": ["Jog_Fwd"], "sprint": ["Sprint"],
+		"clips": {"idle": ["Idle"], "walk": ["M2M_walk", "Walk"], "run": ["M2M_jog", "Jog_Fwd"], "sprint": ["M2M_sprint", "Sprint"],
 			"hook": [["Melee_Hook", "Melee_Hook_Rec"]], "blade": ["Sword_Attack"], "jab": ["Punch_Jab"],
 			"maul": ["Sword_Heavy_Combo@0-0.95"], "lunge": ["Sword_Dash"],
 			"guard": ["Punch_Enter"], "flinch": ["Hit_Chest"], "block": ["Sword_Block"], "dodge": ["Roll"],
-			"knockdown": ["Hit_Knockback"], "get_up": ["LayToIdle"]},
+			"knockdown": ["Hit_Knockback"], "get_up": ["LayToIdle"],
+			"throw": ["M2M_grenade_throw"], "push": ["M2M_push@0.4-1.5"], "cheer": ["M2M_victory_fist_pump"],
+			"fall_b": ["M2M_death_b"], "fall_c": ["M2M_death_c"], "limp": ["M2M_walk_injured"],
+			"hurt": ["M2M_idle_hurt"], "talk": ["M2M_idle_talking"], "listen": ["M2M_idle_listening"],
+			"foldarms": ["M2M_idle_foldarms"], "kneel": ["M2M_fixing_kneeling"]},
 	},
 	"mixamo": {
 		"bones": {"hips": "mixamorig:Hips", "spine": "mixamorig:Spine1", "head": "mixamorig:Head",
@@ -90,6 +94,9 @@ const STRIKE_HAND := {"quaternius": {"jab": "hand_l"}, "mixamo": {}}
 ## Where clips the model lacks come from: the UAL pack, on the same skeleton. A crew model built
 ## in Blender can be exported with no animations at all and still play every clip.
 @export var clip_path := "res://assets/models/base/mannequin.glb"
+## More moves on the same bones: the walk, the run and everyday things people do (Mesh2Motion, CC0; made by
+## tools/anim/make_moves.gd).
+@export var moves_path := "res://assets/models/base/moves.res"
 @export var tint := Color(0.25, 0.75, 0.8)
 @export var toon := true
 @export var manual := false
@@ -155,6 +162,8 @@ func load_model(path: String) -> bool:
 	_track_prefix = str(player.get_node(player.root_node).get_path_to(skeleton))
 	if clip_path != "" and clip_path != path:
 		_borrow_clips(clip_path)
+	if moves_path != "" and ResourceLoader.exists(moves_path):
+		_borrow_clips(moves_path)
 	if not _find_rig():
 		push_error("Fighter3D: unknown skeleton in " + path + " (add a row to RIGS)")
 		return false
@@ -193,6 +202,12 @@ static var _clip_cache := {}         # clip_path -> [Array of Animation, track p
 ## would float a figure or shift it sideways; the offsets are exactly what Blender exports into a
 ## fitted model's own clips (tools/blender/crew3d), so a model built --no-clips plays the same.
 func _borrow_clips(src_path: String) -> void:
+	if not _clip_cache.has(src_path) and src_path.ends_with(".res"):
+		var pack := load(src_path) as AnimationLibrary
+		var all := []
+		for n in pack.get_animation_list():
+			all.append([n, pack.get_animation(n)])
+		_clip_cache[src_path] = [all, "S", pack.get_meta("rests")]
 	if not _clip_cache.has(src_path):
 		var src := _instance(src_path)
 		if src == null:
@@ -487,6 +502,8 @@ func _measure() -> Dictionary:
 			var s := _stride_speed(n)
 			m["stride"][n] = s if s > 0.05 else WALK_SPEED
 			loops.append(n)
+	if clips.has("limp"):
+		m["stride"][clips["limp"][0][0]] = maxf(0.3, _stride_speed(clips["limp"][0][0]))
 	for bd in BANDS:
 		var best := ""
 		for n in loops:
@@ -524,7 +541,7 @@ func _measure() -> Dictionary:
 func _build_tree() -> void:
 	var bt := AnimationNodeBlendTree.new()
 	var idle: String = clips["idle"][0][0] if clips.has("idle") else player.get_animation_list()[0]
-	var parts := [["idle", idle], ["act", idle]]
+	var parts := [["idle", idle], ["pose", idle], ["act", idle]]
 	for bd in BANDS:
 		parts.append([bd[0], info["band"].get(bd[0], idle)])
 	for k in parts:
@@ -535,7 +552,10 @@ func _build_tree() -> void:
 		bt.add_node(k[0] + "_t", AnimationNodeTimeSeek.new())
 		bt.connect_node(k[0] + "_t", 0, k[0])
 	# idle -> walk -> run -> sprint, each a Blend2 over the one before
-	var prev := "idle_t"
+	bt.add_node("to_pose", AnimationNodeBlend2.new())
+	bt.connect_node("to_pose", 0, "idle_t")
+	bt.connect_node("to_pose", 1, "pose_t")
+	var prev := "to_pose"
 	for bd in BANDS:
 		bt.add_node("to_" + bd[0], AnimationNodeBlend2.new())
 		bt.connect_node("to_" + bd[0], 0, prev)
@@ -565,6 +585,8 @@ func set_ground_speed(v: float) -> void:
 
 ## the loop a band plays, and its playback rate now: ground speed / the speed it was drawn for
 func band_clip(band: String) -> String:
+	if band == "walk" and _limping:
+		return clips["limp"][0][0]
 	return info["band"].get(band, "")
 
 func band_rate(band: String) -> float:
@@ -579,7 +601,14 @@ func stride_scale() -> float:
 	nat = lerpf(nat, float(info["stride"].get(band_clip("run"), RUN_SPEED)), band_w["run"])
 	nat = lerpf(nat, float(info["stride"].get(band_clip("sprint"), SPRINT_SPEED)), band_w["sprint"])
 	# the walk clip strides out (0.71 m at a slow 1.07 m/s): a little shorter and quicker is how people walk
+	if _fluid():                                            # drawn as people really walk and run: mostly just quicker or slower
+		return clampf(pow(speed / nat, lerpf(0.2, 0.6, band_w["run"])), 0.6, 1.2)
 	return clampf(pow(speed / nat, lerpf(0.35, 0.85, band_w["run"])) * lerpf(0.92, 1.0, band_w["run"]), 0.55, 1.2)
+
+## the Mesh2Motion walk and run already swing the hips, shoulders and arms (owner, 24 Dec: "their walk is
+## better … their running as well"); what we add to the older, stiffer clips would only flatten them
+func _fluid() -> bool:
+	return band_clip("walk").begins_with("M2M_")
 
 func walk_playback_rate() -> float:
 	return band_rate("walk")
@@ -587,15 +616,46 @@ func walk_playback_rate() -> float:
 func run_playback_rate() -> float:
 	return band_rate("run")
 
+## badly hurt: they limp, and hold their side when they stand. It takes hold while standing or being hit, not mid-step
+var hurt := false
+var _limping := false
+func _limp() -> void:
+	if hurt == _limping or not clips.has("limp") or not (speed < 0.05 or _act_w > 0.8):
+		return
+	_limping = hurt
+	(_nodes["walk"] as AnimationNodeAnimation).animation = band_clip("walk")
+
+## what someone does while they stand: "talk", "listen", "foldarms", "kneel" (working on something), "hurt";
+## "" = just stand. It loops until changed and fades in and out; walking off always takes over.
+var _pose := ""
+var _pose_want := ""
+var _pose_w := 0.0
+const POSE_FEET_IN := ["talk", "listen", "foldarms", "hurt"]     # drawn with legs wide apart: feet brought in as when at ease
+func stand_as(role: String) -> void:
+	_pose_want = role if clips.has(role) else ""
+
+func _step_pose(delta: float) -> void:
+	var want := _pose_want if _pose_want != "" else ("hurt" if hurt and clips.has("hurt") and _hold_kind == "" else "")
+	if want != _pose and _pose_w <= 0.0:
+		_pose = want
+		if _pose != "":
+			(_nodes["pose"] as AnimationNodeAnimation).animation = clips[_pose][0][0]
+	_pose_w = move_toward(_pose_w, 1.0 if _pose != "" and _pose == want else 0.0, delta / 0.3)
+
+func _band_len(band: String) -> float:
+	return float(info["length"].get("limp" if band == "walk" and _limping else "band_" + band, 1.0))
+
 func _band_cycle(band: String) -> float:
 	var n := band_clip(band)
-	return float(info["stride"].get(n, WALK_SPEED)) * float(info["length"].get("band_" + band, 1.0))
+	return float(info["stride"].get(n, WALK_SPEED)) * _band_len(band)
 
 func step(delta: float) -> void:
 	if tree == null:
 		return
 	clock += delta
 	_dt = delta
+	_limp()
+	_step_pose(delta)
 	# idle -> walk by 0.35 m/s, walk -> run over 1.95..2.9, run -> sprint over 3.5..6
 	band_w["walk"] = smoothstep(0.0, WALK_FULL, speed)
 	band_w["run"] = smoothstep(RUN_FROM, RUN_FULL, speed)
@@ -612,8 +672,11 @@ func step(delta: float) -> void:
 func _apply() -> void:
 	rotation.y = heading
 	tree.set("parameters/idle_t/seek_request", fposmod(clock, float(info["length"].get("idle", 1.0))))
+	if _pose != "":
+		tree.set("parameters/pose_t/seek_request", fposmod(clock, float(info["length"].get(_pose, 1.0))))
+	tree.set("parameters/to_pose/blend_amount", smoothstep(0.0, 1.0, _pose_w))
 	for bd in BANDS:
-		tree.set("parameters/%s_t/seek_request" % bd[0], loco_phase * float(info["length"].get("band_" + bd[0], 1.0)))
+		tree.set("parameters/%s_t/seek_request" % bd[0], loco_phase * _band_len(bd[0]))
 		tree.set("parameters/to_%s/blend_amount" % bd[0], band_w[bd[0]])
 	var w := 0.0
 	if not act.is_empty():
@@ -736,7 +799,7 @@ func _life() -> void:
 	if k < 0.01:
 		return
 	var go: float = band_w["walk"]
-	_easy = (1.0 - go) * k if _hold_kind == "" else 0.0       # standing at ease (no weapon out)
+	_easy = (1.0 - go) * k * (1.0 - _pose_w) if _hold_kind == "" else 0.0       # standing at ease (no weapon out)
 	if _easy > 0.01:
 		# the clip's idle is a fighter's stance, side on and crouched. At ease people stand up
 		# straight and square: the legs and hips go back to how the figure was built, standing
@@ -753,10 +816,11 @@ func _life() -> void:
 	# where in the step: +1 = left foot right ahead, −1 = right foot ahead
 	var s := _beat(1) * go * k
 	# hips: they turn a little with the leading leg. The side-to-side shift is in _stride; the dip is the clip's own
-	_twist(bone["hips"], Vector3.UP, -s * 0.085 * (1.0 - fast))
+	var add := 0.0 if _fluid() else 1.0
+	_twist(bone["hips"], Vector3.UP, -s * 0.085 * (1.0 - fast) * add)
 	# spine: undoes the hips and turns the shoulders the other way; stands taller than the clip's stoop
-	var up := (0.15 * go * (1.0 - fast * 0.6) - _lean - 0.05 * fast) * k 
-	_twist(_x("spine.001"), Vector3.UP, s * TURN_BACK * (1.0 - fast))
+	var up := ((0.15 * go * (1.0 - fast * 0.6) - 0.05 * fast) * add + 0.05 * go * (1.0 - fast) * (1.0 - add) - _lean) * k
+	_twist(_x("spine.001"), Vector3.UP, s * TURN_BACK * (1.0 - fast) * add)
 	# the clip tips the whole body from side to side; people keep their heads steady over their hips
 	var top := _local_point(bone["head"]) - _local_point(bone["hips"])
 	_twist(_x("spine.001"), Vector3.BACK, (atan2(top.x, top.y) * 0.75 * go + _bank) * k)
@@ -769,7 +833,7 @@ func _life() -> void:
 	_twist(bone["head"], Vector3.UP, (0.22 * sin(clock * 0.43 + own) * sin(clock * 0.19 + own * 0.7)) * (1.0 - go) * k)
 	# arms swing against the legs from the shoulder, the elbows give a little at the front of the swing
 	var sw := s * lerpf(-0.14, 0.2, clampf((speed - 0.9) / 2.2, 0.0, 1.0))      # a stroll barely moves the arms; hurrying swings them
-	if _hold_kind == "":
+	if _hold_kind == "" and add > 0.0:
 		# loose arms: the clip holds them out and bent like a boxer's. They hang closer to the body, a little
 		# further back, and the elbow opens as the arm swings behind and closes as it comes forward
 		var loose := k * (1.0 - fast)
@@ -1059,7 +1123,7 @@ func _reach(sd: String, at: Vector3, dir: Vector3, palm: Vector3, w: float) -> v
 	for b in [ua, fa, ha]:
 		_base(b)
 	var cur := _local_point(ha)
-	_two_bone(ua, fa, ha, global_transform * cur.lerp(at, w))
+	_two_bone(ua, fa, ha, global_transform * cur.lerp(at, w), false)
 	# elbows hang down and out
 	var h := _local_point(ua)
 	var ax := (_local_point(ha) - h).normalized()
@@ -1097,7 +1161,7 @@ func _lock_feet() -> void:
 		if _dt > 0.0 and st["last"] != Vector3.INF:
 			moving = Vector2(toe.x - st["last"].x, toe.z - st["last"].z).length() / _dt
 		st["last"] = toe
-		var down := foot_lock and _act_w < 0.01 and _easy < 0.6 and h < (UNLOCK_H if st["locked"] else LOCK_H)
+		var down := foot_lock and _act_w < 0.01 and _easy < 0.6 and (_pose_w < 0.01 or speed > 0.05) and h < (UNLOCK_H if st["locked"] else LOCK_H)
 		if down and not st["locked"] and moving > maxf(2.0, speed):
 			down = false                                    # skimming the floor mid-swing
 		if down:
@@ -1150,7 +1214,7 @@ func _stride() -> void:
 	var go: float = float(band_w["walk"])
 	var sc := lerpf(1.0, stride_scale(), go * k)
 	# how much the feet are brought in: fully when walking, standing only at ease (a fighter's stance stays wide)
-	var near := k * maxf(go, _easy)
+	var near := k * maxf(go, maxf(_easy, _pose_w if _pose in POSE_FEET_IN else 0.0))
 	# the left foot in the air = the weight on the right one (−x)
 	var hip_x := (global_transform.affine_inverse() * bone_world_position("hips")).x
 	pivot.position.x = (-_beat(0) * HIP_SHIFT * go - hip_x) * near
@@ -1182,8 +1246,20 @@ func sole_height(side: String) -> float:
 	return h - global_position.y
 
 ## Analytic two-bone IK on the skeleton's pose: thigh a, shin b, foot c; the ankle goes to `target`
-## (world). The knee stays in the plane it bends in now; the foot keeps its world orientation.
-func _two_bone(ia: int, ib: int, ic: int, target: Vector3) -> void:
+## (world). The knee bends on its own hinge (the thigh's side axis) and the foot keeps its world orientation.
+## Two things made legs shake (owner, 24 Dec: "our legs are shaking"): the hinge was read off the leg's bend,
+## which points anywhere when the leg is straight, so knees flipped 20 to 50 degrees in one frame; and a leg pulled
+## out to its full length snapped straight. The hinge is now the bone's own, and the last few cm come in gently.
+const SOFT := 0.06                   # the last part of the leg's reach that is eased, as a share of its length
+static func soft_reach(d: float, full: float) -> float:
+	var s := full * SOFT
+	var from := full - s
+	return d if d <= from else from + s * (1.0 - exp(-(d - from) / s))
+
+static func _about(axis: Vector3, u: Vector3, v: Vector3) -> float:
+	return atan2(u.cross(v).dot(axis), u.dot(v))
+
+func _two_bone(ia: int, ib: int, ic: int, target: Vector3, knee := true) -> void:
 	var sk_inv := skeleton.global_transform.affine_inverse()
 	var t := sk_inv * target
 	var ga := skeleton.get_bone_global_pose(ia)
@@ -1195,14 +1271,17 @@ func _two_bone(ia: int, ib: int, ic: int, target: Vector3) -> void:
 	var foot_rot := gc.basis.get_rotation_quaternion()
 	var lab := (b - a).length()
 	var lcb := (c - b).length()
-	var lat := clampf((t - a).length(), absf(lab - lcb) + 1e-3, lab + lcb - 1e-3)
+	var lat := clampf(soft_reach((t - a).length(), lab + lcb) if knee else (t - a).length(), absf(lab - lcb) + 1e-3, lab + lcb - 1e-3)
+	t = a + (t - a).normalized() * lat
 	# 1. bend the knee so the hip-to-ankle distance is right
-	var axis0 := (c - a).cross(b - a)
-	if axis0.length() < 1e-6:
-		axis0 = (c - a).cross(sk_inv.basis * global_transform.basis.z)    # straight leg: bend forward
-	axis0 = axis0.normalized()
-	var ac_ab_0 := acos(clampf((c - a).normalized().dot((b - a).normalized()), -1.0, 1.0))
-	var ba_bc_0 := acos(clampf((a - b).normalized().dot((c - b).normalized()), -1.0, 1.0))
+	var axis0 := ga.basis.x.normalized()
+	if not knee:                                                     # an elbow: arms are never quite straight, and bend any way
+		axis0 = (c - a).cross(b - a)
+		axis0 = axis0.normalized() if axis0.length() > 1e-6 else ga.basis.x.normalized()
+	elif axis0.dot(sk_inv.basis * global_transform.basis.x) > 0.0:      # knees bend forwards, whichever way the bone's axis points
+		axis0 = -axis0
+	var ac_ab_0 := _about(axis0, c - a, b - a)
+	var ba_bc_0 := fposmod(_about(axis0, a - b, c - b), TAU)
 	var ac_ab_1 := acos(clampf((lcb * lcb - lab * lab - lat * lat) / (-2.0 * lab * lat), -1.0, 1.0))
 	var ba_bc_1 := acos(clampf((lat * lat - lab * lab - lcb * lcb) / (-2.0 * lab * lcb), -1.0, 1.0))
 	var qa := ga.basis.get_rotation_quaternion()
@@ -1284,11 +1363,18 @@ func lower_guard() -> void:
 	if act.get("kind", "") == "guard":
 		play("block", info.get("guard_hold", 0.3), false, 0.0)
 
-func knock_down() -> void:
-	play("knockdown", 0.0, true)
+## `how` picks another fall for someone who will not get up again soon: "fall_b" or "fall_c"
+func knock_down(how := "knockdown") -> void:
+	play(how if clips.has(how) else "knockdown", 0.0, true)
 
 func get_up() -> void:
 	play("get_up", 0.0, false, 0.15)
+
+## leave off what they are doing now, softly (they walk away)
+func stop_action() -> void:
+	if not act.is_empty():
+		act["hold_end"] = false
+		act["end"] = minf(float(act["end"]), clock - float(act["start"]) + 0.2)
 
 func is_busy() -> bool:
 	return not act.is_empty()

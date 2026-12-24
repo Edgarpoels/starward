@@ -302,6 +302,10 @@ func step(delta: float) -> void:
 		if (p["path"] as Array).is_empty() and Vector2i(p["tile"]) == Vector2i(job["spot"]):
 			var mv: Array = job["mv"]
 			job = {}
+			var to := Vector2(Vector2i(h["st"][mv[1]]["at"]) - Vector2i(p["tile"]))
+			if to != Vector2.ZERO:
+				p["m"]["face"] = to.normalized()
+			rx.Tactics.push_ev(p["m"], {"ev": "push"})
 			act(mv)
 		elif float(job["t"]) > 9.0 or float(p["m"]["hp"]) <= 0.0:
 			job = {}
@@ -332,6 +336,9 @@ func _win() -> void:
 	_light()
 	Sound.play("confirm", -2.0)
 	rx.shake = 0.5
+	for p in rx.party:
+		if (p["path"] as Array).is_empty() and float(p["m"]["hp"]) > 0.0:
+			rx.Tactics.push_ev(p["m"], {"ev": "cheer"})
 	GameState.ship.credits += PRIZE_MU
 	rx._say("The eye opens! Behind it: %d MU, and more." % int(PRIZE_MU))
 	rx._say("Mirrors send light off at the angle it came in. You just steered it across a whole room.")

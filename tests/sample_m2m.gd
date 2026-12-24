@@ -10,7 +10,7 @@ const StrikeClock = preload("res://src/sim/StrikeClock.gd")
 const GearModel = preload("res://src/render/GearModel.gd")
 const GUNS := {"rifle-walk": "rifle_t4", "rifle-fire": "rifle_t4", "rifle-reload": "rifle_t4", "pistol-shoot": "pistol_t3"}
 const CREW := ["captain", "human_alba_f", "vaurak_m"]
-const SAME := [["Walking", "walk", 1.4, "walk-relaxed"], ["Running", "jog", 3.4, "sprint"], ["Standing", "idle-subtle", 0.0, "idle-foldarms"], ["Sword blow", "sword-attack", "blade"],
+const SAME := [["Walking", "walk", 1.4], ["Running", "jog", 3.4], ["Standing", "idle-subtle", 0.0], ["Sword blow", "sword-attack", "blade"],
 	["Punch", "punch-jab", "jab"], ["Taking a hit", "hit-chest", "flinch"]]
 const NEW := [["Rifle: walk", "rifle-walk"], ["Rifle: fire", "rifle-fire"], ["Rifle: reload", "rifle-reload"], ["Pistol: shoot", "pistol-shoot"], ["Throw a grenade", "grenade-throw"],
 	["Creep, crouched", "crouch-walk"], ["Round kick", "kick-roundhouse"], ["Dodge left", "dodge-left"], ["Push a statue", "push"], ["Kneel and repair", "fixing-kneeling"],
@@ -29,6 +29,8 @@ var steps: Array = []
 var k := -1
 var t := 0.0
 var swing := 0.0
+var go := 0.0                     # both figures really cross the floor at this speed, and the camera goes with them
+var walker: Node3D
 var hold := 3.0
 var actors: Array = []
 var ours                          # Fighter3D
@@ -62,6 +64,18 @@ func _ready() -> void:
 	var pm := PlaneMesh.new()
 	pm.size = Vector2(60, 40)
 	fl.mesh = pm
+	for i in 40:                                     # stripes, to see whether feet slide
+		for z in 40:
+			if (i + z) % 2 == 0:
+				var q := MeshInstance3D.new()
+				var bm := BoxMesh.new()
+				bm.size = Vector3(1, 0.004, 1)
+				q.mesh = bm
+				var qm := StandardMaterial3D.new()
+				qm.albedo_color = Color(0.28, 0.31, 0.34)
+				q.material_override = qm
+				q.position = Vector3(i - 10, 0, z - 10)
+				add_child(q)
 	var m := StandardMaterial3D.new()
 	m.albedo_color = Color(0.2, 0.23, 0.26)
 	fl.material_override = m
@@ -251,6 +265,10 @@ func _ours(crew: String, at: Vector3, yaw: float) -> Node3D:
 	var f = F3.new()
 	f.manual = true
 	f.model_path = "res://assets/models/crew/%s.glb" % crew
+	f.tint = Color.WHITE
+	f.toon = false
+	if _arg("old", "") != "":                        # as we were before 24 Dec: the older clips
+		f.moves_path = ""
 	add_child(f)
 	f.position = at
 	f.heading = yaw
@@ -296,6 +314,12 @@ func _next() -> void:
 				ours.position.x = -1.75
 			_tag(0, ours.position + Vector3(0, -0.12, 0), "OURS NOW")
 			swing = 0.3
+			go = s[2] if s[2] is float else 0.0
+			walker = actors[1]
+			if go > 0.0:
+				var ap: AnimationPlayer = walker.get_children().filter(func(c): return c is AnimationPlayer)[-1]
+				ap.speed_scale = go / _pace(ap.get_animation("m"), find(walker, "Skeleton3D"))
+				print("PACE ", s[1], " played at x", ap.speed_scale)
 			hold = 3.6
 		"new":
 			cam.position = Vector3(0, 1.5, 6.0)
@@ -373,8 +397,41 @@ func _beasts() -> void:
 		l.position = h.position * Vector3(1, 0, 1) + Vector3(0, 0.35, 1.7)
 		add_child(l)
 
+## how fast the clip's planted foot goes back (m/s): the ground speed it was drawn for
+func _pace(a: Animation, sk: Skeleton3D) -> float:
+	var ap := AnimationPlayer.new()
+	sk.get_parent().add_child(ap)
+	var lib := AnimationLibrary.new()
+	var c := a.duplicate()
+	for i in c.get_track_count():
+		c.track_set_path(i, NodePath("%s:%s" % [sk.name, c.track_get_path(i).get_concatenated_subnames()]))
+	lib.add_animation("p", c)
+	ap.add_animation_library("", lib)
+	ap.play("p")
+	var v: Array = []
+	var b := sk.find_bone("DEF-toe.L")
+	var last := Vector3.INF
+	var low := INF
+	var pts: Array = []
+	for i in 61:
+		ap.seek(a.length * i / 60.0, true)
+		var q := sk.get_bone_global_pose(b).origin
+		low = minf(low, q.y)
+		pts.append(q)
+	for i in 60:
+		if pts[i].y < low + 0.025 and pts[i + 1].y < low + 0.025:
+			v.append((pts[i].z - pts[i + 1].z) / (a.length / 60.0))
+	v.sort()
+	ap.free()
+	return absf(v[v.size() / 2])
+
 func _process(delta: float) -> void:
 	t += delta
+	if ours and go > 0.0:
+		var d := Vector3(sin(0.65), 0, cos(0.65)) * go * delta
+		ours.position += d
+		walker.position += d
+		cam.position += d
 	if ours:
 		var s: Array = steps[k]
 		if s[2] is float:

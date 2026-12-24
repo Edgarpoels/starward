@@ -15,7 +15,10 @@ Older plans and notes in `docs/` are history; where they disagree with this page
   ship-to-ship fights are as they were before the dice.
 - Also live: the ruins' TURN buttons use arrows our own fonts have (empty boxes on the web before; `test_flight` now
   checks every letter); no "Buy -25 t of fuel" when in debt; a rescue tow (900 MU, or on the loan) on the star map when no star is in reach.
-- Not merged and not live: `claude/depot-comms` `11b7774` (light halls and Forebear signs). Publishing needs the owner's yes.
+- Not merged and not live: `claude/depot-comms` (light halls, Forebear signs, and the new walk, 24 December). Publishing needs the owner's yes.
+  The new walk: Mesh2Motion's walk and run on our crew, leg shake gone (`_two_bone`, `soft_reach` in `Fighter3D`), the hands painted on every hip
+  taken off (`tools/gear/unhand_crew.py`), and new moves (`stand_as`, `hurt`, events `work`/`throw`/`push`/`cheer` in `Fig3D`). Leg smoothness in
+  numbers: `tests/probe_steps.tscn`. Known: dark enemy armour has faint painted hands on the thighs too; only the human captain's were bright enough to fix.
 - The owner is not a programmer: short, plain answers in UK English, one question at a time, pictures or a short clip
   of anything visual.
 
