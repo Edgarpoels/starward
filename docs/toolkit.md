@@ -231,7 +231,8 @@ Already listed above, verdict unchanged: Pixelorama (useful for the owner), Tile
 - Free. The page asks for a post and a follow on X to show its prompts; the skill itself is open in the project, so neither is needed.
 - Worth borrowing for our own clips: rough grey version first, then six stills to see if the idea reads; fix the worst thing each round, at least three
   rounds; first frame shows the hero; hold the last frame 1 to 2.5 s; sounds within two frames of the hit; about -14 LUFS.
-- Its 18 linked projects were not checked one by one. Not for us: LYGIA (non-commercial), Unreal MCP (no licence); most others are web or Unreal only.
+- Its 18 linked projects were not checked one by one. LYGIA (ready-made shader pieces): **maybe later**; non-commercial, so fine only while the game is free, with credit;
+  it would need adapting to Godot. Unreal MCP: works only with Unreal. Most others are web only.
 
 ## How to add to this file (when the owner posts a list)
 
@@ -239,7 +240,9 @@ Screen every item first; don't paste whole lists in.
 1. Check it: what it does, its licence, whether it runs in or alongside Godot 4.3 (gl_compatibility, phone and web), whether it costs money, and whether it needs a GPU or the owner's PC.
 2. Add a row only if the verdict is **in use**, **useful** or **maybe later**, with the reason and the link.
 3. Everything else goes on one line under "Checked, not for us" with the date, so nobody checks it twice.
-4. No licence shown = can't ship anything from it. Paid = refused (owner's rule). Install nothing without asking.
+4. No licence shown does not rule a thing out (owner, 24 Dec: "if it is useful use it"): judge it on usefulness, learn from it and write our own version.
+   Do not copy its code, art or sound into the published game unless its author says yes; tell the owner when that is worth asking. Non-commercial is fine
+   while the game is free, with credit. Paid = refused (owner's rule). Install nothing without asking.
 
 ## Checked, not for us
 
