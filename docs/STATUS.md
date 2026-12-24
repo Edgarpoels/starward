@@ -7,7 +7,7 @@ Older plans and notes in `docs/` are history; where they disagree with this page
 - Starward is a space STEM game by DNEP Education, made in Godot 4.3. It plays in the browser:
   <https://edgarpoels.github.io/starward/>
 - Work branch: `claude/drive-and-distance`. It holds everything. `master` is the live site.
-- Live now: master `30a60df` = `claude/drive-and-distance` `726cf4b` (24 December; the live page was checked). To go back: `eec2417` = `9ad4fcb`.
+- Live now: master `12bd14d` = `claude/drive-and-distance` `3e617fc` (24 December; the live page was checked). To go back: `30a60df` = `726cf4b`.
   `claude/continue-build` is older than the live game: start from `claude/drive-and-distance`.
 - New in it (owner's points, 23 December): people really walk (feet 12 cm apart, quiet hips, loose arms, a foot always on the floor; the numbers
   are `TRACK`, `HIP_SHIFT`, `ARM_IN`, `ARM_LEN`, `SHOULDER_UP`, `stride_scale` in `Fighter3D`); flying inside a star system uses no fuel (the
@@ -16,7 +16,7 @@ Older plans and notes in `docs/` are history; where they disagree with this page
   ship-to-ship fights are as they were before the dice.
 - Also live: the ruins' TURN buttons use arrows our own fonts have (empty boxes on the web before; `test_flight` now
   checks every letter); no "Buy -25 t of fuel" when in debt; a rescue tow (900 MU, or on the loan) on the star map when no star is in reach.
-- **On `claude/drive-and-distance`, tested, not live (needs the owner's yes):** eight fixes from a code review: the touch guide teaches DRIVE and
+- **Live since 24 December:** eight fixes from a code review: the touch guide teaches DRIVE and
   REVERSE; COMMS clears the thumb buttons and shuts the sign notebook with it; in the hall of light long walks are finished, statues are pushed
   from behind and never on to anyone, nobody is sent to a statue's tile, clicks in a fight are for the enemy, the camera follows the one you drive.
   Tests: `_covers` in `test_touch`, `_hall_manners` in `test_ruins`.
