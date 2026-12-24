@@ -9,7 +9,7 @@ const Gear = preload("res://src/sim/Gear.gd")
 const BASE_DRY_T := 30.0
 const BASE_FUEL_CAP_T := 30.0
 const BASE_CARGO_CAP_T := 20.0
-const CRUISE_THRUST_KN := 20.0     # the nuclear reactor drive: flight inside a star system, no fuel used
+const CRUISE_THRUST_KN := 18.0     # the nuclear reactor drive: flight inside a star system, no fuel used
 const CRUISE_VE := 120000.0        # m/s exhaust speed of the cruise drive
 const RETRO_THRUST_KN := 450.0     # nuclear-thermal landing / ascent engine
 const RETRO_VE := 9000.0           # m/s
@@ -33,6 +33,8 @@ var crew: Array = []
 var location: String = "earth"
 var logged: Array = []
 var materials: Dictionary = {}  # refined materials kept at the Spaceport workshop (tonnes)
+var dest := ""                  # where the captain said to go in this system ("" = just flying)
+var goods: Dictionary = {}      # things made in the workshop to sell: id -> how many
 var survey: Dictionary = {}   # body id -> {scan, analyse, land, tag, sold}
 var active: Array = []
 var done: Array = []
@@ -281,7 +283,7 @@ func grav_boost_x() -> float:
 	var m := total_mass_t()
 	return m / maxf(1.0, m - cargo_mass_t())
 func laser_full_bonus_m() -> float: return _mod_sum("laser_full_m")
-func laser_cd_x() -> float: return 1.0 - _mod_sum("laser_cd_cut")
+func laser_cd_x() -> float: return maxf(0.35, 1.0 - _mod_sum("laser_cd_cut"))
 ## buy the other ship: fittings, crew and cargo move across, the hull is new
 func buy_hull(id: String) -> bool:
 	var price := float(HULLS.get(id, {}).get("price", 0.0))
@@ -347,7 +349,7 @@ func missile_dv() -> float: return _best_launcher("missile_dv")
 # The ship has two hardpoints. Any weapon family can go in either (two lasers, two launchers, or
 # one of each). The hardpoints are simply the first two weapon modules in `modules`, in order, so
 # old saves and anything that edits `modules` keep working.
-const WEAPON_GROUPS := ["laser", "missile"]
+const WEAPON_GROUPS := ["laser", "missile", "cannon"]
 const HARDPOINTS := 2
 func is_weapon(id: String) -> bool:
 	return module_table.has(id) and String(module_table[id].get("group", "")) in WEAPON_GROUPS
@@ -371,6 +373,86 @@ func slot_laser_mw(i: int) -> float:
 func slot_missile(i: int, key: String) -> float:
 	var id: String = hardpoints()[i]
 	return 0.0 if id == "" or slot_group(i) != "missile" else float(module_table[id].get(key, 0.0))
+## a gun that throws bolts: {mj, speed, cd, range_m, n}, {} for anything else
+func slot_bolt(i: int) -> Dictionary:
+	var id: String = hardpoints()[i]
+	return {} if id == "" or slot_group(i) != "cannon" else module_table[id]["bolt"]
+## anything aboard that can hurt another ship
+func armed() -> bool:
+	return laser_mw() > 0.0 or missiles > 0 or slot_group(0) == "cannon" or slot_group(1) == "cannon"
+
+# --- Captured guns (owner, 24 Dec): board a ship and her guns come home with you. Earth's engineers take them
+# apart, and that gives you the blueprint: then you can build that gun from refined metal and fit it as FIRE 1 or FIRE 2.
+var gun_finds: Array = []      # captured, still on the way to Earth: module ids
+var gun_plans: Array = []      # blueprints: guns the workshop can build
+var gun_rack: Array = []       # built (or taken off the ship), waiting to be fitted
+
+const GUN_OF := {"vaurak": "driver", "krellid": "swarm", "sylvari": "spore", "pyre": "plasma", "aethel": "prism", "oort": "comet"}
+## the gun a ship carries, as something we could build ("" = she has none)
+func gun_of(contact: Dictionary) -> String:
+	var w: Dictionary = contact.get("weapon", {})
+	if String(w.get("kind", "none")) == "none":
+		return ""
+	var id := String(contact.get("id", ""))
+	if GUN_OF.has(contact.get("race", "")):
+		return "%s_%d" % [GUN_OF[contact["race"]], 1 if id.ends_with("_early") else (3 if id.ends_with("_late") else 2)]
+	var best := "laser_1"                  # our own kind fly ordinary lasers
+	for k in range(1, 6):
+		if float(module_table["laser_%d" % k]["laser_mw"]) <= float(w.get("mw", 0.0)):
+			best = "laser_%d" % k
+	return best
+
+## take her gun aboard; returns its id, or "" when there is none or its blueprint is already on file
+func capture_gun(contact: Dictionary) -> String:
+	var id := gun_of(contact)
+	if id == "" or id in gun_plans or id in gun_finds:
+		return ""
+	gun_finds.append(id)
+	return id
+
+## at Earth: the captured guns are studied; returns the new blueprints
+func study_guns() -> Array:
+	var out := gun_finds.duplicate()
+	gun_plans.append_array(out)
+	gun_finds.clear()
+	return out
+
+func gun_recipes() -> Array:
+	var out := []
+	for id in gun_plans:
+		for r in craft_data()["guns"]:
+			if r["id"] == id:
+				out.append({"id": id, "name": module_table[id]["name"], "needs": r["needs"], "gives": id, "gun": true, "text": module_table[id]["text"]})
+	return out
+
+## a new gun: into an empty mount, or in place of a weaker one of the same kind, else onto the rack
+func add_gun(id: String) -> int:
+	var hp := hardpoints()
+	var slot := hp.find("")
+	for k in HARDPOINTS:
+		if slot < 0 and hp[k].get_slice("_", 0) == id.get_slice("_", 0) and int(module_table[hp[k]]["class"]) < int(module_table[id]["class"]):
+			slot = k
+	gun_rack.append(id)
+	if slot >= 0:
+		fit_gun(id, slot)
+	return slot
+
+## fit a gun from the rack as FIRE 1 (0) or FIRE 2 (1); what was there goes on the rack
+func fit_gun(id: String, slot: int) -> bool:
+	if not id in gun_rack:
+		return false
+	var old: String = hardpoints()[slot]
+	gun_rack.erase(id)
+	var at := _weapon_insert_at(slot)
+	if old != "":
+		at = _weapon_index(slot)
+		modules.remove_at(at)
+		gun_rack.append(old)
+	modules.insert(at, id)
+	if launchers() > 0:
+		missiles = maxi(missiles, missile_load())
+	return true
+
 func launchers() -> int:
 	var n := 0
 	for i in HARDPOINTS:
@@ -398,8 +480,11 @@ func install_weapon(id: String, slot: int = -1) -> bool:
 		return false
 	credits -= price
 	if old != "":
-		modules.remove_at(_weapon_index(slot))
-		modules.insert(_weapon_insert_at(slot), id)
+		if module_table[old].has("plan"):          # a captured design cannot be bought again: it goes on the rack
+			gun_rack.append(old)
+		var at := _weapon_index(slot)
+		modules.remove_at(at)
+		modules.insert(at, id)
 	else:
 		modules.insert(_weapon_insert_at(slot), id)
 	if launchers() > 0:
@@ -592,6 +677,62 @@ func refine_lot(i: int) -> Dictionary:
 	deed("refined_t", ore_t)
 	return p
 
+# --- Selling what you refine and make (owner, 24 Dec) ---------------------------------------------
+## Raw ore < refined metal < finished goods: each step of work adds value. Same difficulty factor as ore.
+
+func material_price(id: String) -> float:
+	return float(craft_data()["prices"].get(id, 0.0)) * diff_sell
+
+## sells up to t tonnes of a refined material from the workshop shelves; returns the MU earned
+func sell_material(id: String, t: float) -> float:
+	var have := float(materials.get(id, 0.0))
+	t = clampf(t, 0.0, have)
+	if t <= 0.0:
+		return 0.0
+	var mu := t * material_price(id)
+	credits += mu
+	materials[id] = snappedf(have - t, 0.01)
+	if float(materials[id]) < 0.005:
+		materials.erase(id)
+	return mu
+
+static func good(id: String) -> Dictionary:
+	for g in craft_data()["goods"]:
+		if g["id"] == id:
+			return g
+	return {}
+
+func good_price(id: String) -> float:
+	return float(good(id).get("price", 0.0)) * diff_sell
+
+func sell_good(id: String, n: int = 1) -> float:
+	var have := int(goods.get(id, 0))
+	n = clampi(n, 0, have)
+	if n <= 0:
+		return 0.0
+	var mu := n * good_price(id)
+	credits += mu
+	if have > n:
+		goods[id] = have - n
+	else:
+		goods.erase(id)
+	return mu
+
+## what the metals in a recipe would sell for as they are
+func needs_value(r: Dictionary) -> float:
+	var v := 0.0
+	for k in r["needs"]:
+		if not String(k).begins_with("artefact:"):
+			v += float(r["needs"][k]) * material_price(String(k))
+	return v
+
+## what a lot would fetch once refined (0 = it cannot be refined, or it turns into fuel)
+func refined_value(lot: Dictionary) -> float:
+	var p := refine_preview(lot)
+	if p.is_empty() or p["to"] == "FUEL":
+		return 0.0
+	return float(p["t"]) * material_price(String(p["to"]))
+
 func can_build(r: Dictionary, artefacts: Array) -> bool:
 	for k in r["needs"]:
 		if String(k).begins_with("artefact:"):
@@ -599,7 +740,7 @@ func can_build(r: Dictionary, artefacts: Array) -> bool:
 				return false
 		elif float(materials.get(k, 0.0)) < float(r["needs"][k]) - 0.0001:
 			return false
-	if r["gives"] in modules:
+	if r["gives"] in modules or r["gives"] in gun_rack:
 		return false
 	return true
 
@@ -616,11 +757,20 @@ func build(r: Dictionary, artefacts: Array) -> bool:
 			hull = minf(100.0, hull + 40.0)
 		"missiles":
 			missiles += 4
+		"goods":
+			goods[r["id"]] = int(goods.get(r["id"], 0)) + 1
+			gain("craft", 4.0)
+			return true
 		"colony_kit":
 			colony_kits += 1
 			deed("built")
 		_:
 			var id: String = r["gives"]
+			if is_weapon(id):                          # two mounts and a rack: never throw a gun away
+				add_gun(id)
+				gain("craft", 30.0)
+				deed("built")
+				return true
 			var g: String = module_table[id].get("group", "")
 			for old in modules.duplicate():
 				if g != "" and module_table[old].get("group", "") == g:
@@ -1085,6 +1235,10 @@ func lock_reason(id: String) -> String:
 	if not module_table.has(id):
 		return ""
 	var m: Dictionary = module_table[id]
+	if id in gun_plans or id in gun_rack:
+		return ""                                  # we took one apart: we know how it works
+	if m.has("plan"):
+		return "Needs its blueprint: board a %s ship, take her guns and bring them to Earth." % String(m["plan"]).capitalize()
 	var tr: String = GROUP_TRACK.get(String(m.get("group", "")), "")
 	if tr == "":
 		return ""
@@ -1384,7 +1538,7 @@ func empty_posts() -> Array:
 # --- Save -------------------------------------------------------------------
 
 const SAVE_KEYS := ["credits", "fuel_t", "hull", "modules", "cargo", "crew", "location",
-		"logged", "active", "done", "loan", "trips", "missiles", "captain", "cap", "star", "survey", "materials", "kit", "locker", "outfit", "hull_id", "impound", "track_xp", "deeds", "licences", "colony_kits", "memorial", "crew_day", "pool", "pool_day"]
+		"logged", "active", "done", "loan", "trips", "missiles", "captain", "cap", "star", "survey", "materials", "goods", "dest", "gun_finds", "gun_plans", "gun_rack", "kit", "locker", "outfit", "hull_id", "impound", "track_xp", "deeds", "licences", "colony_kits", "memorial", "crew_day", "pool", "pool_day"]
 
 func to_dict() -> Dictionary:
 	var d := {}

@@ -7,8 +7,16 @@ Older plans and notes in `docs/` are history; where they disagree with this page
 - Starward is a space STEM game by DNEP Education, made in Godot 4.3. It plays in the browser:
   <https://edgarpoels.github.io/starward/>
 - Work branch: `claude/drive-and-distance`. It holds everything. `master` is the live site.
-- Live now: master `30a60df` = `claude/drive-and-distance` `726cf4b` (24 December; the live page was checked). To go back: `eec2417` = `9ad4fcb`.
+- Live now: master `12bd14d` = `claude/drive-and-distance` `3e617fc` (24 December; the live page was checked). To go back: `30a60df` = `726cf4b`.
   `claude/continue-build` is older than the live game: start from `claude/drive-and-distance`.
+- **On `claude/sell-refined`, not published (owner's points, 24 December):**
+  1. The Trade Depot has a MARKET: sell ore, refined metal and things made in the workshop (`prices` and `goods` in `crafting.json`); it shows what
+     each step of work adds. Refining pays about 40% more, except sulfate salts. Test: `test_market`.
+  2. Leaving an orbit or the Spaceport asks "Where to?" (`WhereTo`, T or the DESTINATION button in flight). The way there is green: line, ring, arrow and the
+     little map, bending round a planet in between (`turning_point`). Easier flying: brakes push 1.5 times (`BRAKE_X`), a push within 24 degrees of the way is turned
+     on to it (`HELP`), the engine eases off when it is time to brake, and at Support the computer brakes too. Test: `_going` in `test_flight`.
+  3. Capture a ship and her gun comes home; at Earth it becomes a blueprint; the WORKSHOP's SHIP GUNS page builds it from refined metal and fits it as FIRE 1 or
+     FIRE 2, with a rack for the rest. Six new families in three marks (`plan` in `modules.json`, `guns` in `crafting.json`, `slot_bolt`, `_fire_cannon`). Test: `test_guns`.
 - New in it (owner's points, 23 December): people really walk (feet 12 cm apart, quiet hips, loose arms, a foot always on the floor; the numbers
   are `TRACK`, `HIP_SHIFT`, `ARM_IN`, `ARM_LEN`, `SHOULDER_UP`, `stride_scale` in `Fighter3D`); flying inside a star system uses no fuel (the
   reactor drives the ship; fuel is for jumps, landings, take-offs and warping out of a fight); the worlds pull about ten times less on the
@@ -16,7 +24,7 @@ Older plans and notes in `docs/` are history; where they disagree with this page
   ship-to-ship fights are as they were before the dice.
 - Also live: the ruins' TURN buttons use arrows our own fonts have (empty boxes on the web before; `test_flight` now
   checks every letter); no "Buy -25 t of fuel" when in debt; a rescue tow (900 MU, or on the loan) on the star map when no star is in reach.
-- **On `claude/drive-and-distance`, tested, not live (needs the owner's yes):** eight fixes from a code review: the touch guide teaches DRIVE and
+- **Live since 24 December:** eight fixes from a code review: the touch guide teaches DRIVE and
   REVERSE; COMMS clears the thumb buttons and shuts the sign notebook with it; in the hall of light long walks are finished, statues are pushed
   from behind and never on to anyone, nobody is sent to a statue's tile, clicks in a fight are for the enemy, the camera follows the one you drive.
   Tests: `_covers` in `test_touch`, `_hall_manners` in `test_ruins`.
@@ -44,10 +52,10 @@ git fetch origin && git checkout claude/drive-and-distance
 tools/dev/setup.sh                                                  # Godot if missing, then import (about a minute)
 nohup tools/dev/suites.sh > /tmp/starward/suites.out 2>&1 &         # every suite, about 2.5 to 5 minutes
 ```
-That is the quick set. Before a publish, run `tools/check/run_suites.sh` instead: 29 suites, about 8 minutes, with the
+That is the quick set. Before a publish, run `tools/check/run_suites.sh` instead: 31 suites, about 8 minutes, with the
 tutorial on all three tiers and a whole career on autopilot.
 
-Good = 25 lines, each `fails=0 script-errors=0` (smoke prints no RESULT). Last full run, 23 December: all passed.
+Good = 27 lines, each `fails=0 script-errors=0` (smoke prints no RESULT). Last full run, 23 December: all passed.
 
 | Need | Command |
 |---|---|
@@ -77,9 +85,9 @@ The Android app and the PC version are built only on the owner's PC.
 |---|---|---|
 | Title, crew creation and recruiting in a 3D room | `CrewCreate`, `Recruit`, `CrewRoom3D` | `test_crew_room` |
 | Round starport: seven doors, seven shops to look at (owner's set E pictures) | `StarportDeck`, `StationRing3D`, `PortProps`, `PortArt` | `test_station_ring` |
-| Hangar, Trade Depot, Foundry | `Hangar`, `Depot` | `test_hangar` |
+| Hangar, Trade Depot with its MARKET and SHIP GUNS, Foundry | `Hangar`, `Depot` | `test_hangar`, `test_market`, `test_guns` |
 | Armoury: 15 weapon families, armour, loot with abilities | `Armoury`, `LootCard`, `Gear`, `data/gear.json` | `run_tests` |
-| Flying in Sol, system map in the corner, star map | `SpaceFlight`, `MiniMap`, `StarMap` | `test_flight`, `run_tests` |
+| Flying in Sol, system map in the corner, star map | `SpaceFlight`, `WhereTo`, `MiniMap`, `StarMap` | `test_flight`, `run_tests` |
 | How people walk and run | `Fighter3D` (`stride_scale`, `_stride`) | `test_fighter3d`, `test_station_ring` |
 | Space fights with twin engines and a gun voice for each race | `Encounter`, `TwinEngine`, `Sound` | `test_fight_flow`, `test_specials`, `test_fight_sound` |
 | Boarding | `CloseCombat`, `CombatView3D`, `ShipLayout` | `test_boarding`, `test_ship_layout` |

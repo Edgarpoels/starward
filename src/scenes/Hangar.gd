@@ -90,7 +90,7 @@ func _ready() -> void:
 			var id := a.substr(16)
 			if GameState.ship.module_table.has(id):
 				group = String(GameState.ship.module_table[id]["group"])
-				if group in ["laser", "missile"]:
+				if group in ["laser", "missile", "cannon"]:
 					group = "hp%d" % (GameState.ship.target_slot(id) + 1) if GameState.ship.has_method("target_slot") else "hp1"
 				preview = id
 	_set_bay(bay, group == "")
@@ -483,7 +483,7 @@ func _trial() -> Array:
 	if _slot() >= 0:              # a hardpoint: the new weapon takes that slot's place
 		var n := -1
 		for k in out.size():
-			if String(s.module_table[out[k]].get("group", "")) in ["laser", "missile"]:
+			if String(s.module_table[out[k]].get("group", "")) in ["laser", "missile", "cannon"]:
 				n += 1
 				if n == _slot():
 					out[k] = preview
@@ -505,9 +505,11 @@ func _group_modules(g: String) -> Array:
 	var s = GameState.ship
 	var out := []
 	if g.begins_with("hp"):
-		return _group_modules("laser") + _group_modules("missile")
+		return _group_modules("laser") + _group_modules("missile") + _group_modules("cannon")
 	for id in s.module_table:
 		if String(s.module_table[id].get("group", "")) == g:
+			if s.module_table[id].has("plan") and not id in s.gun_rack and not id in s.hardpoints():
+				continue                              # a captured kind shows once you have built one
 			out.append(s.module_table[id])
 	out.sort_custom(func(a, b): return int(a["class"]) < int(b["class"]))
 	return out
@@ -547,12 +549,14 @@ func _fill_detail() -> void:
 		var id := String(m["id"])
 		var sel := preview == id or (preview == "" and fitted == id)
 		var tag := ("L%d" if String(m["group"]) == "laser" else "M%d") if _slot() >= 0 else "C%d"
-		if _slot() >= 0 and String(m["group"]) == "missile" and row.get_child_count() > 0 and String(row.get_meta("fam", "")) == "laser":
+		if m.has("plan"):
+			tag = String(m["name"]).get_slice(" ", 1).to_upper().left(7) + " %d"
+		if _slot() >= 0 and row.get_child_count() > 0 and (String(row.get_meta("fam", "")) != String(m["group"]) or m.has("plan") and row.get_child_count() >= 3):
 			detail.add_child(row)
 			row = HBoxContainer.new()
 			row.add_theme_constant_override("separation", 2)
 		row.set_meta("fam", String(m["group"]))
-		var cb := _class_button(tag % int(m["class"]), sel, func(): _try(id if id != fitted else ""))
+		var cb := _class_button(tag % (int(m["class"]) - (1 if m.has("plan") else 0)), sel, func(): _try(id if id != fitted else ""))
 		var why := _lock_reason(id)
 		if why != "" and id != fitted:          # can still be tried on, but not fitted
 			cb.modulate = Color(0.6, 0.6, 0.6)
@@ -571,7 +575,10 @@ func _fill_detail() -> void:
 		cost = float(m["price"]) - (roundf(float(s.module_table[fitted]["price"]) * 0.5) if fitted != "" else 0.0)
 	# the fit button sits under the classes so a long text never pushes it out of the panel
 	var lock := _lock_reason(preview)
-	var fit_text := "Fit it: %s" % TelemetryExplain.mu(cost) if lock == "" else "Locked"
+	var on_rack: bool = _slot() >= 0 and preview in s.gun_rack
+	if on_rack:
+		cost = 0.0
+	var fit_text := ("Fit it from the rack" if on_rack else "Fit it: %s" % TelemetryExplain.mu(cost)) if lock == "" else "Locked"
 	var fb := UI.button(fit_text, func(): _fit(preview), 150)
 	fb.disabled = lock != "" or cost > s.credits
 	if lock == "" and cost > s.credits:
@@ -597,7 +604,7 @@ func _fill_list() -> void:
 		var state := ("class %d" % fc) if fc > 0 else "none"
 		if g.begins_with("hp"):
 			var wid := _fitted_id(g)
-			state = "empty" if wid == "" else "%s %d" % ["laser" if String(s.module_table[wid]["group"]) == "laser" else "missiles", int(s.module_table[wid]["class"])]
+			state = "empty" if wid == "" else "%s %d" % [String(s.module_table[wid]["name"]).get_slice(" ", 1), int(s.module_table[wid]["class"]) - 1] if s.module_table[wid].has("plan") else "%s %d" % ["laser" if String(s.module_table[wid]["group"]) == "laser" else "missiles", int(s.module_table[wid]["class"])]
 		var txt := "%s%s · %s" % ["▶ " if g == group else "", NAMES.get(g, g), state]
 		var b := UI.button(txt, func(): _pick(g), 226)
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
@@ -608,7 +615,7 @@ func _fill_list() -> void:
 
 func _fit(id: String) -> void:
 	var s = GameState.ship
-	var ok: bool = s.install_weapon(id, _slot()) if _slot() >= 0 and s.has_method("install_weapon") else s.install(id)
+	var ok: bool = s.fit_gun(id, _slot()) if _slot() >= 0 and id in s.gun_rack else s.install_weapon(id, _slot()) if _slot() >= 0 and s.has_method("install_weapon") else s.install(id)
 	if ok:
 		GameState.say("Fitted: %s." % s.module_table[id]["name"])
 		var snd: Node = get_tree().root.get_node_or_null("Sound")

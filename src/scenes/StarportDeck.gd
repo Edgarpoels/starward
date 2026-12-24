@@ -78,8 +78,29 @@ func _ready() -> void:
 	scroll.add_child(panel_box)
 	add_child(panel)
 	GameState.ship.location = "earth"
+	var new_guns: Array = GameState.ship.study_guns()
 	GameState.save_game(1)
 	GameState.notify()
+	if not new_guns.is_empty():
+		_new_blueprints(new_guns)
+
+## captured guns, studied: what they are, how hard they hit, and where to build them
+func _new_blueprints(ids: Array) -> void:
+	var s = GameState.ship
+	var names: Array = ids.map(func(id): return String(s.module_table[id]["name"]))
+	GameState.say("New blueprint: %s. Build it in the Trade Depot's WORKSHOP." % ", ".join(names))
+	if "--autoplay" in OS.get_cmdline_user_args():
+		return
+	var lines := ["Earth's engineers took the captured guns apart. Now you can build them yourself."]
+	for id in ids:
+		var m: Dictionary = s.module_table[id]
+		lines.append("%s. %s" % [m["name"], m["text"]])
+		if m.has("bolt"):
+			var b: Dictionary = m["bolt"]
+			lines.append("Power = energy ÷ time = %s%d MJ ÷ %.1f s = %.1f MW, if every shot hits." % ["%d × " % int(b["n"]) if int(b["n"]) > 1 else "", int(b["mj"]), float(b["cd"]), float(b["mj"]) * int(b["n"]) / float(b["cd"])])
+		lines.append(String(m["why"]))
+	lines.append("Trade Depot → WORKSHOP → SHIP GUNS: build it from refined metal, then fit it as FIRE 1 or FIRE 2.")
+	TelemetryExplain.show_custom("New blueprint" + ("s" if ids.size() > 1 else ""), ", ".join(names), lines)
 
 ## touch: tap the floor or a door to walk (taps reach _unhandled_input as mouse clicks);
 ## the pad shows only one BACK button
@@ -864,9 +885,15 @@ func _hardpoints_section(s) -> void:
 	head.custom_minimum_size = Vector2(300, 0)
 	head.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	panel_box.add_child(UI.row([head, sw]))
+	panel_box.add_child(UI.button("Captured guns: build and fit (WORKSHOP)", func():
+		_close()
+		_open("trade")
+		depot.bench_list = "guns"
+		depot.tab = "workshop"
+		depot._build(), 260))
 	var ids: Array = []
 	for id in s.module_table:
-		if s.is_weapon(id):
+		if s.is_weapon(id) and not s.module_table[id].has("plan"):       # captured kinds are built, not bought
 			ids.append(id)
 	ids.sort_custom(func(a, b): return [String(s.module_table[a]["group"]), int(s.module_table[a]["class"])] < [String(s.module_table[b]["group"]), int(s.module_table[b]["class"])])
 	for id in ids:
