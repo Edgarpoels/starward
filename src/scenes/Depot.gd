@@ -674,17 +674,25 @@ func _build_workshop() -> void:
 	var busy: bool = not build_fx.is_empty() and t - float(build_fx["t0"]) < BUILD_TIME
 	var kinds := HBoxContainer.new()
 	kinds.add_theme_constant_override("separation", 4)
-	for kd in [["ship", "FOR THE SHIP"], ["goods", "THINGS TO SELL"]]:
+	for kd in [["ship", "SHIP PARTS"], ["guns", "SHIP GUNS"], ["goods", "THINGS TO SELL"]]:
 		var kid: String = kd[0]
-		var kb := UI.button(kd[1], func(): bench_list = kid; bench_sel = 0; _build(), 156)
+		var kb := UI.button(kd[1], func(): bench_list = kid; bench_sel = 0; _build(), 103)
 		kb.add_theme_font_size_override("font_size", 8)
 		if bench_list == kid:
 			kb.add_theme_stylebox_override("normal", UI.key(true))
 			kb.add_theme_color_override("font_color", UI.INK)
 		kinds.add_child(kb)
 	v.add_child(kinds)
+	if bench_list == "guns":
+		_gun_rows(v)
 	for i in list.size():
 		var r: Dictionary = list[i]
+		if r.has("none"):
+			var hint := UI.label(String(r["text"]), UI.CREAM, 8)
+			hint.custom_minimum_size = Vector2(320, 0)
+			hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			v.add_child(hint)
+			continue
 		var lock := _lock_of(r)
 		var ok: bool = s.can_build(r, GameState.story.artefacts) and lock == ""
 		var row := HBoxContainer.new()
@@ -703,7 +711,7 @@ func _build_workshop() -> void:
 			bench_sel = i
 			var xp0 := _craft_xp()
 			if s.build(r, GameState.story.artefacts):
-				GameState.say(("Made: %s. Sell it at the MARKET for %s.%s" % [r["name"], TelemetryExplain.mu(s.good_price(r["id"])), _xp_gained(xp0, Vector2(470, 196))]) if r.has("price")
+				GameState.say(_gun_said(r, _xp_gained(xp0, Vector2(470, 196))) if r.has("gun") else ("Made: %s. Sell it at the MARKET for %s.%s" % [r["name"], TelemetryExplain.mu(s.good_price(r["id"])), _xp_gained(xp0, Vector2(470, 196))]) if r.has("price")
 					else "Built: %s. %s%s" % [r["name"], r["text"], _xp_gained(xp0, Vector2(470, 196))])
 				GameState.story.note("crafted")
 				build_fx = {"t0": t, "r": r}
@@ -718,7 +726,48 @@ func _build_workshop() -> void:
 
 var bench_list := "ship"        # which recipes the bench shows: parts for the ship, or things to sell
 func _recipes() -> Array:
+	if bench_list == "guns":
+		var out: Array = GameState.ship.gun_recipes()
+		return out if not out.is_empty() else [{"id": "none", "name": "No blueprint yet", "needs": {}, "gives": "none", "none": true,
+			"text": "Board another ship and take her: her guns come home with you, and Earth draws up the blueprint."}]
 	return GameState.ship.craft_data()["goods" if bench_list == "goods" else "build"]
+
+## FIRE 1 and FIRE 2 as they are now, and the guns on the rack with a button for each mount
+func _gun_rows(v: VBoxContainer) -> void:
+	var s = GameState.ship
+	var hp: Array = s.hardpoints()
+	var now := HBoxContainer.new()
+	now.add_theme_constant_override("separation", 4)
+	var words := []
+	for k in 2:
+		words.append("FIRE %d:  %s" % [k + 1, String(s.module_table[hp[k]]["name"]) if hp[k] != "" else "empty"])
+	var l := UI.label("\n".join(words), UI.GOLD, 9)
+	l.custom_minimum_size = Vector2(262, 0)
+	now.add_child(l)
+	var sw := UI.button("Swap", func(): s.swap_hardpoints(); _changed(), 54)
+	sw.add_theme_font_size_override("font_size", 8)
+	sw.disabled = hp.has("")
+	now.add_child(sw)
+	v.add_child(now)
+	for id in s.gun_rack:
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 4)
+		var nm := UI.label("On the rack:  %s" % s.module_table[id]["name"], UI.CREAM, 8)
+		nm.custom_minimum_size = Vector2(196, 0)
+		row.add_child(nm)
+		for k in 2:
+			var b := UI.button("→ FIRE %d" % (k + 1), func():
+				if s.fit_gun(id, k):
+					Sound.play("click", 0.0)
+					GameState.say("FIRE %d is now the %s." % [k + 1, s.module_table[id]["name"]])
+				_changed(), 58)
+			b.add_theme_font_size_override("font_size", 8)
+			row.add_child(b)
+		v.add_child(row)
+
+func _gun_said(r: Dictionary, xp: String) -> String:
+	var at: int = GameState.ship.hardpoints().find(r["id"])
+	return "Built: %s. %s%s" % [r["name"], "Fitted as FIRE %d." % (at + 1) if at >= 0 else "It is on the rack: choose FIRE 1 or FIRE 2.", xp]
 
 ## why the yard would not let this part be built yet ("" if it may be); repairs and reloads are never locked
 func _lock_of(r: Dictionary) -> String:
@@ -740,7 +789,7 @@ func _draw_recipe(c: Control, i: int, r: Dictionary, ok: bool, lock := "") -> vo
 		c.draw_rect(Rect2(Vector2.ZERO, c.size), Color(0, 0, 0, 0.35))
 	c.draw_rect(Rect2(Vector2.ZERO, c.size), BRASS if on else BRASS_D, false, 1.0)
 	var cls: int = int(s.module_table.get(String(r["gives"]), {}).get("class", 0))
-	var title := String(r["name"]) + ("  · class %d" % cls if cls > 0 else "")
+	var title := String(r["name"]) + ("  · class %d" % cls if cls > 0 and not r.has("gun") else "")
 	if r.has("price"):
 		title += "  · sells for %s" % TelemetryExplain.mu(s.good_price(String(r["id"])))
 	c.draw_string(font, Vector2(5, 10), title, HORIZONTAL_ALIGNMENT_LEFT, 258, 8, UI.GOLD if ok else (Color(UI.PALE, 0.6) if lock != "" else UI.CREAM))
@@ -850,7 +899,9 @@ func _draw_workshop(font: Font) -> void:
 		draw_circle(centre, 5.0 + 2.0 * sin(t * 30.0), Color(0.8, 0.9, 1.0, 0.8))
 	if k >= 0.7 and k < 2.0:
 		var a := clampf((k - 0.7) / 0.3, 0.0, 1.0)
-		if r.has("price"):
+		if r.has("gun"):
+			_draw_part("laser", centre - Vector2(0, 4), a)
+		elif r.has("price"):
 			draw_circle(centre - Vector2(0, 4), 34.0, Color(1, 0.9, 0.5, 0.12 * a))
 			draw_good(self, Rect2(centre - Vector2(26, 26), Vector2(52, 44)), String(r["id"]))
 		else:

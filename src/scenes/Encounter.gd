@@ -508,6 +508,10 @@ func _hail(tone: String) -> void:
 	hails += 1
 	var s = GameState.ship
 	var mine_power: float = s.laser_mw() + s.missiles * s.missile_mj() / 5.0
+	for k in s.HARDPOINTS:
+		var cb: Dictionary = s.slot_bolt(k)
+		if not cb.is_empty():
+			mine_power += 2.0 * float(cb["mj"]) * int(cb["n"]) / float(cb["cd"])
 	var their_power: float = _their_power()
 	match tone:
 		"friendly":
@@ -631,6 +635,7 @@ func _fire_slot(i: int) -> void:
 	match GameState.ship.slot_group(i):
 		"laser": _fire_laser(i)
 		"missile": _fire_missile(i)
+		"cannon": _fire_cannon(i)
 		_: _say("Hardpoint %d is empty — fit a weapon at the Ship & TV Yard." % (i + 1))
 
 func _fire_laser(slot: int = -1) -> void:
@@ -641,11 +646,51 @@ func _fire_laser(slot: int = -1) -> void:
 			if s.slot_group(k) == "laser":
 				any = true
 				_fire_one_laser(k)
+			elif s.slot_group(k) == "cannon":
+				any = true
+				_fire_cannon(k)
 		if not any:
 			if my_dead_t <= 0.0 and outcome == "":
 				_say("No laser fitted — buy one at the Ship & TV Yard. For now: warp out (G) or HAIL.")
 		return
 	_fire_one_laser(slot)
+
+## a captured kind of gun: bolts that keep their energy but take time to arrive, so they are aimed ahead of the target
+func _fire_cannon(slot: int) -> void:
+	var s = GameState.ship
+	var w: Dictionary = s.slot_bolt(slot)
+	var cdk: String = SLOT_CD[slot]
+	if w.is_empty() or my_dead_t > 0.0 or outcome != "" or float(me.get(cdk, 0.0)) > 0.0:
+		return
+	coach_fired = true
+	st_shots += 1
+	me[cdk] = float(w["cd"]) * float(POWER[power]["cd"]) * (1.0 if _sys_ok("weapons") else 1.8)
+	if not me["armed"]:
+		_toggle_arm()
+	var race := String(s.module_table[s.hardpoints()[slot]]["plan"])
+	_foe_gun_sound(race, 0.0)
+	_first_shot("me")
+	var rel := _rel(me["p"], them["p"])
+	var ahead := float(me["head"])
+	var free := autopilot or "--fightdemo" in OS.get_cmdline_user_args()
+	if absf(wrapf(rel.angle() - ahead, -PI, PI)) <= AIM_CONE or free:
+		# the gunner leads the target: where it will be when the bolt gets there (time = distance ÷ speed)
+		var tt := rel.length() / float(w["speed"])
+		for i in 3:
+			tt = (rel + (Vector2(them["v"]) - Vector2(me["v"])) * tt).length() / float(w["speed"])
+		ahead = (rel + (Vector2(them["v"]) - Vector2(me["v"])) * tt).angle()
+		if rel.length() > float(w["range_m"]) * 1.4:
+			_say("%s: they are %d m off and it reaches %d m. Get closer." % [s.module_table[s.hardpoints()[slot]]["name"], int(rel.length()), int(float(w["range_m"]) * 1.4)])
+	else:
+		_say("Turn your nose towards them: the gun fires straight ahead.")
+	var side := Vector2.from_angle(float(me["head"]) + PI * 0.5) * (6.0 if slot == 1 else 0.0)
+	var col: Color = CloseCombat.RACE_COL.get(race, Color(0.6, 1.0, 0.7))
+	_fx_muzzle(me["p"] + side, ahead, col)
+	var n := int(w["n"])
+	for i in n:
+		var d := Vector2.from_angle(ahead + (i - (n - 1) / 2.0) * 0.1)
+		bolts.append({"p": me["p"] + side + d * 12.0, "v": Vector2(me["v"]) + d * float(w["speed"]), "mj": float(w["mj"]), "mine": true, "col": col,
+			"name": String(s.module_table[s.hardpoints()[slot]]["name"]), "life": float(w["range_m"]) / float(w["speed"]) * 1.4})
 
 func _fire_one_laser(slot: int) -> void:
 	if my_dead_t > 0.0:
@@ -1952,10 +1997,10 @@ func _process(delta: float) -> void:
 		if Input.is_key_pressed(KEY_X) and me["v"].length() > 1.0:
 			me["v"] -= me["v"].normalized() * minf(me["v"].length(), _my_acc() * 0.6 * delta)
 		_player_drift(delta)
-		if Input.is_key_pressed(KEY_SPACE) and s.slot_group(0) == "laser":
-			_fire_laser(0)                                   # hold Space: hardpoint 1
-		if Input.is_key_pressed(KEY_E) and s.slot_group(1) == "laser":
-			_fire_laser(1)                                   # hold E: hardpoint 2
+		if Input.is_key_pressed(KEY_SPACE) and s.slot_group(0) in ["laser", "cannon"]:
+			_fire_slot(0)                                   # hold Space: hardpoint 1
+		if Input.is_key_pressed(KEY_E) and s.slot_group(1) in ["laser", "cannon"]:
+			_fire_slot(1)                                   # hold E: hardpoint 2
 		# hold G to warp out
 		if Input.is_key_pressed(KEY_G):
 			if warp_t <= 0.0:
@@ -2415,6 +2460,10 @@ func _prize_menu() -> void:
 	reward_box.add_child(v)
 	v.add_child(UI.label("%s IS YOURS. CHOOSE A PRIZE" % String(c["name"]).to_upper(), UI.GOLD, 12))
 	var money := float(c["salvage_mu"])
+	var her_gun: String = GameState.ship.gun_of(c)
+	if her_gun != "":
+		var known: bool = her_gun in GameState.ship.gun_plans or her_gun in GameState.ship.gun_finds
+		v.add_child(UI.label("Her guns come with you too: %s%s" % [GameState.ship.module_table[her_gun]["name"], " (you know this one)" if known else ". Earth will draw up the blueprint."], UI.CREAM, 9))
 	v.add_child(UI.row([_key("STRIP HER: %s" % TelemetryExplain.mu(money * 2.5), false, func(): _prize("salvage"), 150, true),
 		_key("PATCH YOUR HULL TO 100%%: %s" % TelemetryExplain.mu(money * 2.0), false, func(): _prize("repair"), 180, true)]))
 	v.add_child(UI.row([_key("TAKE HER STORES: fuel, 4 missiles, %s" % TelemetryExplain.mu(money * 2.0), false, func(): _prize("stores"), 210, true),
@@ -2462,6 +2511,12 @@ func _prize(kind: String) -> void:
 	outcome = ""
 	var s = GameState.ship
 	_armoury_loot()
+	if not GameState.ctx.get("practice", false):
+		var gun: String = s.capture_gun(c)
+		if gun != "":
+			var line := "Her guns are aboard: %s. Take them to Earth for the blueprint." % s.module_table[gun]["name"]
+			_say(line)
+			GameState.say(line)
 	match kind:
 		"salvage":
 			_win(2.5, "captured and stripped for parts")
@@ -2852,7 +2907,9 @@ func _bolts_step(delta: float) -> void:
 			b["life"] = 0.0
 			booms.append({"p": b["p"], "life": 0.5, "size": 22.0})
 			if b["mine"]:
-				_hit_them(float(b["mj"]), "Bolt hit: %.1f MJ" % float(b["mj"]))
+				st_hits += 1
+				st_out += float(b["mj"])
+				_hit_them(float(b["mj"]), "%s hit: %.1f MJ" % [String(b.get("name", "Bolt")), float(b["mj"])])
 			else:
 				_hit_me(float(b["mj"]), "%s hit: %.1f MJ" % [String(b.get("name", c["weapon"].get("name", "bolt"))).capitalize(), float(b["mj"])])
 	bolts = bolts.filter(func(x): return float(x["life"]) > 0.0)
@@ -2951,11 +3008,15 @@ func _readout(r: float) -> String:
 				lines.append("  %.1f MJ a hit here (reach %d m)" % [PE.laser_hit_mj(s.slot_laser_mw(k), r, PULSE_S, _my_full_m()), int(LASER_MAX_M)])
 			"missile":
 				lines.append("%d (%s): missiles %d MJ ×%d" % [k + 1, key, int(s.slot_missile(k, "missile_mj")), s.missiles])
+			"cannon":
+				var bw: Dictionary = s.slot_bolt(k)
+				lines.append("%d (%s): %s" % [k + 1, key, s.module_table[s.hardpoints()[k]]["name"]])
+				lines.append("  %s%d MJ, there in %.1f s (reach %d m)" % ["%d × " % int(bw["n"]) if int(bw["n"]) > 1 else "", int(bw["mj"]), r / float(bw["speed"]), int(float(bw["range_m"]) * 1.4)])
 			_:
 				lines.append("%d (%s): empty (Ship & TV Yard)" % [k + 1, key])
 	lines.append("F: shields %s" % ("fitted" if s.shield_mj() > 0.0 else "none fitted"))
 	lines.append("R: power to %s" % String(POWER[power]["name"]).to_lower())
-	if s.laser_mw() <= 0.0 and s.missiles <= 0:
+	if not s.armed():
 		lines.append("Unarmed: hold G to warp out,")
 		lines.append("or HAIL and talk.")
 	if paused:
@@ -3020,6 +3081,9 @@ func _draw() -> void:
 		draw_polyline(pts, Color(0.62, 0.58, 0.52), 1.0, true)
 	var mp := _w2s(me["p"], cam)
 	# laser reach, drawn faint round you when you carry one
+	if GameState.ship.laser_mw() <= 0.0 and GameState.ship.armed():
+		var nose_c := Vector2.from_angle(float(me["head"]))
+		draw_line(mp + nose_c * 18.0, mp + nose_c * 44.0, Color(UI.GOLD, 0.5), 1.0, true)
 	if GameState.ship.laser_mw() > 0.0:
 		draw_arc(mp, _my_full_m() * zoom, 0, TAU, 48, Color(UI.LOGO, 0.25), 1.0, true)
 		draw_arc(mp, LASER_MAX_M * zoom, 0, TAU, 72, Color(UI.GOLD, 0.12), 1.0, true)
@@ -3088,7 +3152,7 @@ func _draw() -> void:
 			draw_texture_rect(glow_tex, Rect2(tp - Vector2.from_angle(float(them["head"])) * their_px * 0.5 - Vector2(7, 7), Vector2(14, 14)), false, Color(1.0, 0.6, 0.3))
 	for b in bolts:
 		var bq := _w2s(b["p"], cam)
-		var bc: Color = CloseCombat.RACE_COL.get(c["race"], Color(1, 0.6, 0.3))
+		var bc: Color = b.get("col", CloseCombat.RACE_COL.get(c["race"], Color(1, 0.6, 0.3)))
 		var tail: Vector2 = -Vector2(b["v"]).normalized() * clampf(Vector2(b["v"]).length() * 0.06, 6.0, 18.0)
 		draw_line(bq, bq + tail, Color(bc, 0.55), 3.0, true)          # a tracer streak behind each bolt
 		draw_texture_rect(glow_tex, Rect2(bq - Vector2(5, 5), Vector2(10, 10)), false, bc)
@@ -3353,6 +3417,11 @@ func _hud(font: Font) -> void:
 			"missile":
 				ready = float(me.get(["mcd", "mcd2"][k], 0.0)) <= 0.0 and s.missiles > 0
 				txt = "%d MISSILE (%s) ×%d %s" % [k + 1, key, s.missiles, "READY" if ready else ("none left" if s.missiles <= 0 else "loading")]
+			"cannon":
+				ready = cdv <= 0.0 and my_dead_t <= 0.0
+				var cw: Dictionary = s.slot_bolt(k)
+				txt = "%d %s (%s) %s  %s%d MJ, reach %d m" % [k + 1, String(s.module_table[s.hardpoints()[k]]["name"]).to_upper(), key, "READY" if ready else "loading",
+					"%d×" % int(cw["n"]) if int(cw["n"]) > 1 else "", int(cw["mj"]), int(float(cw["range_m"]) * 1.4)]
 			_:
 				continue
 		draw_circle(Vector2(wx + 2, 18), 2.0, UI.LOGO if ready else Color(UI.PALE, 0.5))
@@ -3747,7 +3816,7 @@ func _auto(delta: float) -> void:
 	if not scanned and t > 1.0:
 		_scan()
 	var s = GameState.ship
-	if hostile and s.laser_mw() <= 0.0 and s.missiles <= 0:
+	if hostile and not s.armed():
 		demo_dir = _rel(them["p"], me["p"]).normalized()     # unarmed: run for it
 		if not me["up"] and s.shield_mj() > 0.0:
 			_toggle_shields()

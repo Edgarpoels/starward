@@ -314,7 +314,7 @@ func build_ship(root: Node3D, modules: Array, table: Dictionary, hull_id: String
 		var cls := int(table[id].get("class", 1))
 		var base: Vector3 = HP_AT[i]
 		var before := _part_count()
-		if g == "laser":
+		if g in ["laser", "cannon"]:                  # a bolt gun is a turret too
 			_laser(ship, cls, int(c.get("lens", 0)), 0 if caps_done else int(c.get("capacitor", 0)), hull_id == "vanguard", base, "hp%d" % (i + 1))
 			caps_done = true
 		else:
@@ -341,7 +341,7 @@ var HP_AT := [HULL_C + Vector3(8.0, TOP + 0.4, 5.0), HULL_C + Vector3(16.5, 3.4,
 static func hardpoints(modules: Array, table: Dictionary) -> Array:
 	var out := []
 	for id in modules:
-		if String(table.get(id, {}).get("group", "")) in ["laser", "missile"] and out.size() < HARDPOINTS:
+		if String(table.get(id, {}).get("group", "")) in ["laser", "missile", "cannon"] and out.size() < HARDPOINTS:
 			out.append(String(id))
 	while out.size() < HARDPOINTS:
 		out.append("")

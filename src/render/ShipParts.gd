@@ -83,13 +83,13 @@ static func draw(ci: CanvasItem, modules: Array, table: Dictionary, w: float, h:
 	# two weapon hardpoints (owner, 18 Dec): 1 on the dorsal nose, 2 amidships; each draws what it holds
 	var hp: Array = []
 	for id in modules:
-		if table.has(id) and String(table[id].get("group", "")) in ["laser", "missile"] and hp.size() < 2:
+		if table.has(id) and String(table[id].get("group", "")) in ["laser", "missile", "cannon"] and hp.size() < 2:
 			hp.append(id)
 	for k in hp.size():
 		var g: String = table[hp[k]]["group"]
 		var cl: int = int(table[hp[k]].get("class", 1))
 		var base := Vector2(0, -h * 0.3) if k == 0 else Vector2(0, h * 0.02)
-		if g == "laser":
+		if g in ["laser", "cannon"]:
 			# laser turret: barrel grows with class, twin barrels from class 3
 			var bl := u * (8.0 + cl * 4.0)
 			for sx in ([0.0] if cl < 3 else [-1.0, 1.0]):
