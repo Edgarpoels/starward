@@ -1,0 +1,100 @@
+diff --git a/src/render/CombatView3D.gd b/src/render/CombatView3D.gd
+index 3a296a0..52ac849 100644
+--- a/src/render/CombatView3D.gd
++++ b/src/render/CombatView3D.gd
+@@ -831,7 +831,7 @@ func _place_cam(delta: float) -> void:
+ 	var pr := deg_to_rad(PITCH)
+ 	var dist := _dist_for(both, yaw) / zoom
+ 	if only >= 0:
+-		dist = 22.0 / clampf(zoom, 0.7, 1.8)       # close over the squad, as in the ruins
++		dist = float(OS.get_environment("FILM_DIST"))        # close over the squad, as in the ruins
+ 	var w := _killcam_w()
+ 	if w > 0.0:
+ 		c = c.lerp(kc_at + Vector3(0, 0.8, 0), w)
+diff --git a/src/scenes/CloseCombat.gd b/src/scenes/CloseCombat.gd
+index 03eb6a2..9ac4b56 100644
+--- a/src/scenes/CloseCombat.gd
++++ b/src/scenes/CloseCombat.gd
+@@ -115,7 +115,7 @@ var focus_to := Vector2(320, 128)
+ # trial: a tilted (isometric-style) view. V or the VIEW key switches; stays for the session.
+ static var iso := false
+ var v3                          # the 3D view (null in the old 2D view, --2d)
+-const BATTLE := Rect2(0, 34, 640, 200)      # the HD-2D diorama on screen (both ships)
++const BATTLE := Rect2(0, 0, 640, 360)      # the HD-2D diorama on screen (both ships)
+ var squad: Array = []           # Myth-style group: our crew picked with a drag box (shift adds)
+ var formation := "line"         # how a squad stands at a right-click: line or wedge
+ var box_from := Vector2(-1, -1) # left-drag selection box
+@@ -2424,6 +2424,9 @@ func _shot_cd(side: int) -> float:
+ # --- simulation ------------------------------------------------------------
+ 
+ func _process(delta: float) -> void:
++	for c9 in get_children():
++		if c9 is CanvasItem and c9 != v3 and c9 != view_clip:
++			c9.visible = false
+ 	rt += delta
+ 	for bo in booms:
+ 		bo["life"] = float(bo["life"]) - delta
+@@ -4059,7 +4062,7 @@ func _on_world_draw() -> void:
+ 	cv = world
+ 	var font := get_theme_default_font()
+ 	if v3:
+-		_draw_overlay3d(font)
++		_film_marks()
+ 		cv = self
+ 		return
+ 	# their ship sits in a target frame, like a gun-sight view
+@@ -4146,6 +4149,24 @@ func _free_spot(r: Rect2) -> Rect2:
+ 	label_rects.append(r)
+ 	return r
+ 
++func _film_marks() -> void:
++	for sh in shots:
++		var col := Color(0.5, 1.0, 0.6) if sh["mine"] else Color(1.0, 0.4, 0.3)
++		if sh["missile"]:
++			col = UI.CREAM
++		var f := 1.0 - float(sh["life"]) / 0.5
++		var a: Vector2 = _scr(sh["a"])
++		var b: Vector2 = _scr(sh["hit"]) + Vector2(0, -26) if sh.has("hit") else _scr(sh["b"])   # a miss flies just over
++		var head2: Vector2 = a.lerp(b, clampf(f * 1.6, 0.0, 1.0))
++		var tail: Vector2 = a.lerp(b, clampf(f * 1.6 - 0.25, 0.0, 1.0))
++		cv.draw_line(tail, head2, col, 3.0 if sh["missile"] else 2.0, true)
++		cv.draw_circle(head2, 2.5 if sh["missile"] else 1.8, Color.WHITE)
++	for bo in booms:
++		var sz := 30.0 * (1.3 - float(bo["life"]))
++		cv.draw_texture_rect(enc.glow_tex, Rect2(_scr(bo["p"]) - Vector2(sz, sz) * 0.5, Vector2(sz, sz)), false, Color(1, 1, 1, clampf(float(bo["life"]) * 1.6, 0.0, 1.0)))
++	# rooms: the aimed-at room first, then the systems, then the rest; a plate that would overlap is left out
++	var order: Array = []
++
+ func _draw_overlay3d(font: Font) -> void:
+ 	label_rects.clear()
+ 	_frame_arrow(font)
+diff --git a/src/scenes/SpaceFlight.gd b/src/scenes/SpaceFlight.gd
+index e706b4e..2776954 100644
+--- a/src/scenes/SpaceFlight.gd
++++ b/src/scenes/SpaceFlight.gd
+@@ -117,6 +117,7 @@ func _ready() -> void:
+ 	for a in OS.get_cmdline_user_args():       # recordings: start beside any world (--near=ceres), --bigmap for the large map
+ 		if a.begins_with("--flyto=") and g.bodies.has(a.substr(8)):
+ 			fly_to = a.substr(8)
++			GameState.ship.dest = fly_to      # film only
+ 		if a.begins_with("--near=") and g.bodies.has(a.substr(7)):
+ 			pos = g.map_pos(a.substr(7)) + Vector2(-70, 26)
+ 			vel = Vector2.ZERO
+diff --git a/src/scenes/Title.gd b/src/scenes/Title.gd
+index e87d1c5..a7df563 100644
+--- a/src/scenes/Title.gd
++++ b/src/scenes/Title.gd
+@@ -214,6 +214,13 @@ static func practice_setup(cid: String, practice_hull: String = "", practice_pla
+ 		s.install("deflector_5")      # the cruiser hits hard: the best shields make it a fair fight
+ 	if practice_hull == "vanguard" or (practice_hull == "" and cid == "terran_late") or "--vanguard" in OS.get_cmdline_user_args():
+ 		s.buy_hull("vanguard")
++	for a in OS.get_cmdline_user_args():      # film only: captured guns
++		if a.begins_with("--guns="):
++			var gs: PackedStringArray = a.substr(7).split(",")
++			for k in 2:
++				s.gun_plans.append(gs[k])
++				s.credits = 1e7
++				print("GUN ", gs[k], " ", s.install_weapon(gs[k], k))
+ 	s.credits = 3000.0
+ 	GameState.ctx = {"contact": cid, "practice": true, "planet": practice_planet and not "--deep" in OS.get_cmdline_user_args()}
+ 	if practice_ally:

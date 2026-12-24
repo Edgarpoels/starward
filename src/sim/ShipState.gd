@@ -34,7 +34,11 @@ var location: String = "earth"
 var logged: Array = []
 var materials: Dictionary = {}  # refined materials kept at the Spaceport workshop (tonnes)
 var dest := ""                  # where the captain said to go in this system ("" = just flying)
-var goods: Dictionary = {}      # things made in the workshop to sell: id -> how many
+var goods: Dictionary = {}      # things made in the workshop and the LAB: "id@quality" -> how many (0 Rough … 4 Masterwork)
+var elements: Dictionary = {}  # the LAB's tanks: symbol -> tonnes (metals stay in `materials`)
+var known: Array = []          # substances worked out in the LAB
+var glut: Dictionary = {}      # what the market has had enough of: id -> [how many, day]
+var last_made := {}            # the newest thing made: {id, q, score, cap, maker, level, skill, xp}
 var survey: Dictionary = {}   # body id -> {scan, analyse, land, tag, sold}
 var active: Array = []
 var done: Array = []
@@ -654,7 +658,8 @@ func refine_preview(lot: Dictionary) -> Dictionary:
 	if r.is_empty():
 		return {}
 	var pure := PE.pure_mass(float(lot["tonnes"]), float(lot["purity"]))
-	return {"to": r["to"], "t": snappedf(pure * float(r["yield"]), 0.01), "pure": pure, "yield": float(r["yield"]), "why": r["why"]}
+	return {"to": r["to"], "t": snappedf(pure * float(r["yield"]), 0.01), "pure": pure, "yield": float(r["yield"]), "why": r["why"],
+		"also": _parts(r.get("also", {}), pure)}
 
 func refine_lot(i: int) -> Dictionary:
 	if i < 0 or i >= cargo.size():
@@ -671,6 +676,8 @@ func refine_lot(i: int) -> Dictionary:
 		p["t"] = made
 	else:
 		materials[p["to"]] = snappedf(float(materials.get(p["to"], 0.0)) + float(p["t"]), 0.01)
+		for sym in p["also"]:                       # nothing is lost: the rest goes to the LAB's tanks
+			el_add(sym, float(p["also"][sym]))
 	var ore_t := float(cargo[i]["tonnes"])
 	cargo.remove_at(i)
 	gain("craft", 8.0 + 2.0 * ore_t)
@@ -696,34 +703,261 @@ func sell_material(id: String, t: float) -> float:
 		materials.erase(id)
 	return mu
 
+## a thing that can be made, from the workshop or the LAB
 static func good(id: String) -> Dictionary:
-	for g in craft_data()["goods"]:
+	for g in craft_data()["goods"] + craft_data()["chem"]:
 		if g["id"] == id:
 			return g
 	return {}
 
-func good_price(id: String) -> float:
-	return float(good(id).get("price", 0.0)) * diff_sell
+# --- Quality (owner, 24 Dec: "with experience the characters can make better items that sell higher").
+# As in the crafting games he named: good ingredients carry over, a steady hand counts, and only a skilled
+# maker reaches the top.
+const BENCH_HAND := 0.6        # the workshop's machines are steady enough, never perfect
+const QUALITY := ["Rough", "Good", "Fine", "Superb", "Masterwork"]
+const QUALITY_AT := [0.0, 35.0, 60.0, 78.0, 93.0]      # score needed for each
+const QUALITY_X := [0.7, 1.0, 1.3, 1.7, 2.3]           # what it does to the price
 
-func sell_good(id: String, n: int = 1) -> float:
-	var have := int(goods.get(id, 0))
-	n = clampi(n, 0, have)
+static func gid(key: String) -> String:
+	return key.get_slice("@", 0)
+static func gq(key: String) -> int:                     # (older saves have no quality: call it Good)
+	return int(key.get_slice("@", 1)) if key.contains("@") else 1
+
+## the crew member best at a skill: {i, name, level}
+func best_maker(skill_name: String) -> Dictionary:
+	var out := {"i": -1, "name": "The ship", "level": 1}
+	for i in crew.size():
+		_ensure_skills(crew[i])
+		if String(crew[i].get("state", "ok")) != "ok":
+			continue
+		var l := int(crew[i]["skills"][skill_name]["level"])
+		if int(out["i"]) < 0 or l > int(out["level"]):
+			out = {"i": i, "name": String(crew[i]["name"]), "level": l}
+	return out
+
+## the best score a maker can reach: grows with their level and with the ship's Crafting tier
+func score_cap(level: int) -> float:
+	return minf(100.0, 45.0 + 6.0 * level + 4.0 * (track_tier("craft") - 1))
+
+## hand: 0 to 1, how steadily it was made; tiers: the quality of what went in
+func make_score(level: int, hand: float, tiers: Array) -> float:
+	var inp := 0.0
+	for q in tiers:
+		inp += 6.0 * (int(q) - 1) / tiers.size()
+	return clampf(20.0 + 45.0 * clampf(hand, 0.0, 1.0) + 5.0 * level + inp, 5.0, score_cap(level))
+
+static func quality_of(score: float) -> int:
+	var q := 0
+	for k in QUALITY_AT.size():
+		if score >= QUALITY_AT[k]:
+			q = k
+	return q
+
+## the thing is made: its quality from the maker, the hand and the ingredients; the maker learns from it
+func finish(r: Dictionary, hand: float, tiers: Array) -> Dictionary:
+	var sk := String(r.get("skill", "Engineering"))
+	var m := best_maker(sk)
+	var score := make_score(int(m["level"]), hand, tiers)
+	var q := quality_of(score)
+	if r.has("material"):
+		materials[r["material"]] = snappedf(float(materials.get(r["material"], 0.0)) + float(r["mass"]), 0.01)
+	else:
+		var key := "%s@%d" % [r["id"], q]
+		goods[key] = int(goods.get(key, 0)) + 1
+	var xp: float = 8.0 + 4.0 * r.get("needs", {}).size() + (6.0 if r.has("formula") else 0.0) + 4.0 * q
+	if int(m["i"]) >= 0:
+		skill_xp(int(m["i"]), sk, xp)
+	gain("craft", 4.0 + 2.0 * q)
+	last_made = {"id": r["id"], "q": q, "score": score, "cap": score_cap(int(m["level"])), "maker": m["name"], "level": m["level"], "skill": sk, "xp": xp,
+		"better": int(m["i"]) >= 0 and int(crew[int(m["i"])]["skills"][sk]["level"]) > int(m["level"])}
+	return last_made
+
+## how much of a need is in store: metals in tonnes, "el:C" in tonnes, "chem:water" and "good:solar" in pieces
+func have_need(k: String) -> float:
+	if k.begins_with("el:"):
+		return el_have(k.substr(3))
+	if k.contains(":"):
+		var n := 0
+		for key in goods:
+			if gid(key) == k.get_slice(":", 1):
+				n += int(goods[key])
+		return float(n)
+	return float(materials.get(k, 0.0))
+
+## take a recipe's needs out of store, the best pieces first; returns the quality of the pieces
+func use_up(r: Dictionary) -> Array:
+	var tiers := []
+	for k in r["needs"]:
+		var key := String(k)
+		var amt := float(r["needs"][k])
+		if key.begins_with("artefact:"):
+			continue
+		if key.begins_with("el:"):
+			el_add(key.substr(3), -amt)
+		elif key.contains(":"):
+			for i in int(amt):
+				for q in range(QUALITY.size() - 1, -1, -1):
+					var gk := "%s@%d" % [key.get_slice(":", 1), q]
+					if not goods.has(gk) and q == 1:
+						gk = key.get_slice(":", 1)                 # (from an older save)
+					if int(goods.get(gk, 0)) > 0:
+						_take_good(gk, 1)
+						tiers.append(q)
+						break
+		else:
+			materials[key] = snappedf(float(materials[key]) - amt, 0.01)
+	return tiers
+
+func _take_good(key: String, n: int) -> void:
+	goods[key] = int(goods[key]) - n
+	if int(goods[key]) <= 0:
+		goods.erase(key)
+
+# --- the LAB: elements, splitting and joining ------------------------------------------------------
+
+static func element(sym: String) -> Dictionary:
+	for e in craft_data()["elements"]:
+		if e["sym"] == sym:
+			return e
+	return {}
+
+func el_have(sym: String) -> float:
+	var e := element(sym)
+	return float(materials.get(e["material"], 0.0)) if e.has("material") else float(elements.get(sym, 0.0))
+
+func el_add(sym: String, t: float) -> void:
+	var e := element(sym)
+	var v := maxf(0.0, snappedf(el_have(sym) + t, 0.0001))
+	if e.has("material"):
+		materials[e["material"]] = v
+		if v < 0.005:
+			materials.erase(e["material"])
+	else:
+		elements[sym] = v
+
+static func _parts(p: Dictionary, pure: float) -> Dictionary:
+	var out := {}
+	for sym in p:
+		out[sym] = snappedf(pure * float(p[sym]), 0.001)
+	return out
+
+func split_preview(lot: Dictionary) -> Dictionary:
+	var r: Dictionary = craft_data()["split"].get(lot["id"], {})
+	if r.is_empty():
+		return {}
+	var pure := PE.pure_mass(float(lot["tonnes"]), float(lot["purity"]))
+	return {"pure": pure, "parts": _parts(r["parts"], pure), "why": r["why"]}
+
+func split_lot(i: int) -> Dictionary:
+	if i < 0 or i >= cargo.size():
+		return {}
+	var p := split_preview(cargo[i])
+	if p.is_empty():
+		return {}
+	for sym in p["parts"]:
+		el_add(sym, float(p["parts"][sym]))
+	var ore_t := float(cargo[i]["tonnes"])
+	cargo.remove_at(i)
+	gain("craft", 8.0 + 2.0 * ore_t)
+	deed("refined_t", ore_t)
+	return p
+
+## relative formula mass: the atomic masses added up
+static func formula_mass(f: Dictionary) -> int:
+	var m := 0
+	for sym in f:
+		m += int(element(sym)["ar"]) * int(f[sym])
+	return m
+
+## tonnes of each element that one batch takes: its share of the formula mass
+static func chem_needs(c: Dictionary) -> Dictionary:
+	var m := formula_mass(c["formula"])
+	var out := {}
+	for sym in c["formula"]:
+		out[sym] = float(element(sym)["ar"]) * float(c["formula"][sym]) / m * float(c["mass"])
+	return out
+
+func chem_short(c: Dictionary) -> String:
+	var needs := chem_needs(c)
+	for sym in needs:
+		if el_have(sym) < float(needs[sym]) - 0.00005:
+			return sym
+	return ""
+
+const DISCOVERY_MU := 150.0
+## join the elements into one batch; the first time it is a discovery
+func make_chem(c: Dictionary, hand: float) -> Dictionary:
+	if chem_short(c) != "":
+		return {}
+	var needs := chem_needs(c)
+	for sym in needs:
+		el_add(sym, -float(needs[sym]))
+	var first: bool = not c["id"] in known
+	var out := finish(c, hand, [])
+	if first:
+		known.append(c["id"])
+		credits += DISCOVERY_MU
+		gain("craft", 10.0)
+	out["first"] = first
+	return out
+
+# --- the market: quality, and supply and demand -----------------------------------------------------
+
+## 1 when nobody has sold any lately; each one sold takes the price down, and 20 days bring half of it back
+func demand(id: String) -> float:
+	return 1.0 / (1.0 + 0.1 * _glut(id))
+
+func _glut(id: String) -> float:
+	if not glut.has(id):
+		return 0.0
+	return float(glut[id][0]) * pow(0.5, maxf(0.0, crew_day - float(glut[id][1])) / 20.0)
+
+func good_price(id: String, q: int = 1) -> float:
+	return float(good(id).get("price", 0.0)) * QUALITY_X[q] * diff_sell * demand(id)
+
+## what n of them fetch, sold one after another
+func goods_value(key: String, n: int) -> float:
+	var id := gid(key)
+	var g := _glut(id)
+	var mu := 0.0
+	for i in n:
+		mu += float(good(id).get("price", 0.0)) * QUALITY_X[gq(key)] * diff_sell / (1.0 + 0.1 * (g + i))
+	return mu
+
+func sell_good(key: String, n: int = 1) -> float:
+	n = clampi(n, 0, int(goods.get(key, 0)))
 	if n <= 0:
 		return 0.0
-	var mu := n * good_price(id)
+	var mu := goods_value(key, n)
+	glut[gid(key)] = [_glut(gid(key)) + n, crew_day]
 	credits += mu
-	if have > n:
-		goods[id] = have - n
-	else:
-		goods.erase(id)
+	_take_good(key, n)
 	return mu
+
+func element_price(sym: String) -> float:
+	return float(element(sym).get("price", 0.0)) * diff_sell
+
+func sell_element(sym: String, t: float) -> float:
+	t = clampf(t, 0.0, el_have(sym))
+	if t <= 0.0:
+		return 0.0
+	el_add(sym, -t)
+	credits += t * element_price(sym)
+	return t * element_price(sym)
 
 ## what the metals in a recipe would sell for as they are
 func needs_value(r: Dictionary) -> float:
 	var v := 0.0
 	for k in r["needs"]:
-		if not String(k).begins_with("artefact:"):
-			v += float(r["needs"][k]) * material_price(String(k))
+		var key := String(k)
+		if key.begins_with("artefact:"):
+			continue
+		if key.begins_with("el:"):
+			v += float(r["needs"][k]) * element_price(key.substr(3))
+		elif key.contains(":"):
+			v += float(r["needs"][k]) * float(good(key.get_slice(":", 1))["price"]) * diff_sell
+		else:
+			v += float(r["needs"][k]) * material_price(key)
 	return v
 
 ## what a lot would fetch once refined (0 = it cannot be refined, or it turns into fuel)
@@ -731,14 +965,17 @@ func refined_value(lot: Dictionary) -> float:
 	var p := refine_preview(lot)
 	if p.is_empty() or p["to"] == "FUEL":
 		return 0.0
-	return float(p["t"]) * material_price(String(p["to"]))
+	var v := float(p["t"]) * material_price(String(p["to"]))
+	for sym in p["also"]:
+		v += float(p["also"][sym]) * element_price(sym)
+	return v
 
 func can_build(r: Dictionary, artefacts: Array) -> bool:
 	for k in r["needs"]:
 		if String(k).begins_with("artefact:"):
 			if not String(k).substr(9) in artefacts:
 				return false
-		elif float(materials.get(k, 0.0)) < float(r["needs"][k]) - 0.0001:
+		elif have_need(String(k)) < float(r["needs"][k]) - 0.0001:
 			return false
 	if r["gives"] in modules or r["gives"] in gun_rack:
 		return false
@@ -749,17 +986,14 @@ func build(r: Dictionary, artefacts: Array) -> bool:
 		return false
 	if module_table.has(String(r["gives"])) and lock_reason(String(r["gives"])) != "":
 		return false
-	for k in r["needs"]:
-		if not String(k).begins_with("artefact:"):
-			materials[k] = snappedf(float(materials[k]) - float(r["needs"][k]), 0.01)
+	var tiers := use_up(r)
 	match String(r["gives"]):
 		"repair":
 			hull = minf(100.0, hull + 40.0)
 		"missiles":
 			missiles += 4
 		"goods":
-			goods[r["id"]] = int(goods.get(r["id"], 0)) + 1
-			gain("craft", 4.0)
+			finish(r, BENCH_HAND, tiers)
 			return true
 		"colony_kit":
 			colony_kits += 1
@@ -1538,7 +1772,7 @@ func empty_posts() -> Array:
 # --- Save -------------------------------------------------------------------
 
 const SAVE_KEYS := ["credits", "fuel_t", "hull", "modules", "cargo", "crew", "location",
-		"logged", "active", "done", "loan", "trips", "missiles", "captain", "cap", "star", "survey", "materials", "goods", "dest", "gun_finds", "gun_plans", "gun_rack", "kit", "locker", "outfit", "hull_id", "impound", "track_xp", "deeds", "licences", "colony_kits", "memorial", "crew_day", "pool", "pool_day"]
+		"logged", "active", "done", "loan", "trips", "missiles", "captain", "cap", "star", "survey", "materials", "goods", "elements", "known", "glut", "dest", "gun_finds", "gun_plans", "gun_rack", "kit", "locker", "outfit", "hull_id", "impound", "track_xp", "deeds", "licences", "colony_kits", "memorial", "crew_day", "pool", "pool_day"]
 
 func to_dict() -> Dictionary:
 	var d := {}

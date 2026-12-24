@@ -199,6 +199,7 @@ Checked from each project's GitHub page. Nothing installed. Only the ones worth 
 |---|---|---|
 | ACE-Step 1.5 | https://github.com/ACE-Step/ACE-Step-1.5 | **Useful: could make our music.** Turns a description into music on your own PC, free, no account. Windows package offered; asks for a graphics card with 4 GB or more (6 GB for the full helper), slow without one. Write `[Instrumental]` in the lyrics box for music with no singing. Code is MIT; **the licence of the model itself was not checked (Hugging Face is blocked here): check it before any track ships.** Prompts are ready in `docs/music-prompts.md`. Owner's PC only; ask before installing. |
 | Mesh2Motion | https://github.com/Mesh2Motion/mesh2motion-app (runs at app.mesh2motion.org) | **Useful: more moves for the crew we have, and animals.** **In use since 24 Dec: our walk, run and 11 everyday moves** (clip: `docs/new-walk-and-moves.mp4`; first sample: `docs/mesh2motion-sample.mp4`). See "Mesh2Motion against ours" below. |
+| HD-2D World Builder | https://github.com/Return7-T/hd2d-world-builder | **Useful for ideas and two shaders; do not install it as a skill.** Screened 24 Dec by reading only, its code was not run. MIT, made for Godot. It plans a walkable outdoor map and builds it in plain blocks (GLB, Godot project); the pretty towns in its pictures were modelled by hand in Blender with painted textures and are not included. Worth taking: `pixel_ground.gdshader` (ground with worn paths, no tile seams) and `pixel_water.gdshader` (neither reads the depth buffer, so they should suit our Compatibility renderer: test first), the light and colour presets as numbers, the advice on views and routes (`docs/en/`). Its depth-of-field blur and through-wall outline are made for Forward+, not phones or web. |
 | ez-tree | https://github.com/dgreenheck/ez-tree (runs at eztree.dev) | **Useful, small: 3D trees** for the station garden and living worlds. Set the sliders in the browser, save a GLB. MIT. Watch the triangle count for phones. |
 | butler | https://github.com/itchio/butler | **Maybe later:** uploads builds to itch.io, only if the owner wants Starward there. Free, MIT, needs an itch.io account. |
 | Claude Code Game Studios | https://github.com/Donchitos/Claude-Code-Game-Studios | **Read for ideas, do not install.** 49 agents and 75 skills, with Godot ones; MIT. Installing it adds 15 automatic hooks and its own permission rules, which would clash with how our chats work. |
@@ -234,6 +235,20 @@ Already listed above, verdict unchanged: Pixelorama (useful for the owner), Tile
 - Its 18 linked projects were not checked one by one. LYGIA (ready-made shader pieces): **maybe later**; non-commercial, so fine only while the game is free, with credit;
   it would need adapting to Godot. Unreal MCP: works only with Unreal. Most others are web only.
 
+## Owner-shared list, 25 Dec 2026: "35 repos for a night team"
+
+The post asks for one per block. Screened from each README and licence only; nothing was run or installed.
+
+| Block | Pick | Verdict |
+|---|---|---|
+| Check the work | gitleaks, github.com/gitleaks/gitleaks | **Useful, first choice.** Looks for passwords and keys in every commit; this repo is public. MIT, free, no account. Finished: security fixes only, its author now works on Betterleaks. Ask before adding it to the publish workflow. |
+| Memory | Serena, github.com/oraios/serena | **Maybe later, owner's PC only.** Finds functions without reading whole files and knows GDScript, but the Godot editor must be open with the project loaded, so not in cloud chats. GPL-3.0 with MIT parts; a tool, never shipped. |
+| Brief | markitdown, github.com/microsoft/markitdown | **Maybe later.** Turns Word, PowerPoint and PDF files into plain text. MIT. More use for DNEP lessons than for the game. |
+| Skills | Trail of Bits skills, github.com/trailofbits/skills | **Maybe later, for the DNEP website** (pupil data), not the game. CC BY-SA 4.0. |
+| Team | superpowers, github.com/obra/superpowers | **Read for ideas, do not install.** Good checklists for debugging and for checking work before saying it is done. MIT. Its start-up hook steers every chat, which would clash with our rules. |
+| Overnight | claude-code-action, github.com/anthropics/claude-code-action | **Not needed.** Our cloud chats already work with the laptop closed. It needs an API key (paid) or a token from the owner's Claude plan. |
+| Tools | github-mcp-server, github.com/github/github-mcp-server | **Not needed:** our chats already reach GitHub. |
+
 ## How to add to this file (when the owner posts a list)
 
 Screen every item first; don't paste whole lists in.
@@ -246,6 +261,7 @@ Screen every item first; don't paste whole lists in.
 
 ## Checked, not for us
 
+- 25 Dec 2026, from the 35-repo list: vibe-kanban (being shut down); paperclip, multica, claude-squad, oh-my-claudecode, ruflo, Archon, BMAD-METHOD, spec-kit, claude-task-master, beads, claude-mem, ralph-claude-code (run or steer many agents, or keep their own plans and memory: we have a coordinator, `STATUS.md` and this file, and a second system would drift from them); agency-agents, wshobson/agents, awesome-claude-code-subagents, claude-code-templates (big collections; the first two have small Godot guides at beginner level); anthropics/skills, claude-plugins-official (already offered inside Claude); context7, firecrawl, browser-use, n8n, repomix, playwright-mcp, gstack, happy, ntfy (we already have an equivalent, or they need an account, or they solve a problem we do not have).
 - 21 Dec 2026: Codex CLI, Bevy, Phaser, PixiJS, Three.js, React Three Fiber, Drei, Babylon.js, Rapier, Matter.js, Colyseus, Zustand, Howler.js (other engines or web-only); prisma-render (no licence, offline renderer).
 - 21 Dec 2026: OpenAI "The next generation of game development" (GPT-Ada, Voyager early access): invite-only for selected partner companies, used through OpenAI's paid API or Codex; demos were Unreal games. Not available to us, paid, and nothing for Godot. openai.com is also blocked from the cloud chats; checked through news reports (Digital Trends, iClarified, Wccftech).
 - 23 Dec 2026 (from the "16 repos" post): sloemo01/diorama, lhlGitHub/threejs-architecture-effects, gokayfem/reference-to-game (three.js, not Godot); michaelrubloff/splat-walkthrough (needs a graphics card, video only); Motionsites-AI/walk-in-skill (websites); TubeLabHQ/youtube-research-skills (needs an account and credits); jasonc00person/claude-copy-style, Butter-Creatives/wrap-anything (video editing).

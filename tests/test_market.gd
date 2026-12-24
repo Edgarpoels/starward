@@ -30,16 +30,15 @@ func _ready() -> void:
 		if r["to"] == "FUEL":
 			continue
 		var raw := float(s.mineral_table[o]["price"])
-		var got := float(r["yield"]) * float(cd["prices"][r["to"]])
+		var got: float = s.refined_value({"id": o, "tonnes": 1.0, "purity": 1.0}) / s.diff_sell
 		if o == "sulfate_salts":
 			check("sulfate salts are better sold raw", got < raw)
 		else:
 			check("refining %s pays" % o, got > raw * 1.2, "%.0f → %.0f" % [raw, got])
 	var used := {}
 	for g in cd["goods"]:
-		var v := 0.0
+		var v: float = s.needs_value(g) / s.diff_sell
 		for k in g["needs"]:
-			v += float(g["needs"][k]) * float(cd["prices"][k])
 			used[k] = true
 		check("making %s pays" % g["id"], float(g["price"]) > v * 1.3 and float(g["price"]) < v * 2.2, "%.0f → %.0f" % [v, g["price"]])
 	for m in cd["materials"]:
@@ -69,12 +68,18 @@ func _ready() -> void:
 	check("workshop: things to sell", _press(d.ui, "THINGS TO SELL"))
 	await get_tree().process_frame
 	mu = s.credits
-	check("make beams", _press(d.ui, "Make") and int(s.goods.get("beams", 0)) == 1 and absf(float(s.materials["steel"]) - 1.56) < 0.01, str(s.goods))
+	check("make beams", _press(d.ui, "Make") and int(s.have_need("good:beams")) == 1 and absf(float(s.materials["steel"]) - 1.56) < 0.01, str(s.goods))
 	d.tab = "market"
 	d.build_fx = {}
 	d._build()
 	await get_tree().process_frame
-	check("sell the beams", _press(d.ui, "Sell") and s.goods.is_empty() and absf(s.credits - mu - s.good_price("beams")) < 0.5, "%s %s" % [s.goods, s.credits - mu])
+	var many := 0
+	for bit in d._sale_sum({"n": 4, "gk": "beams@1", "each": s.good_price("beams", 1)}).split(" + "):
+		many += int(bit)
+	check("the sum on a market row adds up", many == roundi(s.goods_value("beams@1", 4)), "%d" % many)
+	var beam: String = s.goods.keys()[0]
+	var worth: float = s.goods_value(beam, 1)
+	check("sell the beams", _press(d.ui, "Sell") and s.goods.is_empty() and absf(s.credits - mu - worth) < 0.5, "%s %s" % [s.goods, s.credits - mu])
 	await get_tree().process_frame
 	check("sell all the steel", _press(d.ui, "Sell all") and s.materials.is_empty(), str(s.materials))
 	check("nothing can be sold twice", s.sell_material("steel", 5.0) == 0.0 and s.sell_good("beams") == 0.0)
@@ -85,12 +90,15 @@ func _ready() -> void:
 	for m in cd["materials"]:
 		s.materials[m] = 1.5
 	for g in cd["goods"]:
-		s.goods[g["id"]] = 2
+		s.goods["%s@%d" % [g["id"], randi() % 5]] = 2
 	for tier in ["support", "core", "stretch"]:
 		GameState.story.difficulty = tier
 		for e in d._stock():
 			d.mk = e["key"]
 			d._build()
+			if e["kind"] == "el" or e["kind"] == "good" and d._made_of(s.good(e["id"])):
+				await get_tree().process_frame
+				continue
 			var st: Array = d._steps(d._chain(e))
 			check("%s %s has its value steps" % [tier, e["key"]], st.size() >= 1 and float(st[0]["mu"]) > 0.0)
 			d.queue_redraw()
@@ -100,7 +108,11 @@ func _ready() -> void:
 	var data: Dictionary = JSON.parse_string(JSON.stringify(s.to_dict()))
 	var s2 = load("res://src/sim/ShipState.gd").new()
 	s2.from_dict(data)
-	check("goods are saved", int(s2.goods.get("beams", 0)) == 2 and s2.sell_good("beams", 5) > 0.0 and not s2.goods.has("beams"))
+	check("goods are saved", s2.have_need("good:beams") == 2.0 and s2.sell_good(s2.goods.keys()[0], 5) > 0.0)
+	data["goods"] = {"beams": 3}
+	var s4 = load("res://src/sim/ShipState.gd").new()
+	s4.from_dict(data)
+	check("goods from a save without quality count as Good", s4.have_need("good:beams") == 3.0 and s4.sell_good("beams", 1) > 0.0 and s4.have_need("good:beams") == 2.0)
 	data.erase("goods")
 	var s3 = load("res://src/sim/ShipState.gd").new()
 	s3.from_dict(data)

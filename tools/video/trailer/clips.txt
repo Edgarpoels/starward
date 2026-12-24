@@ -1,0 +1,12 @@
+station|420||--stationdemo
+fight|1000||--practicetime=raiders
+land|1350||--surfdemo --mars
+hall|900||--ruindemo --halldemo
+ruin|900||--ruindemo
+starmap|480||--starmapdemo
+drive|420||--roverdemo --drivedemo --body=mars --go=east
+drive2|420||--roverdemo --drivedemo --body=europa --go=east
+guide1|600||--mapdemo --near=mars --flyto=jupiter
+g_c|750||--practicetime=krellid_early --guns=swarm_3,driver_3
+siege|360|res://tests/demo_boarding.tscn|--boardone --siege
+firefight|360|res://tests/demo_boarding.tscn|--boardone --firefight
