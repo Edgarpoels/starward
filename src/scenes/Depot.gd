@@ -664,6 +664,21 @@ func _belt_marks(belt: Array, moving: bool) -> void:
 
 # --- WORKSHOP: shelves of stores and the build bench -------------------------------------------------
 
+## the sum on a market row. Each piece sold brings the price of the next one down a little, so the row
+## adds them up one by one: "40 + 36 =" and never "2 × 40 = 76"
+func _sale_sum(e: Dictionary) -> String:
+	var s = GameState.ship
+	var n := int(e["n"])
+	if n == 1:
+		return "1 × %s" % TelemetryExplain.mu(e["each"])
+	var bits := []
+	var prev := 0
+	for k in n:
+		var upto := roundi(s.goods_value(e["gk"], k + 1))
+		bits.append(str(upto - prev))
+		prev = upto
+	return " + ".join(bits) if n <= 4 else "all %d: %s, %s … %s" % [n, bits[0], bits[1], bits[-1]]
+
 ## a need laid on the bench: metal, an element's bottle, or something made before
 func _draw_need(r: Rect2, key: String) -> void:
 	if key.begins_with("el:"):
@@ -1048,8 +1063,7 @@ func _draw_stock(c: Control, e: Dictionary) -> void:
 	var sum := ""
 	match String(e["kind"]):
 		"good":
-			var dm: float = GameState.ship.demand(e["id"])
-			sum = "%d × %s%s" % [int(e["n"]), TelemetryExplain.mu(e["each"]), "  (many sold: −%d%%)" % roundi((1.0 - dm) * 100.0) if dm < 0.95 else ""]
+			sum = _sale_sum(e)
 		"mat", "el": sum = "%.2f t × %s" % [float(e["n"]), TelemetryExplain.mu(e["each"])]
 		_: sum = "%.1f t × %d%% × %s" % [float(e["n"]), int(float(e["lot"]["purity"]) * 100.0), TelemetryExplain.mu(float(_md(e["id"]).get("price", 0.0)) * GameState.ship.diff_sell)]
 	c.draw_string(font, Vector2(38, 12), e["name"], HORIZONTAL_ALIGNMENT_LEFT, 150, 8, UI.GOLD if on else UI.CREAM)
@@ -1146,8 +1160,9 @@ func _draw_market(font: Font) -> void:
 	elif ch["metal"] == "":
 		draw_multiline_string(font, Vector2(404, y + 12), "The Depot cannot refine this one yet, so it is sold as it is.", HORIZONTAL_ALIGNMENT_LEFT, 220, 8, 3, UI.CREAM)
 	elif cur["kind"] == "good":
-		draw_string(font, Vector2(400, y + 12), "%s: %s × %s = %s" % [String(s.QUALITY[int(cur["q"])]), TelemetryExplain.mu(float(s.good(ch["good"])["price"]) * s.diff_sell), str(s.QUALITY_X[int(cur["q"])]),
-			TelemetryExplain.mu(float(s.good(ch["good"])["price"]) * s.diff_sell * s.QUALITY_X[int(cur["q"])])], HORIZONTAL_ALIGNMENT_LEFT, 226, 8, ChemLab.quality_col(int(cur["q"])))
+		var dm: float = s.demand(cur["id"])
+		draw_string(font, Vector2(400, y + 12), "%s: %s × %s%s = %s" % [String(s.QUALITY[int(cur["q"])]), TelemetryExplain.mu(float(s.good(cur["id"])["price"]) * s.diff_sell), str(s.QUALITY_X[int(cur["q"])]),
+			" × %.2f demand" % dm if dm < 0.95 else "", TelemetryExplain.mu(cur["each"])], HORIZONTAL_ALIGNMENT_LEFT, 226, 7, ChemLab.quality_col(int(cur["q"])))
 		draw_multiline_string(font, Vector2(400, y + 26), String(s.good(ch["good"])["text"]), HORIZONTAL_ALIGNMENT_LEFT, 196, 7, 4, UI.PALE)
 	elif ch["good"] != "":
 		var bits := []

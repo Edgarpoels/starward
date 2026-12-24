@@ -73,6 +73,10 @@ func _ready() -> void:
 	d.build_fx = {}
 	d._build()
 	await get_tree().process_frame
+	var many := 0
+	for bit in d._sale_sum({"n": 4, "gk": "beams@1", "each": s.good_price("beams", 1)}).split(" + "):
+		many += int(bit)
+	check("the sum on a market row adds up", many == roundi(s.goods_value("beams@1", 4)), "%d" % many)
 	var beam: String = s.goods.keys()[0]
 	var worth: float = s.goods_value(beam, 1)
 	check("sell the beams", _press(d.ui, "Sell") and s.goods.is_empty() and absf(s.credits - mu - worth) < 0.5, "%s %s" % [s.goods, s.credits - mu])
