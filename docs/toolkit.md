@@ -235,6 +235,20 @@ Already listed above, verdict unchanged: Pixelorama (useful for the owner), Tile
 - Its 18 linked projects were not checked one by one. LYGIA (ready-made shader pieces): **maybe later**; non-commercial, so fine only while the game is free, with credit;
   it would need adapting to Godot. Unreal MCP: works only with Unreal. Most others are web only.
 
+## Owner-shared list, 25 Dec 2026: "35 repos for a night team"
+
+The post asks for one per block. Screened from each README and licence only; nothing was run or installed.
+
+| Block | Pick | Verdict |
+|---|---|---|
+| Check the work | gitleaks, github.com/gitleaks/gitleaks | **Useful, first choice.** Looks for passwords and keys in every commit; this repo is public. MIT, free, no account. Finished: security fixes only, its author now works on Betterleaks. Ask before adding it to the publish workflow. |
+| Memory | Serena, github.com/oraios/serena | **Maybe later, owner's PC only.** Finds functions without reading whole files and knows GDScript, but the Godot editor must be open with the project loaded, so not in cloud chats. GPL-3.0 with MIT parts; a tool, never shipped. |
+| Brief | markitdown, github.com/microsoft/markitdown | **Maybe later.** Turns Word, PowerPoint and PDF files into plain text. MIT. More use for DNEP lessons than for the game. |
+| Skills | Trail of Bits skills, github.com/trailofbits/skills | **Maybe later, for the DNEP website** (pupil data), not the game. CC BY-SA 4.0. |
+| Team | superpowers, github.com/obra/superpowers | **Read for ideas, do not install.** Good checklists for debugging and for checking work before saying it is done. MIT. Its start-up hook steers every chat, which would clash with our rules. |
+| Overnight | claude-code-action, github.com/anthropics/claude-code-action | **Not needed.** Our cloud chats already work with the laptop closed. It needs an API key (paid) or a token from the owner's Claude plan. |
+| Tools | github-mcp-server, github.com/github/github-mcp-server | **Not needed:** our chats already reach GitHub. |
+
 ## How to add to this file (when the owner posts a list)
 
 Screen every item first; don't paste whole lists in.
@@ -247,6 +261,7 @@ Screen every item first; don't paste whole lists in.
 
 ## Checked, not for us
 
+- 25 Dec 2026, from the 35-repo list: vibe-kanban (being shut down); paperclip, multica, claude-squad, oh-my-claudecode, ruflo, Archon, BMAD-METHOD, spec-kit, claude-task-master, beads, claude-mem, ralph-claude-code (run or steer many agents, or keep their own plans and memory: we have a coordinator, `STATUS.md` and this file, and a second system would drift from them); agency-agents, wshobson/agents, awesome-claude-code-subagents, claude-code-templates (big collections; the first two have small Godot guides at beginner level); anthropics/skills, claude-plugins-official (already offered inside Claude); context7, firecrawl, browser-use, n8n, repomix, playwright-mcp, gstack, happy, ntfy (we already have an equivalent, or they need an account, or they solve a problem we do not have).
 - 21 Dec 2026: Codex CLI, Bevy, Phaser, PixiJS, Three.js, React Three Fiber, Drei, Babylon.js, Rapier, Matter.js, Colyseus, Zustand, Howler.js (other engines or web-only); prisma-render (no licence, offline renderer).
 - 21 Dec 2026: OpenAI "The next generation of game development" (GPT-Ada, Voyager early access): invite-only for selected partner companies, used through OpenAI's paid API or Codex; demos were Unreal games. Not available to us, paid, and nothing for Godot. openai.com is also blocked from the cloud chats; checked through news reports (Digital Trends, iClarified, Wccftech).
 - 23 Dec 2026 (from the "16 repos" post): sloemo01/diorama, lhlGitHub/threejs-architecture-effects, gokayfem/reference-to-game (three.js, not Godot); michaelrubloff/splat-walkthrough (needs a graphics card, video only); Motionsites-AI/walk-in-skill (websites); TubeLabHQ/youtube-research-skills (needs an account and credits); jasonc00person/claude-copy-style, Butter-Creatives/wrap-anything (video editing).
