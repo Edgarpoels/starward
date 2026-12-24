@@ -16,6 +16,7 @@ Older plans and notes in `docs/` are history; where they disagree with this page
   ship-to-ship fights are as they were before the dice.
 - Also live: the ruins' TURN buttons use arrows our own fonts have (empty boxes on the web before; `test_flight` now
   checks every letter); no "Buy -25 t of fuel" when in debt; a rescue tow (900 MU, or on the loan) on the star map when no star is in reach.
+- A 50 second trailer: `docs/trailer.mp4` (24 December, not on the website). How to make it again: `tools/video/trailer/README.md`.
 - **Live since 24 December:** eight fixes from a code review: the touch guide teaches DRIVE and
   REVERSE; COMMS clears the thumb buttons and shuts the sign notebook with it; in the hall of light long walks are finished, statues are pushed
   from behind and never on to anyone, nobody is sent to a statue's tile, clicks in a fight are for the enemy, the camera follows the one you drive.
