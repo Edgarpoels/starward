@@ -6,15 +6,15 @@ Older plans and notes in `docs/` are history; where they disagree with this page
 ## In one minute
 - Starward is a space STEM game by DNEP Education, made in Godot 4.3. It plays in the browser:
   <https://edgarpoels.github.io/starward/>
-- Work branch: `claude/chemistry`. It holds everything. `master` is the live site.
-- Live now: master `4d5ef28` = `claude/sell-refined` `df77bc2` (24 December; the live page was checked). To go back: `12bd14d` = `3e617fc`.
-  `claude/continue-build` is older than the live game: start from `claude/chemistry`.
-- **Built on `claude/chemistry`, NOT live yet (owner: "this is our chemistry game"):** a LAB in the Trade Depot (`ChemLab`). Split ore into its elements, tap
+- Work branch: `claude/drive-and-distance`. It holds everything. `master` is the live site.
+- Live now: master `c7edf43` = `claude/drive-and-distance` `ff5c464` (24 December; the live page was checked). To go back: `4d5ef28` = `claude/sell-refined` `df77bc2`.
+  `claude/continue-build` is older than the live game: start from `claude/drive-and-distance`.
+- **Newest, live since 24 December, from `claude/chemistry` (owner: "this is our chemistry game"):** a LAB in the Trade Depot (`ChemLab`). Split ore into its elements, tap
   atoms into a formula (25 real substances; clues in the book: formula at Support, elements at Core, words only at Stretch), heat it by hand. The WORKSHOP
   makes 28 things, some from other made things. Quality (Rough, Good, Fine, Superb, Masterwork; price x 0.7 to 2.3) comes from the officer's skill level, the
   hand and the parts; the maker earns XP. Selling many of one thing lowers its price for a while. Data: `elements`, `split`, `chem`, `goods` in
   `crafting.json`; rules: `make_score`, `score_cap`, `demand` in `ShipState`. Test: `test_chemistry`.
-- **Newest, live since 24 December (owner's points):**
+- **Live since 24 December (owner's points):**
   1. The Trade Depot has a MARKET: sell ore, refined metal and things made in the workshop (`prices` and `goods` in `crafting.json`); it shows what
      each step of work adds. Refining pays about 40% more, except sulfate salts. Test: `test_market`.
   2. Leaving an orbit or the Spaceport asks "Where to?" (`WhereTo`, T or the DESTINATION button in flight). The way there is green: line, ring, arrow and the
