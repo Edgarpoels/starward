@@ -11,25 +11,25 @@ S=[("still",G+"intro/intro1.jpg",1,(1.0,1.10,.45,.45)),
  ("still",G+"intro/intro2.jpg",1,(1.12,1.02,.5,.5)),
  ("station",.25,1,(195,56,1560)),
  ("station",4.7,1,(120,56,1560)),
- ("flight",3.0,1,(290,190,1080),dict(g=1.06)),
- ("flight",13.2,1,(190,100,1180),dict(g=1.05)),
+ ("guide1",2.0,1,(300,148,1040),dict(g=1.1)),
+ ("guide1",12.4,1,(330,148,1040),dict(g=1.1)),
  ("starmap",3.75,1,(150,200,1000),dict(g=1.08)),
  ("land",32.2,1,(440,240,1040),dict(a=.5)),
  ("drive",3.0,1,(270,112,1136),dict(a=.6)),
  ("drive2",2.5,1,(270,112,1136),dict(a=.6)),
  ("fight",15.0,1,(290,130,1244),dict(a=1.5,g=1.1)),
- ("fight",18.25,1,(300,130,1240),dict(a=1.5,g=1.1)),
- ("fight",22.0,1,(400,204,1096),dict(a=1.5,g=1.1)),
- ("fight",25.55,1,(20,172,1000),dict(a=1.5,g=1.25)),
- ("fight",27.95,1,(130,185,800),dict(a=1.5,g=1.25)),
+ ("siege",5.85,1,(130,28,1150),dict(a=1.3,g=1.3)),
+ ("firefight",2.7,1,(30,0,1250),dict(a=1.3,g=1.25)),
+ ("g_c",11.0,1,(385,200,1140),dict(a=1.5,g=1.15)),
+ ("g_c",14.95,1,(375,200,1140),dict(a=1.5,g=1.15)),
  ("ruin",7.2,1,(560,100,1120),dict(g=1.45)),
  ("ruin",16.75,1,(130,222,1200),dict(g=1.1)),
  ("hall",18.3,.5,(400,195,1060),dict(g=1.35)),
  ("hall720",30.35,.5,(655,128,520),dict(g=1.15,slow=1.28)),
  ("still",G+"intro/intro3.jpg",1,(1.0,1.16,.7,.42)),
  ("still",G+"ship/ship-hero.jpg",2,(1.10,1.0,.5,.5))]
-CAP=[(0,1,"The stars are burning."),(1,1,"One ship.  Five officers.  450 days."),(2,2,"Your home, high above Earth"),(4,2,"Fly by real physics"),(6,1,"Jump to real stars"),
- (7,1,"Land"),(8,2,"Drive across new worlds"),(10,3,"Fight"),(13,2,"Board"),(15,1,"Search ancient ruins"),(16,2,"Solve what they left behind"),(18,1,"Find out why.  Then stop it.")]
+CAP=[(0,1,"The stars are burning."),(1,1,"One ship.  Five officers.  450 days."),(2,2,"Your home, high above Earth"),(4,1,"Fly by real physics"),(5,1,"Follow the green guide"),(6,1,"Jump to real stars"),
+ (7,1,"Land"),(8,2,"Drive across new worlds"),(10,1,"Fight"),(11,2,"Board"),(13,2,"Capture their guns"),(15,1,"Search ancient ruins"),(16,2,"Solve what they left behind"),(18,1,"Find out why.  Then stop it.")]
 def shot(i):
     s=S[i]; n=int(round(s[2]*BAR*30)); out="p/%02d.mp4"%i
     enc=["-an","-c:v","libx264","-preset","veryfast","-crf","12","-pix_fmt","yuv420p","-r","30",out]
@@ -46,12 +46,12 @@ def shot(i):
     return out
 def caption(j):
     b,l,t=CAP[j]; im=Image.new("RGBA",(W,H)); px=im.load()
-    g=Image.new("L",(1,H)); dk=t=="Board"; [g.putpixel((0,y),int(min(255,460*(y-790)/290) if dk and y>790 else 0 if dk else 205*((y-700)/380)**.8)) for y in range(700,H)]
+    g=Image.new("L",(1,H)); cx=300 if t=="Board" else W/2; [g.putpixel((0,y),0 if t=="Board" else int(205*((y-700)/380)**.8)) for y in range(700,H)]
     im.paste(Image.new("RGBA",(W,H),(4,8,12,255)),(0,0),g.resize((W,H)))
     d=ImageDraw.Draw(im); short=len(t)<8; f=ImageFont.truetype(F+"InterDisplay-Bold.otf",104 if short else 68)
     w=d.textlength(t,font=f); y=930 if short else 945
-    sh=Image.new("RGBA",(W,H)); ImageDraw.Draw(sh).text((W/2,y),t,font=f,fill=(0,0,0,230),anchor="mm"); im.alpha_composite(sh.filter(ImageFilter.GaussianBlur(9)))
-    d=ImageDraw.Draw(im); d.text((W/2,y),t,font=f,fill=CREAM,anchor="mm"); d.rectangle((W/2-45,y+66,W/2+45,y+70),fill=GOLD)
+    sh=Image.new("RGBA",(W,H)); ImageDraw.Draw(sh).text((cx,y),t,font=f,fill=(0,0,0,230),anchor="mm"); im.alpha_composite(sh.filter(ImageFilter.GaussianBlur(9)))
+    d=ImageDraw.Draw(im); d.text((cx,y),t,font=f,fill=CREAM,anchor="mm"); d.rectangle((cx-45,y+66,cx+45,y+70),fill=GOLD)
     im.save("p/c%d.png"%j)
 def title():
     im=Image.new("RGBA",(W,H),(4,8,12,0)); g=Image.new("L",(W,1)); [g.putpixel((x,0),int(225*max(0,1-x/1350)**.7)) for x in range(W)]
@@ -69,8 +69,8 @@ open("p/l.txt","w").write("".join("file '%s'\n"%os.path.basename(o) for o in out
 run(["-f","concat","-safe","0","-i","p/l.txt","-c","copy","p/v.mp4"])
 inp=["-i","p/v.mp4"]; fc=""; last="0:v"
 for j,(b,l,t) in enumerate(CAP+[(19,2,"")]):
-    a=b*BAR+(0 if t=="Board" else .1); e=(b+l)*BAR-.08 if t else T; inp+=["-loop","1","-framerate","30","-t","%.2f"%(e-a+.1),"-i","p/%s.png"%("c%d"%j if t else "title")]
-    fc+="[%d:v]format=rgba%s%s,setpts=PTS+%.2f/TB[k%d];[%s][k%d]overlay=enable='between(t,%.2f,%.2f)'[o%d];"%(j+1,"" if t=="Board" else ",fade=in:st=0:d=0.25:alpha=1",",fade=out:st=%.2f:d=0.2:alpha=1"%(e-a-.2) if t else "",a,j,last,j,a,e,j); last="o%d"%j
+    a=b*BAR+.1; e=(b+l)*BAR-.08 if t else T; inp+=["-loop","1","-framerate","30","-t","%.2f"%(e-a+.1),"-i","p/%s.png"%("c%d"%j if t else "title")]
+    fc+="[%d:v]format=rgba%s%s,setpts=PTS+%.2f/TB[k%d];[%s][k%d]overlay=enable='between(t,%.2f,%.2f)'[o%d];"%(j+1,"" if False else ",fade=in:st=0:d=0.25:alpha=1",",fade=out:st=%.2f:d=0.2:alpha=1"%(e-a-.2) if t else "",a,j,last,j,a,e,j); last="o%d"%j
 # white flash on the drop and into the title
 fc+="[%s]fade=in:st=0:d=0.01,fade=out:st=%.2f:d=0.5[v]"%(last,T-.5)
 # sound: score plus the game's own effects

@@ -1,14 +1,12 @@
-title|150||--title
-intro|1100||--introdemo
 station|420||--stationdemo
-flight|510||--mapdemo --near=mars --flyto=jupiter
 fight|1000||--practicetime=raiders
 land|1350||--surfdemo --mars
-rover|620||--roverdemo --minedemo --body=mars
 hall|900||--ruindemo --halldemo
 ruin|900||--ruindemo
-board|900|res://tests/demo_boarding.tscn|--boardone
 starmap|480||--starmapdemo
-warp|600||--fightdemo --fit=laser_3,laser_3 --contact=raiders
 drive|420||--roverdemo --drivedemo --body=mars --go=east
 drive2|420||--roverdemo --drivedemo --body=europa --go=east
+guide1|600||--mapdemo --near=mars --flyto=jupiter
+g_c|750||--practicetime=krellid_early --guns=swarm_3,driver_3
+siege|360|res://tests/demo_boarding.tscn|--boardone --siege
+firefight|360|res://tests/demo_boarding.tscn|--boardone --firefight
