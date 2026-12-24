@@ -204,8 +204,13 @@ func _find_layout() -> Array:
 		return ["guide", {}]
 	if not dpad_on:
 		return ["no-dpad", {"context": [["BACK", KEY_ESCAPE]]}]
-	if get_tree().get_first_node_in_group("puzzle") != null:       # a door puzzle has the whole screen (PuzzlePanel)
-		return ["puzzle", {}]
+	for p in get_tree().get_nodes_in_group("puzzle"):              # a door puzzle has the whole screen (PuzzlePanel)
+		if p.is_visible_in_tree():
+			return ["puzzle", {}]
+	# the comms panel covers the scene and anything open in it
+	var main := get_tree().root.get_node_or_null("Main")
+	if main and main.get("comms") and main.comms.visible:
+		return ["comms", {}]
 	# a visible overlay inside the scene wins: boarding, the hangar, a shop, a talk panel
 	if scene and is_instance_valid(scene):
 		var o := _overlay_in(scene, 0)
@@ -213,10 +218,6 @@ func _find_layout() -> Array:
 			return o
 		if scene.has_method("touch_controls"):
 			return [scene_name + "*", scene.touch_controls()]
-	# the comms panel covers the scene
-	var main := get_tree().root.get_node_or_null("Main")
-	if main and main.get("comms") and main.comms.visible:
-		return ["comms", {}]
 	return [scene_name, LAYOUTS.get(scene_name, {})]
 
 func _overlay_in(n: Node, depth: int) -> Array:

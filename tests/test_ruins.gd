@@ -770,6 +770,98 @@ func _panel() -> void:
 		check("%s: a finger plays the move" % kd, str(tp.s) == str(want), "%s wanted %s" % [str(tp.past.size()), str(mv)])
 		tp.free()
 
+func _set_down(p: Dictionary, c: Vector2i) -> void:
+	p["tile"] = c
+	p["pos"] = Vector2(c)
+	p["path"] = []
+
+## orders in the hall that used to go wrong: long walks, people in the way, clicks in a fight, the camera
+func _hall_manners(rx, hall, LH) -> void:
+	hall.done = false
+	hall.moving.clear()
+	hall.job = {}
+	hall.mark = []
+	var far := Vector2i(-1, -1)
+	var L: Dictionary = rx.L
+	var gen = load("res://src/sim/RuinGen.gd")
+	var free: Array = (L["tiles"][hall.room] as Array).filter(func(c): return L["walk"].has(c) and LH.at(hall.h, c) < 0)
+	# a push with free floor before and behind
+	var mv: Array = []
+	for i in hall.h["st"].size():
+		for d in 4:
+			var a: Vector2i = hall.h["st"][i]["at"]
+			if mv.is_empty() and LH.can_stand(hall.h, a + LH.DIRS[d]) and free.has(a - LH.DIRS[d]) and not (gen.path(L, a + LH.DIRS[d], a - LH.DIRS[d]) as Array).is_empty():
+				mv = ["push", i, d]
+	check("a statue here can be pushed", not mv.is_empty())
+	if not mv.is_empty():
+		var at: Vector2i = hall.h["st"][mv[1]]["at"]
+		var to: Vector2i = at + LH.DIRS[mv[2]]
+		_set_down(rx.party[0], to)                        # right where it has to go
+		rx.sel = 0
+		hall.order(mv)
+		check("nobody pushes a statue from the side it is going to", not hall.job.is_empty() and Vector2i(hall.job["spot"]) != to)
+		await _until(func(): return hall.job.is_empty() and hall.moving.is_empty(), 900)
+		check("...they walk round it and push", Vector2i(hall.h["st"][mv[1]]["at"]) == to and Vector2i(rx.party[0]["tile"]) != to)
+		var back: Array = ["push", mv[1], (int(mv[2]) + 2) % 4]
+		_set_down(rx.party[0], at)                        # the driven one stands where it goes back to; another pushes
+		rx.sel = 1
+		hall.order(back)
+		await _until(func(): return hall.job.is_empty() and hall.moving.is_empty(), 1200)
+		check("one of us in the way steps aside", Vector2i(hall.h["st"][mv[1]]["at"]) == at and Vector2i(rx.party[0]["tile"]) != at, str([hall.h["st"][mv[1]]["at"], rx.party[0]["tile"]]))
+		hall.done = false                                 # (putting it back solved the hall again)
+		# a walk of more than nine seconds is still finished
+		var long := 0
+		for c in L["walk"]:
+			var n: int = (gen.path(L, c, at - LH.DIRS[mv[2]]) as Array).size()
+			if n > long and n < 16:
+				long = n
+				far = c
+		for p in rx.party:
+			_set_down(p, far)
+		var m0: int = hall.h["st"][mv[1]]["m"]
+		hall.order(["turn", mv[1]])
+		await _until(func(): return hall.job.is_empty() and hall.moving.is_empty(), 2400)
+		check("a long walk to a statue is not given up", long > 8 and int(hall.h["st"][mv[1]]["m"]) != m0, "%d tiles" % long)
+		# the camera goes with the one you drive
+		_set_down(rx.party[0], free[0])
+		rx.sel = 0
+		check("the camera takes in the hall for one you drive in it", not hall.view().is_empty())
+		for c in L["walk"]:
+			if String(L["walk"][c]) != hall.room:
+				_set_down(rx.party[0], c)
+				break
+		_set_down(rx.party[1], free[0])
+		check("...and not for one you drive elsewhere", hall.view().is_empty())
+		rx.sel = -1
+		# the whole squad sent beside a statue, or on to it: nobody is given a statue's tile
+		rx._put_squad(free[0])
+		for goal in [at - LH.DIRS[mv[2]], at]:
+			rx.go_to(goal)
+			var bad: Array = rx.party.filter(func(p): return LH.at(hall.h, p["path"][-1] if not (p["path"] as Array).is_empty() else p["tile"]) >= 0)
+			var left: Array = rx.party.filter(func(p): return (p["path"] as Array).is_empty() and Vector2(p["tile"]).distance_to(Vector2(at)) > 4.5)
+			check("a squad sent to %s goes round the statue" % goal, bad.is_empty() and left.is_empty(), str([bad.size(), left.size()]))
+		await _frames(60)
+		# in a fight a click by a statue is for the floor or the enemy
+		var click := InputEventMouseButton.new()
+		click.button_index = MOUSE_BUTTON_LEFT
+		click.pressed = true
+		click.position = hall._to_screen(hall._at3(at, 1.1))
+		hall.sel = -1
+		if rx.VIEW.has_point(click.position):
+			rx._gui_input(click)
+			check("a click on a statue picks it", hall.sel == mv[1])
+			hall.sel = -1
+			var foe: Dictionary = {"tile": free[-1], "m": {"hp": 5.0}}
+			rx.foes = [foe]
+			rx.fog.now[free[-1]] = true
+			rx._gui_input(click)
+			check("...but not while an enemy is in sight", hall.sel == -1)
+			rx.foes = []
+	for p in rx.party:
+		p["path"] = []
+	hall.job = {}
+	hall.done = true
+
 ## the hall of light and the carved slabs, played with taps in a real ruin
 func _hall_and_slabs(rx) -> void:
 	var L: Dictionary = rx.L
@@ -812,6 +904,7 @@ func _hall_and_slabs(rx) -> void:
 		check("the squad solves the hall on foot", hall.done)
 		check("the eye pays out once", is_equal_approx(GameState.ship.credits - mu, hall.PRIZE_MU))
 		check("a solved hall is kept in the save", bool(GameState.story.ruins[rx.save_key]["hall"]))
+		await _hall_manners(rx, hall, LH)
 	if String(L.get("kind", "")) == "forebear":
 		check("a carved wall and a tablet stand in this ruin", rx.slabs.slabs.size() == 2)
 		GameState.story.signs = load("res://src/sim/SignBook.gd").fresh()

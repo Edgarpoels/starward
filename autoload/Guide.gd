@@ -374,7 +374,7 @@ const TOUCH_TEXT := {
 	"To the Moon": "Fly to the Moon. Slow down as you get close, then tap ORBIT.",
 	"Choose a landing site": "Tap the map to choose where to land. Shorelines let you pump fuel, mountains hold richer ore but are steep, valleys hide buried ore. Seas and lava are no good. MINERALS shows where the ore is.",
 	"Touch down gently": "Follow the line at the top: it always says what to do next. In space, push the stick up or down to keep the needle in the green. Then open the parachute or start the engine, and line up with the pad. To land, hold BURN to slow down and push the stick left or right to tilt. COMPUTER can fly you down to the last part.",
-	"Driving": "Push the stick: up drives forwards, down goes back, left and right steer. JETS fires the jets for a hop. Drive about a bit.",
+	"Driving": "Hold DRIVE to go forwards and REVERSE to back up. The stick only steers: point it where you want to face. JETS fires the jets for a hop. Drive about a bit.",
 	"Scanner pulse": "Tap SCAN to send a scanner pulse. Ore deposits glint as the ring passes over them.",
 	"Mining": "Drive onto a glinting deposit and tap ACTION to mine it. The ore goes into the TV's bin — and makes it heavier.",
 	"Tools": "WEAPON changes tool and FIRE uses it: the stun bolt calms creatures, and later the seismic mortar finds buried ore and the net collects specimens.",

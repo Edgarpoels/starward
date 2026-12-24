@@ -244,6 +244,7 @@ func order(mv: Array) -> void:
 	if done or not moving.is_empty():
 		return
 	var c: Vector2i = h["st"][mv[1]]["at"]
+	var to: Vector2i = c + LightHall.DIRS[int(mv[2])] if mv[0] == "push" else c
 	var best := -1
 	var spot := c
 	var bd := 999
@@ -253,19 +254,59 @@ func order(mv: Array) -> void:
 			continue
 		for d in LightHall.DIRS:
 			var n: Vector2i = c + d
-			if not rx.L["walk"].has(n) or LightHall.at(h, n) >= 0:
+			if not rx.L["walk"].has(n) or LightHall.at(h, n) >= 0 or (n == to and to != c):      # not where it is going
 				continue
 			var here: bool = Vector2i(p["tile"]) == n
 			var w: int = 0 if here else (RuinGen.path(rx.L, p["tile"], n) as Array).size()
-			if (here or w > 0) and w < bd:
+			if not here and w == 0:
+				continue
+			if to != c and n != c * 2 - to:
+				w += 100                                  # push from behind; from the side only if there is no way round
+			if w < bd:
 				bd = w
 				best = k
 				spot = n
 	if best < 0:
 		rx._say("Nobody can get to that statue from here.")
 		return
-	rx.party[best]["path"] = [] if bd == 0 else RuinGen.path(rx.L, rx.party[best]["tile"], spot)
-	job = {"mv": mv, "who": best, "spot": spot, "t": 0.0}
+	var way: Array = [] if Vector2i(rx.party[best]["tile"]) == spot else RuinGen.path(rx.L, rx.party[best]["tile"], spot)
+	rx.party[best]["path"] = way
+	job = {"mv": mv, "who": best, "spot": spot, "to": to, "t": 0.0, "max": 8.0 + 3.0 * way.size()}      # about 1.5 s a tile on foot
+
+## the nearest floor to this tile without a statue on it
+func free_near(c: Vector2i) -> Vector2i:
+	if LightHall.at(h, c) < 0:
+		return c
+	var best := c
+	var bd := INF
+	for n in rx.L["tiles"][room]:
+		var d := Vector2(n).distance_to(Vector2(c))
+		if d < bd and rx.L["walk"].has(n) and LightHall.at(h, n) < 0:
+			bd = d
+			best = n
+	return best
+
+## who is on this tile, or walking on to it: a party member or a foe that is alive ({} for nobody)
+func _on(c: Vector2i) -> Dictionary:
+	for p in rx.party + rx.foes:
+		if float(p["m"]["hp"]) <= 0.0 and not bool(p["m"].get("downed", false)):
+			continue
+		if Vector2i(p["tile"]) == c or Vector2i(Vector2(p["pos"]).round()) == c or (not (p["path"] as Array).is_empty() and Vector2i(p["path"][0]) == c):
+			return p
+	return {}
+
+## one of the squad is where the statue has to go: they step out of the way
+func _step_aside(p: Dictionary, spot: Vector2i, to: Vector2i) -> void:
+	if not (p["path"] as Array).is_empty() or bool(p["m"].get("downed", false)) or not rx.party.any(func(q): return is_same(p, q)):
+		return
+	var tiles: Array = (rx.L["tiles"][room] as Array).filter(func(c): return c != spot and c != to and rx.L["walk"].has(c) and LightHall.at(h, c) < 0)
+	tiles.sort_custom(func(a, b): return Vector2(a).distance_squared_to(Vector2(to)) < Vector2(b).distance_squared_to(Vector2(to)))
+	for c in tiles:
+		if _on(c).is_empty():
+			var way: Array = RuinGen.path(rx.L, p["tile"], c)
+			if not way.is_empty():
+				p["path"] = way
+				return
 
 func act(mv: Array) -> void:
 	var i: int = mv[1]
@@ -299,7 +340,9 @@ func step(delta: float) -> void:
 	if not job.is_empty():
 		job["t"] += delta
 		var p: Dictionary = rx.party[job["who"]]
-		if (p["path"] as Array).is_empty() and Vector2i(p["tile"]) == Vector2i(job["spot"]):
+		var there: bool = (p["path"] as Array).is_empty() and Vector2i(p["tile"]) == Vector2i(job["spot"])
+		var in_way: Dictionary = _on(job["to"]) if there and job["mv"][0] == "push" else {}
+		if there and in_way.is_empty():
 			var mv: Array = job["mv"]
 			job = {}
 			var to := Vector2(Vector2i(h["st"][mv[1]]["at"]) - Vector2i(p["tile"]))
@@ -307,8 +350,13 @@ func step(delta: float) -> void:
 				p["m"]["face"] = to.normalized()
 			rx.Tactics.push_ev(p["m"], {"ev": "push"})
 			act(mv)
-		elif float(job["t"]) > 9.0 or float(p["m"]["hp"]) <= 0.0:
+		elif float(p["m"]["hp"]) <= 0.0:
 			job = {}
+		elif float(job["t"]) > float(job["max"]):
+			job = {}
+			rx._say("Someone is in the way of that statue." if there else "They could not get to that statue. Try again.")
+		elif there:
+			_step_aside(in_way, job["spot"], job["to"])
 	var here: bool = inside() and not done and rx.puzzle_box == null and not rx.map_open and rx.briefed
 	box.visible = here
 	box.position.x = 16.0 + TouchPad.px(56.0) if TouchPad.active else 8.0      # clear of the TURN buttons on a phone
@@ -322,6 +370,8 @@ func step(delta: float) -> void:
 func view() -> Array:
 	if done or not inside():
 		return []
+	if rx.sel >= 0 and rx.sel < rx.party.size() and String(rx.L["walk"].get(Vector2i(rx.party[rx.sel]["tile"]), "")) != room:
+		return []                                     # the one you drive is somewhere else: go with them
 	var r: Rect2i = rx.L["rooms"][room]
 	var m: Vector3 = (_at3(r.position) + _at3(r.end - Vector2i.ONE)) * 0.5
 	return [m + Vector3(1.0, 0, 0.6), clampf(9.6 / maxf(r.size.x * 0.75, r.size.y + 1.0), 1.0, 1.7)]
@@ -429,7 +479,7 @@ func tap(p: Vector2) -> bool:
 	return false
 
 func draw_over(cv: Control) -> void:
-	if done or not box.visible:
+	if done or not box.visible or rx._threat_seen():
 		return
 	for m in marks():
 		var at: Vector2 = m[0]

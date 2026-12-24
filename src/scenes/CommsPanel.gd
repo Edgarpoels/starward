@@ -66,6 +66,9 @@ func _ready() -> void:
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	for b in Data.load_json("res://src/data/sol_bodies.json"):
 		_sol[b["id"]] = b
+	visibility_changed.connect(func():       # COMMS shut from the top strip: the notebook goes with it
+		if not visible and is_instance_valid(notebook):
+			notebook.queue_free())
 	body = Control.new()
 	body.custom_minimum_size = Vector2(W, H)
 	body.mouse_filter = Control.MOUSE_FILTER_STOP
@@ -522,12 +525,14 @@ func _quests() -> void:
 
 # --- ARCHIVE -------------------------------------------------------------------------------------
 
+var notebook: Control = null
 func _notebook() -> void:
 	var n = load("res://src/scenes/SignNotebook.gd").new()
 	n.setup("signs")
 	n.closed.connect(func():
 		n.queue_free()
 		_build())
+	notebook = n
 	add_child(n)
 
 func _archive() -> void:

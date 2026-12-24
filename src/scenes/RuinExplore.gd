@@ -463,6 +463,9 @@ func _look() -> void:
 func go_to(tile: Vector2i) -> void:
 	if not L["walk"].has(tile):
 		return
+	if hall:
+		hall.job = {}                             # a new order: whoever was off to a statue goes too
+		tile = hall.free_near(tile)
 	var taken := {}
 	var order: Array = range(party.size())
 	if sel >= 0 and sel < party.size():
@@ -478,7 +481,7 @@ func go_to(tile: Vector2i) -> void:
 			for dy in range(-2, 3):
 				for dx in range(-2, 3):
 					var c := tile + Vector2i(dx, dy)
-					if L["walk"].has(c) and not taken.has(c) and c != tile and String(L["walk"][c]) == String(L["walk"][tile]):
+					if L["walk"].has(c) and not taken.has(c) and c != tile and not (hall and LightHallS.at(hall.h, c) >= 0) and String(L["walk"][c]) == String(L["walk"][tile]):
 						var d := Vector2(dx, dy).length()
 						if d < bd:
 							bd = d
@@ -549,7 +552,7 @@ func _gui_input(event: InputEvent) -> void:
 				aiming_grenade = false
 				throw_at(tl)
 				return
-			if hall and hall.tap(event.position):
+			if hall and not _threat_seen() and hall.tap(event.position):      # in a fight a click is for the enemy or the floor
 				return
 			for k in foes.size():
 				if float((foes[k]["m"] as Dictionary)["hp"]) > 0.0 and fog.now.has(Vector2i(foes[k]["tile"])) and Vector2i(foes[k]["tile"]) == tl:
