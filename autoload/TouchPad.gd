@@ -3,11 +3,13 @@ extends CanvasLayer
 ##
 ## Each scene gets only what it needs (LAYOUTS below):
 ##   stick     a floating stick on the left: "all" or "h" (left/right only) send the arrow keys;
+##             "point" is the same stick for driving: it only says which way to turn, the buttons drive
 ##             "analog" sends no keys, the scene reads stick_vector() (modern flight controls)
 ## A button's key may be a name such as "thrust" instead of a key: the scene asks held("thrust").
 ##   primary   one big button (72 dp) under the right thumb
 ##   secondary one 56 dp button beside it
 ##   context   up to three 48 dp buttons above them
+##   more      up to two more 48 dp buttons outside that arc
 ##   top       up to four 48 dp buttons down one edge ("top_side": "left" or "right", under COMMS)
 ## Menus, talk panels and shop screens get no pad at all.
 ## A scene or overlay can declare its own layout with func touch_controls() -> Dictionary.
@@ -58,9 +60,10 @@ const LAYOUTS := {
 		"primary": ["FIRE", KEY_SPACE], "secondary": ["THRUST", "thrust"],
 		"context": [["SHIELDS", KEY_F], ["WARP", KEY_G, 3.0], ["FIRE 2", KEY_E]],
 		"top": [["PAUSE", KEY_P], ["SHIP", KEY_TAB], ["BRAKE", KEY_X], ["POWER", KEY_R]], "top_side": "left"},
-	"RoverSurface": {"stick": "all",
-		"primary": ["FIRE", KEY_F], "secondary": ["JETS", KEY_SPACE],
-		"context": [["SCAN", KEY_Q], ["BOOST", KEY_SHIFT], ["ACTION", KEY_E]],
+	# like the ship (owner, 24 Dec): the stick steers, one button goes forwards, one goes back
+	"RoverSurface": {"stick": "point",
+		"primary": ["DRIVE", "drive"], "secondary": ["REVERSE", "reverse"],
+		"context": [["BOOST", KEY_SHIFT], ["FIRE", KEY_F], ["JETS", KEY_SPACE]], "more": [["SCAN", KEY_Q], ["ACTION", KEY_E]],
 		"top": [["GUIDE", KEY_G], ["MAP", KEY_Z], ["WEAPON", KEY_R]], "top_side": "left"},
 	"SpaceFlight": {"stick": "analog",
 		"primary": ["THRUST", "thrust"], "secondary": ["BRAKE", KEY_X],
@@ -269,6 +272,15 @@ func _rebuild() -> void:
 	var ctx: Array = layout.get("context", [])
 	for i in mini(ctx.size(), 3):
 		_add(ctx[i], spots[i], C)
+	# two more outside the arc, each just clear of the two it sits between
+	var more: Array = layout.get("more", [])
+	for i in mini(more.size(), 2):
+		var a: Vector2 = [spots[0], spots[1]][i]
+		var b: Vector2 = [spots[1], spots[2]][i]
+		var far := 2.0 * C + gap * 0.75
+		var out := (b - a).orthogonal().normalized()
+		if out.dot(pc - (a + b) * 0.5) > 0.0: out = -out
+		_add(more[i], (a + b) * 0.5 + out * sqrt(maxf(far * far - a.distance_squared_to(b) * 0.25, C * C)), C)
 	# the top column runs down the right edge, under the COMMS button
 	var top: Array = layout.get("top", [])
 	var tx := m * 0.5 + C if str(layout.get("top_side", "right")) == "left" else W - m * 0.5 - C
@@ -322,7 +334,7 @@ func _process(delta: float) -> void:
 ## --touchsteer: a pretend left thumb sweeps the analog stick round, and the right thumb
 ## holds THRUST now and then and taps FIRE, so a recording shows the modern controls at work.
 func _demo_thumb(delta: float) -> void:
-	if stick_mode != "analog":
+	if not stick_mode in ["analog", "point"]:
 		return
 	demo_t += delta
 	if demo_t < 1.0:
@@ -337,7 +349,11 @@ func _demo_thumb(delta: float) -> void:
 		var want := false
 		if b["key"] is String and b["key"] == "thrust":
 			want = fmod(demo_t, 5.0) > 3.2
-		elif b["label"] == "FIRE":
+		elif b["key"] is String and b["key"] == "drive":
+			want = fmod(demo_t, 9.0) < 6.0
+		elif b["key"] is String and b["key"] == "reverse":
+			want = fmod(demo_t, 9.0) > 6.8
+		elif b["label"] == "FIRE" and stick_mode == "analog":
 			want = fmod(demo_t, 2.0) < 0.5
 		if want and b["down_by"] == -1:
 			_press(i, 91 + i)
@@ -451,7 +467,7 @@ func _drag(idx: int, pos: Vector2) -> void:
 		if not stick["engaged"] and pos.distance_to(stick["origin"]) > px(TAP_MOVE_DP):
 			stick["engaged"] = true
 		if stick["engaged"]:
-			if stick_mode == "analog":
+			if stick_mode in ["analog", "point"]:
 				_stick_dirs()          # only keeps the base under the finger
 			else:
 				_stick_keys(_stick_dirs())
@@ -676,7 +692,7 @@ func _draw_pad() -> void:
 		var vr := get_viewport().get_visible_rect()
 		var home := Vector2(px(EDGE_DP) + R, vr.size.y - px(EDGE_DP) - R)
 		draw_node.draw_arc(home, R, 0, TAU, 48, Color(GOLD, 0.35), 1.0, true)
-		var t: String = {"all": "MOVE", "analog": "STEER"}.get(stick_mode, "◀ TILT ▶" if scene_name == "OrbitalScan" else "◀ WALK ▶")
+		var t: String = {"all": "MOVE", "analog": "STEER", "point": "STEER"}.get(stick_mode, "◀ TILT ▶" if scene_name == "OrbitalScan" else "◀ WALK ▶")
 		var tw := font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, 9).x
 		draw_node.draw_string(font, home + Vector2(-tw * 0.5, 3), t, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color(CREAM, 0.45))
 		return

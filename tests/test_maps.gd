@@ -43,6 +43,7 @@ func _ready() -> void:
 	for w in [["ceres", Vector2(0.42, 0.4)], ["phobos", Vector2(0.98, 0.5)], ["enceladus", Vector2(0.1, 0.55)]]:
 		await _round(w[0], w[1])
 	await _old_save()
+	await _thumbs()
 	print("RESULT passes=%d fails=%d" % [passes, fails])
 	get_tree().quit(0 if fails == 0 else 1)
 
@@ -143,3 +144,68 @@ func _old_save() -> void:
 	var r: Node = await _land("ceres", Vector2(0.8, 0.4), at)
 	check("an old save still opens beside the lander", r.rp.distance_to(r.lander_pos + Vector2(30, 0)) < 2.0, "%s %s" % [r.rp, r.lander_pos])
 	check("with its ore where it was", r.deposits.size() >= 1 and Vector2(r.deposits[0]["pos"]).distance_to(r.lander_pos + Vector2(44, -56)) < 2.0)
+
+## by touch (owner, 24 Dec): DRIVE goes, REVERSE goes back, the stick only steers, and it steers to where it points
+func _hold(label: String, on: bool) -> void:
+	for i in TouchPad.buttons.size():
+		if TouchPad.buttons[i]["label"] == label:
+			if on: TouchPad._press(i, 50 + i)
+			else: TouchPad._unpress(50 + i)
+
+func _thumbs() -> void:
+	TouchPad.active = true
+	var r: Node = await _land("moon", Vector2(0.42, 0.4))
+	TouchPad._rebuild()
+	var labels: Array = TouchPad.buttons.map(func(b): return b["label"])
+	for want in ["DRIVE", "REVERSE", "FIRE", "JETS", "SCAN", "BOOST", "ACTION", "GUIDE", "MAP", "WEAPON"]:
+		check("the rover pad has %s" % want, want in labels, str(labels))
+	for a in TouchPad.buttons:
+		for b in TouchPad.buttons:
+			if a != b:
+				check("%s and %s do not touch" % [a["label"], b["label"]], Vector2(a["centre"]).distance_to(b["centre"]) > float(a["r"]) + float(b["r"]))
+	var stick := func(v: Vector2):
+		TouchPad.stick = {} if v == Vector2.ZERO else {"idx": 9, "origin": Vector2(95, 255), "pos": Vector2(95, 255) + v * TouchPad.px(60.0), "engaged": true, "t": 1.0, "keys": []}
+	var run := func(n: int):
+		for i in n:
+			await get_tree().process_frame
+	# the stick alone turns it but does not drive it
+	for way in [Vector2.RIGHT, Vector2.DOWN, Vector2.LEFT, Vector2.UP]:
+		r.vel = Vector2.ZERO
+		var p0: Vector2 = r.rp
+		stick.call(way)
+		await run.call(50)
+		var nose := Vector2.from_angle(r.heading)
+		var on_screen := Vector2(nose.x - nose.y, (nose.x + nose.y) * 0.5).normalized()
+		check("the nose turns to where the stick points %s" % way, on_screen.dot(way) > 0.97, str(on_screen))
+		check("the stick alone does not drive", r.rp.distance_to(p0) < 4.0, "%.1f m" % r.rp.distance_to(p0))
+	stick.call(Vector2.ZERO)
+	r.rp = r.lander_pos + Vector2(40, 40)
+	r.vel = Vector2.ZERO
+	await run.call(10)
+	_hold("DRIVE", true)
+	await run.call(45)
+	var fv: float = r.vel.dot(Vector2.from_angle(r.heading))
+	check("DRIVE goes forwards", fv > 4.0, "%.1f m/s" % fv)
+	_hold("DRIVE", false)
+	await run.call(75)
+	check("let go and it stops", r.vel.length() < 1.5, "%.1f m/s" % r.vel.length())
+	_hold("REVERSE", true)
+	await run.call(45)
+	fv = r.vel.dot(Vector2.from_angle(r.heading))
+	check("REVERSE goes back", fv < -2.0, "%.1f m/s" % fv)
+	stick.call(Vector2.LEFT)
+	await run.call(60)
+	var n2 := Vector2.from_angle(r.heading)
+	check("backing up, the nose still turns to the stick", Vector2(n2.x - n2.y, (n2.x + n2.y) * 0.5).normalized().dot(Vector2.LEFT) > 0.9, str(n2))
+	_hold("REVERSE", false)
+	stick.call(Vector2.ZERO)
+	await run.call(60)
+	r.rp = r.lander_pos + Vector2(20, 20)
+	r.vel = Vector2.ZERO
+	r.heading = r.lander_pos.angle_to_point(r.rp)
+	_hold("BOOST", true)
+	await run.call(30)
+	check("BOOST drives by itself", r.vel.dot(Vector2.from_angle(r.heading)) > 4.0 and r.boost < 0.9, "%s m/s boost %.2f grounded %s hold %s ctl %s" % [r.vel.dot(Vector2.from_angle(r.heading)), r.boost, r.grounded, r.boost_hold, r._controls()])
+	_hold("BOOST", false)
+	TouchPad._release_all()
+	TouchPad.active = false

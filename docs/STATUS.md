@@ -16,6 +16,11 @@ Older plans and notes in `docs/` are history; where they disagree with this page
   ship-to-ship fights are as they were before the dice.
 - Also live: the ruins' TURN buttons use arrows our own fonts have (empty boxes on the web before; `test_flight` now
   checks every letter); no "Buy -25 t of fuel" when in debt; a rescue tow (900 MU, or on the loan) on the star map when no star is in reach.
+- **On `claude/drive-and-distance`, tested, not live (needs the owner's yes), 24 December:** by touch the rover has DRIVE and REVERSE, the
+  stick only steers (`_thumbs` in `RoverSurface`, stick "point" and "more" buttons in `TouchPad`); the flight map is 3.4 times wider
+  (`GalaxyGenerator.orbit_px`: 740 px x AU^(2/3)), Sun to Pluto 34 s empty and 40 s full; the view draws back with speed; signposts, a STOP
+  mark and a brake countdown (`aim_at`); side thrusters take out sideways drift; the Sun pulls less close in. Demos: `--mapdemo --near=mars
+  --flyto=jupiter`, `--roverdemo --touch --touchdpi=1.75 --touchsteer`. Test: `_crossing` in `test_flight`, `_thumbs` in `test_maps`.
 - **Newest, live since 23 December (from `claude/worlds-and-maps`):**
   every world of our system stands where it really will on 1 January 2251 (`lon_deg` in `sol_bodies.json`), Ceres on its own in a drawn asteroid
   belt, sizes in true order; two sorts of mining map (`Terrain.site_grid`): worlds under 1000 km radius are drawn whole, 640 m round, and join up

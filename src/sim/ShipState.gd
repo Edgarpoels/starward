@@ -199,7 +199,7 @@ func _mod_sum(key: String) -> float:
 const HULLS := {
 	"scout": {"name": "Survey scout", "price": 0.0, "hull_mj": 200.0, "dry_t": 0.0, "fuel_t": 0.0, "cargo_t": 0.0,
 		"acc": 0.0, "turn": 0.0, "top": 0.0, "laser_x": 1.0, "missiles": 4, "size": 1.0, "sprite": "res://assets/map/ship.png"},
-	"vanguard": {"name": "Vanguard cruiser", "price": 60000.0, "hull_mj": 480.0, "dry_t": 18.0, "fuel_t": 30.0, "cargo_t": 20.0,
+	"vanguard": {"name": "Vanguard cruiser", "price": 60000.0, "hull_mj": 480.0, "dry_t": 18.0, "reactor": 1.85, "fuel_t": 30.0, "cargo_t": 20.0,
 		"acc": 74.0, "turn": 160.0, "top": 45.0, "laser_x": 1.5, "missiles": 8, "size": 1.3, "sprite": "res://assets/map/vanguard.png"},
 	# given by the Federation after you are taken prisoner: light and nimble, but a small tank and hold,
 	# so it cannot go far. Land, mine and trade near home until you can buy your ship back.
@@ -237,6 +237,8 @@ func buy_back() -> bool:
 	missiles = missile_load() if fitted_class("missile") > 0 else 0
 	fuel_t = minf(fuel_t, fuel_cap_t())
 	return true
+## the reactor's push inside a star system: a big hull carries a bigger reactor, so it is not a slug on the wide map
+func cruise_kn() -> float: return CRUISE_THRUST_KN * float(hull_spec().get("reactor", 1.0))
 func hull_spec() -> Dictionary: return HULLS.get(hull_id, HULLS["scout"])
 func sprite_path() -> String: return String(hull_spec()["sprite"])
 func hull_mj() -> float: return float(hull_spec()["hull_mj"])

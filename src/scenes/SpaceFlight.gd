@@ -32,7 +32,9 @@ const SHIP_PX := 30.0          # ship sprite height on the map
 ## always fly away. (With 3 it was 1.1 m/s²: more than the engine, and flying was a fight. Owner, 23 Dec.)
 const GRAV_ZOOM := 9.5
 const GIANT_ZOOM := 17.0
-const EDGE := 2700.0           # px: the map ends past Pluto, wherever it is on its orbit
+const EDGE := 9200.0           # px: the map ends past Pluto, wherever it is on its orbit
+const SUN_NEAR_AU := 0.3       # closer in, the Sun pulls no harder than this (0.07 m/s²): at 0.14 it matched the engine and held you there
+const SIDE := 0.7              # the side thrusters' push against sideways drift, as a share of the main engine
 const AU_M := 1.496e11
 const G := 6.674e-11
 const PREDICT_STEPS := 140
@@ -40,6 +42,11 @@ const PREDICT_DT := 0.07       # real seconds per step of the predicted path (�
 
 var pos := Vector2.ZERO
 var vel := Vector2.ZERO        # km/s
+var zoom := 1.0                # the view draws back as you speed up, so you see what is coming
+var fly_to := ""
+var said_brake := false
+var aim := {}                  # the world you are drifting towards: {id, s: seconds away, brake: seconds until you must brake}
+var dust: Array = []           # specks that slide past, so speed can be seen where there is nothing else
 var heading := -PI / 2.0
 const TURN_RATE := 3.2         # radians a second
 var mode_btn: Button
@@ -52,10 +59,10 @@ static func belt_rocks(n: int) -> Array:
 	for i in n:
 		var au := clampf(r.randfn(2.7, 0.27), 2.1, 3.3)
 		var g := r.randf_range(0.35, 0.62)
-		out.append([Vector2.from_angle(r.randf() * TAU) * GalaxyGen.MAP_SCALE * sqrt(au), r.randf_range(0.5, 1.5), Color(g * 1.1, g, g * 0.88, 0.8)])
+		out.append([Vector2.from_angle(r.randf() * TAU) * GalaxyGen.orbit_px(au), r.randf_range(0.5, 1.5), Color(g * 1.1, g, g * 0.88, 0.8)])
 	return out
 
-var belt := belt_rocks(900)
+var belt := belt_rocks(2000)
 var back: Control                # backdrop, orbits and the Sun's halo (drawn behind the worlds)
 var sprites := {}                # body id -> Sprite2D with its shader
 const SUN_SHADER := preload("res://src/render/sun.gdshader")
@@ -102,6 +109,8 @@ func _ready() -> void:
 		vel = Vector2(2.5, 0.0)
 		heading = 0.0
 	for a in OS.get_cmdline_user_args():       # recordings: start beside any world (--near=ceres), --bigmap for the large map
+		if a.begins_with("--flyto=") and g.bodies.has(a.substr(8)):
+			fly_to = a.substr(8)
 		if a.begins_with("--near=") and g.bodies.has(a.substr(7)):
 			pos = g.map_pos(a.substr(7)) + Vector2(-70, 26)
 			vel = Vector2.ZERO
@@ -155,12 +164,14 @@ func _ready() -> void:
 func _drive_card() -> void:
 	var s = GameState.ship
 	var m: float = s.total_mass_t()
-	var f: float = s.CRUISE_THRUST_KN
+	var f: float = s.cruise_kn()
 	var well: Dictionary = pull if not pull.is_empty() else gravity_at(pos)
 	TelemetryExplain.show_custom("The reactor drive", "a = F ÷ m      P = ½ × F × ve", [
 		"Push: %d kN ÷ %.1f t = %.2f m/s². With 20 t more cargo: %.2f m/s²." % [int(f), m, f / m, f / (m + 20.0)],
 		"The nuclear reactor powers it: ½ × %d 000 N × %d 000 m/s = %d million watts." % [int(f), int(s.CRUISE_VE / 1000.0), int(0.5 * f * 1000.0 * s.CRUISE_VE / 1.0e6)],
 		"So flying inside a star system uses no fuel. (A real one still throws out a little gas to push against. The game leaves that out.)",
+		"While you push, small side thrusters take out sideways drift, so the ship goes where the nose points. Let go and she coasts for ever.",
+		"To stop you must push backwards just as long: stopping distance = v² ÷ 2a. Twice the speed needs four times the room.",
 		"Fuel is for the hard work: jumps to other stars, landings, take-offs and warping out of a fight.",
 		"Pull here: %.3f m/s². Your push is %s." % [float(well["a"]), "%d times stronger" % int(f / m / float(well["a"])) if f / m > 2.0 * float(well["a"]) else "a little stronger"],
 		"The worlds are drawn far too big, or you could not see them. At the edge of a rocky world on this map you are really 9.5 of its radii out, so the pull is 9.5² ≈ 90 times weaker than on its ground."])
@@ -264,6 +275,18 @@ func _process(delta: float) -> void:
 	if "--flyby" in OS.get_cmdline_user_args():
 		dir = Vector2.ZERO          # coast past Mars with the engine off: only gravity acts
 		if t > 13.0: get_tree().quit()
+	elif fly_to != "":                  # --flyto=jupiter: flown by the BRAKE cue, for recordings
+		var to: Vector2 = GameState.galaxy.map_pos(fly_to) - pos
+		var left: float = float(aim["brake"]) if aim.get("id", "") == fly_to else 9.0
+		dir = Vector2.ZERO
+		if t > 1.0 and left <= 0.45 and vel.length() > 2.0:
+			dir = -vel.normalized()
+			said_brake = true
+		elif t > 1.0 and (not said_brake or vel.length() < 4.0) and near_id != fly_to:
+			heading = _turn_to(heading, to.angle(), TURN_RATE * 1.4 * delta)
+			if absf(wrapf(to.angle() - heading, -PI, PI)) < 0.5:
+				dir = Vector2.from_angle(heading)
+		power = 1.0
 	elif "--mapdemo" in OS.get_cmdline_user_args():
 		var to_mars: Vector2 = GameState.galaxy.map_pos("mars") - pos
 		if t < 2.5:
@@ -276,14 +299,24 @@ func _process(delta: float) -> void:
 	if thrusting:
 		dir = dir.normalized() * power
 		var m_kg: float = s.total_mass_t() * 1000.0
-		var a: float = PE.acceleration(s.CRUISE_THRUST_KN * 1000.0, m_kg)   # m/s^2
+		var a: float = PE.acceleration(s.cruise_kn() * 1000.0, m_kg)   # m/s^2
 		vel += dir * a * delta * TIME_SCALE / 1000.0
+		# pushing forwards, the flight computer uses the side thrusters to take out sideways drift, so you go
+		# where the nose points (without it a tiny drift at 60 km/s misses the planet altogether)
+		var off := vel - dir.normalized() * vel.dot(dir.normalized())
+		if vel.dot(dir) > 0.0:
+			vel -= off.limit_length(a * SIDE * power * delta * TIME_SCALE / 1000.0)
 	# gravity: a = GM ÷ r² towards the world whose well you are in
 	pull = gravity_at(pos)
 	vel += pull["dir"] * float(pull["a"]) * delta * TIME_SCALE / 1000.0
 	pos += vel * PX_PER_KMS * delta
 	_collide()
-	pos = pos.clamp(Vector2(-EDGE, -EDGE), Vector2(EDGE, EDGE))
+	if absf(pos.x) > EDGE or absf(pos.y) > EDGE:      # the end of the map: the drift stops there
+		if absf(pos.x) > EDGE: vel.x = 0.0
+		if absf(pos.y) > EDGE: vel.y = 0.0
+		pos = pos.clamp(Vector2(-EDGE, -EDGE), Vector2(EDGE, EDGE))
+	zoom = lerpf(zoom, lerpf(1.0, 0.5, smoothstep(6.0, 45.0, vel.length())), 1.0 - exp(-delta * 1.6))
+	aim = aim_at()
 	predict = predict_path(pos, vel)
 	for ct in contacts:
 		var d: float = pos.distance_to(ct["p"])
@@ -299,19 +332,57 @@ func _process(delta: float) -> void:
 			return
 	near_id = ""
 	var g = GameState.galaxy
+	var closest := 18.0                     # px from its edge: the closest one, where two are in reach
 	for id in g.order:
 		if id == "sun":
 			continue
-		if pos.distance_to(g.map_pos(id)) < BODY_PX[id] * 0.5 + 18.0:
+		var gap: float = pos.distance_to(g.map_pos(id)) - BODY_PX[id] * 0.5
+		if gap < closest:
+			closest = gap
 			near_id = id
 	grav_label.text = _grav_text()
 	hud.text = "Speed %.1f km/s   Push %.2f m/s²   Fuel use: 0 t" % [
-		vel.length(), PE.acceleration(s.CRUISE_THRUST_KN * 1000.0, s.total_mass_t() * 1000.0)]
+		vel.length(), PE.acceleration(s.cruise_kn() * 1000.0, s.total_mass_t() * 1000.0)]
 	var pr := _prompt()
 	prompt_label.text = "ORBIT: " + pr.substr(3) if TouchPad.active and pr.begins_with("E: ") else pr
 	if back != null:
 		_place_bodies()
 	queue_redraw()
+
+## the world you will reach if you keep drifting, and how long you can wait before braking.
+## Stopping distance = v² ÷ 2a
+func aim_at() -> Dictionary:
+	if vel.length() < 3.0:
+		return {}
+	var g = GameState.galaxy
+	var v := vel * PX_PER_KMS
+	var sp := v.length()
+	var best := {}
+	for id in g.order:
+		if id == "sun" or not BODY_PX.has(id):
+			continue
+		var rel: Vector2 = g.map_pos(id) - pos
+		var along := rel.dot(v) / sp
+		var miss := absf(rel.cross(v)) / sp
+		var room: float = along - BODY_PX[id] * 0.5 - 14.0
+		if along > 400.0 and g.body(id)["parent"] != "sun":
+			continue                       # from far off you head for a planet, not for one of its moons
+		if along <= 0.0 or miss > BODY_PX[id] * 0.5 + 24.0 + along * 0.05:
+			continue
+		var score := miss / along          # the one you point at best
+		if best.is_empty() or score < float(best["score"]):
+			best = {"id": id, "score": score, "along": along, "s": maxf(room, 0.0) / sp, "brake": (room - stop_px()) / sp}
+	return best
+
+## map pixels it takes to stop from here: v² ÷ 2a
+func stop_px() -> float:
+	var v := vel.length() * PX_PER_KMS
+	var s = GameState.ship
+	return v * v / (2.0 * PE.acceleration(s.cruise_kn() * 1000.0, s.total_mass_t() * 1000.0) * TIME_SCALE / 1000.0 * PX_PER_KMS)
+
+## a place on the map -> the screen
+func scr(p: Vector2) -> Vector2:
+	return size * 0.5 + (p - pos) * zoom
 
 # --- Gravity ---------------------------------------------------------------------
 
@@ -328,25 +399,27 @@ func soi_px(id: String) -> float:
 func metres_per_px(id: String) -> float:
 	return float(GameState.galaxy.body(id)["radius_m"]) / (BODY_PX[id] * 0.5) * _zoom(id)
 
+var wells: Array = []          # [size of the well in px, place, id], worked out once
 func gravity_at(p: Vector2) -> Dictionary:
 	var g = GameState.galaxy
+	if wells.is_empty():
+		for id in g.order:
+			# a tiny moon (Phobos, Deimos) has no well of its own: its sphere of influence,
+			# r = a (m ÷ M)^(2/5), lies inside its own surface, so its planet pulls right up to it
+			if id != "sun" and BODY_PX.has(id) and not g.body(id).get("no_well", false):
+				wells.append([soi_px(id), g.map_pos(id), id])
+		wells.sort_custom(func(a, b): return a[0] < b[0])
 	var best := "sun"
-	var best_soi := INF
-	for id in g.order:
-		# a tiny moon (Phobos, Deimos) has no well of its own: its sphere of influence,
-		# r = a (m ÷ M)^(2/5), lies inside its own surface, so its planet pulls right up to it
-		if id == "sun" or not BODY_PX.has(id) or g.body(id).get("no_well", false):
-			continue
-		var soi := soi_px(id)
-		if soi < best_soi and p.distance_to(g.map_pos(id)) < soi:
-			best = id
-			best_soi = soi
+	for w in wells:                       # smallest first: a moon's well lies inside its planet's
+		if p.distance_squared_to(w[1]) < w[0] * w[0]:
+			best = w[2]
+			break
 	var d: Vector2 = g.map_pos(best) - p
 	var r_px := d.length()
 	var r_m: float
 	if best == "sun":
-		# the map squeezes distance as √AU, so undo that for the Sun's true distance
-		r_m = pow(maxf(r_px, 150.0) / GalaxyGen.MAP_SCALE, 2.0) * AU_M
+		# the map squeezes distance as AU^(2/3), so undo that for the Sun's true distance
+		r_m = maxf(GalaxyGen.au_at(r_px), SUN_NEAR_AU) * AU_M
 	else:
 		r_m = maxf(r_px, BODY_PX[best] * 0.5) * metres_per_px(best)
 	var gm := G * float(g.body(best)["mass_kg"])
@@ -429,6 +502,15 @@ func _prompt_keys() -> String:
 			return "A friendly ship nearby — fly into it to meet them."
 		if pos.distance_to(ct["p"]) < 160.0 and float(ct.get("chase", 0.0)) < 12.0:
 			return "Contact closing! Outrun it (it gives up after %d s) or meet it." % int(12.0 - float(ct.get("chase", 0.0)))
+	if near_id == "" and not aim.is_empty():
+		var nm: String = GameState.galaxy.body(aim["id"])["name"]
+		var slowing: bool = Input.is_key_pressed(KEY_X) or Input.is_key_pressed(KEY_SHIFT) or said_brake
+		if slowing and float(aim["brake"]) < 2.0:
+			return "Braking for %s: stopping distance = v² ÷ 2a" % nm
+		if float(aim["brake"]) <= 0.35:
+			return "BRAKE for %s!  Stopping distance = v² ÷ 2a" % nm
+		if float(aim["brake"]) < 60.0:
+			return "Heading for %s: %d s away. Start braking in %d s." % [nm, int(ceil(float(aim["s"]))), int(ceil(float(aim["brake"])))]
 	if near_id == "":
 		return "Stick: fly · BRAKE · ORBIT near a world" if TouchPad.active else "WASD thrust · X brake · E near a world"
 	var b: Dictionary = GameState.galaxy.body(near_id)
@@ -522,14 +604,14 @@ func _make_bodies() -> void:
 
 func _place_bodies() -> void:
 	var g = GameState.galaxy
-	var cam := pos - size * 0.5
 	var sun_p: Vector2 = g.map_pos("sun")
 	for id in sprites:
 		var sp: Sprite2D = sprites[id]
 		var wp: Vector2 = g.map_pos(id)
-		sp.position = wp - cam
+		sp.position = scr(wp)
+		sp.visible = Rect2(Vector2.ZERO, size).grow(BODY_PX[id]).has_point(sp.position)
 		var sz: float = BODY_PX[id]
-		sp.scale = Vector2.ONE * (sz / sp.texture.get_width())
+		sp.scale = Vector2.ONE * (sz * zoom / sp.texture.get_width())
 		if id != "sun":
 			var to_sun := (sun_p - wp)
 			(sp.material as ShaderMaterial).set_shader_parameter("sun_dir", to_sun.normalized() if to_sun.length() > 0.1 else Vector2.LEFT)
@@ -537,83 +619,126 @@ func _place_bodies() -> void:
 
 func _draw_back() -> void:
 	var g = GameState.galaxy
-	var cam := pos - size * 0.5
 	var bw := 940.0
 	var bh := bw * 9.0 / 16.0
-	var off := Vector2(-(bw - size.x) * 0.5, -(bh - size.y) * 0.5) - cam * 0.035
+	var off := Vector2(-(bw - size.x) * 0.5, -(bh - size.y) * 0.5) - (pos / EDGE * 88.0).clamp(Vector2(-140, -80), Vector2(140, 80))
 	back.draw_texture_rect(backdrop, Rect2(off, Vector2(bw, bh)), false)
+	_draw_dust()
+	# from here on in map pixels: the view does the rest
+	back.draw_set_transform(size * 0.5 - pos * zoom, 0.0, Vector2(zoom, zoom))
+	var view := Rect2(pos - size * 0.5 / zoom, size / zoom)
+	var half := view.size.length() * 0.5
 	for id in g.order:
 		var b: Dictionary = g.body(id)
 		if b["type"] != "star" and b["parent"] == "sun":
-			back.draw_arc(-cam, g.map_pos(id).length(), 0, TAU, 256, Color(UI.GOLD, 0.16), 1.0, true)
-	for r in belt:                        # the asteroid belt: Ceres's own neighbourhood
-		var q: Vector2 = r[0] - cam
-		if q.x > -4.0 and q.y > -4.0 and q.x < size.x + 4.0 and q.y < size.y + 4.0:
-			back.draw_circle(q, r[1], r[2])
-	var sp: Vector2 = g.map_pos("sun") - cam
+			var r: float = g.map_pos(id).length()
+			if absf(pos.length() - r) > half:
+				continue
+			if r < half * 2.0:
+				back.draw_arc(Vector2.ZERO, r, 0, TAU, 256, Color(UI.GOLD, 0.16), 1.0 / zoom, true)
+			else:                                 # only the piece in view
+				var a := pos.angle()
+				var w := asin(minf(half / r, 1.0)) * 1.3
+				back.draw_arc(Vector2.ZERO, r, a - w, a + w, 96, Color(UI.GOLD, 0.2), 1.0 / zoom, true)
+	if absf(pos.length() - GalaxyGen.orbit_px(2.7)) < 700.0 + half:
+		var wide := view.grow(4.0)
+		for r in belt:                        # the asteroid belt: Ceres's own neighbourhood
+			if wide.has_point(r[0]):
+				back.draw_circle(r[0], r[1] / sqrt(zoom), r[2])
 	var halo := BODY_PX["sun"] * (2.6 + 0.06 * sin(t * 1.3))
-	back.draw_texture_rect(glow_tex, Rect2(sp - Vector2(halo, halo) * 0.5, Vector2(halo, halo)), false)
+	if view.grow(halo).has_point(Vector2.ZERO):
+		back.draw_texture_rect(glow_tex, Rect2(Vector2(halo, halo) * -0.5, Vector2(halo, halo)), false)
 	# gravity wells: a faint ring at the edge of each world's pull, brighter when you are in it,
 	# and fainter rings inside where the pull is 4× and 16× stronger (half and quarter the distance)
 	for id in g.order:
 		if id == "sun" or not BODY_PX.has(id) or g.body(id).get("no_well", false):
 			continue
-		var c: Vector2 = g.map_pos(id) - cam
+		var c: Vector2 = g.map_pos(id)
 		var soi := soi_px(id)
-		if c.x < -soi or c.y < -soi or c.x > size.x + soi or c.y > size.y + soi:
+		if not view.grow(soi).has_point(c):
 			continue
 		var inside: bool = pull.get("id", "") == id
 		var col := Color(0.55, 0.8, 1.0, 0.30 if inside else 0.13)
-		back.draw_arc(c, soi, 0, TAU, 96, col, 1.0, true)
+		back.draw_arc(c, soi, 0, TAU, 96, col, 1.0 / zoom, true)
 		for k in [0.5, 0.25]:
 			var rr: float = soi * k
 			if rr > BODY_PX[id] * 0.5 + 3.0:
-				back.draw_arc(c, rr, 0, TAU, 64, Color(col, col.a * 0.6), 1.0, true)
+				back.draw_arc(c, rr, 0, TAU, 64, Color(col, col.a * 0.6), 1.0 / zoom, true)
+	back.draw_set_transform(Vector2.ZERO)
+
+## specks of dust: they slide past and stretch into streaks with speed
+func _draw_dust() -> void:
+	if dust.is_empty():
+		var r := RandomNumberGenerator.new()
+		r.seed = 77
+		for i in 54:
+			dust.append([Vector2(r.randf(), r.randf()), r.randf_range(0.35, 1.0)])
+	var sp := vel.length()
+	var tail := -vel * PX_PER_KMS * zoom * 0.035
+	for d in dust:
+		var k: float = d[1]
+		var box := size + Vector2(80, 80)
+		var q := Vector2(d[0]) * box - pos * zoom_dust() * k
+		q = Vector2(fposmod(q.x, box.x), fposmod(q.y, box.y)) - Vector2(40, 40)
+		var col := Color(0.8, 0.88, 1.0, (0.12 + 0.3 * smoothstep(1.0, 25.0, sp)) * k)
+		if sp > 3.0:
+			back.draw_line(q, q + tail * k, col, 0.9, true)
+		else:
+			back.draw_circle(q, 0.6, col)
+
+func zoom_dust() -> float:
+	return 0.7             # (not the view's own zoom: that would make every speck jump as it changes)
 
 func _draw() -> void:
-	var g = GameState.galaxy
-	var cam := pos - size * 0.5
-	if back != null:
-		_draw_labels(g, cam)
-		return
-	# deep-space backdrop with a slow parallax
-	var bw := 940.0
-	var bh := bw * 9.0 / 16.0
-	var off := Vector2(-(bw - size.x) * 0.5, -(bh - size.y) * 0.5) - cam * 0.035
-	draw_texture_rect(backdrop, Rect2(off, Vector2(bw, bh)), false)
-	var font := get_theme_default_font()
-	for id in g.order:
-		var b: Dictionary = g.body(id)
-		if b["type"] != "star" and b["parent"] == "sun":
-			draw_arc(-cam, g.map_pos(id).length(), 0, TAU, 256, Color(UI.GOLD, 0.16), 1.0, true)
-	# sun halo
-	var sp: Vector2 = g.map_pos("sun") - cam
-	var halo := BODY_PX["sun"] * (2.6 + 0.06 * sin(t * 1.3))
-	draw_texture_rect(glow_tex, Rect2(sp - Vector2(halo, halo) * 0.5, Vector2(halo, halo)), false)
-	for id in g.order:
-		var p: Vector2 = g.map_pos(id) - cam
-		var tx: Texture2D = tex[id]
-		var sz: float = BODY_PX[id]
-		var dims := Vector2(sz, sz * tx.get_height() / tx.get_width())
-		draw_texture_rect(tx, Rect2(p - dims * 0.5, dims), false)
-		var col := UI.GOLD if id == near_id else Color(UI.CREAM, 0.75)
-		if id == near_id:
-			draw_arc(p, sz * 0.5 + 6.0 + sin(t * 4.0), 0, TAU, 64, Color(UI.GOLD, 0.8), 1.0, true)
-		draw_string(font, p + Vector2(-30, sz * 0.5 + 10), g.body(id)["name"], HORIZONTAL_ALIGNMENT_CENTER, 60, 8, col)
-	_draw_ship()
+	_draw_labels(GameState.galaxy)
 
-func _draw_labels(g, cam: Vector2) -> void:
+func _draw_labels(g) -> void:
 	var font := get_theme_default_font()
 	for id in g.order:
-		var p: Vector2 = g.map_pos(id) - cam
-		var sz: float = BODY_PX[id]
+		var p: Vector2 = scr(g.map_pos(id))
+		if not Rect2(Vector2.ZERO, size).grow(80.0).has_point(p):
+			continue
+		var sz: float = BODY_PX[id] * zoom
 		var col := UI.GOLD if id == near_id else Color(UI.CREAM, 0.75)
 		if id == near_id:
 			draw_arc(p, sz * 0.5 + 6.0 + sin(t * 4.0), 0, TAU, 64, Color(UI.GOLD, 0.8), 1.0, true)
 		draw_string(font, p + Vector2(-30, sz * 0.5 + 10), g.body(id)["name"], HORIZONTAL_ALIGNMENT_CENTER, 60, 8, col)
 		if kind_of(id) != "" and pos.distance_to(g.map_pos(id)) < 190.0 and (id == near_id or g.body(id)["parent"] == "sun"):
 			draw_string(font, p + Vector2(-50, sz * 0.5 + 18), kind_of(id), HORIZONTAL_ALIGNMENT_CENTER, 100, 6, Color(col, 0.7))
+	_draw_signposts(g, font)
 	_draw_ship()
+
+const SIGN_R := 98.0            # px from the ship to the signposts
+## the space between worlds is wide now: small arrows round the ship point to the nearest ones out of view,
+## with the true distance in AU, and the one you are heading for in gold
+func _draw_signposts(g, font: Font) -> void:
+	var home := GalaxyGen.true_au(pos)
+	var list := []
+	for id in g.order:
+		if id != "sun" and g.body(id)["parent"] != "sun":
+			continue
+		var wp: Vector2 = g.map_pos(id)
+		if Rect2(Vector2.ZERO, size).grow(-14.0).has_point(scr(wp)):
+			continue
+		var d := pos.distance_to(wp)
+		list.append([-1.0 if aim.get("id", "") == id else d, id, wp])
+	list.sort_custom(func(a, b): return a[0] < b[0])
+	var used := []
+	for it in list:
+		var a: float = (Vector2(it[2]) - pos).angle()
+		if used.any(func(u): return absf(wrapf(u - a, -PI, PI)) < 0.34):
+			continue
+		used.append(a)
+		var dir := Vector2.from_angle(a)
+		var e := size * 0.5 + dir * SIGN_R
+		var gold: bool = it[0] < 0.0
+		var col := Color(UI.GOLD, 0.95) if gold else Color(UI.CREAM, 0.62 - 0.1 * used.size())
+		draw_colored_polygon(PackedVector2Array([e + dir * 6.0, e + dir.orthogonal() * 3.2, e - dir.orthogonal() * 3.2]), col)
+		var au: float = home.distance_to(GalaxyGen.true_au(it[2]))
+		var words := "%s %.1f AU" % [g.body(it[1])["name"], au]
+		draw_string(font, e + dir * 16.0 + Vector2(-40 + dir.x * 22.0, 3), words, HORIZONTAL_ALIGNMENT_CENTER, 80, 7, col)
+		if used.size() >= 4:
+			break
 
 ## what sort of world it is, when that is not plain to see: "dwarf planet", "moon of Saturn"
 static func kind_of(id: String) -> String:
@@ -624,13 +749,13 @@ static func kind_of(id: String) -> String:
 
 func _draw_ship() -> void:
 	# ship: engine flame behind it, sprite nose along the heading
-	var cam := pos - size * 0.5
+	var ship_px := SHIP_PX * lerpf(1.0, zoom, 0.5)
 	var font := get_theme_default_font()
 	var c := size * 0.5
 	# predicted path: dots that fade with time, curving as gravity bends it
 	for i in range(2, predict.size(), 2):
 		var f := 1.0 - float(i) / predict.size()
-		draw_circle(predict[i] - cam, 1.1, Color(0.6, 0.95, 1.0, 0.75 * f))
+		draw_circle(scr(predict[i]), 1.1, Color(0.6, 0.95, 1.0, 0.75 * f))
 	# pull arrow: points at the world pulling you; its length grows with a
 	if not pull.is_empty() and float(pull["a"]) > 0.002:
 		var a: float = float(pull["a"])
@@ -642,36 +767,43 @@ func _draw_ship() -> void:
 		draw_colored_polygon(PackedVector2Array([tip + dir * 5.0, tip + dir.orthogonal() * 3.5, tip - dir.orthogonal() * 3.5]), pc)
 		var lp := tip + dir * 8.0 + Vector2(-24, 3)
 		draw_string(font, lp, "%.2f m/s²" % a if a >= 0.01 else "%.3f m/s²" % a, HORIZONTAL_ALIGNMENT_CENTER, 48, 7, pc)
-	var sc := SHIP_PX / ship_tex.get_height()
+	var sc := ship_px / ship_tex.get_height()
 	draw_set_transform(c, heading + PI / 2.0, Vector2.ONE)
 	if thrusting:
 		var fl := 10.0 + randf() * 3.0
 		for k in [-0.36, 0.36]:
-			draw_texture_rect(flame_tex, Rect2(Vector2(k * SHIP_PX - 3.0, SHIP_PX * 0.42), Vector2(6.0, fl)), false)
+			draw_texture_rect(flame_tex, Rect2(Vector2(k * ship_px - 3.0, ship_px * 0.42), Vector2(6.0, fl)), false)
 	var sw := ship_tex.get_width() * sc
-	draw_texture_rect(ship_tex, Rect2(Vector2(-sw * 0.5, -SHIP_PX * 0.5), Vector2(sw, SHIP_PX)), false)
-	ShipParts.draw(self, GameState.ship.modules, GameState.ship.module_table, sw, SHIP_PX, t)
+	draw_texture_rect(ship_tex, Rect2(Vector2(-sw * 0.5, -ship_px * 0.5), Vector2(sw, ship_px)), false)
+	ShipParts.draw(self, GameState.ship.modules, GameState.ship.module_table, sw, ship_px, t)
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	if vel.length() > 0.1:
 		draw_line(c + vel.normalized() * 18.0, c + vel.normalized() * 34.0, Color(UI.GOLD, 0.7), 1.0, true)
+	# where you would stop if you braked now: v² ÷ 2a ahead
+	if not aim.is_empty():
+		var stop := scr(pos + vel.normalized() * stop_px())
+		if Rect2(Vector2.ZERO, size).grow(-20.0).has_point(stop) and stop.distance_to(c) > 40.0:
+			var side := vel.normalized().orthogonal() * 6.0
+			draw_line(stop - side, stop + side, Color(UI.GOLD, 0.85), 1.5, true)
+			draw_string(font, stop + Vector2(-20, -9), "STOP", HORIZONTAL_ALIGNMENT_CENTER, 40, 6, Color(UI.GOLD, 0.85))
 	# scanner contacts: blinking blips, unidentified until you meet them
 	for ct in contacts:
-		var q: Vector2 = ct["p"] - cam
+		var q: Vector2 = scr(ct["p"])
 		var d: float = pos.distance_to(ct["p"])
 		var blink := 0.55 + 0.45 * sin(t * 5.0 + q.x)
 		var chasing: bool = ct["hostile"] and d < 160.0 and float(ct.get("chase", 0.0)) < 12.0
 		var col := Color(1.0, 0.45, 0.35, blink) if chasing else Color(0.6, 0.9, 1.0, blink)
-		if d > 330.0:
+		if d * zoom > 330.0:
 			# long-range sensors: an arrow at the screen edge pointing to it, with the distance
 			var dir: Vector2 = (ct["p"] - pos).normalized()
-			var e: Vector2 = (pos - cam) + dir * 150.0
+			var e: Vector2 = c + dir * 150.0
 			draw_colored_polygon(PackedVector2Array([e + dir * 7.0, e + dir.orthogonal() * 4.0, e - dir.orthogonal() * 4.0]), Color(col, 0.8))
 			draw_string(font, e + Vector2(-30, -8), "contact %d" % int(d), HORIZONTAL_ALIGNMENT_CENTER, 60, 6, Color(col, 0.8))
 			continue
 		draw_rect(Rect2(q - Vector2(3, 3), Vector2(6, 6)), col)
 		draw_arc(q, 7.0, 0, TAU, 16, Color(col, 0.5), 1.0, true)
 		if ct["hostile"]:
-			draw_arc(q, 160.0, 0, TAU, 64, Color(col, 0.18), 1.0, true)     # how close before it notices you
+			draw_arc(q, 160.0 * zoom, 0, TAU, 64, Color(col, 0.18), 1.0, true)     # how close before it notices you
 		draw_string(font, q + Vector2(-20, -10), "CONTACT", HORIZONTAL_ALIGNMENT_CENTER, 40, 7, col)
 	_draw_console()
 

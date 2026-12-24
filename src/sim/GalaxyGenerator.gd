@@ -6,7 +6,22 @@ const Data = preload("res://src/sim/Data.gd")
 const PE = preload("res://src/sim/PhysicsEconomy.gd")
 const StarChart = preload("res://src/sim/StarChart.gd")
 
-const MAP_SCALE := 400.0   # flight-map pixels per sqrt(AU)
+## The flight map (owner, 24 Dec: too bunched, and 40 s at most from the Sun to the far end). Pluto is 8600 px out:
+## with a full hold the starting ship gets there in 40 s (half pushing, half braking), with an empty one in about 34 s.
+## Distance is squeezed as AU^(2/3): at true scale the inner worlds would sit on top of the Sun.
+const MAP_SCALE := 740.0       # flight-map pixels at 1 AU
+const MAP_POW := 2.0 / 3.0
+const MOON_SPREAD := 1.7       # moons stand this many times their moon_px from their planet
+
+static func orbit_px(au: float) -> float:
+	return MAP_SCALE * pow(au, MAP_POW)
+
+static func au_at(px: float) -> float:
+	return pow(px / MAP_SCALE, 1.0 / MAP_POW)
+
+## a place on the flight map -> its true place, in AU from the Sun
+static func true_au(p: Vector2) -> Vector2:
+	return p.normalized() * au_at(p.length())
 
 var galaxy_seed: int = 1991
 var bodies: Dictionary = {}
@@ -73,13 +88,19 @@ func _make_star_bodies(star_id: String) -> void:
 		b["angle"] = rng.randf_range(0.0, TAU)
 		bodies[b["id"]] = b
 
+var _places := {}              # worlds do not move during a game, and flying asks for these thousands of times a second
 func map_pos(id: String) -> Vector2:
+	if not _places.has(id):
+		_places[id] = _map_pos(id)
+	return _places[id]
+
+func _map_pos(id: String) -> Vector2:
 	var b: Dictionary = bodies[id]
 	if b["type"] == "star":
 		return Vector2.ZERO
 	if b["parent"] != "sun":
-		return map_pos(b["parent"]) + Vector2.from_angle(b["angle"]) * float(b.get("moon_px", 30))
-	return Vector2.from_angle(b["angle"]) * MAP_SCALE * sqrt(float(b["orbit_au"]))
+		return map_pos(b["parent"]) + Vector2.from_angle(b["angle"]) * float(b.get("moon_px", 30)) * MOON_SPREAD
+	return Vector2.from_angle(b["angle"]) * orbit_px(float(b["orbit_au"]))
 
 func _noise(id: String, freq: float) -> FastNoiseLite:
 	var n := FastNoiseLite.new()
