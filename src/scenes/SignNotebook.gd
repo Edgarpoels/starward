@@ -97,7 +97,7 @@ func _process(delta: float) -> void:
 	body.queue_redraw()
 
 func _input(e: InputEvent) -> void:
-	if e is InputEventKey:
+	if e is InputEventKey and is_visible_in_tree():
 		get_viewport().set_input_as_handled()
 		if e.is_pressed() and not e.is_echo():
 			if e.keycode in [KEY_ESCAPE, KEY_B]:

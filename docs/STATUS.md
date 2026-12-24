@@ -16,6 +16,10 @@ Older plans and notes in `docs/` are history; where they disagree with this page
   ship-to-ship fights are as they were before the dice.
 - Also live: the ruins' TURN buttons use arrows our own fonts have (empty boxes on the web before; `test_flight` now
   checks every letter); no "Buy -25 t of fuel" when in debt; a rescue tow (900 MU, or on the loan) on the star map when no star is in reach.
+- **On `claude/drive-and-distance`, tested, not live (needs the owner's yes):** eight fixes from a code review: the touch guide teaches DRIVE and
+  REVERSE; COMMS clears the thumb buttons and shuts the sign notebook with it; in the hall of light long walks are finished, statues are pushed
+  from behind and never on to anyone, nobody is sent to a statue's tile, clicks in a fight are for the enemy, the camera follows the one you drive.
+  Tests: `_covers` in `test_touch`, `_hall_manners` in `test_ruins`.
 - **Newest, live since 24 December:** by touch the rover has DRIVE and REVERSE, the
   stick only steers (`_thumbs` in `RoverSurface`, stick "point" and "more" buttons in `TouchPad`); the flight map is 3.4 times wider
   (`GalaxyGenerator.orbit_px`: 740 px x AU^(2/3)), Sun to Pluto 34 s empty and 40 s full; the view draws back with speed; signposts, a STOP

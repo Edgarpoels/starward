@@ -34,6 +34,46 @@ func _frames(n: int = 3) -> void:
 	for i in n:
 		await get_tree().process_frame
 
+## COMMS and the sign notebook over the rover: no thumb buttons on top, and nothing left behind when COMMS is shut
+func _covers(tp) -> void:
+	check("the touch guide teaches the rover's own buttons", "DRIVE" in tp_text("Driving") and "REVERSE" in tp_text("Driving"), tp_text("Driving"))
+	var src := GDScript.new()
+	src.source_code = "extends Control\nvar comms\n"
+	src.reload()
+	var main: Control = src.new()
+	main.name = "Main"
+	var comms = load("res://src/scenes/CommsPanel.gd").new()
+	comms.visible = false
+	main.add_child(comms)
+	main.set("comms", comms)
+	get_tree().root.add_child.call_deferred(main)
+	await _frames()
+	check("the test stands in for the main scene", get_tree().root.get_node_or_null("Main") == main)
+	var gd := GDScript.new()                          # a scene with a pad of its own, as the rover has
+	gd.source_code = "extends Control\nfunc touch_controls():\n\treturn TouchPad.LAYOUTS[\"RoverSurface\"]\n"
+	gd.reload()
+	var rover: Control = gd.new()
+	add_child(rover)
+	tp.on_scene(rover, "RoverSurface")
+	tp._rebuild()
+	check("the rover has its buttons", tp.buttons.size() >= 10)
+	comms.open()
+	tp._rebuild()
+	check("COMMS clears the rover's buttons", tp.buttons.is_empty() and tp.stick_mode == "", str(tp.layout_key))
+	comms._notebook()
+	await _frames()
+	check("the sign notebook opens in COMMS", get_tree().get_nodes_in_group("puzzle").size() == 1)
+	comms.visible = false
+	await _frames()
+	tp._rebuild()
+	check("shutting COMMS shuts the notebook too", get_tree().get_nodes_in_group("puzzle").is_empty())
+	check("...and the buttons come back", tp.buttons.size() >= 10, str(tp.layout_key))
+	rover.free()
+	main.free()
+
+func tp_text(title: String) -> String:
+	return String(Guide.TOUCH_TEXT.get(title, ""))
+
 func _ready() -> void:
 	var tp = TouchPad
 	var old_mode: String = tp.mode
@@ -49,6 +89,8 @@ func _ready() -> void:
 		tp.on_scene(n, name)
 		check(name + ": no pad", tp.buttons.is_empty() and tp.stick_mode == "", str(tp.buttons.size()))
 		n.free()
+
+	await _covers(tp)
 
 	# the space fight
 	var stage := Control.new()
