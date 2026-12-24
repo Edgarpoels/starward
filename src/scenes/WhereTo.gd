@@ -55,15 +55,15 @@ func _build() -> void:
 		b.position = Vector2(76 + (i % 5) * 98, 56 + (i / 5) * 44)
 		add_child(b)
 	row = Control.new()
-	row.position = Vector2(76, 166)
+	row.position = Vector2(76, 174)
 	add_child(row)
 	var free := UI.button("JUST FLY", func(): _choose(""), 120)
-	free.position = Vector2(446, 278)
+	free.position = Vector2(446, 281)
 	add_child(free)
 	var s = GameState.ship
 	if s.dest != "" and s.dest != flight.near_id:
 		var keep := UI.button("STILL TO %s" % String(GameState.galaxy.body(s.dest)["name"]).to_upper(), func(): _choose(s.dest), 170)
-		keep.position = Vector2(76, 278)
+		keep.position = Vector2(76, 281)
 		add_child(keep)
 	queue_redraw()
 
@@ -121,5 +121,5 @@ func _draw() -> void:
 	draw_string(font, Vector2(76, 34), "WHERE TO, CAPTAIN?", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, UI.GOLD)
 	draw_string(font, Vector2(76, 49), "Pick a world: a green line will lead you there.   ★ = something to do there", HORIZONTAL_ALIGNMENT_LEFT, -1, 8, UI.CREAM)
 	if picked != "":
-		draw_string(font, Vector2(76, 158), "%s and its moons:" % GameState.galaxy.body(picked)["name"], HORIZONTAL_ALIGNMENT_LEFT, -1, 8, UI.GOLD)
-	draw_string(font, Vector2(76, 271), "1 AU = the distance from the Earth to the Sun = 150 million km.   Time = pushing half the way, then braking.", HORIZONTAL_ALIGNMENT_LEFT, 490, 7, UI.PALE)
+		draw_string(font, Vector2(76, 167), "%s and its moons:" % GameState.galaxy.body(picked)["name"], HORIZONTAL_ALIGNMENT_LEFT, -1, 8, UI.GOLD)
+	draw_string(font, Vector2(76, 275), "1 AU = the distance from the Earth to the Sun = 150 million km.   Time = pushing half the way, then braking.", HORIZONTAL_ALIGNMENT_LEFT, 490, 7, UI.PALE)
