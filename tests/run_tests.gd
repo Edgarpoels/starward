@@ -30,6 +30,8 @@ func _init() -> void:
 	_colonies()
 	_station_prices()
 	_lock_instruments()
+	_halls()
+	_signs()
 	_squad()
 	_ruins()
 	_ruin_rules()
@@ -127,7 +129,7 @@ func _galaxy() -> void:
 	var c := GalaxyScript.new(7)
 	check("same seed same map", a.map_pos("mars") == b.map_pos("mars"))
 	check("other seed: the planets stand where they really do, the moons elsewhere on their rings", a.map_pos("mars") == c.map_pos("mars") and a.map_pos("titan") != c.map_pos("titan"))
-	check("moon sits near Earth", a.map_pos("moon").distance_to(a.map_pos("earth")) < 80.0)
+	check("moon sits near Earth", a.map_pos("moon").distance_to(a.map_pos("earth")) < 130.0)
 	var d1: Array = a.site_deposits("moon", Vector2(0.4, 0.05), 640, 334)
 	var d2: Array = b.site_deposits("moon", Vector2(0.4, 0.05), 640, 334)
 	check("deposits deterministic", d1.size() >= 4 and d1.size() == d2.size() and d1[3]["pos"] == d2[3]["pos"])
@@ -1212,6 +1214,85 @@ func _lock_instruments() -> void:
 					bad += " %d:stuck" % sd
 			check("door puzzle %s, level %d: fair, and the hints solve it" % [kd, lv], bad == "", bad)
 	check("the first door is a step easier, and the tiers differ", DPz.level_for("stretch", 0) == 1 and DPz.level_for("stretch", 1) == 2 and DPz.level_for("support", 2) == 0)
+
+## the hall of light: every ruin's hall can be made, starts unsolved, and its hints solve it from anywhere
+func _halls() -> void:
+	var LH = load("res://src/sim/LightHall.gd")
+	var RG = load("res://src/sim/RuinGen.gd")
+	var RR = load("res://src/sim/RuinRules.gd")
+	var RS = load("res://src/render/RuinStone.gd")
+	var bad := ""
+	var made := 0
+	for kd in ["forebear", "federation"]:
+		for sd in 14:
+			var L: Dictionary = RG.from_space("hall_test_%d" % sd, 12, kd, "", 1)
+			if L.is_empty():
+				continue
+			L["level"] = 1
+			L["dist_ly"] = 5.0
+			RR.dress(L)
+			if L["hall"].is_empty():
+				bad += " %s%d:none" % [kd, sd]
+				continue
+			var room: String = L["hall"]["room"]
+			if room == "R1" or room == String(L["find"]["room"]) or L["traps"].keys().any(func(c): return L["walk"].get(c, "") == room):
+				bad += " %s%d:room" % [kd, sd]
+			if kd == "forebear" and (L["slabs"].size() != 2 or L["slabs"].any(func(x): return L["walk"][x["tile"]] == room or L["walk"].has(x["tile"] + Vector2i(0, -1)))):
+				bad += " %s%d:slabs" % [kd, sd]
+			var no: Dictionary = RS.busy_tiles(L)
+			for lv in 3:
+				var h: Dictionary = LH.make(L["tiles"][room], L["walk"], no, lv, int(L["hall"]["seed"]))
+				if h.is_empty() or LH.solved(h):
+					bad += " %s%d/%d:not made" % [kd, sd, lv]
+					continue
+				made += 1
+				var rg := RandomNumberGenerator.new()
+				rg.seed = sd
+				for k in 12:                              # muddle it first
+					LH.apply(h, ["push", rg.randi() % h["st"].size(), rg.randi() % 4] if rg.randf() < 0.7 else ["turn", rg.randi() % h["st"].size()])
+				var n := 0
+				while not LH.solved(h) and n < 120:
+					var mv: Array = LH.next_move(h)
+					if mv.is_empty() or not LH.apply(h, mv):
+						break
+					n += 1
+				if not LH.solved(h):
+					bad += " %s%d/%d:stuck" % [kd, sd, lv]
+				if h["st"].any(func(x): return no.has(x["at"])):
+					bad += " %s%d/%d:in the way" % [kd, sd, lv]
+	check("halls of light: made in every ruin, fair, and the hints solve them (%d)" % made, bad == "" and made >= 30, bad)
+
+## the Forebear signs: everything can be worked out, guesses lock in threes, and the save keeps it
+func _signs() -> void:
+	var S = load("res://src/sim/SignBook.gd")
+	var b: Dictionary = S.fresh()
+	for k in S.WALLS.size():
+		check("the next carved wall is number %d" % k, S.next_wall(b) == k) if k in [0, 5] else null
+		S.find_wall(b, k)
+	check("with every wall found, every sign can be worked out", range(14).all(func(g): return S.sure(b, g)))
+	check("no wall left after the last", S.next_wall(b) == -1)
+	check("one and two right guesses lock nothing", S.guess(b, S.SUN, S.SUN).is_empty() and S.guess(b, S.ONE, S.ONE).is_empty())
+	check("a wrong third does not either", S.guess(b, S.RED, S.BLUE).is_empty() and b["known"].is_empty())
+	check("three right lock in together", S.guess(b, S.RED, S.RED).size() == 3 and b["known"].size() == 3)
+	b["tablets"][0] = "part"
+	check("a tablet stays unread while a word is missing", S.newly_read(b).is_empty())
+	for g in S.WORDS.size():
+		S.tell(b, g)
+	check("...and reads itself when the last word is known", S.newly_read(b) == [0] and String(b["tablets"][0]) == "full")
+	var st = StoryScript.new()
+	st.signs = b
+	var st2 = StoryScript.new()
+	st2.from_dict(JSON.parse_string(JSON.stringify(st.to_dict())))
+	check("the notebook survives a save", str(st2.signs["known"]) == str(b["known"]) and int(st2.signs["guess"][S.RED]) == S.RED and st2.signs["tablets"][0] == "full" and st2.signs["seen"].size() == b["seen"].size())
+	st2.from_dict({"day": 3})
+	check("an old save opens with an empty notebook", st2.signs["seen"].is_empty() and st2.signs["tablets"].is_empty())
+	var used := {}
+	for t in S.TABLETS:
+		for l in t["lines"]:
+			for g in l:
+				used[g] = true
+	check("every sign is needed for the tablets", used.size() == 14, str(used.keys()))
+	check("fourteen different shapes", range(14).all(func(g): return S.SHAPE.count(S.SHAPE[g]) == 1))
 
 func _wild(s: Dictionary, rg: RandomNumberGenerator):
 	match String(s["kind"]):

@@ -50,6 +50,13 @@ Quaternius (https://quaternius.com), released under CC0 1.0 Universal (public do
 No attribution is required; we credit Quaternius with thanks. Source files: `art/ref/anim/quaternius/`
 on branch `claude/assets-cc0`.
 
+## Mesh2Motion animations (CC0)
+
+`assets/models/base/moves.res` (walk, jog, sprint, limp, hurt stance, talking, listening, folded arms, kneeling work, push, grenade
+throw, fist pump and two falls) is made by `tools/anim/make_moves.gd` from the human animations of Mesh2Motion
+(https://github.com/Mesh2Motion/mesh2motion-app), whose asset licence file releases its models, rigs and animations under CC0 1.0
+Universal. No credit is required; we give it anyway.
+
 ## ZzFX (MIT)
 
 `tools/sfx/zzfx.py` is a Python port of the sound generator in ZzFX by Frank Force,

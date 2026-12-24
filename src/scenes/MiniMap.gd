@@ -3,12 +3,12 @@ extends Control
 ## (35° above the plane), so you always know where you are: the Sun, every orbit and world, you with your
 ## heading, and any ships your sensors see. Up on this map is up on the screen.
 ## Tap it, click it or press N for the big one with names; again to shrink it.
-## Distances are squeezed twice (the flight map shows √AU, this one squeezes the far worlds once more), or
+## Distances are squeezed twice (the flight map shows AU^(2/3), this one squeezes the far worlds once more), or
 ## the inner worlds would all hide behind the Sun.
 
 const UI = preload("res://src/scenes/ui_kit.gd")
 const TILT := 0.577            # sin 35.3°, the isometric angle: circles become ellipses this flat
-const SQUEEZE := 0.62
+const SQUEEZE := 0.465
 const LIFT := 9.0              # px: the ship's marker floats this high over the plane on a stem
 const COL := {"mercury": Color(0.65, 0.6, 0.56), "venus": Color(0.95, 0.8, 0.5), "earth": Color(0.35, 0.65, 1.0), "mars": Color(0.95, 0.45, 0.25),
 	"ceres": Color(0.82, 0.8, 0.74), "jupiter": Color(0.9, 0.72, 0.5), "saturn": Color(0.95, 0.85, 0.6), "uranus": Color(0.6, 0.92, 0.95),
@@ -99,7 +99,7 @@ func _draw_plate() -> void:
 	for r in flight.belt_rocks(420 if big else 220):
 		plate.draw_circle(at(r[0]), 0.55 if big else 0.4, Color(r[2], 0.75))
 	if big:
-		plate.draw_string(get_theme_default_font(), at(Vector2.from_angle(-1.0) * flight.GalaxyGen.MAP_SCALE * sqrt(2.7)) + Vector2(-30, 3), "asteroid belt", HORIZONTAL_ALIGNMENT_CENTER, 60, 6, Color(UI.CREAM, 0.55))
+		plate.draw_string(get_theme_default_font(), at(Vector2.from_angle(-1.0) * flight.GalaxyGen.orbit_px(2.7)) + Vector2(-30, 3), "asteroid belt", HORIZONTAL_ALIGNMENT_CENTER, 60, 6, Color(UI.CREAM, 0.55))
 
 func nearest() -> String:
 	var g = GameState.galaxy
@@ -119,7 +119,7 @@ func _draw() -> void:
 	if near != "sun" and g.body(near)["parent"] != "sun":
 		near_world = g.body(near)["parent"]
 	# the piece of the system on the screen now
-	var half: Vector2 = flight.size * 0.5
+	var half: Vector2 = flight.size * 0.5 / flight.zoom
 	var fr := PackedVector2Array()
 	for q in [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1), Vector2(-1, -1)]:
 		fr.append(at(flight.pos + q * half))
@@ -158,7 +158,7 @@ func _draw() -> void:
 	var s := 4.2 * (1.5 if big else 1.0)
 	draw_colored_polygon(PackedVector2Array([tip + d * s, tip - d * s * 0.6 + d.orthogonal() * s * 0.6, tip - d * s * 0.6 - d.orthogonal() * s * 0.6]), Color(0.45, 1.0, 0.6))
 	# words: where you are, and how far from the Sun
-	var au := pow(flight.pos.length() / flight.GalaxyGen.MAP_SCALE, 2.0)
+	var au: float = flight.GalaxyGen.au_at(flight.pos.length())
 	var name_ := String(g.body(near)["name"])
 	draw_string(font, Vector2(6, 11 if not big else 14), "NEAR " + name_.to_upper().trim_prefix("THE "), HORIZONTAL_ALIGNMENT_LEFT, -1, 7 if not big else 10, UI.GOLD)
 	draw_string(font, Vector2(6, 20 if not big else 26), ("%.1f AU from the Sun" % au) + ("  (1 AU = 150 million km)" if big else ""), HORIZONTAL_ALIGNMENT_LEFT, -1, 7 if not big else 8, Color(UI.CREAM, 0.8))

@@ -887,7 +887,29 @@ func _controls() -> Vector3:
 	if Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT): st += 1.0
 	if Input.is_key_pressed(KEY_SPACE): jet = 1.0
 	boost_hold = Input.is_key_pressed(KEY_SHIFT)
+	if TouchPad.active and thr == 0.0 and st == 0.0:
+		return _thumbs(jet)
 	return Vector3(thr, st, jet)
+
+var thumb_thr := 0.0            # which way DRIVE or REVERSE last sent it
+## by touch, like the ship (owner, 24 Dec): DRIVE goes forwards, REVERSE goes back, and the nose swings round to
+## where the stick points on the screen. BOOST drives too, and JETS or FIRE keep it rolling, as one thumb works them all.
+func _thumbs(jet: float) -> Vector3:
+	if TouchPad.held("reverse"):
+		thumb_thr = -1.0
+	elif TouchPad.held("drive") or boost_hold:
+		thumb_thr = 1.0
+	elif jet == 0.0 and not Input.is_key_pressed(KEY_F):
+		thumb_thr = 0.0
+	var st := 0.0
+	var v: Vector2 = TouchPad.stick_vector()
+	if v != Vector2.ZERO:
+		# the picture is tilted: right on the screen is +x −y on the ground, down is +x +y
+		var to := Vector2(v.x * 0.5 + v.y, v.y - v.x * 0.5)
+		st = clampf(wrapf(to.angle() - heading, -PI, PI) * 2.5, -1.0, 1.0)
+		if grounded and vel.dot(Vector2.from_angle(heading)) < -0.3:
+			st = -st                              # going backwards the wheels turn the nose the other way
+	return Vector3(thumb_thr, st, jet)
 
 func _autopilot() -> Vector3:
 	# steer to auto_goal; back off and hop when stuck; keep out of liquids we cannot cross
@@ -1180,8 +1202,15 @@ func toast_area() -> Rect2:
 			x0 = maxf(x0, (r as Rect2).end.x + 6.0)
 	return Rect2(x0, 42.0, 480.0 - x0, 120.0)
 
+## a panel is open (the lander, a find): no thumb buttons over its own ones
+func touch_controls() -> Dictionary:
+	return {} if dialog != null and dialog.visible else TouchPad.LAYOUTS["RoverSurface"]
+
 func _msg(text: String) -> void:
 	var parts := [UI.words(text)] if TouchPad.active else _split_msg(UI.words(text))
+	if TouchPad.active and t <= 0.0:          # still landing: wait a frame, or it is put where the buttons are
+		msg_q.append_array(parts)
+		return
 	if msg_t <= 0.0 and msg_q.is_empty():
 		msg_t = _read_s(parts[0])
 		GameState.say(parts.pop_front())
@@ -1504,6 +1533,8 @@ func _process(delta: float) -> void:
 				var fg = get_child(get_child_count() - 1)
 				fg.page = "temper"
 				fg.tab_btn.text = "FOOD WEB"
+	elif "--touchsteer" in OS.get_cmdline_user_args():     # demo: two pretend thumbs drive it
+		overview_t = 0.0
 	elif "--drivedemo" in OS.get_cmdline_user_args():     # demo: a fast lap round the site, boosting on the straights
 		_drive_demo()
 	elif "--roverdemo" in OS.get_cmdline_user_args():

@@ -120,6 +120,7 @@ func _ready() -> void:
 		await _frames(100)
 		check("solving it opens the door and puts the ruin back in motion", bool(lk["open"]) and (L["adj"][lk["door"][0]] as Array).has(lk["door"][1]) and rx.puzzle_box == null)
 		check("no hints used: a small bonus", is_equal_approx(GameState.ship.credits - mu, rx.CLEAN_MU))
+	await _hall_and_slabs(rx)
 	await _panel()
 	# a key lock: no key, it stays shut; with the key it opens
 	var kl: Dictionary = {}
@@ -768,3 +769,74 @@ func _panel() -> void:
 			await _frames(2)
 		check("%s: a finger plays the move" % kd, str(tp.s) == str(want), "%s wanted %s" % [str(tp.past.size()), str(mv)])
 		tp.free()
+
+## the hall of light and the carved slabs, played with taps in a real ruin
+func _hall_and_slabs(rx) -> void:
+	var L: Dictionary = rx.L
+	var LH = load("res://src/sim/LightHall.gd")
+	var hall = rx.hall
+	check("this ruin has a hall of light", hall != null)
+	var was: Array = rx.party.map(func(p): return [p["tile"], p["pos"]])
+	var keep_foes: Array = rx.foes
+	rx.foes = []                                      # nobody interrupts
+	if hall != null:
+		var room: String = L["hall"]["room"]
+		for d in L["doors"]:
+			for e in d:
+				if String(L["walk"][e]) == room:
+					rx._put_squad(e)
+		await _frames(40)
+		check("in the hall, its instructions and HINT show", hall.box.visible)
+		var from: Vector2i = hall.h["st"][0]["at"]
+		var m0: int = hall.h["st"][0]["m"]
+		check("tapping a statue shows its marks", hall.tap(hall._to_screen(hall._at3(from, 1.1))) and hall.sel == 0 and hall.marks().size() >= 2)
+		check("tapping TURN sends someone", hall.tap(hall.marks()[0][0]) and not hall.job.is_empty())
+		for k in 400:
+			if hall.job.is_empty() and hall.moving.is_empty():
+				break
+			await _frames(1)
+		check("...who walks over and turns it", int(hall.h["st"][0]["m"]) != m0)
+		check("statues are solid, but no door is cut off", _doors_joined(L, room))
+		var mu: float = GameState.ship.credits
+		for n in 60:
+			if hall.done:
+				break
+			var mv: Array = LH.next_move(hall.h)
+			if mv.is_empty():
+				break
+			hall.order(mv)
+			for k in 500:
+				await _frames(1)
+				if hall.job.is_empty() and hall.moving.is_empty():
+					break
+		check("the squad solves the hall on foot", hall.done)
+		check("the eye pays out once", is_equal_approx(GameState.ship.credits - mu, hall.PRIZE_MU))
+		check("a solved hall is kept in the save", bool(GameState.story.ruins[rx.save_key]["hall"]))
+	if String(L.get("kind", "")) == "forebear":
+		check("a carved wall and a tablet stand in this ruin", rx.slabs.slabs.size() == 2)
+		GameState.story.signs = load("res://src/sim/SignBook.gd").fresh()
+		for s in rx.slabs.slabs:
+			rx._put_squad(s["tile"])
+			await _frames(4)
+			check("walking up to the %s opens the notebook" % s["what"], rx.puzzle_box != null and rx.puzzle_box.page == ("signs" if s["what"] == "wall" else "tablets"))
+			if rx.puzzle_box:
+				rx.puzzle_box.closed.emit()
+			await _frames(4)
+			check("closing it goes back to the ruin", rx.puzzle_box == null)
+		check("the wall's pictures and the tablet are in the notebook", GameState.story.signs["seen"].size() == 3 and GameState.story.signs["tablets"].size() == 1)
+		check("this ruin will always hold the same two", GameState.story.ruins[rx.save_key]["slabs"].size() == 2)
+	rx.foes = keep_foes
+	for k in was.size():
+		rx.party[k]["tile"] = was[k][0]
+		rx.party[k]["pos"] = was[k][1]
+		rx.party[k]["path"] = []
+	await _frames(3)
+
+func _doors_joined(L: Dictionary, room: String) -> bool:
+	var ds: Array = []
+	for d in L["doors"]:
+		for e in d:
+			if String(L["walk"][e]) == room:
+				ds.append(e)
+	var seen: Dictionary = load("res://src/sim/RuinGen.gd").reachable(L, ds[0])
+	return ds.all(func(e): return seen.has(e))

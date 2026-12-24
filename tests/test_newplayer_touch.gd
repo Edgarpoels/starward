@@ -292,10 +292,11 @@ func _orbit(s: Dictionary, sc: Node) -> void:
 func _rover(s: Dictionary, sc: Node) -> void:
 	var t: String = s["title"]
 
-	if t == "Driving": await _stick(Vector2(0.2, -1)); return
+	if t == "Driving": await _stick(Vector2(0.9, 0.5)); _pad("DRIVE", true, 2); return
+	_pad("DRIVE", false, 2)
 	if t == "Scanner pulse": await _stick(Vector2.ZERO); await _padtap("SCAN"); return
 	if sc.launching != null: await _fr(10); return
-	if sc.dialog.visible: await _tapb("Launch"); await _fr(20); return
+	if sc.dialog.visible: _up(1); _up(2); _up(5); await _fr(20); await _tapb("Launch"); await _fr(20); return
 	if sc.mining >= 0: await _stick(Vector2.ZERO); return
 	var goal: Vector2 = sc.lander_pos
 	var reach: float = sc.lander_r() + 5.0
@@ -308,4 +309,9 @@ func _rover(s: Dictionary, sc: Node) -> void:
 	if sc.rp.distance_to(goal) < reach: await _stick(Vector2.ZERO); await _padtap("ACTION"); await _fr(20); return
 	note("drive to %s" % ("ore" if t == "Mining" else "the lander"))
 	sc.auto_goal = goal; var a: Vector3 = sc._autopilot(); sc.auto_goal = Vector2(-1, -1)
-	await _stick(Vector2(a.y, -a.x))
+	# steer by pointing the stick at a spot on the screen, drive with the other thumb
+	var to := Vector2.from_angle(sc.heading + a.y * 0.8)
+	await _stick(Vector2(to.x - to.y, (to.x + to.y) * 0.5).normalized())
+	if a.x > 0.1: _up(5); _pad("DRIVE", true, 2)
+	elif a.x < -0.1: _up(2); _pad("REVERSE", true, 5)
+	else: _up(2); _up(5)

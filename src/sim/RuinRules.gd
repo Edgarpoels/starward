@@ -92,6 +92,8 @@ static func dress(L: Dictionary) -> void:
 	place_finds(L)
 	place_foes(L)
 	place_extras(L)
+	place_hall(L)
+	place_slabs(L)
 
 ## the finds: one artefact in the deepest room (the one you reach last), and in Federation ruins
 ## an archive terminal in each archive, command and relay room
@@ -211,6 +213,50 @@ static func place_extras(L: Dictionary) -> void:
 				L["caches"].append({"tile": tl2, "rarity": rar, "taken": false})
 	var lvl := int(L.get("level", 1))
 	L["lift"] = {} if lvl >= MAX_LEVEL else {"tile": _lift_tile(L), "to": lvl + 1}
+
+## the hall of light (LightHall.gd): the biggest room that is not the entrance, the vault or behind the vault. Every
+## ruin's first level has one; deeper levels two times in three, so it stays a treat
+static func place_hall(L: Dictionary) -> void:
+	L["hall"] = {}
+	var sd := String(L.get("seed", "x"))
+	if String(L.get("theme", "")) in ["ship", "station"] or (int(L.get("level", 1)) > 1 and hash(sd + "hall?") % 3 == 0):
+		return
+	var best := ""
+	var most := 23
+	for id in L["rooms"]:
+		var n: int = L["tiles"][id].size()
+		if id != "R1" and id != String(L["find"]["room"]) and n > most:
+			most = n
+			best = id
+	if best == "":
+		return
+	L["hall"] = {"room": best, "seed": absi(hash(sd + "hall")) % 100000}
+	for tl in L["tiles"][best]:                    # a clear floor: no traps underfoot, no dais in the way
+		(L["traps"] as Dictionary).erase(tl)
+		(L["high"] as Dictionary).erase(tl)
+	(L["hazards"] as Dictionary).erase(best)
+
+## Forebear ruins: a carved wall near the way in and a tablet deeper down, each against a room's far wall
+static func place_slabs(L: Dictionary) -> void:
+	L["slabs"] = []
+	if String(L.get("kind", "forebear")) != "forebear" or String(L.get("theme", "")) in ["ship", "station"]:
+		return
+	var busy: Dictionary = load("res://src/render/RuinStone.gd").busy_tiles(L)
+	var order := _rooms_by_depth(L)
+	var used := {String(L["hall"].get("room", "")): true, "R1": true}
+	for want in [["wall", order], ["tablet", order.duplicate()]]:
+		var rooms: Array = want[1]
+		if want[0] == "tablet":
+			rooms.reverse()
+		for id in rooms:
+			if used.has(id):
+				continue
+			var spots: Array = (L["tiles"][id] as Array).filter(func(c): return not busy.has(c) and not L["walk"].has(c + Vector2i(0, -1)))
+			if spots.is_empty():
+				continue
+			used[id] = true
+			L["slabs"].append({"what": want[0], "tile": spots[spots.size() / 2]})
+			break
 
 static func _lift_tile(L: Dictionary) -> Vector2i:
 	var room: String = L["find"]["room"]

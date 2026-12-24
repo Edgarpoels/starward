@@ -26,6 +26,7 @@ func _ready() -> void:
 		if not touch:
 			_flying(f, s, g)
 			_sol_real(f, g)
+			_crossing(f, s, g)
 		_map(f, g, touch)
 		f.queue_free()
 		await get_tree().process_frame
@@ -54,7 +55,7 @@ func _flying(f, s, g) -> void:
 	check("flying uses no fuel", s.fuel_t == 0.0)
 	# the hardest pull of every world, at its drawn edge, against the push with a full hold and tank
 	s.fuel_t = s.fuel_cap_t()
-	var push: float = s.CRUISE_THRUST_KN / (s.total_mass_t() + s.cargo_cap_t())
+	var push: float = s.cruise_kn() / (s.total_mass_t() + s.cargo_cap_t())
 	for id in g.order:
 		if id == "sun":
 			continue
@@ -74,6 +75,71 @@ func _flying(f, s, g) -> void:
 		lo = minf(lo, r)
 		hi = maxf(hi, r)
 	check("a parking orbit round Earth holds", lo > 34.0 and hi < 46.0, "%.1f..%.1f px" % [lo, hi])
+
+## the owner's rule (24 Dec): 40 s at most from the Sun to the far end, and not much less; flown by the BRAKE cue
+func _crossing(f, s, g) -> void:
+	var keep: Array = [s.hull_id, s.fuel_t, s.cargo.duplicate(true)]
+	for hull in ["scout", "vanguard"]:
+		s.hull_id = hull
+		s.fuel_t = s.fuel_cap_t()
+		for load_t in [0.0, s.cargo_cap_t()]:
+			s.cargo = [{"id": "iron", "tonnes": load_t, "purity": 1.0}] if load_t > 0.0 else []
+			f.contacts.clear()
+			var secs := _fly_to(f, g, g.map_pos("pluto").normalized() * 70.0, "pluto")
+			print("  %s, %.0f t aboard: Sun to Pluto in %.1f s" % [hull, load_t, secs])
+			check("%s with %.0f t: Sun to Pluto takes 30 to 40 s" % [hull, load_t], secs > 30.0 and secs <= 40.5, "%.1f s" % secs)
+	s.hull_id = keep[0]
+	s.fuel_t = keep[1]
+	s.cargo = keep[2]
+	var legs := []
+	for hop in [["earth", "moon"], ["earth", "mars"], ["earth", "ceres"], ["mars", "jupiter"], ["jupiter", "saturn"]]:
+		var a: Vector2 = g.map_pos(hop[0])
+		var b: Vector2 = g.map_pos(hop[1])
+		legs.append("%s to %s %.0f px, %.0f s" % [hop[0], hop[1], a.distance_to(b), _fly_to(f, g, a + (b - a).normalized() * (f.BODY_PX[hop[0]] * 0.5 + 16.0), hop[1])])
+	print("  ", ", ".join(legs))
+	# nothing drags you off your way between the worlds
+	for hop in [["earth", "mars"], ["mars", "jupiter"], ["earth", "ceres"]]:
+		var half: Vector2 = (g.map_pos(hop[0]) + g.map_pos(hop[1])) * 0.5
+		check("half way from %s to %s only the Sun pulls, faintly" % hop, f.gravity_at(half)["id"] == "sun" and float(f.gravity_at(half)["a"]) < 0.02, str(f.gravity_at(half)))
+	var suns := ["mercury", "venus", "earth", "mars", "ceres", "jupiter", "saturn", "uranus", "neptune", "pluto"]
+	for i in suns.size() - 1:
+		var gap: float = g.map_pos(suns[i + 1]).length() - g.map_pos(suns[i]).length()
+		check("room between the orbits of %s and %s" % [suns[i], suns[i + 1]], gap > 140.0, "%.0f px" % gap)
+
+## push at a world until the prompt says BRAKE, then brake: how many seconds until you can go into orbit
+func _fly_to(f, g, from: Vector2, id: String) -> float:
+	f.pos = from
+	f.vel = Vector2.ZERO
+	f.aim = {}
+	var keep: String = GameState.flight_mode
+	GameState.flight_mode = "rotate"
+	f.heading = (g.map_pos(id) - from).angle()
+	var t := 0.0
+	var braking := false
+	var late := false                   # the first braking is over: only small touches now
+	while t < 90.0:
+		f.heading = (g.map_pos(id) - f.pos).angle()
+		var left: float = float(f.aim["brake"]) if f.aim.get("id", "") == id else 9.0
+		braking = left <= (0.6 if braking else 0.35)
+		late = late or braking
+		Input.parse_input_event(_key(KEY_W, not braking and (not late or f.vel.length() < 5.0)))
+		Input.parse_input_event(_key(KEY_X, braking))
+		Input.flush_buffered_events()
+		f._process(1.0 / 30.0)
+		t += 1.0 / 30.0
+		if f.near_id == id and f.vel.length() < f.ORBIT_SPEED_MAX:
+			break
+	Input.parse_input_event(_key(KEY_W, false))
+	Input.parse_input_event(_key(KEY_X, false))
+	Input.flush_buffered_events()
+	GameState.flight_mode = keep
+	return t
+
+func _key(k: int, down: bool) -> InputEventKey:
+	var e := InputEventKey.new()
+	e.keycode = k
+	e.pressed = down
+	return e
 
 func _map(f, g, touch: bool) -> void:
 	var m = f.minimap
@@ -170,10 +236,10 @@ func _sol_real(f, g) -> void:
 		check("%s has its true fact" % id, String(bd.get("real", "")) != "" or id in ["sun"])
 		if r[0] == "sun":
 			check("%s is its real distance from the Sun" % id, absf(float(bd["orbit_au"]) / float(r[1]) - 1.0) < 0.01)
-			check("%s: is drawn on its own orbit" % id, absf(g.map_pos(id).length() - 400.0 * sqrt(float(r[1]))) < 4.0)
+			check("%s: is drawn on its own orbit" % id, absf(g.map_pos(id).length() - g.orbit_px(float(r[1]))) < 9.0)
 		else:
 			check("%s is as far from the Sun as its planet" % id, is_equal_approx(float(bd["orbit_au"]), float(by[r[0]]["orbit_au"])))
-			check("%s stays with its planet on the map" % id, absf(g.map_pos(id).distance_to(g.map_pos(r[0])) - float(bd["moon_px"])) < 0.5)
+			check("%s stays with its planet on the map" % id, absf(g.map_pos(id).distance_to(g.map_pos(r[0])) - float(bd["moon_px"]) * g.MOON_SPREAD) < 0.5)
 			check("%s is drawn clear of its planet" % id, float(bd["moon_px"]) > f.BODY_PX[r[0]] * 0.5 + f.BODY_PX[id] * 0.5)
 		for o in real:
 			if o == id:

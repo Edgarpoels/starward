@@ -7,7 +7,8 @@ Older plans and notes in `docs/` are history; where they disagree with this page
 - Starward is a space STEM game by DNEP Education, made in Godot 4.3. It plays in the browser:
   <https://edgarpoels.github.io/starward/>
 - Work branch: `claude/continue-build`. It holds everything. `master` is the live site.
-- Live now: master `5a4b9c1` = `claude/continue-build` `15f6af5` (23 December; the live page was checked). To go back: `e3a288f` = `7e73a5b`.
+- Live now: master `eec2417` = `claude/worlds-and-maps` `9ad4fcb` (23 December; the live page was checked). To go back: `5a4b9c1` = `15f6af5`.
+  `claude/continue-build` does not have it yet: start from `claude/worlds-and-maps`, or join it in first.
 - New in it (owner's points, 23 December): people really walk (feet 12 cm apart, quiet hips, loose arms, a foot always on the floor; the numbers
   are `TRACK`, `HIP_SHIFT`, `ARM_IN`, `ARM_LEN`, `SHOULDER_UP`, `stride_scale` in `Fighter3D`); flying inside a star system uses no fuel (the
   reactor drives the ship; fuel is for jumps, landings, take-offs and warping out of a fight); the worlds pull about ten times less on the
@@ -15,13 +16,22 @@ Older plans and notes in `docs/` are history; where they disagree with this page
   ship-to-ship fights are as they were before the dice.
 - Also live: the ruins' TURN buttons use arrows our own fonts have (empty boxes on the web before; `test_flight` now
   checks every letter); no "Buy -25 t of fuel" when in debt; a rescue tow (900 MU, or on the loan) on the star map when no star is in reach.
-- **On `claude/worlds-and-maps`, tested, not merged and not live (needs the owner's yes), 23 December:**
+- **On `claude/drive-and-distance`, tested, not live (needs the owner's yes), 24 December:** by touch the rover has DRIVE and REVERSE, the
+  stick only steers (`_thumbs` in `RoverSurface`, stick "point" and "more" buttons in `TouchPad`); the flight map is 3.4 times wider
+  (`GalaxyGenerator.orbit_px`: 740 px x AU^(2/3)), Sun to Pluto 34 s empty and 40 s full; the view draws back with speed; signposts, a STOP
+  mark and a brake countdown (`aim_at`); side thrusters take out sideways drift; the Sun pulls less close in. Demos: `--mapdemo --near=mars
+  --flyto=jupiter`, `--roverdemo --touch --touchdpi=1.75 --touchsteer`. Test: `_crossing` in `test_flight`, `_thumbs` in `test_maps`.
+- **Newest, live since 23 December (from `claude/worlds-and-maps`):**
   every world of our system stands where it really will on 1 January 2251 (`lon_deg` in `sol_bodies.json`), Ceres on its own in a drawn asteroid
   belt, sizes in true order; two sorts of mining map (`Terrain.site_grid`): worlds under 1000 km radius are drawn whole, 640 m round, and join up
   east to west (`round_world`, `_rewrap` in `RoverSurface`), bigger worlds keep the 512 m landing area with cliffs behind and a drop in front
   (`Terrain.RIM`); the walk follows measured human legs (`GAIT_*` in `Fighter3D`), the captain stops before turning round, people step aside.
   Test: `test_maps`. Demos: `--mapdemo --near=ceres --bigmap`, `--roverdemo --drivedemo --body=ceres --go=east`.
-- Not merged and not live: `claude/depot-comms` `11b7774` (light halls and Forebear signs). Publishing needs the owner's yes.
+- Not merged and not live: `claude/depot-comms` (light halls, Forebear signs, and the new walk, 24 December). Publishing needs the owner's yes.
+  It contains everything live (merged from `claude/worlds-and-maps`). The new walk: Mesh2Motion's walk and run on our crew, in place of the
+  measured-legs walk (`GAIT_*` stays for a figure without those clips), leg shake gone (`_two_bone`, `soft_reach` in `Fighter3D`), the hands painted on every hip
+  taken off (`tools/gear/unhand_crew.py`), and new moves (`stand_as`, `hurt`, events `work`/`throw`/`push`/`cheer` in `Fig3D`). Leg smoothness in
+  numbers: `tests/probe_steps.tscn`. Known: dark enemy armour has faint painted hands on the thighs too; only the human captain's were bright enough to fix.
 - The owner is not a programmer: short, plain answers in UK English, one question at a time, pictures or a short clip
   of anything visual.
 

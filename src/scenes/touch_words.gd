@@ -32,7 +32,7 @@ const PHRASES := [
 	# the rover and its field guide
 	["Press G: field guide", "GUIDE opens the field guide"], ["Scan first (Q)", "Tap SCAN first"], ["Hold F to charge", "Hold FIRE to charge"],
 	["(hold F to charge)", "(hold FIRE to charge)"], ["(hold F)", "(hold FIRE)"], ["Lander — E to unload", "Lander: ACTION to unload"], ["dig blind (E)", "dig blind (ACTION)"],
-	["(Z: ", "(MAP: "],
+	["(Z: ", "(MAP: "], ["W and S drive forwards and back, A and D steer. Space fires the jets for a hop.", "Hold DRIVE to go and REVERSE to back up. The stick steers: point it where you want to face. JETS hop."],
 	# space flight, the station and the hangar
 	["E: dock at", "ORBIT: dock at"], ["E: enter orbit", "ORBIT: enter orbit"], ["E: orbit", "ORBIT: orbit"],
 	["wheel to zoom · Q / E", "pinch to zoom"], ["click / Space: next   Esc: close", "Tap: next"], ["click or Space", "Tap to go on"],

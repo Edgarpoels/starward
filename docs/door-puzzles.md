@@ -39,8 +39,23 @@ summaries, not in full.
 - **Code:** rules `src/sim/DoorPuzzles.gd`, screen `src/scenes/PuzzlePanel.gd`, crate yards `tools/dungeon/bake_crates.py`.
   Look at one: `res://tests/demo_puzzle.tscn -- --puzzle=light --plevel=2 [--pplay]`; in a ruin: `--ruindemo --doordemo`.
 
+## Puzzles as big as the room, and the signs (23 Dec, the owner said "Both")
+**The Hall of Light.** One big room in each ruin (Forebear and Federation; about two thirds of the deeper levels) has a beam crossing it. Tap a statue:
+arrows and a turn mark appear, and the nearest of the squad walks over and pushes or turns it. Bend the beam through every
+crystal and into the eye in the wall. 2, 3 or 4 statues by tier. It pays 300 MU and a piece of gear. HINT works as on the doors.
+No trap or hazard lies in the hall, no wrong move, no clock. Rules `src/sim/LightHall.gd`, scene `src/scenes/RuinHall.gd`.
+
+**The Forebear signs.** Fourteen signs that mean the same in every Forebear ruin. Each level has a carved wall (pictures over signs) and one of eight
+stone tablets; the Speaking Wall door uses the same signs. The notebook (SIGNS in a ruin, or COMMS, ARCHIVE) shows every
+carving a sign is under; you write down what you think it means, and three right guesses lock in together (two on Support),
+which stops anyone getting there by trying every word. Known signs show their word on doors and tablets. A tablet read right
+through pays 200 MU and goes in the log; all eight give a legendary piece of gear. The tablets tell how the Forebears came to feed old suns,
+and what went wrong. Walls and tablets come in a fixed order, so whichever ruins you visit it always makes sense. Five of the
+six walls are enough to work out everything. Rules `src/sim/SignBook.gd`, screen `src/scenes/SignNotebook.gd`, slabs `src/scenes/RuinSigns.gd`.
+
+See them: `--ruindemo --halldemo`, `--ruindemo --slabdemo=wall|tablet`, `res://tests/demo_signs.tscn -- --page=signs|tablets`.
+
 ## Ideas not built (for the owner to pick)
-1. **Puzzles as big as the room:** push statues to bend a real beam across the ruin, or slide on a frozen floor yourself.
-2. **Signs that build up:** Forebear signs keep their meaning from ruin to ruin, with a notebook, until you can read the archives.
-3. **Two-person doors:** send half the squad to one side to hold a lever while the rest work the lock.
-4. **Clues in the ruin:** the answer to a door is carved on a wall two rooms back.
+1. **Slide on a frozen floor yourself:** the Gliding Stone, as big as the room.
+2. **Two-person doors:** send half the squad to one side to hold a lever while the rest work the lock.
+3. **Clues in the ruin:** the answer to a door is carved on a wall two rooms back.
