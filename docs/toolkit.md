@@ -224,6 +224,15 @@ Checked from each project's GitHub page. Nothing installed. Only the ones worth 
 
 Already listed above, verdict unchanged: Pixelorama (useful for the owner), Tiled (low), three.js, Phaser, Rapier, Colyseus (not for us).
 
+### Motion Studio (owner's link, 24 Dec)
+
+- <https://github.com/seeconever/motion-studio> (page: www.senyo-labs.xyz/motion-studio). A skill that makes short films from code (web page or Blender) and saves an MP4.
+  MIT licence. **Maybe later: a trailer or advert for Starward, or DNEP lesson films. Nothing for the game itself.** Not installed; its scripts have not been read.
+- Free. The page asks for a post and a follow on X to show its prompts; the skill itself is open in the project, so neither is needed.
+- Worth borrowing for our own clips: rough grey version first, then six stills to see if the idea reads; fix the worst thing each round, at least three
+  rounds; first frame shows the hero; hold the last frame 1 to 2.5 s; sounds within two frames of the hit; about -14 LUFS.
+- Its 18 linked projects were not checked one by one. Not for us: LYGIA (non-commercial), Unreal MCP (no licence); most others are web or Unreal only.
+
 ## How to add to this file (when the owner posts a list)
 
 Screen every item first; don't paste whole lists in.
