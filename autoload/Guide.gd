@@ -96,6 +96,10 @@ func active() -> bool:
 func step_i() -> int:
 	return int(GameState.story.flags.get("tut", 0))
 
+## the world the present step sends you to (the flight draws the green way there)
+func flight_dest() -> String:
+	return String(steps[step_i()].get("dest", "")) if active() and step_i() < steps.size() else ""
+
 func wants(tag: String) -> bool:
 	return active() and step_i() < steps.size() and tag in steps[step_i()].get("tags", [])
 
@@ -371,7 +375,7 @@ const TOUCH_TEXT := {
 	"The Sol system": "This is your ship, just above Earth. The planets are where they really are around the Sun, only scaled down. The Moon is the small world right next to Earth. The little map shows the whole system, with you as the green arrow: tap it to make it bigger.",
 	"Engines": "Push the stick on the left the way you want to go: the ship turns to face it and fires. Push it right to the edge, or hold THRUST, for a full burn. The flame shows the power. The nuclear reactor drives the ship, so flying here uses no fuel. Give it a push now.",
 	"Braking": "In space nothing slows you down — there is no air. Hold BRAKE. Speed up a little, then brake.",
-	"To the Moon": "Fly to the Moon. Slow down as you get close, then tap ORBIT.",
+	"To the Moon": "Fly to the Moon: follow the green line. Slow down as you get close, then tap ORBIT.",
 	"Choose a landing site": "Tap the map to choose where to land. Shorelines let you pump fuel, mountains hold richer ore but are steep, valleys hide buried ore. Seas and lava are no good. MINERALS shows where the ore is.",
 	"Touch down gently": "Follow the line at the top: it always says what to do next. In space, push the stick up or down to keep the needle in the green. Then open the parachute or start the engine, and line up with the pad. To land, hold BURN to slow down and push the stick left or right to tilt. COMPUTER can fly you down to the last part.",
 	"Driving": "Hold DRIVE to go forwards and REVERSE to back up. The stick only steers: point it where you want to face. JETS fires the jets for a hop. Drive about a bit.",
@@ -440,8 +444,8 @@ func _script() -> Array:
 		"text": "In space nothing slows you down — there is no air. Hold X (or Shift; X on a controller) to brake. Speed up a little, then brake."},
 		{"scene": "SpaceFlight", "wait": "next", "title": "Contacts",
 		"text": "Ships far away show as arrows at the edge of the screen with their distance. A red ring means a ship that is chasing you. Sol is safe while I'm with you — but later, keep an eye on those arrows."},
-		{"scene": "SpaceFlight", "wait": "scene:OrbitalScan", "title": "To the Moon",
-		"text": "Fly to the Moon. Slow down as you get close — when the label says 'E: enter orbit', press E (Y on a controller)."},
+		{"scene": "SpaceFlight", "wait": "scene:OrbitalScan", "title": "To the Moon", "dest": "moon",
+		"text": "Fly to the Moon: follow the green line. Slow down as you get close — when the label says 'E: enter orbit', press E (Y on a controller)."},
 		# orbit and landing
 		{"scene": "OrbitalScan", "wait": "next", "title": "In orbit",
 		"text": "From orbit your sensors measure the world: gravity, how far it is from the Sun, what kind of world it is. Each [?] opens the maths behind the number. The Moon's gravity is about one sixth of Earth's."},
@@ -470,7 +474,7 @@ func _script() -> Array:
 		"text": "Drive back to the lander and press E: the ore goes into the ship's hold. Then launch back to orbit."},
 		{"scene": "OrbitalScan", "wait": "scene:SpaceFlight", "title": "Leave orbit", "target": "LEAVE ORBIT",
 		"text": "Press LEAVE ORBIT to fly on."},
-		{"scene": "SpaceFlight", "wait": "scene:StarportDeck", "title": "Home to Earth",
+		{"scene": "SpaceFlight", "wait": "scene:StarportDeck", "title": "Home to Earth", "dest": "earth",
 		"text": "Fly back to Earth and press E to dock at the spaceport."},
 		# selling and the loop
 		{"scene": "StarportDeck", "wait": func(sc): return _sold(sc), "title": "Sell your ore",

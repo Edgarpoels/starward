@@ -148,6 +148,12 @@ func _draw() -> void:
 		var q := at(ct["p"])
 		var col := Color(1.0, 0.45, 0.35) if ct["hostile"] else Color(0.6, 0.95, 1.0)
 		draw_rect(Rect2(q - Vector2(1.5, 1.5) * k, Vector2(3, 3) * k), Color(col, 0.55 + 0.45 * sin(flight.t * 5.0)))
+	# where you are going: green, with a dashed line from you to it
+	var to: String = GameState.ship.dest
+	if to != "":
+		var q := at(g.map_pos(to))
+		draw_dashed_line(at(flight.pos), q, Color(flight.GO, 0.9), 1.0, 3.0, true)
+		draw_arc(q, 5.0 * k + sin(flight.t * 4.0), 0, TAU, 24, flight.GO, 1.2, true)
 	# you: a shadow on the plane, a stem, and an arrow the way the nose points
 	var foot := at(flight.pos)
 	var tip := foot - Vector2(0, LIFT * (1.4 if big else 1.0))

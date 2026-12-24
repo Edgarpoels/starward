@@ -27,6 +27,7 @@ func _ready() -> void:
 			_flying(f, s, g)
 			_sol_real(f, g)
 			_crossing(f, s, g)
+			await _going(f, s, g)
 		_map(f, g, touch)
 		f.queue_free()
 		await get_tree().process_frame
@@ -75,6 +76,97 @@ func _flying(f, s, g) -> void:
 		lo = minf(lo, r)
 		hi = maxf(hi, r)
 	check("a parking orbit round Earth holds", lo > 34.0 and hi < 46.0, "%.1f..%.1f px" % [lo, hi])
+
+## the destination (owner, 24 Dec): asked for, shown in green, and easier to fly to
+func _going(f, s, g) -> void:
+	s.cargo = [{"id": "iron_oxide", "tonnes": 2.0, "purity": 0.7}]
+	s.active = ["mars_survey"]
+	f.pos = g.map_pos("moon") + Vector2(0, -26)
+	f.vel = Vector2.ZERO
+	f.ask_where()
+	await get_tree().process_frame
+	var w = f.asking
+	check("leaving orbit asks where to", w != null)
+	for id in g.order:
+		if id == "sun": continue
+		var top: String = id if g.body(id)["parent"] == "sun" else g.body(id)["parent"]
+		var b: Button = w.find_child("To_" + top, true, false)
+		check("%s can be picked" % id, b != null and (id == top or id in w.moons(top)))
+	check("jobs are starred: the survey at Mars, the ore for Earth", "mars" in w.jobs() and "earth" in w.jobs(), str(w.jobs()))
+	for b in w.find_children("*", "Button", true, false):
+		check("%s is on the page and big enough" % b.name, Rect2(62, 12, 516, 306).encloses(Rect2(b.global_position, b.size)), str(b.get_rect()))
+	f._process(0.5)
+	check("the flight waits", f.vel == Vector2.ZERO)
+	w.find_child("To_saturn", true, false).pressed.emit()
+	await get_tree().process_frame
+	check("a planet with moons shows them", w.find_child("Go_titan", true, false) != null and f.asking == w)
+	for b in w.row.get_children():
+		check("%s fits" % b.name, Rect2(62, 12, 516, 306).encloses(Rect2(b.global_position, b.size)), str(b.global_position))
+	w.find_child("Go_titan", true, false).pressed.emit()
+	await get_tree().process_frame
+	check("Titan it is", s.dest == "titan" and f.asking == null and "TITAN" in f.dest_btn.text, s.dest)
+	# 8 directions on the keys are enough: from every side, hold the nearest key and brake on the cue
+	GameState.story.difficulty = "core"
+	GameState.flight_mode = "free"
+	for k in 9:
+		s.dest = "mars"
+		var c: Vector2 = g.map_pos("mars")
+		var secs := _by_keys(f, c + Vector2.from_angle(0.3 + TAU * k / 9.0) * 900.0, c)
+		check("keys only, from side %d: in orbit reach of Mars" % k, secs < 25.0, "%.1f s" % secs)
+	# too late on the brake: the engine eases off by itself; at Support it brakes too
+	for tier in ["core", "support"]:
+		GameState.story.difficulty = tier
+		s.dest = "jupiter"
+		var j: Vector2 = g.map_pos("jupiter")
+		f.pos = j + Vector2(-1500, 0)
+		f.vel = Vector2.ZERO
+		f.heading = 0.0
+		f.aim = {}
+		var fastest := 0.0
+		for i in 900:
+			var left: float = float(f.aim.get("brake", 9.0))
+			Input.parse_input_event(_key(KEY_D, tier == "core" or left > 0.3))
+			Input.flush_buffered_events()
+			f._process(1.0 / 30.0)
+			fastest = maxf(fastest, f.vel.length())
+			if f.near_id == "jupiter" and (tier == "core" or f.vel.length() < f.ORBIT_SPEED_MAX): break
+		Input.parse_input_event(_key(KEY_D, false))
+		Input.flush_buffered_events()
+		check("%s: the engine stops pushing in time" % tier, fastest < 60.0, "%.0f km/s" % fastest)
+		if tier == "support":
+			check("Support: the computer brakes for you", f.near_id == "jupiter" and f.vel.length() < f.ORBIT_SPEED_MAX, "%s %.1f" % [f.near_id, f.vel.length()])
+	GameState.story.difficulty = "core"
+	f.near_id = "jupiter"
+	f.vel = Vector2.ZERO
+	f._enter()
+	check("you are there: no destination left", s.dest == "")
+	s.active = []
+	s.cargo = []
+
+func _by_keys(f, from: Vector2, to: Vector2) -> float:
+	f.inserting = false
+	f.pos = from
+	f.vel = Vector2.ZERO
+	f.heading = (to - from).angle()
+	f.aim = {}
+	var tm := 0.0
+	while tm < 40.0:
+		var way: Vector2 = to - f.pos
+		var a := snappedf(way.angle(), PI / 4.0)          # the nearest of the 8 key directions
+		var braking: bool = float(f.aim.get("brake", 9.0)) <= 0.35 and f.vel.length() > 5.0
+		var push: bool = not braking and (f.vel.length() < 5.0 or float(f.aim.get("brake", 9.0)) > 0.8)
+		for q in [[KEY_D, cos(a) > 0.3], [KEY_A, cos(a) < -0.3], [KEY_S, sin(a) > 0.3], [KEY_W, sin(a) < -0.3]]:
+			Input.parse_input_event(_key(q[0], push and q[1]))
+		Input.parse_input_event(_key(KEY_X, braking))
+		Input.flush_buffered_events()
+		f._process(1.0 / 30.0)
+		tm += 1.0 / 30.0
+		if f.near_id == "mars" and f.vel.length() < f.ORBIT_SPEED_MAX:
+			break
+	for q in [KEY_D, KEY_A, KEY_S, KEY_W, KEY_X]:
+		Input.parse_input_event(_key(q, false))
+	Input.flush_buffered_events()
+	return tm
 
 ## the owner's rule (24 Dec): 40 s at most from the Sun to the far end, and not much less; flown by the BRAKE cue
 func _crossing(f, s, g) -> void:

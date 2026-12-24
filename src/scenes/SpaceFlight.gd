@@ -34,7 +34,11 @@ const GRAV_ZOOM := 9.5
 const GIANT_ZOOM := 17.0
 const EDGE := 9200.0           # px: the map ends past Pluto, wherever it is on its orbit
 const SUN_NEAR_AU := 0.3       # closer in, the Sun pulls no harder than this (0.07 m/s²): at 0.14 it matched the engine and held you there
-const SIDE := 0.7              # the side thrusters' push against sideways drift, as a share of the main engine
+const SIDE := 1.0              # the side thrusters' push against sideways drift, as a share of the main engine
+const BRAKE_X := 1.5           # braking uses the main engine turned round and the nose thrusters: half as hard again
+const HELP := 0.42             # rad: push within 24° of your destination and the flight computer points the nose straight at it
+const GO := Color(0.35, 1.0, 0.5)      # everything that leads to the destination is this green
+const WhereTo = preload("res://src/scenes/WhereTo.gd")
 const AU_M := 1.496e11
 const G := 6.674e-11
 const PREDICT_STEPS := 140
@@ -94,6 +98,7 @@ func _ready() -> void:
 	glow_tex = _radial(Color(1.0, 0.85, 0.45, 0.32))
 	_make_bodies()
 	flame_tex = _radial(Color(0.65, 0.85, 1.0, 0.95))
+	var on_the_way := false
 	var from: String = GameState.ship.location
 	if not g.bodies.has(from):
 		from = "earth"                     # (deep space or another star: start beside Earth, never crash)
@@ -104,6 +109,7 @@ func _ready() -> void:
 		pos = GameState.ctx["flight_pos"]
 		vel = GameState.ctx.get("flight_vel", Vector2.ZERO) * 0.3
 		GameState.ctx.erase("flight_pos")
+		on_the_way = true
 	if "--flyby" in OS.get_cmdline_user_args():
 		pos = g.map_pos("mars") + Vector2(-230, -52)
 		vel = Vector2(2.5, 0.0)
@@ -155,11 +161,96 @@ func _ready() -> void:
 	sm.position = Vector2(380, ky)
 	sm.visible = not TouchPad.active                # the pad has MAP
 	add_child(sm)
+	dest_btn = UI.slim("", ask_where, 150, false, reach)
+	dest_btn.position = Vector2(8, 18)
+	add_child(dest_btn)
+	_dest_text()
 	_mend_button()
 	minimap = MiniMap.new()
 	minimap.flight = self
 	minimap.big = "--bigmap" in OS.get_cmdline_user_args()
 	add_child(minimap)
+	# leaving an orbit or the Spaceport: ask where to (not after a fight on the way, nor in the tutorial and demos)
+	var demo := false
+	for a in OS.get_cmdline_user_args():
+		demo = demo or a.begins_with("--mapdemo") or a.begins_with("--fly") or a.begins_with("--orbitdemo") or a.begins_with("--near=") or a.begins_with("--bigmap")
+	if not Guide.active() and not demo and not on_the_way and not GameState.testing:
+		ask_where()
+
+# --- the destination -------------------------------------------------------------------------------
+
+var dest_btn: Button
+var asking: Control            # the "Where to?" page, while it is open
+
+func ask_where() -> void:
+	if asking != null or inserting:
+		return
+	_near()
+	asking = WhereTo.new()
+	asking.flight = self
+	asking.done.connect(func():
+		asking = null
+		_dest_text())
+	add_child(asking)
+
+func _dest_text() -> void:
+	var id: String = GameState.ship.dest
+	dest_btn.text = ("DESTINATION: %s" if TouchPad.active else "DESTINATION: %s (T)") % (String(GameState.galaxy.body(id)["name"]).trim_prefix("The ").to_upper() if id != "" else "NONE")
+	dest_btn.visible = not Guide.active()
+
+## seconds to fly to a world from here: push half the way, brake the rest
+func fly_time(id: String) -> float:
+	var d := maxf(0.0, pos.distance_to(GameState.galaxy.map_pos(id)) - BODY_PX.get(id, 10) * 0.5 - 14.0)
+	var a := push_ms2() * TIME_SCALE / 1000.0 * PX_PER_KMS
+	return sqrt(2.0 * d * (1.0 / a + 1.0 / (a * BRAKE_X)))
+
+## how far away a world is: in AU, or in km when it is next door
+func gap_text(id: String) -> String:
+	var g = GameState.galaxy
+	var here := pos.normalized() * GalaxyGen.au_at(pos.length())
+	var p: Vector2 = g.map_pos(id)
+	var au := here.distance_to(p.normalized() * GalaxyGen.au_at(p.length()))
+	return "%.1f AU" % au if au >= 0.095 else "next door"
+
+func push_ms2() -> float:
+	var s = GameState.ship
+	return PE.acceleration(s.cruise_kn() * 1000.0, s.total_mass_t() * 1000.0)
+
+## where to point for the destination: the world itself, or the spot beside a planet that stands in the way
+func turning_point() -> Vector2:
+	var g = GameState.galaxy
+	var id: String = GameState.ship.dest
+	var goal: Vector2 = g.map_pos(id)
+	var way := goal - pos
+	var far := way.length()
+	var hit := ""
+	var first := INF
+	for w in g.order:
+		if w == "sun" or w == id or not BODY_PX.has(w) or g.body(w)["parent"] != "sun":
+			continue
+		var c: Vector2 = g.map_pos(w) - pos
+		var room: float = BODY_PX[w] * 0.5 + 12.0
+		var along := c.dot(way) / maxf(far, 1.0)
+		if along > 0.0 and along < far and absf(c.cross(way)) / maxf(far, 1.0) < room and along < first \
+				and goal.distance_to(g.map_pos(w)) > room:         # (a moon low over its own planet is not behind it)
+			first = along
+			hit = w
+	if hit == "":
+		return goal
+	var c2: Vector2 = g.map_pos(hit)
+	var side := way.orthogonal().normalized()
+	if (pos + way * (first / far) - c2).dot(side) < 0.0:
+		side = -side
+	return c2 + side * (BODY_PX[hit] * 0.5 + 24.0)
+
+## the flight computer's help: a push roughly towards the destination becomes a push straight at it
+func _help(want: Vector2) -> Vector2:
+	var id: String = GameState.ship.dest
+	if id == "" or want == Vector2.ZERO or near_id == id:
+		return want
+	var to: Vector2 = turning_point() - pos
+	var straight: Vector2 = GameState.galaxy.map_pos(id) - pos
+	return Vector2.from_angle(to.angle()) * want.length() if absf(want.angle_to(to)) < HELP or absf(want.angle_to(straight)) < HELP else want
 
 func _drive_card() -> void:
 	var s = GameState.ship
@@ -171,7 +262,8 @@ func _drive_card() -> void:
 		"The nuclear reactor powers it: ½ × %d 000 N × %d 000 m/s = %d million watts." % [int(f), int(s.CRUISE_VE / 1000.0), int(0.5 * f * 1000.0 * s.CRUISE_VE / 1.0e6)],
 		"So flying inside a star system uses no fuel. (A real one still throws out a little gas to push against. The game leaves that out.)",
 		"While you push, small side thrusters take out sideways drift, so the ship goes where the nose points. Let go and she coasts for ever.",
-		"To stop you must push backwards just as long: stopping distance = v² ÷ 2a. Twice the speed needs four times the room.",
+		"To stop you push backwards: stopping distance = v² ÷ 2a. Twice the speed needs four times the room. The brakes add the nose thrusters, so they push %.1f times as hard as the engine." % BRAKE_X,
+		"With a destination set, the computer points the nose along the green line when you push roughly that way.",
 		"Fuel is for the hard work: jumps to other stars, landings, take-offs and warping out of a fight.",
 		"Pull here: %.3f m/s². Your push is %s." % [float(well["a"]), "%d times stronger" % int(f / m / float(well["a"])) if f / m > 2.0 * float(well["a"]) else "a little stronger"],
 		"The worlds are drawn far too big, or you could not see them. At the edge of a rocky world on this map you are really 9.5 of its radii out, so the pull is 9.5² ≈ 90 times weaker than on its ground."])
@@ -217,8 +309,10 @@ func _radial(col: Color) -> Texture2D:
 
 func _process(delta: float) -> void:
 	t += delta
-	if inserting:
+	if inserting or asking != null:
 		return
+	if Guide.active() and GameState.ship.dest != Guide.flight_dest():
+		GameState.ship.dest = Guide.flight_dest()
 	if "--orbitdemo" in OS.get_cmdline_user_args() and t > 1.2:
 		near_id = GameState.ship.location
 		vel = Vector2(2.5, 0.0)
@@ -237,7 +331,7 @@ func _process(delta: float) -> void:
 		stick = Vector2.ZERO
 	# modern touch controls: the stick points the way to go and pushes as hard as it is pushed;
 	# THRUST burns full along the nose
-	var touch: Vector2 = TouchPad.stick_vector()
+	var touch: Vector2 = _help(TouchPad.stick_vector())
 	if TouchPad.active and (touch != Vector2.ZERO or TouchPad.held("thrust")):
 		if touch != Vector2.ZERO:
 			heading = _turn_to(heading, touch.angle(), TURN_RATE * 1.4 * delta)
@@ -252,6 +346,8 @@ func _process(delta: float) -> void:
 		# steer and thrust: left/right turn the ship, up pushes forwards, down pushes backwards
 		var turn := keys.x if keys.x != 0.0 else stick.x
 		heading += turn * TURN_RATE * delta
+		if turn == 0.0 and (keys.y < 0.0 or stick.y < 0.0):
+			heading = _turn_to(heading, _help(Vector2.from_angle(heading)).angle(), TURN_RATE * 0.5 * delta)
 		var fwd := -keys.y if keys.y != 0.0 else -stick.y
 		if fwd > 0.1:
 			dir = Vector2.from_angle(heading)
@@ -262,16 +358,22 @@ func _process(delta: float) -> void:
 	else:
 		# free flight: push any way (8 directions on keys, all round on a stick); the ship turns
 		# smoothly to face it and the push grows as the nose comes round
-		var want := keys.normalized() if keys != Vector2.ZERO else stick
+		var want := _help(keys.normalized() if keys != Vector2.ZERO else stick)
 		if want != Vector2.ZERO:
 			heading = _turn_to(heading, want.angle(), TURN_RATE * 1.4 * delta)
 			var line := cos(wrapf(want.angle() - heading, -PI, PI))
 			if line > 0.0:
 				dir = Vector2.from_angle(heading)
 				power = line * minf(want.length(), 1.0)
-	if (Input.is_key_pressed(KEY_X) or Input.is_key_pressed(KEY_SHIFT)) and vel.length() > 0.05:
+	var brakes: bool = Input.is_key_pressed(KEY_X) or Input.is_key_pressed(KEY_SHIFT)
+	# time to brake for the destination: the engine eases off by itself, and at Support the computer brakes too
+	if not brakes and s.dest != "" and aim.get("id", "") == s.dest and float(aim["brake"]) <= 0.0 and vel.length() > ORBIT_SPEED_MAX * 0.6:
+		if dir != Vector2.ZERO and dir.dot(vel) > 0.0:
+			dir = Vector2.ZERO
+		brakes = String(GameState.story.difficulty) == "support" and dir == Vector2.ZERO
+	if brakes and vel.length() > 0.05:
 		dir = -vel.normalized()
-		power = 1.0
+		power = BRAKE_X
 	if "--flyby" in OS.get_cmdline_user_args():
 		dir = Vector2.ZERO          # coast past Mars with the engine off: only gravity acts
 		if t > 13.0: get_tree().quit()
@@ -300,6 +402,8 @@ func _process(delta: float) -> void:
 		dir = dir.normalized() * power
 		var m_kg: float = s.total_mass_t() * 1000.0
 		var a: float = PE.acceleration(s.cruise_kn() * 1000.0, m_kg)   # m/s^2
+		if vel.dot(dir) < 0.0 and dir.length() > 1.0:                    # never brake past a standstill
+			dir = dir.limit_length(maxf(0.01, vel.length() / (a * delta * TIME_SCALE / 1000.0)))
 		vel += dir * a * delta * TIME_SCALE / 1000.0
 		# pushing forwards, the flight computer uses the side thrusters to take out sideways drift, so you go
 		# where the nose points (without it a tiny drift at 60 km/s misses the planet altogether)
@@ -330,6 +434,17 @@ func _process(delta: float) -> void:
 			GameState.ctx["flight_vel"] = vel
 			GameState.goto("Encounter")
 			return
+	_near()
+	grav_label.text = _grav_text()
+	hud.text = "Speed %.1f km/s   Push %.2f m/s²   Fuel use: 0 t" % [vel.length(), push_ms2()]
+	var pr := _prompt()
+	prompt_label.text = "ORBIT: " + pr.substr(3) if TouchPad.active and pr.begins_with("E: ") else pr
+	if back != null:
+		_place_bodies()
+	queue_redraw()
+
+## the world close enough to orbit
+func _near() -> void:
 	near_id = ""
 	var g = GameState.galaxy
 	var closest := 18.0                     # px from its edge: the closest one, where two are in reach
@@ -337,17 +452,12 @@ func _process(delta: float) -> void:
 		if id == "sun":
 			continue
 		var gap: float = pos.distance_to(g.map_pos(id)) - BODY_PX[id] * 0.5
+		if id == GameState.ship.dest and gap < 18.0:
+			near_id = id                       # your destination first, whatever else is near
+			return
 		if gap < closest:
 			closest = gap
 			near_id = id
-	grav_label.text = _grav_text()
-	hud.text = "Speed %.1f km/s   Push %.2f m/s²   Fuel use: 0 t" % [
-		vel.length(), PE.acceleration(s.cruise_kn() * 1000.0, s.total_mass_t() * 1000.0)]
-	var pr := _prompt()
-	prompt_label.text = "ORBIT: " + pr.substr(3) if TouchPad.active and pr.begins_with("E: ") else pr
-	if back != null:
-		_place_bodies()
-	queue_redraw()
 
 ## the world you will reach if you keep drifting, and how long you can wait before braking.
 ## Stopping distance = v² ÷ 2a
@@ -365,20 +475,20 @@ func aim_at() -> Dictionary:
 		var along := rel.dot(v) / sp
 		var miss := absf(rel.cross(v)) / sp
 		var room: float = along - BODY_PX[id] * 0.5 - 14.0
-		if along > 400.0 and g.body(id)["parent"] != "sun":
+		var going: bool = id == GameState.ship.dest
+		if along > 400.0 and g.body(id)["parent"] != "sun" and not going:
 			continue                       # from far off you head for a planet, not for one of its moons
-		if along <= 0.0 or miss > BODY_PX[id] * 0.5 + 24.0 + along * 0.05:
+		if along <= 0.0 or miss > BODY_PX[id] * 0.5 + 24.0 + along * (0.12 if going else 0.05):
 			continue
-		var score := miss / along          # the one you point at best
+		var score := -1.0 if going else miss / along          # your destination, else the one you point at best
 		if best.is_empty() or score < float(best["score"]):
 			best = {"id": id, "score": score, "along": along, "s": maxf(room, 0.0) / sp, "brake": (room - stop_px()) / sp}
 	return best
 
-## map pixels it takes to stop from here: v² ÷ 2a
+## map pixels it takes to stop from here: v² ÷ 2a, with the brakes' a
 func stop_px() -> float:
 	var v := vel.length() * PX_PER_KMS
-	var s = GameState.ship
-	return v * v / (2.0 * PE.acceleration(s.cruise_kn() * 1000.0, s.total_mass_t() * 1000.0) * TIME_SCALE / 1000.0 * PX_PER_KMS)
+	return v * v / (2.0 * push_ms2() * BRAKE_X * TIME_SCALE / 1000.0 * PX_PER_KMS)
 
 ## a place on the map -> the screen
 func scr(p: Vector2) -> Vector2:
@@ -450,9 +560,12 @@ func predict_path(p: Vector2, v: Vector2) -> PackedVector2Array:
 func _collide() -> void:
 	# you cannot fly through a world: slide round its edge, losing the inward speed
 	var g = GameState.galaxy
+	var going: String = GameState.ship.dest
 	for id in g.order:
 		if id == "sun" or not BODY_PX.has(id):
 			continue
+		if going != "" and id != going and g.body(id)["parent"] != "sun":
+			continue                       # on the way somewhere else you pass above the little moons
 		var c: Vector2 = g.map_pos(id)
 		var rr: float = BODY_PX[id] * 0.5 + 2.0
 		if pos.distance_to(c) < rr:
@@ -511,6 +624,9 @@ func _prompt_keys() -> String:
 			return "BRAKE for %s!  Stopping distance = v² ÷ 2a" % nm
 		if float(aim["brake"]) < 60.0:
 			return "Heading for %s: %d s away. Start braking in %d s." % [nm, int(ceil(float(aim["s"]))), int(ceil(float(aim["brake"])))]
+	if near_id == "" and GameState.ship.dest != "":
+		var to: String = GameState.ship.dest
+		return "To %s: %s, about %d s. Push along the green line." % [GameState.galaxy.body(to)["name"], gap_text(to), roundi(fly_time(to))]
 	if near_id == "":
 		return "Stick: fly · BRAKE · ORBIT near a world" if TouchPad.active else "WASD thrust · X brake · E near a world"
 	var b: Dictionary = GameState.galaxy.body(near_id)
@@ -541,6 +657,9 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_V:
 		_toggle_mode()
 		return
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_T and not Guide.active():
+		ask_where()
+		return
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_N:
 		minimap.toggle()
 		return
@@ -558,6 +677,9 @@ func _enter() -> void:
 		return
 	inserting = true
 	GameState.ship.location = near_id
+	if GameState.ship.dest == near_id:
+		GameState.ship.dest = ""                 # you are there
+	dest_btn.visible = false
 	# a short cut-in: fall in, braking burn, the orbit closes, then the ship circles
 	var ins = OrbitInsertion.new()
 	minimap.visible = false
@@ -756,6 +878,7 @@ func _draw_ship() -> void:
 	for i in range(2, predict.size(), 2):
 		var f := 1.0 - float(i) / predict.size()
 		draw_circle(scr(predict[i]), 1.1, Color(0.6, 0.95, 1.0, 0.75 * f))
+	_draw_way(font, c)
 	# pull arrow: points at the world pulling you; its length grows with a
 	if not pull.is_empty() and float(pull["a"]) > 0.002:
 		var a: float = float(pull["a"])
@@ -806,6 +929,49 @@ func _draw_ship() -> void:
 			draw_arc(q, 160.0 * zoom, 0, TAU, 64, Color(col, 0.18), 1.0, true)     # how close before it notices you
 		draw_string(font, q + Vector2(-20, -10), "CONTACT", HORIZONTAL_ALIGNMENT_CENTER, 40, 7, col)
 	_draw_console()
+
+## the green way to the destination: a dashed line that runs towards it, a ring round it, and an arrow at the
+## edge of the screen with the distance and time while it is out of sight
+func _draw_way(font: Font, c: Vector2) -> void:
+	var id: String = GameState.ship.dest
+	if id == "" or not BODY_PX.has(id):
+		return
+	var q := scr(GameState.galaxy.map_pos(id))
+	var way := q - c
+	if way.length() < 1.0:
+		return
+	var u := way.normalized()
+	var area := Rect2(Vector2(46, 46), size - Vector2(92, 104 if not TouchPad.active else 168))       # above the thumb controls
+	var seen := area.has_point(q)
+	var end: float = way.length() - BODY_PX[id] * 0.5 * zoom - 9.0
+	if not seen:                                       # as far as the edge of the clear part of the screen
+		end = 1e9
+		if absf(u.x) > 0.001: end = minf(end, ((area.end.x if u.x > 0.0 else area.position.x) - c.x) / u.x)
+		if absf(u.y) > 0.001: end = minf(end, ((area.end.y if u.y > 0.0 else area.position.y) - c.y) / u.y)
+	var bend := turning_point()
+	if bend != GameState.galaxy.map_pos(id):             # round the planet in between, then on
+		var b := scr(bend)
+		draw_dashed_line(c + (b - c).normalized() * 34.0, b, Color(GO, 0.8), 1.5, 8.0, true)
+		draw_dashed_line(b, c + u * end if seen else b + (q - b).normalized() * 90.0, Color(GO, 0.45), 1.5, 8.0, true)
+		draw_circle(b, 3.0, GO)
+	var at := 34.0 + fmod(t * 26.0, 16.0) if bend == GameState.galaxy.map_pos(id) else INF
+	while at < end - 8.0:
+		draw_line(c + u * at, c + u * minf(at + 8.0, end - 8.0), Color(GO, 0.7), 1.5, true)
+		at += 16.0
+	if seen:
+		var r: float = BODY_PX[id] * 0.5 * zoom + 8.0 + sin(t * 3.0) * 1.5
+		draw_arc(q, r, 0, TAU, 64, GO, 1.5, true)
+		draw_string(font, q + Vector2(-60, -r - 5.0), "DESTINATION", HORIZONTAL_ALIGNMENT_CENTER, 120, 7, GO)
+		return
+	var e := c + u * end
+	var side := u.orthogonal()
+	draw_colored_polygon(PackedVector2Array([e + u * 11.0, e - u * 5.0 + side * 8.0, e - u * 1.5, e - u * 5.0 - side * 8.0]), GO)
+	var words := "%s  %s · %d s" % [String(GameState.galaxy.body(id)["name"]).trim_prefix("The ").to_upper(), gap_text(id), roundi(fly_time(id))]
+	var w := font.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, 8).x
+	var lp := e - u * 16.0 + Vector2(-w * 0.5, 3.0 + (12.0 if u.y < 0.3 else -10.0))
+	lp.x = clampf(lp.x, 10.0, size.x - w - 10.0)
+	draw_rect(Rect2(lp + Vector2(-3, -9), Vector2(w + 6, 12)), Color(0.0, 0.08, 0.03, 0.7))
+	draw_string(font, lp, words, HORIZONTAL_ALIGNMENT_LEFT, -1, 8, GO)
 
 func _draw_console() -> void:
 	# one slim strip: the readout and keys sit on it; the fuel gauge fills the right end

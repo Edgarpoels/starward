@@ -9,7 +9,7 @@ const Gear = preload("res://src/sim/Gear.gd")
 const BASE_DRY_T := 30.0
 const BASE_FUEL_CAP_T := 30.0
 const BASE_CARGO_CAP_T := 20.0
-const CRUISE_THRUST_KN := 20.0     # the nuclear reactor drive: flight inside a star system, no fuel used
+const CRUISE_THRUST_KN := 18.0     # the nuclear reactor drive: flight inside a star system, no fuel used
 const CRUISE_VE := 120000.0        # m/s exhaust speed of the cruise drive
 const RETRO_THRUST_KN := 450.0     # nuclear-thermal landing / ascent engine
 const RETRO_VE := 9000.0           # m/s
@@ -33,6 +33,7 @@ var crew: Array = []
 var location: String = "earth"
 var logged: Array = []
 var materials: Dictionary = {}  # refined materials kept at the Spaceport workshop (tonnes)
+var dest := ""                  # where the captain said to go in this system ("" = just flying)
 var goods: Dictionary = {}      # things made in the workshop to sell: id -> how many
 var survey: Dictionary = {}   # body id -> {scan, analyse, land, tag, sold}
 var active: Array = []
@@ -1445,7 +1446,7 @@ func empty_posts() -> Array:
 # --- Save -------------------------------------------------------------------
 
 const SAVE_KEYS := ["credits", "fuel_t", "hull", "modules", "cargo", "crew", "location",
-		"logged", "active", "done", "loan", "trips", "missiles", "captain", "cap", "star", "survey", "materials", "goods", "kit", "locker", "outfit", "hull_id", "impound", "track_xp", "deeds", "licences", "colony_kits", "memorial", "crew_day", "pool", "pool_day"]
+		"logged", "active", "done", "loan", "trips", "missiles", "captain", "cap", "star", "survey", "materials", "goods", "dest", "kit", "locker", "outfit", "hull_id", "impound", "track_xp", "deeds", "licences", "colony_kits", "memorial", "crew_day", "pool", "pool_day"]
 
 func to_dict() -> Dictionary:
 	var d := {}
