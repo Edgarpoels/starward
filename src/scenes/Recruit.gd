@@ -1,4 +1,7 @@
 extends Control
+
+func _init() -> void:
+	add_to_group("pad_menu")      # a controller steps from button to button here (autoload/Pad.gd)
 ## The Recruitment office at the Earth Spaceport (owner's X-COM squad request, 20 Dec).
 ## 3-6 people wait for a berth; the list changes every 30 days and depends on which races are
 ## friendly. Shows the bunks, the wage bill and the sums (wage × days ≤ money), the medbay and the

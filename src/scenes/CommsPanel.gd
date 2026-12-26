@@ -1,4 +1,7 @@
 extends PanelContainer
+
+func _init() -> void:
+	add_to_group("pad_menu")      # a controller steps from button to button here (autoload/Pad.gd)
 ## The ship's comms console: an inbox of messages (main story leads, job
 ## offers, payments) and a QUESTS page that tracks every job's progress.
 ## Opened from the COMMS key on the bridge strip, or with C.

@@ -1,4 +1,7 @@
 extends Control
+
+func _init() -> void:
+	add_to_group("pad_menu")      # a controller steps from button to button here (autoload/Pad.gd)
 ## The Trade Depot at the Earth Spaceport: the hold (a card for every mined resource with its
 ## element, samples, where it was mined, uses, density and price), the refinery (ore hopper →
 ## furnace → ingots, with the sums shown as it runs) and the workshop (stores on shelves, parts

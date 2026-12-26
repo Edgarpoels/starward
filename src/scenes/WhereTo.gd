@@ -1,4 +1,7 @@
 extends Control
+
+func _init() -> void:
+	add_to_group("pad_menu")      # a controller steps from button to button here (autoload/Pad.gd)
 ## "Where to, Captain?" (owner, 24 Dec): asked each time you leave an orbit or the Spaceport, and from the
 ## DESTINATION button in flight. Pick a world and a green line, a green ring and a green arrow lead you there.
 ## A planet with moons opens a second row: the planet itself or one of its moons. The flight waits meanwhile.

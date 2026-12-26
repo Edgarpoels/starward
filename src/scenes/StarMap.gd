@@ -1,4 +1,7 @@
 extends Control
+
+func _init() -> void:
+	add_to_group("pad_menu")      # a controller steps from button to button here (autoload/Pad.gd)
 ## The star map: the region you are in, its stars, your jump range, wormholes,
 ## and the flare wave creeping out from the Galactic Core. Click a star to see
 ## the jump: distance (Pythagoras on the chart), fuel and days. Arriving can
@@ -160,6 +163,7 @@ func _build() -> void:
 	keys = UI.row([
 		UI.button("Captain's Log", _log, 110),
 		UI.button("Races", _races, 60),
+		UI.button("BACK", _back, 50),
 		UI.help(func(): TelemetryExplain.show_card("wave", {"ly": maxf(0.0, 26000.0 - chart.wave_radius(st.day)), "speed": float(chart.wave["speed_ly_day"]), "days_left": st.days_left()})),
 	])
 	keys.position = Vector2(232, 306)
@@ -525,6 +529,9 @@ func _unhandled_key_input(e: InputEvent) -> void:
 	if e is InputEventKey and e.pressed and not e.echo and e.keycode in [KEY_SPACE, KEY_ENTER] and not trip.is_empty():
 		get_viewport().set_input_as_handled()
 		_trip_done()
+	elif e is InputEventKey and e.pressed and not e.echo and e.keycode == KEY_ESCAPE:
+		get_viewport().set_input_as_handled()
+		_back()
 
 ## the ship on the map: parked by its star, coming in from the system, or on its way
 func _draw_ship() -> void:
@@ -867,6 +874,28 @@ func _view_step() -> void:
 func _to_px(p: Vector2) -> Vector2:
 	_fit()
 	return MAP.get_center() + Vector2(0, 12) + (_fit_o + p * _fit_s - view_c) * view_z
+
+## Back (the button, Esc, or B on a controller): first to your own star's choices, then out of the map.
+func _back() -> void:
+	if not trip.is_empty():
+		return
+	var here := _here()
+	if sel != here:
+		sel = here
+		_build()
+	elif here == "sol":
+		GameState.ship.location = "earth"
+		GameState.goto("SpaceFlight")
+	else:
+		GameState.say("You are between flights here. Pick a star to jump to, or a world to orbit.")
+
+## the stars a controller's stick can step to, as well as the buttons
+func pad_points() -> Array:
+	var out := []
+	if trip.is_empty():
+		for id in chart.in_region(region):
+			out.append(global_position + _to_px(chart.pos(id)))
+	return out
 
 func _gui_input(event: InputEvent) -> void:
 	if not trip.is_empty():

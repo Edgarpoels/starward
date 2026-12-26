@@ -1,4 +1,7 @@
 extends Control
+
+func _init() -> void:
+	add_to_group("pad_menu")      # a controller steps from button to button here (autoload/Pad.gd)
 ## The field guide on the rover (G): this site's food web as an energy pyramid.
 ## Plants catch the energy; about 10% passes up each level (Lindeman's 10% rule),
 ## and Kleiber's law (need ∝ mass^¾) turns each level's energy into how many animals

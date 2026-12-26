@@ -1,4 +1,7 @@
 extends Control
+
+func _init() -> void:
+	add_to_group("pad_menu")      # a controller steps from button to button here (autoload/Pad.gd)
 ## Leaving a world: countdown, engine flare, lift-off, a gravity turn, the ground
 ## falling away until the world's curve shows, the engine cuts off at orbital speed,
 ## then the lander meets the ship and docks. Any key or click skips it.

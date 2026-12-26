@@ -1,4 +1,7 @@
 extends CanvasLayer
+
+func _init() -> void:
+	add_to_group("pad_extra")     # its Next button is one a controller can step to on a menu (autoload/Pad.gd)
 ## The guided first voyage (about 20–30 minutes). Chief Ines Marlow of Port Control walks a new
 ## captain through every screen, one step at a time: what is happening, what we do next, and
 ## which button does it. Reading steps pause the game; doing steps wait until the player has

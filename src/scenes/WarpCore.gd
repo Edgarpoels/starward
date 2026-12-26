@@ -1,4 +1,7 @@
 extends Control
+
+func _init() -> void:
+	add_to_group("pad_menu")      # a controller steps from button to button here (autoload/Pad.gd)
 ## Pluto's warp core: the fight with the Lattice Brood, the ancient warden that closed Sol's great gate.
 ## Optional (the owner): ships leave Sol on their own short jumps without it; beating it makes jumps from Sol cheaper.
 ## Reached by the lift at the bottom of the warp station's second level (RuinExplore hands over).

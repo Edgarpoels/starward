@@ -80,7 +80,15 @@ func _ready() -> void:
 ## A check without a real controller: D-pad down, then A, on the title screen.
 func _padtest() -> void:
 	await get_tree().create_timer(2.0).timeout
-	for step in [JOY_BUTTON_DPAD_DOWN, JOY_BUTTON_DPAD_DOWN, JOY_BUTTON_DPAD_UP, JOY_BUTTON_DPAD_DOWN, JOY_BUTTON_A]:
+	var steps := [JOY_BUTTON_DPAD_DOWN, JOY_BUTTON_DPAD_DOWN, JOY_BUTTON_DPAD_UP, JOY_BUTTON_DPAD_DOWN, JOY_BUTTON_A]
+	if "--padmap" in OS.get_cmdline_user_args():       # the star map: step to a star, pick it, then B twice
+		GameState.goto("StarMap")
+		await get_tree().create_timer(1.0).timeout
+		steps = [JOY_BUTTON_DPAD_LEFT, JOY_BUTTON_DPAD_LEFT, JOY_BUTTON_A, JOY_BUTTON_B, JOY_BUTTON_B]
+		for arg in OS.get_cmdline_user_args():
+			if arg.begins_with("--padshot="):
+				get_viewport().get_texture().get_image().save_png(arg.substr(10))
+	for step in steps:
 		for down in [true, false]:
 			var ev := InputEventJoypadButton.new()
 			ev.button_index = step
@@ -98,6 +106,10 @@ func _padtest() -> void:
 			for b in list:
 				if b is Button:
 					print("  ", (b as Button).text, " ", _rect(b))
+		var where := ""
+		for sc in get_tree().get_nodes_in_group("pad_menu"):
+			where = "%s sel=%s" % [sc.name, sc.get("sel")]
+		print("PADTEST at ", where)
 		print("PADTEST button %d -> pointer %s on '%s', buttons %d" % [step, pointer, over, list.size()])
 	get_tree().quit()
 
@@ -106,14 +118,47 @@ func _on_joy(device: int, connected: bool) -> void:
 	note.visible = true
 	note_t = 6.0
 
+## The menu on top: the last screen or panel of the group "pad_menu" that is showing.
 func _menu() -> Node:
-	return get_tree().get_first_node_in_group("pad_menu")
+	var top: Node = null
+	for n in get_tree().get_nodes_in_group("pad_menu"):
+		if n.is_inside_tree() and (not n is CanvasItem or (n as CanvasItem).is_visible_in_tree()):
+			top = n
+	return top
+
+## every place the pointer can step to on a menu: its buttons, and any points it offers (the stars of the map)
+func _spots(m: Node) -> Array:
+	var list: Array = []
+	_buttons(m, list)
+	for extra in get_tree().get_nodes_in_group("pad_extra"):     # the guide's own button
+		_buttons(extra, list)
+	var out: Array = []
+	for b in list:
+		out.append(_rect(b))
+	if m.has_method("pad_points"):
+		for p in m.call("pad_points"):
+			out.append(Rect2(Vector2(p) - Vector2(4, 4), Vector2(8, 8)))
+	return out
+
+const BACK_WORDS := ["back", "close", "leave", "done", "cancel", "exit", "skip", "not now", "x", "✕", "×"]
+## B on a menu: press its way-out button if it has one. Returns false when there is none (then B is Esc).
+func _press_back(m: Node) -> bool:
+	var list: Array = []
+	_buttons(m, list)
+	for word in BACK_WORDS:
+		for b in list:
+			if b is Button:
+				var t := (b as Button).text.strip_edges().to_lower()
+				if t == word or t.begins_with(word + " ") or t.begins_with(word + "("):
+					(b as BaseButton).pressed.emit()
+					return true
+	return false
 
 func _buttons(root: Node, out: Array) -> void:
 	for ch in root.get_children():
 		if ch is CanvasItem and not (ch as CanvasItem).visible:
 			continue
-		if ch is BaseButton and not (ch as BaseButton).disabled:
+		if ch is BaseButton and not (ch as BaseButton).disabled and (ch as Control).is_visible_in_tree():
 			out.append(ch)
 		_buttons(ch, out)
 
@@ -127,24 +172,23 @@ func _snap(dir: Vector2) -> void:
 	var m := _menu()
 	if m == null:
 		return
-	var list: Array = []
-	_buttons(m, list)
+	var list := _spots(m)
 	if list.is_empty():
 		return
 	var on_one := false
 	for b in list:
-		if _rect(b).has_point(pointer):
+		if (b as Rect2).has_point(pointer):
 			on_one = true
-	var best: Control = null
+	var best = null
 	var best_s := INF
 	if not on_one:                      # not on a button yet: start on the top one
 		for b in list:
-			var c0: Vector2 = _rect(b).get_center()
+			var c0: Vector2 = (b as Rect2).get_center()
 			if best == null or c0.y * 4.0 + c0.x < best_s:
 				best_s = c0.y * 4.0 + c0.x
 				best = b
 	for b in (list if on_one else []):
-		var c: Vector2 = _rect(b).get_center()
+		var c: Vector2 = (b as Rect2).get_center()
 		var d := c - pointer
 		var s := d.length()
 		if on_one and dir != Vector2.ZERO:
@@ -157,7 +201,7 @@ func _snap(dir: Vector2) -> void:
 			best = b
 	if best == null:
 		return
-	pointer = _rect(best).get_center()
+	pointer = (best as Rect2).get_center()
 	pointer_t = POINTER_SHOW_S
 	_motion()
 	cursor.queue_redraw()
@@ -197,6 +241,9 @@ func _input(event: InputEvent) -> void:
 			b = WEB_BUTTONS.get(b, -1)
 		if b == JOY_BUTTON_A and _menu() != null and pointer_t <= 0.0 and not a_clicked:
 			_snap(Vector2.ZERO)             # first press on a menu: go to a button, then press it
+		if b == JOY_BUTTON_B and event.pressed and _menu() != null and _press_back(_menu()):
+			get_viewport().set_input_as_handled()
+			return
 		if b >= JOY_BUTTON_DPAD_UP and b <= JOY_BUTTON_DPAD_RIGHT and BUTTON_KEYS.has(b):
 			_dir(BUTTON_KEYS[b], event.pressed)
 		elif b == JOY_BUTTON_A and (pointer_t > 0.0 or a_clicked):

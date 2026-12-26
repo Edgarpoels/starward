@@ -1,4 +1,7 @@
 extends Control
+
+func _init() -> void:
+	add_to_group("pad_menu")      # a controller steps from button to button here (autoload/Pad.gd)
 ## The notebook of Forebear signs (rules: src/sim/SignBook.gd). Pick a sign: every carving it appears under is shown.
 ## Pick the word you think it means. When three guesses are right they lock in together. TABLETS shows the stone tablets
 ## found so far, with the words you know written under them.

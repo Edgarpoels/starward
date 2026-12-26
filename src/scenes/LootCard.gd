@@ -1,4 +1,7 @@
 extends PanelContainer
+
+func _init() -> void:
+	add_to_group("pad_menu")      # a controller steps from button to button here (autoload/Pad.gd)
 ## "You found…": a card for each piece of gear found, in its rarity's colour, with its ability and who it
 ## would help most. EQUIP hands it over there and then; anything else waits in the locker (the Armoury).
 ## It never stops the game: it closes itself after a few seconds.
