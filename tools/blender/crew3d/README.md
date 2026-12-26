@@ -192,3 +192,20 @@ The current Krellid and Oort paintings are upright and two-armed, so neither is 
 - `contact_sheet.py`: front renders of many GLBs in one labelled grid (`docs/crew3d-all.png`).
 - `check_sheet.py`: the check sheet renderer (Blender Workbench, headless).
 - `godot_check.gd`: headless Godot check (clips, bones, triangles); give it a folder for one line per GLB.
+
+## Real parts for an enemy (`armour_up.py`)
+
+The warped body can only carry what lies on it: horns, shoulder plates and claws end up as paint, and hands as thin hooks. This step
+runs after `build_enemies.py`, on its GLB, once per model (keep the plain one if you want to try again: `git show c7edf43:assets/models/enemy/vaurak.glb`):
+
+```
+/opt/bl/bin/python -I tools/blender/crew3d/armour_up.py --in PLAIN.glb --out assets/models/enemy/vaurak.glb --style raider
+godot --headless --path . --import
+```
+
+Styles: `raider` (vaurak), `heavy`, `scout`, `captain`: colours and how big the horns and spikes are (0 = none), read off the paintings in
+`docs/enemies3d-round8.png`. It builds clawed hands with a cuff over the join, shoulder, arm, hip, knee and shin plates cut to the measured body,
+horns, belt, toe claws and a round tail; evens the skin weights; keeps every clip as it was. About 13,000 triangles, 1.4 MB, one material.
+Bones it adds: `Swing.Hip…`, `Swing.Strap…` (and the old `Tail.…`) are swung by `Fighter3D._swing` in every move; `Mark.crown` is the top of the
+head without the horns, so horns do not shrink the body. See old and new side by side: `tests/demo_compare.tscn`.
+Another race needs its own `build_…` function; the plate, horn, tube and hand builders are shared. Blender: `python3.11 -m venv /opt/bl; /opt/bl/bin/pip install "bpy<5" numpy pillow`.

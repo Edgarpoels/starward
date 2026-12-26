@@ -9,6 +9,10 @@ Older plans and notes in `docs/` are history; where they disagree with this page
 - Work branch: `claude/drive-and-distance`. It holds everything. `master` is the live site.
 - Live now: master `c7edf43` = `claude/drive-and-distance` `ff5c464` (24 December; the live page was checked). To go back: `4d5ef28` = `claude/sell-refined` `df77bc2`.
   `claude/continue-build` is older than the live game: start from `claude/drive-and-distance`.
+- **NOT live yet (26 December, waiting for the owner's yes):** the four Vaurak enemies have real horns, plates, claws, hands and tails instead of paint
+  (`tools/blender/crew3d/armour_up.py`, see its README; picture `docs/vaurak-before-after.jpg`), and tails, hip plates and straps swing in every move
+  (`_swing` in `Fighter3D`; crew Vaurak tails too). 32 of 32 suites passed. About 13,000 triangles each instead of 9,500: never tried on a real phone.
+  Found on the way: the other 60 characters stretch 10 to 16 times at the hips in a deep squat; `even_weights` in the same tool cures it (not done, owner to say).
 - **Newest, live since 24 December, from `claude/chemistry` (owner: "this is our chemistry game"):** a LAB in the Trade Depot (`ChemLab`). Split ore into its elements, tap
   atoms into a formula (25 real substances; clues in the book: formula at Support, elements at Core, words only at Stretch), heat it by hand. The WORKSHOP
   makes 28 things, some from other made things. Quality (Rough, Good, Fine, Superb, Masterwork; price x 0.7 to 2.3) comes from the officer's skill level, the
