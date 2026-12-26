@@ -150,7 +150,8 @@ His checks, added to our rules above for every new or changed character:
 8. Numbers do not replace looking: look at every still before reporting.
 
 **First used on 26 December, on the four Vaurak enemies:** `tools/blender/crew3d/armour_up.py` (how: its README). Worst stretch in a deep squat went from about
-10 times to under 3 (99.9 % of edges). **Measured the same day: all our other 60 characters stretch 10 to 16 times there**; `even_weights` in that file is the cure.
+10 times to under 3 (99.9 % of edges). The other 62 characters: 10 to 16
+times too, now about 4 (`even_hips.py`; gentler on purpose, more opens a dark fold at the groin).
 
 | From his repo list (names only; not opened or run) | Verdict |
 |---|---|

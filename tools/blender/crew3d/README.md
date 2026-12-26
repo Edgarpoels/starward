@@ -209,3 +209,8 @@ horns, belt, toe claws and a round tail; evens the skin weights; keeps every cli
 Bones it adds: `Swing.Hip…`, `Swing.Strap…` (and the old `Tail.…`) are swung by `Fighter3D._swing` in every move; `Mark.crown` is the top of the
 head without the horns, so horns do not shrink the body. See old and new side by side: `tests/demo_compare.tscn`.
 Another race needs its own `build_…` function; the plate, horn, tube and hand builders are shared. Blender: `python3.11 -m venv /opt/bl; /opt/bl/bin/pip install "bpy<5" numpy pillow`.
+
+## Hips that bend (`even_hips.py`)
+
+`python3 -I tools/blender/crew3d/even_hips.py FILE.glb …` evens how the skin follows the bones below the waist, straight in the GLB. **Run it on every
+character after `build_all.py` or `build_enemies.py`** (not on the Vaurak enemies: `armour_up.py` does it). A file is marked, so twice is harmless.
