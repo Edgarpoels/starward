@@ -44,6 +44,7 @@ const VIEW_RECT := Rect2(8, 24, 376, 194)
 
 var bay := "ship"
 var group := ""            # the part picked on the right
+var hp_kind := ""          # on a weapon hardpoint: the kind of weapon whose classes are shown (laser, missile, seeker ...)
 var preview := ""          # module id being tried on ("" = as fitted, "std" = the standard part)
 
 var view: SubViewport
@@ -546,7 +547,41 @@ func _fill_detail() -> void:
 	if (STANDARD.has(group) or fitted == "") and _slot() < 0:
 		var sel_std := preview == "std" or (preview == "" and fitted == "")
 		row.add_child(_class_button("STD" if STANDARD.has(group) else "NONE", sel_std, func(): _try("std" if fitted != "" else "")))
+	# A weapon hardpoint: first pick the KIND of weapon, then its class (owner, 26 Dec), so every kind
+	# is in view at once and the numbers and the FIT button stay on screen.
+	var kind_now := ""
+	# a weapon hardpoint has more to show: its panel takes most of the column, the parts list the rest
+	var dsc := detail.get_parent() as Control
+	var lsc := list.get_parent() as Control
+	if dsc and lsc:
+		var tall := _slot() >= 0
+		dsc.size.y = 222.0 if tall else 138.0
+		lsc.position.y = 264.0 if tall else 180.0
+		lsc.size.y = 64.0 if tall else 148.0
+	if _slot() >= 0:
+		var kinds: Array = []
+		for m0 in _group_modules(group):
+			if not _kind(m0) in kinds:
+				kinds.append(_kind(m0))
+		var shown := preview if s.module_table.has(preview) else fitted
+		kind_now = hp_kind if hp_kind in kinds else (_kind(s.module_table[shown]) if shown != "" else String(kinds[0]))
+		hp_kind = kind_now
+		detail.add_child(UI.label("1. Kind of weapon", UI.PALE, 8))
+		var flow := HFlowContainer.new()
+		flow.add_theme_constant_override("h_separation", 2)
+		flow.add_theme_constant_override("v_separation", 2)
+		flow.custom_minimum_size = Vector2(224, 0)
+		for kd in kinds:
+			var kname: String = kd
+			flow.add_child(_class_button(kname.to_upper(), kname == kind_now, func():
+				hp_kind = kname
+				preview = ""
+				_refresh()))
+		detail.add_child(flow)
+		detail.add_child(UI.label("2. Class", UI.PALE, 8))
 	for m in _group_modules(group):
+		if _slot() >= 0 and _kind(m) != kind_now:
+			continue
 		var id := String(m["id"])
 		var sel := preview == id or (preview == "" and fitted == id)
 		var tag := ("L%d" if String(m["group"]) == "laser" else "M%d") if _slot() >= 0 else "C%d"
@@ -590,6 +625,10 @@ func _fill_detail() -> void:
 	if lock != "":
 		detail.add_child(_wrap(lock, UI.GOLD))
 	detail.add_child(_wrap(String(m.get("text", "")), UI.CREAM))
+
+## the kind of weapon a module is: its bought family (seeker, flak ...), the race it was captured from, or laser / missile
+func _kind(m: Dictionary) -> String:
+	return String(m.get("fam", m.get("plan", m.get("group", ""))))
 
 func _class_button(text: String, selected: bool, cb: Callable) -> Button:
 	var b := UI.button(("▶" if selected else "") + text, cb, 34)

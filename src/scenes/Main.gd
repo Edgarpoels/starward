@@ -113,6 +113,12 @@ func _ready() -> void:
 		if a.begins_with("--") and a != "--title" and a != "--padtest" and a != "--padmap" and a != "--touch" and not a.begins_with("--touchdpi=") and a != "--portrait" and a != "--fsprompt":
 			demo = true
 	_goto("StarportDeck" if demo else "Title")
+	for a in args:                                   # --snap=<file.png>: save a picture of the screen after 5 s and quit (checks)
+		if a.begins_with("--snap="):
+			var snap_to := a.substr(7)
+			get_tree().create_timer(5.0).timeout.connect(func():
+				get_viewport().get_texture().get_image().save_png(snap_to)
+				get_tree().quit())
 	for a in args:
 		if a.begins_with("--tutdemo="):   # open the guide at step N, in that step's scene
 			var n := int(a.substr(10))
