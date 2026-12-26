@@ -1,4 +1,7 @@
 extends PanelContainer
+
+func _init() -> void:
+	add_to_group("pad_menu")      # a controller steps from button to button here (autoload/Pad.gd)
 ## Maths in the scene, never a quiz (owner rule; audit P3). An alien signal is an instrument the
 ## player adjusts until it works, and the picture shows the physics live:
 ##   sequence   set the next glyph bar: the bars and the ratio to the last one are drawn

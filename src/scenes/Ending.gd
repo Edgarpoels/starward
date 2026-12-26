@@ -1,4 +1,7 @@
 extends Control
+
+func _init() -> void:
+	add_to_group("pad_menu")      # a controller steps from button to button here (autoload/Pad.gd)
 ## One of the five endings, with the numbers of your career.
 
 const UI = preload("res://src/scenes/ui_kit.gd")

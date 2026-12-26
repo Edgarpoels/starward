@@ -1,4 +1,7 @@
 extends Control
+
+func _init() -> void:
+	add_to_group("pad_menu")      # a controller steps from button to button here (autoload/Pad.gd)
 ## The LAB in the Trade Depot (owner, 24 Dec: "this is our chemistry game"). Three things to do:
 ##   SPLIT ore from the hold into its elements,
 ##   JOIN atoms: tap the elements to write a formula; if a real substance has it, you have found it,

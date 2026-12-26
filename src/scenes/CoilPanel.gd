@@ -1,4 +1,7 @@
 extends Control
+
+func _init() -> void:
+	add_to_group("pad_menu")      # a controller steps from button to button here (autoload/Pad.gd)
 ## A coil pylon's panel in the warp core: make the wave in the ring stand still (v = f × λ).
 ## The ring is drawn with the wave the setting gives. When a whole number of waves fits round the ring, the
 ## wave stands still and the coil can be locked; otherwise it drifts round, and the further off, the faster.

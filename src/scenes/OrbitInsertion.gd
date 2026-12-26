@@ -1,4 +1,7 @@
 extends Control
+
+func _init() -> void:
+	add_to_group("pad_menu")      # a controller steps from button to button here (autoload/Pad.gd)
 ## Arriving at a world: a short cut-in seen from above the pole.
 ##   1. the ship falls in on a hyperbola (it is going faster than escape speed),
 ##   2. at the lowest point it turns round and fires a braking burn: the path's

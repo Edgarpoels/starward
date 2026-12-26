@@ -1,4 +1,7 @@
 extends Control
+
+func _init() -> void:
+	add_to_group("pad_menu")      # a controller steps from button to button here (autoload/Pad.gd)
 ## Talking to another ship. Their words come through in their own language
 ## until your lexicon knows them. Your Comms officer learns words every time you
 ## talk (faster with skill); an officer of their race understands everything.

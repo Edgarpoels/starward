@@ -99,6 +99,8 @@ func set_difficulty(id: String) -> void:
 func story_start() -> void:
 	# the commission: day 0, the briefing waits at Operations
 	story.set_flag("commissioned")
+	if ship.laser_mw() <= 0.0 and ship.module_table.has("laser_1"):
+		ship.modules.append("laser_1")     # the survey scout is commissioned with a class 1 laser (owner, 26 Dec)
 
 func goto(scene_name: String) -> void:
 	goto_requested.emit(scene_name)

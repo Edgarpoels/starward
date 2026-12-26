@@ -1,4 +1,7 @@
 extends Control
+
+func _init() -> void:
+	add_to_group("pad_menu")      # a controller steps from button to button here (autoload/Pad.gd)
 ## The Armoury (owner, 22 Dec: weapons, armour and loot "like Diablo and all the looters"). On the left the
 ## crew, in the middle the one you picked in 3D wearing what they have, with a slot each for head, body,
 ## legs, gun, hand weapon and suit; on the right the ship's locker of finds and the shop for that slot.
