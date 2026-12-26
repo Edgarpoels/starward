@@ -15,7 +15,7 @@ const UI = preload("res://src/scenes/ui_kit.gd")
 const Models = preload("res://src/render/HangarModels.gd")
 
 const BAYS := {
-	"ship": {"tab": "SHIP", "groups": ["thruster", "gravdrive", "hp1", "hp2", "lens", "capacitor", "deflector", "armour", "tank", "cargo", "medbay"],
+	"ship": {"tab": "SHIP", "groups": ["hp1", "hp2", "thruster", "gravdrive", "lens", "capacitor", "deflector", "armour", "tank", "cargo", "medbay"],
 		"target": Vector3(0, 7.0, 0), "dist": 64.0, "pitch": 0.36, "zoom": [30.0, 110.0]},
 	"lander": {"tab": "LANDER", "groups": ["engine", "shield", "chute", "radar", "tank"],
 		"target": Vector3(0, 4.8, 0), "dist": 30.0, "pitch": 0.22, "zoom": [14.0, 60.0]},
@@ -23,7 +23,7 @@ const BAYS := {
 		"target": Vector3(0, 1.1, 0), "dist": 8.5, "pitch": 0.32, "zoom": [4.5, 16.0]},
 }
 const NAMES := {
-	"hp1": "Weapon hardpoint 1 (saucer, Space)", "hp2": "Weapon hardpoint 2 (prong, E)",
+	"hp1": "WEAPON 1: buy and fit (fires with Space)", "hp2": "WEAPON 2: buy and fit (fires with E)",
 	"thruster": "Combat thrusters", "gravdrive": "Antigravity hold", "laser": "Laser", "lens": "Laser focusing mirror", "capacitor": "Laser capacitor bank",
 	"missile": "Missile rack", "deflector": "Deflector shields", "armour": "Hull armour", "tank": "Fuel tank",
 	"cargo": "Cargo hold", "medbay": "Medbay", "engine": "Landing engine", "shield": "Heat shield", "chute": "Parachute", "radar": "Landing radar",
