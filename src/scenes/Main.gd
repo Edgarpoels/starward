@@ -455,6 +455,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		_toggle_comms()
 
 func _goto(scene_name: String) -> void:
+	Pad.scene_hint(scene_name)
 	Sound.music(Sound.MUSIC.get(scene_name, Sound.now))
 	if current:
 		current.queue_free()

@@ -28,7 +28,7 @@ const DEAD_S := 45.0            # their engineer restarts the reactor after this
 const READY_HULL := 0.35        # below this share of hull, with shields down, they can be boarded
 const POD_RANGE := 800.0        # boarding pods reach this far
 const POD_SPEED := 90.0         # m/s: pods take t = d ÷ v to cross
-const GRAB_M := 350.0           # boarders start a grapple run inside this
+const GRAB_M := 200.0           # boarders start a grapple run inside this
 const ESCAPE_V := 12.0          # opening speed (m/s) that breaks a grapple run
 var dead := false               # their ship: reactor scrammed, drifting
 var died_once := false          # a ship only goes dead once; the next time it breaks up
@@ -43,13 +43,15 @@ var reward_box: Control
 const ARENA := 4800.0           # metres across; fly off one edge, come back on the other
 var has_planet := true          # deep-space fights have no world: no gravity, nothing to hide behind
 const PLANET_R := 120.0         # metres
-const PLANET_G := 42.0          # m/s² at the planet's surface; falls off as 1/r²
+const PLANET_G := 20.0          # m/s² at the planet's surface; falls off as 1/r²
+const GRIP := 2.6                # 1/s: how fast a burn turns a sideways slide into forward speed
+const CRASH_CAP := 0.1          # a ship-to-ship crash costs each hull at most this share of its full strength
 const TOP_SPEED := 190.0        # m/s; only a slingshot round the planet beats it
 const ENEMY_TURN_K := 2.4      # enemy turn rate scaled so they feel as nimble as the player
 const CRUISE_K := 0.3            # a fighting enemy never drops below this share of its top speed
 const PILOT_CRUISE_K := 0.18     # the test pilot jinks sideways if it drops below this share
 const ENEMY_K := 2.2            # enemy push and top speed scaled to the same feel
-const AIM_CONE := 0.32          # radians either side of the nose the laser can reach
+const AIM_CONE := 0.5          # radians either side of the nose the laser can reach
 const WARP_S := 3.0             # hold G this long to warp out
 const VIEW := Rect2(0, 0, 640, 307)     # down to the slim command bar (UI.BAR; owner, 22 Dec); the battle has the whole width (owner, 20 Dec); a slim overlay on top
 const HUD_H := 25.0                     # the overlay band along the top edge
@@ -1329,6 +1331,10 @@ func _lose() -> void:
 	Sound.play("sp_kill", 4.0)
 	_combat_xp(false)
 	booms.append({"p": me["p"], "life": 1.6, "size": 70.0})
+	for k in 5:                                         # the ship is seen to blow apart
+		booms.append({"p": Vector2(me["p"]) + Vector2.from_angle(k * 1.3) * (10.0 + 6.0 * k), "life": 0.8 + 0.25 * k, "size": 30.0 + 12.0 * k})
+	shake = 1.0
+	Sound.play_var("sp_boom", 2, 4.0)
 	_say("Hull breached! Emergency beacon on...")
 	_keys()
 
@@ -1578,7 +1584,7 @@ func _my_acc() -> float:
 func _my_turn() -> float:
 	# a heavier ship has more moment of inertia, so the same thrusters spin it slower
 	# a skilled Navigator times the thruster pulses better: 6°/s per level above 1
-	return float(GameState.ship.combat_handling()["turn"]) * _grav_x()
+	return maxf(150.0, float(GameState.ship.combat_handling()["turn"])) * _grav_x()
 
 func _tier() -> String:
 	var d := String(GameState.story.difficulty)
@@ -1591,17 +1597,33 @@ func _my_rcs() -> int:
 func _my_steer(want_w: float, throttle: float, delta: float, along := Vector2.ZERO) -> void:
 	# the two engines: the flight computer splits them to reach the wanted spin rate.
 	# along: push only as much as the nose (once turned) points that way, times throttle
-	TwinEngine.step(eng_me, want_w, throttle, deg_to_rad(_my_turn()), _my_rcs(), _tier(), delta)
-	me["head"] = float(me["head"]) + float(eng_me["w"]) * delta
+	# Direct steering (owner, 26 Dec, after Star Control): the nose turns at the wanted rate at once and
+	# stops when you let go: no spin to build up or cancel. The engine split is still worked out, for the flames.
+	var wmax := deg_to_rad(_my_turn())
+	TwinEngine.step(eng_me, want_w, throttle, wmax, _my_rcs(), _tier(), delta)
+	var w := clampf(want_w, -wmax, wmax)
+	eng_me["w"] = w
+	me["head"] = float(me["head"]) + w * delta
 	var fwd := Vector2.from_angle(float(me["head"]))
+	var push := clampf(throttle, 0.0, 1.0)
 	if along != Vector2.ZERO:
-		var k := maxf(0.0, fwd.dot(along.normalized())) * throttle
-		eng_me["push"] = k + TwinEngine.DRIFT_K * maxf(0.0, (float(eng_me["L"]) + float(eng_me["R"])) * 0.5 - k)
-	thrust_k = float(eng_me["push"])
+		push = maxf(0.0, fwd.dot(along.normalized())) * throttle
+	eng_me["push"] = push
+	thrust_k = push
 	me["v"] += fwd * _my_acc() * thrust_k * delta
-	# the side thrusters ease off a sideways slide, and puff as she turns
 	var right := fwd.rotated(PI / 2.0)
-	me["v"] += right * TwinEngine.side_pods(eng_me, Vector2(me["v"]).dot(right), _my_acc(), _tier(), delta)
+	TwinEngine.side_pods(eng_me, Vector2(me["v"]).dot(right), _my_acc(), _tier(), delta)     # the side pods still puff
+	# Grip: while the engines burn, the sideways slide bleeds into the way the nose points, so the
+	# ship goes where you steer it instead of skating on (the speed itself is kept).
+	if thrust_k > 0.0:
+		var v: Vector2 = me["v"]
+		var sp := v.length()
+		var vf := v.dot(fwd)
+		var vs := v.dot(right) * exp(-GRIP * thrust_k * delta)
+		var nv := fwd * vf + right * vs
+		if vf > 0.0 and nv.length() > 0.01:
+			nv = nv.normalized() * sp
+		me["v"] = nv
 
 func _my_face(dir_angle: float) -> float:
 	# the spin rate that turns the nose to dir_angle and stops there
@@ -1656,7 +1678,7 @@ func _engines_card() -> void:
 
 func _my_full_m() -> float:
 	# a skilled Science officer keeps the beam on one spot: 12 m more full-power range per level above 1
-	return LASER_FULL_M + GameState.ship.laser_full_bonus_m() + 12.0 * (GameState.ship.skill("Science") - 1)
+	return LASER_FULL_M + 80.0 + GameState.ship.laser_full_bonus_m() + 12.0 * (GameState.ship.skill("Science") - 1)
 
 ## shortest way from a to b across the wrap-round arena
 func _rel(a: Vector2, b: Vector2) -> Vector2:
@@ -1670,7 +1692,9 @@ func _gravity(p: Vector2) -> Vector2:
 	if not has_planet:
 		return Vector2.ZERO
 	var r := maxf(p.length(), PLANET_R)
-	return -p.normalized() * PLANET_G * PLANET_R * PLANET_R / (r * r)
+	# the pull is only felt near the world (owner, 26 Dec): it fades out between 4 and 6 planet radii
+	var near := clampf((PLANET_R * 6.0 - r) / (PLANET_R * 2.0), 0.0, 1.0)
+	return -p.normalized() * PLANET_G * PLANET_R * PLANET_R / (r * r) * near
 
 ## ships bounce off the world and off rocks, and take damage
 func _bumps(delta: float) -> void:
@@ -1687,7 +1711,7 @@ func _bumps(delta: float) -> void:
 			n = p.normalized()
 			who["p"] = n * (PLANET_R + 18.0)
 			hit = "the planet"
-			dmg = 3.0 + (who["v"] as Vector2).length() * 0.04
+			dmg = minf(8.0, 3.0 + (who["v"] as Vector2).length() * 0.04)
 		else:
 			for rk in rocks:
 				var d := _rel(rk["p"], p)
@@ -1798,13 +1822,16 @@ func _ship_collide(delta: float) -> void:
 		me["shield"] = mine["shield_left"]
 	if them["up"]:
 		them["shield"] = theirs["shield_left"]
+	# a crash is a knock, not a kill (owner, 26 Dec): the frames crumple and take the rest
+	mine["hull_mj"] = minf(float(mine["hull_mj"]), CRASH_CAP * GameState.ship.hull_mj())
+	theirs["hull_mj"] = minf(float(theirs["hull_mj"]), CRASH_CAP * float(c["hull_mj"]))
 	GameState.ship.damage_mj(float(mine["hull_mj"]))
 	them["hull"] = float(them["hull"]) - float(theirs["hull_mj"])
 	_fx_impact(me, them["p"], float(mine["soak"]), float(mine["hull_mj"]), _my_radius_m())
 	_fx_impact(them, me["p"], float(theirs["soak"]), float(theirs["hull_mj"]), _their_radius_m())
 	_fx_number(me, e, float(mine["soak"]))
 	_fx_number(them, e, float(theirs["soak"]))
-	_say(_crash_line(m1, m2, float(res["vn"]), float(res["mu"]), e, res))
+	_say(_crash_line(m1, m2, float(res["vn"]), float(res["mu"]), e, res) + (" The crumple frames soak most of it: no crash costs more than a tenth of a hull." if e > CRASH_CAP * GameState.ship.hull_mj() else ""))
 	if not crash_card_shown and not autopilot and not "--smoke" in OS.get_cmdline_user_args():
 		crash_card_shown = true
 		TelemetryExplain.show_custom("Collision", "momentum and energy", [
@@ -2117,7 +2144,7 @@ func _player_drift(delta: float) -> void:
 	if player_still_t > DRIFT_HINT_S and t - drift_hint_t > 20.0:
 		drift_hint_t = t
 		_say("A still ship is an easy target: keep moving (W), or slide across their line of fire.")
-	if player_still_t > DRIFT_S and not Input.is_key_pressed(KEY_X):
+	if false:                                           # the automatic sideways nudge is gone (owner, 26 Dec): the ship moves only when you fly it
 		if not drifting:
 			drifting = true
 			_say("Station-keeping thrusters ease you sideways (%d m/s²): a moving ship is harder to hit." % int(DRIFT_ACC))
@@ -2357,7 +2384,7 @@ func _boarding_step(delta: float, r: float) -> void:
 	grab_t -= delta
 	if opening > ESCAPE_V or r > GRAB_M + 80.0:
 		grab_t = -1.0
-		grab_cd = 14.0
+		grab_cd = 30.0
 		_say("You broke away (opening at %d m/s): they missed the grapple." % int(opening))
 		GameState.ship.xp_for("Navigation", 4.0)
 	elif grab_t <= 0.0:
