@@ -26,6 +26,7 @@ var room: Control                # CrewRoom3D
 var tags: Control                # name tags drawn over the 3D view
 
 func _ready() -> void:
+	add_to_group("pad_menu")              # a controller steps from button to button here
 	rng.seed = Time.get_ticks_usec()
 	var s = GameState.ship
 	deck = load("res://assets/port/deck.jpg") if ResourceLoader.exists("res://assets/port/deck.jpg") else null

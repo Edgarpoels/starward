@@ -7,6 +7,7 @@ var hero: Texture2D
 var t := 0.0
 
 func _ready() -> void:
+	add_to_group("pad_menu")              # a controller's stick and D-pad step from button to button here
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	hero = load("res://art/gemini/ship/ship-hero.jpg")
 	if "--licences" in OS.get_cmdline_user_args():

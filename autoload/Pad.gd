@@ -13,6 +13,11 @@ extends CanvasLayer
 ##   L3 → Z     R3 → D
 ##   Right stick         → moves a pointer for menus and buttons
 ## F11 on the keyboard switches full screen on and off.
+##
+## Menus: a screen in the group "pad_menu" (the title screen) has no ship to steer, so there the
+## left stick and D-pad step the pointer from button to button and A presses the button.
+## A browser only shows a controller to the page after one of its buttons is pressed, and a
+## controller the browser does not know arrives with the web's own button numbers: both handled below.
 
 const DEAD := 0.45
 const POINTER_SPEED := 300.0          # canvas pixels a second at full tilt
@@ -40,6 +45,16 @@ var pointer := Vector2(320, 180)      # in canvas pixels (640 × 360)
 var pointer_t := 0.0                  # seconds the pointer stays visible
 var a_clicked := false                # A went down as a click, so its release is a click too
 var cursor: Control
+var note: Label                       # "Controller connected" for a few seconds
+var note_t := 0.0
+var menu_was: Node = null             # the menu screen the pointer was last placed on
+
+# A controller the browser cannot name arrives unmapped, with the W3C "standard gamepad" numbers.
+const WEB_BUTTONS := {0: JOY_BUTTON_A, 1: JOY_BUTTON_B, 2: JOY_BUTTON_X, 3: JOY_BUTTON_Y,
+	4: JOY_BUTTON_LEFT_SHOULDER, 5: JOY_BUTTON_RIGHT_SHOULDER, 8: JOY_BUTTON_BACK, 9: JOY_BUTTON_START,
+	10: JOY_BUTTON_LEFT_STICK, 11: JOY_BUTTON_RIGHT_STICK,
+	12: JOY_BUTTON_DPAD_UP, 13: JOY_BUTTON_DPAD_DOWN, 14: JOY_BUTTON_DPAD_LEFT, 15: JOY_BUTTON_DPAD_RIGHT}
+const WEB_TRIGGERS := {6: KEY_G, 7: KEY_SPACE}
 
 func _ready() -> void:
 	layer = 120
@@ -49,6 +64,114 @@ func _ready() -> void:
 	cursor.size = Vector2(640, 360)
 	cursor.draw.connect(_draw_cursor)
 	add_child(cursor)
+	note = Label.new()
+	note.add_theme_font_size_override("font_size", 8)
+	note.add_theme_color_override("font_color", Color(0.94, 0.93, 0.89))
+	note.add_theme_color_override("font_outline_color", Color(0.11, 0.17, 0.13))
+	note.add_theme_constant_override("outline_size", 4)
+	note.position = Vector2(8, 340)
+	note.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	note.visible = false
+	add_child(note)
+	Input.joy_connection_changed.connect(_on_joy)
+	if "--padtest" in OS.get_cmdline_user_args():
+		_padtest.call_deferred()
+
+## A check without a real controller: D-pad down, then A, on the title screen.
+func _padtest() -> void:
+	await get_tree().create_timer(2.0).timeout
+	for step in [JOY_BUTTON_DPAD_DOWN, JOY_BUTTON_DPAD_DOWN, JOY_BUTTON_DPAD_UP, JOY_BUTTON_DPAD_DOWN, JOY_BUTTON_A]:
+		for down in [true, false]:
+			var ev := InputEventJoypadButton.new()
+			ev.button_index = step
+			ev.pressed = down
+			Input.parse_input_event(ev)
+			await get_tree().create_timer(0.2).timeout
+		var over := ""
+		var list: Array = []
+		if _menu() != null:
+			_buttons(_menu(), list)
+		for b in list:
+			if _rect(b).has_point(pointer) and b is Button:
+				over = (b as Button).text
+		if step == JOY_BUTTON_A:
+			for b in list:
+				if b is Button:
+					print("  ", (b as Button).text, " ", _rect(b))
+		print("PADTEST button %d -> pointer %s on '%s', buttons %d" % [step, pointer, over, list.size()])
+	get_tree().quit()
+
+func _on_joy(device: int, connected: bool) -> void:
+	note.text = ("Controller connected: %s. Stick or D-pad to choose, A to press." % Input.get_joy_name(device)) if connected else "Controller disconnected."
+	note.visible = true
+	note_t = 6.0
+
+func _menu() -> Node:
+	return get_tree().get_first_node_in_group("pad_menu")
+
+func _buttons(root: Node, out: Array) -> void:
+	for ch in root.get_children():
+		if ch is CanvasItem and not (ch as CanvasItem).visible:
+			continue
+		if ch is BaseButton and not (ch as BaseButton).disabled:
+			out.append(ch)
+		_buttons(ch, out)
+
+## Where a button is on the 640 x 360 canvas, whatever its parents' position and scale.
+func _rect(b: Control) -> Rect2:
+	var t := b.get_global_transform_with_canvas()
+	return Rect2(t * Vector2.ZERO, t.basis_xform(b.size))
+
+## Step the pointer to the nearest button in a direction (or to the first button when it is on none).
+func _snap(dir: Vector2) -> void:
+	var m := _menu()
+	if m == null:
+		return
+	var list: Array = []
+	_buttons(m, list)
+	if list.is_empty():
+		return
+	var on_one := false
+	for b in list:
+		if _rect(b).has_point(pointer):
+			on_one = true
+	var best: Control = null
+	var best_s := INF
+	if not on_one:                      # not on a button yet: start on the top one
+		for b in list:
+			var c0: Vector2 = _rect(b).get_center()
+			if best == null or c0.y * 4.0 + c0.x < best_s:
+				best_s = c0.y * 4.0 + c0.x
+				best = b
+	for b in (list if on_one else []):
+		var c: Vector2 = _rect(b).get_center()
+		var d := c - pointer
+		var s := d.length()
+		if on_one and dir != Vector2.ZERO:
+			var along := d.dot(dir)
+			if along < 3.0:
+				continue
+			s = along + 2.5 * absf(d.dot(dir.orthogonal()))
+		if s < best_s:
+			best_s = s
+			best = b
+	if best == null:
+		return
+	pointer = _rect(best).get_center()
+	pointer_t = POINTER_SHOW_S
+	_motion()
+	cursor.queue_redraw()
+
+## A direction from the stick or D-pad: a step between buttons on a menu, an arrow key anywhere else.
+func _dir(key: Key, down: bool) -> void:
+	if _menu() != null and not bool(held.get(key, false)):
+		if down and not bool(held.get(-int(key), false)):
+			_snap({KEY_UP: Vector2.UP, KEY_DOWN: Vector2.DOWN, KEY_LEFT: Vector2.LEFT, KEY_RIGHT: Vector2.RIGHT}[key])
+		held[-int(key)] = down          # remembers the stick is held, so one push is one step
+		return
+	if down:
+		pointer_t = 0.0
+	_hold(key, down)
 
 func _draw_cursor() -> void:
 	if pointer_t <= 0.0:
@@ -66,7 +189,17 @@ func _input(event: InputEvent) -> void:
 		return
 	if event is InputEventJoypadButton:
 		var b: int = event.button_index
-		if b == JOY_BUTTON_A and (pointer_t > 0.0 or a_clicked):
+		if OS.has_feature("web") and not Input.is_joy_known(event.device):
+			if WEB_TRIGGERS.has(b):
+				_hold(WEB_TRIGGERS[b], event.pressed)
+				get_viewport().set_input_as_handled()
+				return
+			b = WEB_BUTTONS.get(b, -1)
+		if b == JOY_BUTTON_A and _menu() != null and pointer_t <= 0.0 and not a_clicked:
+			_snap(Vector2.ZERO)             # first press on a menu: go to a button, then press it
+		if b >= JOY_BUTTON_DPAD_UP and b <= JOY_BUTTON_DPAD_RIGHT and BUTTON_KEYS.has(b):
+			_dir(BUTTON_KEYS[b], event.pressed)
+		elif b == JOY_BUTTON_A and (pointer_t > 0.0 or a_clicked):
 			if event.pressed:
 				a_clicked = true
 			_click(event.pressed)
@@ -74,26 +207,27 @@ func _input(event: InputEvent) -> void:
 				a_clicked = false
 		elif BUTTON_KEYS.has(b):
 			_hold(BUTTON_KEYS[b], event.pressed)
-			if b >= JOY_BUTTON_DPAD_UP:
-				pointer_t = 0.0
 		get_viewport().set_input_as_handled()
 	elif event is InputEventJoypadMotion:
 		var v: float = event.axis_value
 		match event.axis:
 			JOY_AXIS_LEFT_X:
-				_hold(KEY_LEFT, v < -DEAD)
-				_hold(KEY_RIGHT, v > DEAD)
+				_dir(KEY_LEFT, v < -DEAD)
+				_dir(KEY_RIGHT, v > DEAD)
 			JOY_AXIS_LEFT_Y:
-				_hold(KEY_UP, v < -DEAD)
-				_hold(KEY_DOWN, v > DEAD)
+				_dir(KEY_UP, v < -DEAD)
+				_dir(KEY_DOWN, v > DEAD)
 			JOY_AXIS_TRIGGER_LEFT:
 				_hold(KEY_G, v > 0.5)
 			JOY_AXIS_TRIGGER_RIGHT:
 				_hold(KEY_SPACE, v > 0.5)
-		if event.axis in [JOY_AXIS_LEFT_X, JOY_AXIS_LEFT_Y] and absf(v) > DEAD:
+		if event.axis in [JOY_AXIS_LEFT_X, JOY_AXIS_LEFT_Y] and absf(v) > DEAD and _menu() == null:
 			pointer_t = 0.0
 
 func _process(delta: float) -> void:
+	if note_t > 0.0:
+		note_t -= delta
+		note.visible = note_t > 0.0
 	var pads := Input.get_connected_joypads()
 	if pads.is_empty():
 		if pointer_t > 0.0:
@@ -101,6 +235,14 @@ func _process(delta: float) -> void:
 			cursor.queue_redraw()
 		return
 	var dev: int = pads[0]
+	var m := _menu()
+	if m != null:
+		if m != menu_was or pointer_t <= 0.0:
+			_snap(Vector2.ZERO)              # arriving at a menu: the pointer starts on a button
+		pointer_t = POINTER_SHOW_S          # and stays in view while the menu is up
+	elif menu_was != null:
+		pointer_t = 0.0                     # left the menu: A is the fire and next button again
+	menu_was = m
 	var st := Vector2(Input.get_joy_axis(dev, JOY_AXIS_RIGHT_X), Input.get_joy_axis(dev, JOY_AXIS_RIGHT_Y))
 	if st.length() > 0.2:
 		pointer = (pointer + st * st.length() * POINTER_SPEED * delta).clamp(Vector2.ZERO, Vector2(639, 359))
