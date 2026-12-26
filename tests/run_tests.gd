@@ -283,7 +283,7 @@ func _combat() -> void:
 	s.credits = 99999.0
 	check("starter ship is unarmed, no shields", s.laser_mw() == 0.0 and s.shield_mj() == 0.0 and s.missiles == 0)
 	s.install("laser_2"); s.install("missile_1"); s.install("deflector_1")
-	check("laser, missile rack and shields fitted", s.laser_mw() == 10.0 and s.missiles == 4 and s.shield_mj() == 30.0)
+	check("laser, missile rack and shields fitted", s.laser_mw() == 10.0 and s.missiles == 4 * s.MAGAZINE_X and s.shield_mj() == 30.0)
 	var m0: float = s.dry_mass_t()
 	s.install("armour_5")
 	check("armour class 5 adds 25 t (square law)", absf(s.dry_mass_t() - m0 - 25.0) < 0.01)

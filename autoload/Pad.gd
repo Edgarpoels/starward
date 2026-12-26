@@ -114,7 +114,7 @@ func _padtest() -> void:
 	get_tree().quit()
 
 const HINTS := {
-	"Encounter": "Controller: stick left/right turns, up thrusts.  A or RT: FIRE.  LB: missile.  RB: shields.  X: brake.  Hold LT: warp out.",
+	"Encounter": "Controller: stick left/right turns, up thrusts.  A or RT: FIRE.  LB: missile.  RB: shields.  X: brake.  Hold LT: warp out.  Start: pause.  Select: board.",
 	"SpaceFlight": "Controller: stick flies.  X: brake.  Y: orbit or dock.  Start: star map.  Right stick + A: the buttons.",
 	"RoverSurface": "Controller: stick drives.  A: jets.  Y: action.  LB: scan.  LT: launch.",
 	"StarportDeck": "Controller: stick walks.  Y or up: go in.  B: back.",

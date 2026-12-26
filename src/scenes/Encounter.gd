@@ -44,6 +44,8 @@ const ARENA := 4800.0           # metres across; fly off one edge, come back on 
 var has_planet := true          # deep-space fights have no world: no gravity, nothing to hide behind
 const PLANET_R := 120.0         # metres
 const PLANET_G := 20.0          # m/s² at the planet's surface; falls off as 1/r²
+const SHIELD_REST_S := 5.0       # their shields wait this long after a hit before they recharge
+var their_hit_t := -100.0
 const GRIP := 2.6                # 1/s: how fast a burn turns a sideways slide into forward speed
 const CRASH_CAP := 0.1          # a ship-to-ship crash costs each hull at most this share of its full strength
 const TOP_SPEED := 190.0        # m/s; only a slingshot round the planet beats it
@@ -458,6 +460,7 @@ func _keys() -> void:
 		grid.position = Vector2((VIEW.size.x - gw) * 0.5, 24.0)
 	add_child(grid)
 	helps_box = grid
+	grid.visible = paused and plan_box == null       # the [?] cards wait on the pause screen (owner, 26 Dec)
 
 ## once it is over there is nothing to fly or fire: no pad, so FIRE 2 cannot lie over CONTINUE
 func touch_controls() -> Dictionary:
@@ -597,6 +600,9 @@ func _scan_result() -> void:
 	_keys()
 
 func _toggle_shields() -> void:
+	if int(me.get("breaks", 0)) >= SHIELD_BREAKS and not me["up"]:
+		_say("Our shield generator is burnt out for this fight: it came back once already.")
+		return
 	me["up"] = not me["up"]
 	Sound.play("sp_shield_up" if me["up"] else "sp_shield_down", -3.0)
 	if me["up"] and fired_first == "" and bool(c["talks"]) and not hostile:
@@ -669,12 +675,19 @@ func _fire_cannon(slot: int) -> void:
 	me[cdk] = float(w["cd"]) * float(POWER[power]["cd"]) * (1.0 if _sys_ok("weapons") else 1.8)
 	if not me["armed"]:
 		_toggle_arm()
-	var race := String(s.module_table[s.hardpoints()[slot]]["plan"])
+	var md: Dictionary = s.module_table[s.hardpoints()[slot]]
+	var race := String(md.get("plan", "terran"))
 	_foe_gun_sound(race, 0.0)
 	_first_shot("me")
 	var rel := _rel(me["p"], them["p"])
 	var ahead := float(me["head"])
-	var free := autopilot or "--fightdemo" in OS.get_cmdline_user_args()
+	if bool(w.get("mine", false)):
+		# a mine is left behind the stern and stays where it is dropped
+		var back := Vector2.from_angle(ahead + PI)
+		bolts.append({"p": me["p"] + back * (_my_radius_m() + 20.0), "v": Vector2.ZERO, "mj": float(w["mj"]), "mine": true, "col": Color(1.0, 0.75, 0.3),
+			"name": String(md["name"]), "life": float(w.get("life_s", 18.0)), "fuse": float(w.get("fuse", 35.0)), "arm": 1.0})
+		return
+	var free: bool = autopilot or "--fightdemo" in OS.get_cmdline_user_args() or bool(w.get("turret", false))
 	if absf(wrapf(rel.angle() - ahead, -PI, PI)) <= AIM_CONE or free:
 		# the gunner leads the target: where it will be when the bolt gets there (time = distance ÷ speed)
 		var tt := rel.length() / float(w["speed"])
@@ -692,7 +705,8 @@ func _fire_cannon(slot: int) -> void:
 	for i in n:
 		var d := Vector2.from_angle(ahead + (i - (n - 1) / 2.0) * 0.1)
 		bolts.append({"p": me["p"] + side + d * 12.0, "v": Vector2(me["v"]) + d * float(w["speed"]), "mj": float(w["mj"]), "mine": true, "col": col,
-			"name": String(s.module_table[s.hardpoints()[slot]]["name"]), "life": float(w["range_m"]) / float(w["speed"]) * 1.4})
+			"name": String(s.module_table[s.hardpoints()[slot]]["name"]), "life": float(w["range_m"]) / float(w["speed"]) * 1.4,
+			"home": float(w.get("home", 0.0)), "fuse": float(w.get("fuse", 0.0)), "drain": float(w.get("drain", 0.0))})
 
 func _fire_one_laser(slot: int) -> void:
 	if my_dead_t > 0.0:
@@ -808,6 +822,7 @@ func _hit_them(mj: float, text: String) -> void:
 	if them["up"]:
 		soak = minf(float(them["shield"]), mj)
 		them["shield"] = float(them["shield"]) - soak
+	their_hit_t = t                                     # a hit stops their shields recharging for SHIELD_REST_S
 	them["hull"] = float(them["hull"]) - (mj - soak)
 	_say("%s%s" % [text, (" (shields took %.1f)" % soak) if soak > 0.0 else ""])
 	_fx_impact(them, me["p"], soak, mj - soak, them_h / PX_PER_M * 0.5)
@@ -1757,6 +1772,63 @@ func _my_radius_m() -> float:
 func _their_radius_m() -> float:
 	return them_h / PX_PER_M * 0.35
 
+## Shields come back once a fight (owner, 26 Dec), ours and theirs alike: knocked flat the first time they
+## recharge; knocked flat a second time the generator is burnt out until the fight is over.
+const SHIELD_BREAKS := 2
+func _shield_breaks() -> void:
+	if outcome != "":
+		return
+	for who in [me, them]:
+		var cap: float = GameState.ship.shield_mj() if who == me else float(c["shield_mj"])
+		if cap <= 0.0:
+			continue
+		var n := int(who.get("breaks", 0))
+		if n >= SHIELD_BREAKS:
+			who["up"] = false
+			who["shield"] = 0.0
+			continue
+		var flat: bool = bool(who["up"]) and float(who["shield"]) <= 0.01
+		if flat and not bool(who.get("flat", false)):
+			n += 1
+			who["breaks"] = n
+			if n >= SHIELD_BREAKS:
+				who["up"] = false
+				who["shield"] = 0.0
+				Sound.play("sp_shield_down", -3.0)
+				_say("Our shields are burnt out for the rest of this fight!" if who == me else "Their shields are burnt out: they will not come back this fight. Hit the hull!")
+				_keys()
+			else:
+				_say("Our shields are down! They can recharge once more this fight." if who == me else "Their shields are down! They can recharge once: keep hitting to stop them.")
+		who["flat"] = flat
+
+## One plain line in the middle of the screen says when boarding is on, and how (owner, 26 Dec).
+var board_tip: Label
+func _board_tip_step() -> void:
+	if board_tip == null:
+		board_tip = UI.label("", UI.GOLD, 11)
+		board_tip.add_theme_color_override("font_outline_color", Color(0.05, 0.08, 0.06))
+		board_tip.add_theme_constant_override("outline_size", 4)
+		board_tip.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		board_tip.position = Vector2(0, 34)
+		board_tip.size = Vector2(VIEW.size.x, 14)
+		board_tip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(board_tip)
+	var txt := ""
+	var col: Color = UI.GOLD
+	if outcome == "" and cc == null and plan_box == null:
+		var r: float = _rel(me["p"], them["p"]).length()
+		if grab_t >= 0.0:
+			txt = "THEY ARE GRAPPLING YOU: thrust away from them!  %d s" % int(ceil(grab_t))
+			col = UI.DANGER
+		elif board_ready():
+			if r <= POD_RANGE:
+				txt = "YOU CAN BOARD HER NOW: press B  (touch: BOARD, controller: Select)"
+			else:
+				txt = "Her shields are down. To board: close to %d m (now %d m), then press B" % [int(POD_RANGE), int(r)]
+	board_tip.text = txt
+	board_tip.add_theme_color_override("font_color", col)
+	board_tip.visible = txt != ""
+
 ## both ships break off after a clash (or a stand-off at close range) and extend before the next pass
 func _break_off(why: String) -> void:
 	disengage_t = 1.8
@@ -1868,11 +1940,15 @@ func _input(event: InputEvent) -> void:
 			if sheet_open:
 				_toggle_sheet()
 				get_viewport().set_input_as_handled()
-		KEY_P:
-			if outcome == "":
+		KEY_P, KEY_M:                                       # (M is Start on a controller)
+			if outcome == "" and plan_box == null:
 				paused = not paused
-				_say("Paused — P to carry on." if paused else "Carry on.")
+				if helps_box and is_instance_valid(helps_box):
+					helps_box.visible = paused
+				_say("Paused — P to carry on. The [?] cards explain each system." if paused else "Carry on.")
 				get_viewport().set_input_as_handled()
+		KEY_V:                                              # (Select on a controller)
+			_board_plan()
 		KEY_Q:
 			_fire_missile()
 		KEY_SPACE:
@@ -2074,10 +2150,12 @@ func _process(delta: float) -> void:
 	my_top_now = top
 	for ck in ["cd", "cd2", "mcd", "mcd2"]:
 		me[ck] = maxf(0.0, float(me.get(ck, 0.0)) - delta)
+	_shield_breaks()
 	if me["up"]:
 		me["shield"] = minf(s.shield_mj(), float(me["shield"]) + s.shield_mw() * float(POWER[power]["shd"]) * (1.0 if _sys_ok("shields") else 0.0) * delta)
 	if them["up"]:
-		them["shield"] = minf(float(c["shield_mj"]), float(them["shield"]) + float(c["shield_mw"]) * delta)
+		if t - their_hit_t > SHIELD_REST_S:              # shields only recharge once the hits stop, and at half the old rate
+			them["shield"] = minf(float(c["shield_mj"]), float(them["shield"]) + float(c["shield_mw"]) * 0.5 * delta)
 	_their_ai(delta)
 	if spm:
 		spm.step(delta)
@@ -2087,7 +2165,8 @@ func _process(delta: float) -> void:
 	_coach_step(delta)
 	_ally_step(delta)
 	if helps_box and is_instance_valid(helps_box):
-		helps_box.visible = talk == null and not sheet_open     # the cards hide while comms or the sheet is open
+		helps_box.visible = false                               # the cards show only while paused
+	_board_tip_step()
 	for bm in beams:
 		bm["life"] = float(bm["life"]) - delta
 	beams = beams.filter(func(x): return float(x["life"]) > 0.0)
@@ -2365,7 +2444,7 @@ func _boarding_step(delta: float, r: float) -> void:
 	if ready != ready_was:
 		ready_was = ready
 		if ready and not dead:
-			_say("Her shields are down and her hull is failing: she can be boarded now (B).")
+			_say("Her shields are down and her hull is failing: she can be boarded now (B, or Select on a controller).")
 		_keys()
 	# ships that like to board make grapple runs at you; burn away to break them
 	grab_cd = maxf(0.0, grab_cd - delta)
@@ -2924,7 +3003,15 @@ func _bolts_step(delta: float) -> void:
 		b["p"] = _wrap(b["p"] + b["v"] * delta)
 		b["life"] = float(b["life"]) - delta
 		var tgt: Dictionary = them if b["mine"] else me
-		var rad := (them_h if b["mine"] else 30.0) * 0.4 / PX_PER_M
+		var rad := (them_h if b["mine"] else 30.0) * 0.4 / PX_PER_M + float(b.get("fuse", 0.0))     # a fused shell bursts near its target
+		if float(b.get("home", 0.0)) > 0.0 and outcome == "":
+			# a seeker turns its velocity towards the target, at most `home` radians a second
+			var bv: Vector2 = b["v"]
+			var want: float = _rel(b["p"], tgt["p"]).angle()
+			b["v"] = bv.rotated(clampf(wrapf(want - bv.angle(), -PI, PI), -float(b["home"]) * delta, float(b["home"]) * delta))
+		if float(b.get("arm", 0.0)) > 0.0:
+			b["arm"] = float(b["arm"]) - delta              # a mine takes a second to arm
+			continue
 		if not b["mine"] and String(ally.get("plan", "")) == "cover" and _rel(b["p"], ally["p"]).length() < WING_STOP_M and float(b["life"]) > 0.0:
 			b["life"] = 0.0                                # they said they would cover you, and they do
 			booms.append({"p": b["p"], "life": 0.5, "size": 22.0})
@@ -2937,6 +3024,12 @@ func _bolts_step(delta: float) -> void:
 				st_hits += 1
 				st_out += float(b["mj"])
 				_hit_them(float(b["mj"]), "%s hit: %.1f MJ" % [String(b.get("name", "Bolt")), float(b["mj"])])
+				if " ".join(OS.get_cmdline_user_args()).contains("--gun="):
+					print("GUNHIT %s %.1f MJ" % [String(b.get("name", "")), float(b["mj"])])
+				if float(b.get("drain", 0.0)) > 0.0 and me["up"]:
+					var got: float = float(b["mj"]) * float(b["drain"])
+					me["shield"] = minf(GameState.ship.shield_mj(), float(me["shield"]) + got)
+					_say("Leech: %.1f MJ of that came back into your shields." % got)
 			else:
 				_hit_me(float(b["mj"]), "%s hit: %.1f MJ" % [String(b.get("name", c["weapon"].get("name", "bolt"))).capitalize(), float(b["mj"])])
 	bolts = bolts.filter(func(x): return float(x["life"]) > 0.0)

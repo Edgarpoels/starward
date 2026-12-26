@@ -511,7 +511,8 @@ func _group_modules(g: String) -> Array:
 			if s.module_table[id].has("plan") and not id in s.gun_rack and not id in s.hardpoints():
 				continue                              # a captured kind shows once you have built one
 			out.append(s.module_table[id])
-	out.sort_custom(func(a, b): return int(a["class"]) < int(b["class"]))
+	# by kind, then class, so each bought kind of gun (fam) gets its own row
+	out.sort_custom(func(a, b): return [String(a.get("fam", "")), int(a["class"])] < [String(b.get("fam", "")), int(b["class"])])
 	return out
 
 func _fitted_id(g: String) -> String:
@@ -551,11 +552,13 @@ func _fill_detail() -> void:
 		var tag := ("L%d" if String(m["group"]) == "laser" else "M%d") if _slot() >= 0 else "C%d"
 		if m.has("plan"):
 			tag = String(m["name"]).get_slice(" ", 1).to_upper().left(7) + " %d"
-		if _slot() >= 0 and row.get_child_count() > 0 and (String(row.get_meta("fam", "")) != String(m["group"]) or m.has("plan") and row.get_child_count() >= 3):
+		if m.has("fam"):
+			tag = String(m["name"]).get_slice(" ", 0).to_upper().left(7) + " %d"
+		if _slot() >= 0 and row.get_child_count() > 0 and (String(row.get_meta("fam", "")) != String(m["group"]) + String(m.get("fam", "")) or m.has("plan") and row.get_child_count() >= 3):
 			detail.add_child(row)
 			row = HBoxContainer.new()
 			row.add_theme_constant_override("separation", 2)
-		row.set_meta("fam", String(m["group"]))
+		row.set_meta("fam", String(m["group"]) + String(m.get("fam", "")))
 		var cb := _class_button(tag % (int(m["class"]) - (1 if m.has("plan") else 0)), sel, func(): _try(id if id != fitted else ""))
 		var why := _lock_reason(id)
 		if why != "" and id != fitted:          # can still be tried on, but not fitted

@@ -207,6 +207,9 @@ static func practice_setup(cid: String, practice_hull: String = "", practice_pla
 	s.credits = 900000.0
 	for m in ["laser_%d", "missile_%d", "deflector_%d", "armour_%d"]:
 		s.install(m % lv)
+	for a in OS.get_cmdline_user_args():      # --gun=seeker_2 puts that gun in hardpoint 1 (checks of the bought kinds)
+		if a.begins_with("--gun=") and s.is_weapon(a.substr(6)):
+			s.install_weapon(a.substr(6), 0)
 	# the harder fights also show off the fight upgrades, and the last one the endgame cruiser
 	if lv >= 3 and not "--plain" in OS.get_cmdline_user_args():
 		for m in ["thruster_2", "lens_1", "capacitor_1"]:
