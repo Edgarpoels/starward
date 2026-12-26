@@ -69,7 +69,7 @@ func _ready() -> void:
 	note.add_theme_color_override("font_color", Color(0.94, 0.93, 0.89))
 	note.add_theme_color_override("font_outline_color", Color(0.11, 0.17, 0.13))
 	note.add_theme_constant_override("outline_size", 4)
-	note.position = Vector2(8, 340)
+	note.position = Vector2(8, 44)
 	note.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	note.visible = false
 	add_child(note)
@@ -112,6 +112,22 @@ func _padtest() -> void:
 		print("PADTEST at ", where)
 		print("PADTEST button %d -> pointer %s on '%s', buttons %d" % [step, pointer, over, list.size()])
 	get_tree().quit()
+
+const HINTS := {
+	"Encounter": "Controller: stick left/right turns, up thrusts.  A or RT: FIRE.  LB: missile.  RB: shields.  X: brake.  Hold LT: warp out.",
+	"SpaceFlight": "Controller: stick flies.  X: brake.  Y: orbit or dock.  Start: star map.  Right stick + A: the buttons.",
+	"RoverSurface": "Controller: stick drives.  A: jets.  Y: action.  LB: scan.  LT: launch.",
+	"StarportDeck": "Controller: stick walks.  Y or up: go in.  B: back.",
+	"StarMap": "Controller: stick steps from star to star.  A: pick.  B: back.",
+	"OrbitalScan": "Controller: stick turns.  A: burn.  Right stick + A: the buttons.",
+}
+## Main calls this on every change of scene: with a controller connected, its buttons for that scene show for a while.
+func scene_hint(scene_name: String) -> void:
+	if Input.get_connected_joypads().is_empty() or not HINTS.has(scene_name):
+		return
+	note.text = HINTS[scene_name]
+	note.visible = true
+	note_t = 12.0
 
 func _on_joy(device: int, connected: bool) -> void:
 	note.text = ("Controller connected: %s. Stick or D-pad to choose, A to press." % Input.get_joy_name(device)) if connected else "Controller disconnected."
