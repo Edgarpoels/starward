@@ -248,7 +248,8 @@ func cruise_kn() -> float: return CRUISE_THRUST_KN * float(hull_spec().get("reac
 func hull_spec() -> Dictionary: return HULLS.get(hull_id, HULLS["scout"])
 func sprite_path() -> String: return String(hull_spec()["sprite"])
 func hull_mj() -> float: return float(hull_spec()["hull_mj"])
-func missile_load() -> int: return int(hull_spec()["missiles"]) * maxi(1, launchers())   # each launcher brings its own magazine
+const MAGAZINE_X := 3            # each launcher's magazine, times this (owner, 26 Dec: fights ran dry)
+func missile_load() -> int: return int(hull_spec()["missiles"]) * MAGAZINE_X * maxi(1, launchers())   # each launcher brings its own magazine
 # in a fight: extra push, turn rate and top speed from the hull and the combat thrusters
 func combat_acc_bonus() -> float: return float(hull_spec()["acc"]) + _mod_sum("combat_acc")
 func combat_turn_bonus() -> float: return float(hull_spec()["turn"]) + _mod_sum("turn_dps")
