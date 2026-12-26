@@ -101,6 +101,9 @@ func story_start() -> void:
 	story.set_flag("commissioned")
 	if ship.laser_mw() <= 0.0 and ship.module_table.has("laser_1"):
 		ship.modules.append("laser_1")     # the survey scout is commissioned with a class 1 laser (owner, 26 Dec)
+	if ship.launchers() <= 0 and ship.module_table.has("missile_1") and ship.hardpoints().has(""):
+		ship.modules.append("missile_1")   # ... and a basic missile rack in the second hardpoint
+		ship.missiles = ship.missile_load()
 
 func goto(scene_name: String) -> void:
 	goto_requested.emit(scene_name)
