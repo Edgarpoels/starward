@@ -125,6 +125,7 @@ Rules to follow from now on when a chat builds a model (`tools/blender/`, `tools
 |---|---|
 | Official Blender MCP (Blender Lab, blender.org/lab/mcp-server) | **Maybe later, owner's PC only.** Lets Claude work live in an open Blender window. Needs Blender 5.1+ and Claude Desktop. Blender warns it runs AI-written code with no guards, so only on copies of files. Ask before installing. |
 | MCP for Blender (community) | Same idea for older Blender; see row 10. Never run both: they share port 9876. |
+| Sculta, called Forma until December 2026 (github.com/wrong-nebula/sculta) | **Maybe later, for hard-edged props only.** Screened 26 Dec by reading; not run. Small free tool (GPL-3.0) that builds solid shapes (crates, pipes, consoles) from short scripts and saves GLB, which Godot reads. No image painting, bones or animation seen in its notes, so it can't replace Blender for the crew. Blender is already set up here and its speed is not holding us up. Use the npm name `sculta-3d`: `forma-3d` is marked as renamed. |
 | Hunyuan3D | Free, but needs a strong graphics card; not possible here. |
 | Tripo, Meshy | Paid: refused. |
 | Mixamo | Skipped, as before (owner's rule). |
