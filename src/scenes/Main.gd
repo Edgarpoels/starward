@@ -110,7 +110,7 @@ func _ready() -> void:
 	var args := OS.get_cmdline_user_args()
 	var demo := false
 	for a in args:
-		if a.begins_with("--") and a != "--title" and a != "--touch" and not a.begins_with("--touchdpi=") and a != "--portrait" and a != "--fsprompt":
+		if a.begins_with("--") and a != "--title" and a != "--padtest" and a != "--touch" and not a.begins_with("--touchdpi=") and a != "--portrait" and a != "--fsprompt":
 			demo = true
 	_goto("StarportDeck" if demo else "Title")
 	for a in args:
