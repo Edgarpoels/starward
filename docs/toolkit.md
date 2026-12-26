@@ -130,6 +130,33 @@ Rules to follow from now on when a chat builds a model (`tools/blender/`, `tools
 | Tripo, Meshy | Paid: refused. |
 | Mixamo | Skipped, as before (owner's rule). |
 
+### One Drawing, by Kensei (owner's link, 26 Dec: one-drawing.pages.dev)
+
+**Verdict: very useful to learn from. Nothing to install.** A gallery of 54 game characters and 22 objects made by Claude or GPT with Blender scripts, with the
+full instructions for many of them and a list of repos. No licence shown for his models: learn from the steps, do not copy his models or code into the game.
+- **Most characters start from Tripo, which is paid: refused.** Three routes are free: `viking` (all built by code from concept sheets), `blacksuit` (a free
+  MakeHuman body fitted to a drawing's outline) and the objects (measured shapes in code, as in our `tools/env/`). They match our own way: free body, then scripts.
+- For a new character, open the site, press the character, then Prompt; the text is there to copy.
+
+His checks, added to our rules above for every new or changed character:
+1. Place every joint by measuring the body (slices by height), not by eye. At most 4 bones per point, no point without a bone.
+2. Test about 12 poses (arms up, squat, lunge, fist). No edge stretched more than 3 times; hard plates no more than 3 mm inside the body.
+3. Held things: the grip passes through the closed fist, within 1 cm of the middle of the palm; no finger through another or through the handle. Turn the weapon, never the arm.
+4. Bad hands are replaced whole with one clean pair, the join hidden under a cuff.
+5. Straps, braids, capes and plates that would swing get their own short bone chains with springs. Godot 4.3 has no ready-made spring bones, so bake the swing into the moves or write it.
+6. If automatic weights fail because of holes: close a copy of the body, weight the copy, copy the weights back.
+7. A second copy of about 3,000 triangles for crowds; test the same walk on both.
+8. Numbers do not replace looking: look at every still before reporting.
+
+| From his repo list (names only; not opened or run) | Verdict |
+|---|---|
+| MakeHuman / MPFB2 (makehumancommunity) | **Maybe later.** Free human bodies with clean hands. Our crew already stand on the Quaternius body. Check the terms of its bodies first. |
+| robust-weight-transfer (sentfromspacevr) | **Maybe later.** Copies how skin follows bones from one model to another: for new armour on our crew. |
+| fake-bpy-module (nutti) | **Maybe later.** Tells a chat which Blender commands exist. |
+| kokoro (hexgrad) | **Maybe later.** Free computer voice; could speak radio lines. |
+| UniRig, GVHMR, freemocap | Need a graphics card or cameras: not possible here. |
+| Unreal, Unity and Roblox tools, Tripo add-ons, three.js | Not for us (other engines, paid, or web only). |
+
 ### Letting the computer play-test the game (owner's link, 23 Dec: "Self-Improving Software", Johnny Ho, on The Salt Road)
 
 **Verdict: useful as a way of working. Nothing to install.** The author's figures are his own claims, not checked. Read from the pasted text only.
