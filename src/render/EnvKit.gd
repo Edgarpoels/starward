@@ -258,7 +258,18 @@ static func set_wall_height(info: Dictionary, h: float) -> void:
 ## Lower the walls between the camera and the focus into their sills (RuinStone.cutaway's rule),
 ## raise the rest. A wall at h = 0.12 is hidden inside its sill.
 const CUT_H := 0.12
-static func cutaway(info: Dictionary, focus: Vector3, cam_pos: Vector3, delta: float) -> void:
+const LOW_H := 0.34            # a ruin's lowered walls stand knee-high, so a room still has its edges
+## does this wall hide floor behind it from a camera on side dir (a step in tiles)? steady = {walk, dir}
+static func hides(o: Vector3, steady: Dictionary) -> bool:
+	var dir: Vector2i = steady["dir"]
+	var q := Vector2(o.x, o.z) / TILE
+	var along := q.x if dir.x != 0 else q.y
+	if absf(along - roundf(along)) > 0.2:
+		return false                       # it runs along the view: it hides nothing
+	var back := q - Vector2(dir) * 0.5
+	return (steady["walk"] as Dictionary).has(Vector2i(floori(back.x), floori(back.y)))
+
+static func cutaway(info: Dictionary, focus: Vector3, cam_pos: Vector3, delta: float, steady := {}) -> void:
 	var to_cam := Vector3(cam_pos.x - focus.x, 0.0, cam_pos.z - focus.z)
 	if to_cam.length() < 0.01:
 		return
@@ -270,6 +281,8 @@ static func cutaway(info: Dictionary, focus: Vector3, cam_pos: Vector3, delta: f
 		var along := v.dot(to_cam)
 		var lateral := (v - to_cam * along).length()
 		var want := CUT_H if (along > 0.6 and along < 10.0 and lateral < 8.0) else float(info.get("max_h", 1.0))
+		if not steady.is_empty():
+			want = LOW_H if hides(tf.origin, steady) else 1.0
 		var h := lerpf(float(w["h"]), want, k)
 		if absf(h - float(w["h"])) < 0.002 and absf(h - want) < 0.002:
 			continue

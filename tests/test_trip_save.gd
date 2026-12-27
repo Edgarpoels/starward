@@ -179,7 +179,7 @@ func _ready() -> void:
 	# B9: hints on a phone
 	check("fight hint", WORDS.of("Fly away to part company, or hold G to warp out.") == "Fly away to part company, or hold WARP to get away.")
 	check("boarding hint", WORDS.of("Squad of 2, WEDGE. Right-click a spot to march.") == "Squad of 2, WEDGE. Press and hold a spot to march.")
-	check("ruin hint", WORDS.of("FOREBEAR RUINS. Click a spot to walk there. M: map. Q / E: turn. Wheel: zoom.").begins_with("FOREBEAR RUINS. Tap a spot to walk there. MAP"))
+	check("ruin hint", WORDS.of("FOREBEAR RUINS. Hold the mouse on the floor (or the arrow keys) to walk. 1 to 4: change person. M: map. Q / E: turn.").begins_with("FOREBEAR RUINS. Push the stick to walk"))
 	check("a mineral's formula is left alone", WORDS.of("Mined 1.0 t of graphite (C).") == "Mined 1.0 t of graphite (C).")
 	check("an ordinary sentence is left alone", WORDS.of("The Hive clicks a number pattern.") == "The Hive clicks a number pattern.")
 	check("a button drops its key", WORDS.button("STAR MAP (M)") == "STAR MAP" and WORDS.button("SHIP [1]") == "SHIP")
