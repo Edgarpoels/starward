@@ -107,6 +107,7 @@ func _new_blueprints(ids: Array) -> void:
 func touch_controls() -> Dictionary:
 	return {"context": [["BACK", KEY_ESCAPE]]}
 
+var door_push_t := 0.0
 func _process(delta: float) -> void:
 	t += delta
 	if open_door == "" and hangar == null:
@@ -116,10 +117,22 @@ func _process(delta: float) -> void:
 		if Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT):
 			dir += 1.0
 		running = Input.is_key_pressed(KEY_SHIFT) and dir != 0.0
-		if dir != 0.0:
+		var st: Vector2 = Pad.stick()
+		if st != Vector2.ZERO:
+			# a controller's stick walks any way across the ring floor; pressed out into a lit doorway, it goes in
 			pending_door = ""
-			face = dir
-		ring.walk(dir, running, delta)
+			running = st.length() > 0.8
+			ring.walk_free(st, delta)
+			door_push_t = door_push_t + delta if (ring.pushing_out and ring.door_near() != "") else 0.0
+			if door_push_t > 0.3:
+				door_push_t = 0.0
+				_open(ring.door_near())
+		else:
+			door_push_t = 0.0
+			if dir != 0.0:
+				pending_door = ""
+				face = dir
+			ring.walk(dir, running, delta)
 		if pending_door != "" and ring.door_near() == pending_door and not ring.walking():
 			var go := pending_door
 			pending_door = ""
@@ -193,6 +206,8 @@ func _unhandled_input(event: InputEvent) -> void:
 	if open_door != "" or hangar != null:
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
+		if event.keycode == KEY_UP and Pad.stick() != Vector2.ZERO:
+			return      # the stick pushed up is walking, not asking for the door
 		if event.keycode in [KEY_E, KEY_ENTER, KEY_UP, KEY_W, KEY_SPACE]:
 			var d := _near_door()
 			if d != "":

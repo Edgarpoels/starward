@@ -53,6 +53,13 @@ var earth: Sprite2D
 var earth_spin := 0.0
 var t := 0.0
 var walk_dist := 0.0
+var rad := R_MID            # how far out from the middle the captain stands (the stick walks anywhere on the ring floor)
+var face_vec := Vector3.ZERO   # stick walking: the way the captain faces (ZERO: along the ring)
+var frame_dir := 0.0        # stick walking: which way "up" on the stick pointed when it was first pushed
+var back_t := 0.0           # seconds walked towards the camera: after a moment the camera comes round
+var pushing_out := false    # the stick is pressing the captain against the outer wall (a doorway there opens)
+const R_WALK_IN := R_IN + 0.7
+const R_WALK_OUT := R_OUT - 0.7
 
 func setup(door_list: Array, rect: Rect2) -> void:
 	doors = door_list
@@ -624,8 +631,13 @@ static func _heading_to(from: Vector3, to: Vector3) -> float:
 
 ## A/D or the stick: dir +1 clockwise (seen from above: increasing angle), −1 anticlockwise
 func walk(dir: float, running: bool, delta: float) -> void:
+	frame_dir = 0.0
+	back_t = 0.0
+	pushing_out = false
 	if dir != 0.0:
 		target = INF
+	if dir != 0.0 or target != INF:
+		face_vec = Vector3.ZERO
 	var want := 0.0
 	var go := heading_dir
 	if dir != 0.0:
@@ -648,12 +660,45 @@ func walk(dir: float, running: bool, delta: float) -> void:
 	turn_left *= exp(-delta * 9.0)      # as fast as _place_captain turns them
 	want *= clampf(cos(turn_left), 0.0, 1.0)
 	speed = move_toward(speed, want, delta * (WALK_MS / (0.38 if want > speed else 0.28)))
-	var da := heading_dir * speed * delta / R_MID
+	var da := heading_dir * speed * delta / rad
 	if target != INF and absf(da) > absf(_wrap(target - ang)):
 		da = _wrap(target - ang)
 	ang = fposmod(ang + da, TAU)
-	px += absf(da) * R_MID * PX_PER_M * signf(da)
-	walk_dist += absf(da) * R_MID
+	px += absf(da) * rad * PX_PER_M * signf(da)
+	walk_dist += absf(da) * rad
+
+## The controller's stick: walk any way across the ring floor. v is the stick (x right, y down, length 0..1)
+## as the camera sees it: up is the way the camera looks along the ring, left and right are the doors and
+## the atrium. A light push walks, a full push runs. The stick keeps meaning what it meant when it was
+## first pushed, so the camera can come round behind without the captain changing course.
+func walk_free(v: Vector2, delta: float) -> void:
+	target = INF
+	turn_left = 0.0
+	if frame_dir == 0.0:
+		frame_dir = heading_dir
+	var mag := minf(v.length(), 1.0)
+	var n := Vector2(frame_dir * -v.y, -frame_dir * v.x).normalized()      # (round the ring, out from the middle)
+	speed = move_toward(speed, WALK_MS * RUN_MULT * mag, delta * (WALK_MS / 0.2))
+	var dist := speed * delta
+	var r0 := rad
+	rad = clampf(rad + n.y * dist, R_WALK_IN, R_WALK_OUT)
+	pushing_out = n.y > 0.6 and rad >= R_WALK_OUT - 0.01
+	var da := n.x * dist / rad
+	ang = fposmod(ang + da, TAU)
+	var moved := Vector2(da * rad, rad - r0).length()
+	if delta > 0.0:
+		speed = minf(speed, moved / delta + 0.25)       # against a wall the legs slow with the body
+	px += (da * rad + absf(rad - r0)) * PX_PER_M
+	walk_dist += moved
+	face_vec = Vector3(-sin(ang), 0, cos(ang)) * n.x + Vector3(cos(ang), 0, sin(ang)) * n.y
+	# walking back towards the camera for a moment: it comes round behind
+	if n.x * heading_dir < -0.5:
+		back_t += delta
+		if back_t > 0.9:
+			heading_dir = -heading_dir
+			back_t = 0.0
+	else:
+		back_t = 0.0
 
 static func _wrap(a: float) -> float:
 	return fposmod(a + PI, TAU) - PI
@@ -661,7 +706,7 @@ static func _wrap(a: float) -> float:
 ## tap or click: walk to that angle on the ring (and, at a door, to the door)
 func walk_to(a: float) -> void:
 	target = fposmod(a, TAU)
-	_mark(ring_xf(target, R_MID, 0.05))
+	_mark(ring_xf(target, rad, 0.05))
 
 ## where a tap sent the captain: a ring of light on the floor that shrinks and fades (order feedback)
 var marker: MeshInstance3D
@@ -760,8 +805,10 @@ func step(delta: float) -> void:
 func _place_captain(delta: float) -> void:
 	if captain == null:
 		return
-	captain.position = ring_xf(ang, R_MID)
+	captain.position = ring_xf(ang, rad)
 	var tangent := Vector3(-sin(ang), 0, cos(ang)) * heading_dir
+	if face_vec != Vector3.ZERO:
+		tangent = face_vec
 	var want_h := atan2(tangent.x, tangent.z)
 	var now_h: float = captain.get("heading")
 	captain.set("heading", want_h if delta <= 0.0 else now_h + _wrap(want_h - now_h) * (1.0 - exp(-delta * 9.0)))     # turns round, never flips

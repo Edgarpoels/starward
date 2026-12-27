@@ -119,6 +119,28 @@ func _ready() -> void:
 	ring.walk_to(deg_to_rad(float(sd.DOORS[2]["ang"])))
 	for k in 900:
 		ring.walk(0.0, false, 1.0 / 30.0)
+	# the controller's stick walks any way over the ring floor
+	ring.walk(0.0, false, 1.0 / 30.0)
+	ring.heading_dir = 1.0
+	var a1: float = ring.ang
+	for i in 30:
+		ring.walk_free(Vector2(-1, 0), 1.0 / 30.0)       # stick left: out towards the doors
+	check("stick sideways walks across the ring to the wall", absf(ring.rad - ring.R_WALK_OUT) < 0.01 and absf(ring._wrap(ring.ang - a1)) < 0.01 and ring.pushing_out, "rad %.2f" % ring.rad)
+	for i in 30:
+		ring.walk_free(Vector2(1, 0), 1.0 / 30.0)
+	check("and back to the atrium rail, never through it", absf(ring.rad - ring.R_WALK_IN) < 0.01 and not ring.pushing_out, "rad %.2f" % ring.rad)
+	var r1: float = ring.rad
+	for i in 30:
+		ring.walk_free(Vector2(-0.7, -0.7), 1.0 / 30.0)  # a diagonal: forward and out at once
+	check("a diagonal push moves round the ring and across it together", ring._wrap(ring.ang - a1) > 0.05 and ring.rad > r1 + 0.5, "ang %.2f rad %.2f" % [ring._wrap(ring.ang - a1), ring.rad])
+	for i in 45:
+		ring.walk_free(Vector2(0, 1), 1.0 / 30.0)        # stick down: back towards the camera
+	check("walking back towards the camera brings it round behind", ring.heading_dir == -1.0 and ring._wrap(ring.ang - a1) < 0.0)
+	ring.walk(0.0, false, 1.0 / 30.0)
+	ring.rad = ring.R_MID
+	ring.walk_to(deg_to_rad(float(sd.DOORS[2]["ang"])))
+	for k in 900:
+		ring.walk(0.0, false, 1.0 / 30.0)
 	check("walk_to() walks to a door and stops there", ring.door_near() == String(sd.DOORS[2]["id"]) and not ring.walking())
 	# taps: put the camera over a door, then tap the floor in front of the captain and the door itself
 	ring.step(1.0)
