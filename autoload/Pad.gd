@@ -117,7 +117,7 @@ const HINTS := {
 	"Encounter": "Controller: stick left/right turns, up thrusts.  A or RT: FIRE.  LB: missile.  RB: shields.  X: brake.  Hold LT: warp out.  Start: pause.  Select: board.",
 	"SpaceFlight": "Controller: stick flies.  X: brake.  Y: orbit or dock.  Start: star map.  Right stick + A: the buttons.",
 	"RoverSurface": "Controller: stick drives.  A: jets.  Y: action.  LB: scan.  LT: launch.",
-	"StarportDeck": "Controller: stick walks.  Y or up: go in.  B: back.",
+	"StarportDeck": "Controller: stick walks any way (push further to run).  Push into a lit door or press Y: go in.  B: back.",
 	"StarMap": "Controller: stick steps from star to star.  A: pick.  B: back.",
 	"OrbitalScan": "Controller: stick turns.  A: burn.  Right stick + A: the buttons.",
 }
@@ -314,6 +314,19 @@ func _process(delta: float) -> void:
 	elif pointer_t > 0.0:
 		pointer_t -= delta
 	cursor.queue_redraw()
+
+## The left stick as it is, for screens that walk freely (the spaceport ring): any direction, any
+## strength 0..1. Zero inside the dead zone, with no controller, and while a menu is up.
+const STICK_DEAD := 0.22
+func stick() -> Vector2:
+	var pads := Input.get_connected_joypads()
+	if pads.is_empty() or _menu() != null:
+		return Vector2.ZERO
+	var v := Vector2(Input.get_joy_axis(pads[0], JOY_AXIS_LEFT_X), Input.get_joy_axis(pads[0], JOY_AXIS_LEFT_Y))
+	var m := v.length()
+	if m < STICK_DEAD:
+		return Vector2.ZERO
+	return v / m * minf((m - STICK_DEAD) / (0.95 - STICK_DEAD), 1.0)
 
 func _hold(key: Key, down: bool) -> void:
 	if bool(held.get(key, false)) == down:
