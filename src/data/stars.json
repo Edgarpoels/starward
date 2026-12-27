@@ -11,7 +11,7 @@
    "owner": "terran",
    "angle": 90,
    "tier": "early",
-   "about": "Our own corner of the Orion Spur: the real named stars within 12 light years, and dozens of faint stars still to survey."
+   "about": "Our own corner of the Orion Spur: the real stars within about 17 light years, by their real names."
   },
   {"id": "spur",
    "name": "Orion Spur — beyond the Flux",
@@ -125,7 +125,7 @@
    "owner": "oort",
    "planets": 3,
    "life": 1,
-   "real": "11.9 ly. A Sun-like star with several planets."
+   "real": "11.9 ly. A Sun-like star that may have several planets."
   },
   {"id": "procyon",
    "name": "Procyon",
@@ -135,7 +135,7 @@
    "type": "F5",
    "owner": "terran",
    "planets": 2,
-   "real": "11.5 ly. Twice as bright as it looks big: an ageing star."
+   "real": "11.5 ly. About 7 times as bright as the Sun, with a white dwarf partner."
   },
   {"id": "vessa",
    "name": "Vessa Gate",
