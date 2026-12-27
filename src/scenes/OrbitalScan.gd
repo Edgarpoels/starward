@@ -46,6 +46,7 @@ const GLOBE_RECT := Rect2(22, 22, 140, 140)
 const INFO_RECT := Rect2(172, 2, 462, 176)
 
 func _ready() -> void:
+	add_to_group("pad_scene")
 	if "--classtable" in OS.get_cmdline_user_args():
 		visible = false
 		set_process(false)
@@ -406,7 +407,7 @@ func _relief_tex() -> ImageTexture:
 
 func _difficulty_text() -> String:
 	var s = GameState.ship
-	var twr: float = s.retro_thrust_kn() * 1000.0 / (s.total_mass_t() * 1000.0 * float(b["g_ms2"]))
+	var twr: float = _engine_n() / (s.total_mass_t() * 1000.0 * float(b["g_ms2"]))
 	var d := PE.landing_difficulty(float(b["g_ms2"]), float(b["pressure_bar"]), twr)
 	var air := "no air, no wind" if float(b["pressure_bar"]) <= 0.0 else "thin air: little braking, dusty gusts" if float(b["pressure_bar"]) < 0.1 else "thick air: slows you, wind drags you"
 	return "Landing difficulty %s   (gravity %.2f m/s², engine/weight %.1f, %s)" % ["★".repeat(d) + "☆".repeat(5 - d), float(b["g_ms2"]), twr, air]
@@ -756,6 +757,9 @@ func _gui_input(event: InputEvent) -> void:
 const ENTRY_CD := 1.7          # heat shield (aeroshell) during entry
 const ENTRY_AREA := 80.0
 const HANDOVER_M := 2100.0       # you take over here: where Perseverance let go of its parachute (JPL)
+const BOOSTER_TO := 90.0         # m/s: the landing boosters bring you to this by the hand-over, whatever you carry
+const BRAKE_MIN := 6.0           # m/s²: ... and then top the engine up, so a burn slows you by up to this
+const BRAKE_X := 2.0             # but never to more than twice your own engine
 var entry_angle := 3.0
 var entry_throttle := 1.0
 var use_chute := true
@@ -772,7 +776,7 @@ func _entry_params(angle: float, thr: float, chute: bool) -> Dictionary:
 	return {"g": float(b["g_ms2"]), "radius_m": float(b["radius_m"]), "rho0": float(b["rho"]), "scale_h": _scale_h(),
 		"mass_kg": s.total_mass_t() * 1000.0, "fuel_kg": s.fuel_t * 1000.0, "cd": ENTRY_CD, "area_m2": ENTRY_AREA,
 		"thrust_n": s.retro_thrust_kn() * 1000.0, "ve": s.RETRO_VE, "angle_deg": angle, "throttle": thr,
-		"handover_m": HANDOVER_M, "chute": chute and float(b["rho"]) > 0.0 and s.has_chute(), "chute_cda": s.chute_cda()}
+		"handover_m": HANDOVER_M, "chute": chute and float(b["rho"]) > 0.0 and s.has_chute(), "chute_cda": s.chute_cda(), "booster_to": booster_to()}
 
 func _scale_h() -> float:
 	var temp_k := 273.15 + (float(b["temp_min_c"]) + float(b["temp_max_c"])) * 0.5
@@ -839,7 +843,7 @@ func _auto_plan() -> void:
 		for thr in [0.0, 0.25, 0.5, 0.75, 1.0]:
 			for ch in ([true, false] if float(b["rho"]) > 0.0 and s.has_chute() else [false]):
 				var e := PE.entry_sim(_entry_params(ang, thr, ch))
-				var score := float(e["fuel_used_kg"]) / 1000.0 + maxf(0.0, float(e["speed"]) - 110.0) * 0.3
+				var score := float(e["fuel_used_kg"]) / 1000.0 + float(e["booster_dv"]) * 0.01 + maxf(0.0, float(e["speed"]) - 110.0) * 0.3
 				score += maxf(0.0, float(e["peak_q_kw"]) - 300.0) * 0.05 + maxf(0.0, float(e["peak_g"]) - 5.0) * 4.0
 				if ch:
 					score -= 1.5                   # with air, the parachute is part of the way down
@@ -877,6 +881,8 @@ func _finish_entry(res: Dictionary) -> void:
 		s.damage(10.0)
 		s.hull = maxf(5.0, s.hull)
 		GameState.say("%.0f g on entry — the crew are shaken and the frame strained." % float(plan["peak_g"]))
+	if float(plan.get("booster_dv", 0.0)) > 1.0:
+		GameState.say("The landing boosters took off %d m/s that the air and your engine could not. You have %d m/s left to stop." % [int(plan["booster_dv"]), int(plan["speed"])])
 	_descent_mode(float(res["off_m"]), float(res["vx"]))
 
 # --- Descent: a 2D gravity lander game ----------------------------------------
@@ -949,7 +955,7 @@ func _rough_m(x: float) -> float:
 
 func _twr() -> float:
 	var s = GameState.ship
-	return s.retro_thrust_kn() * 1000.0 / (s.total_mass_t() * 1000.0 * float(b["g_ms2"]))
+	return _engine_n() / (s.total_mass_t() * 1000.0 * float(b["g_ms2"]))
 
 func _build_terrain() -> void:
 	# Procedural: every world and every site gives different ground. Rugged everywhere,
@@ -1098,7 +1104,7 @@ func _descent_controls() -> void:
 		k.visible = not TouchPad.active      # the pad has them
 	var row := UI.row([left, hold, right,
 		UI.slim("falling ?", func(): TelemetryExplain.show_card("descent", {"rho": rho_now, "v": float(st["vy"]), "mass_kg": float(st["mass_kg"]), "g_ms2": float(b["g_ms2"])}), 56, false, reach),
-		UI.slim("engine ?", func(): TelemetryExplain.show_card("twr", {"thrust_kn": GameState.ship.retro_thrust_kn(), "mass_t": float(st["mass_kg"]) / 1000.0, "g_ms2": float(b["g_ms2"])}), 56, false, reach),
+		UI.slim("engine ?", func(): TelemetryExplain.show_card("twr", {"thrust_kn": _engine_n() / 1000.0, "mass_t": float(st["mass_kg"]) / 1000.0, "g_ms2": float(b["g_ms2"])}), 56, false, reach),
 		UI.slim("radar ?", func(): TelemetryExplain.show_card("radar", {"foot": FOOT}), 52, false, reach)])
 	_place(row, Vector2(126 if TouchPad.active else 8, UI.BAR.position.y + (UI.BAR.size.y - UI.SLIM_H) * 0.5))
 
@@ -1133,7 +1139,9 @@ func _show_guide() -> void:
 	if tier == "support":
 		lines.append("When BURN NOW flashes, hold BURN until you are slow.")
 	else:
-		lines.append("A burn slows you when engine/weight is above 1: a = T ÷ m − g (%.2f m/s² here)." % maxf(0.0, GameState.ship.retro_thrust_kn() * 1000.0 / (GameState.ship.total_mass_t() * 1000.0) - float(b["g_ms2"])))
+		lines.append("A burn slows you when engine/weight is above 1: a = T ÷ m − g (%.2f m/s² here)." % maxf(0.0, _spare_push()))
+	if _engine_n() > GameState.ship.retro_thrust_kn() * 1001.0:
+		lines.append("You are heavy: the landing boosters push along with your engine whenever you burn.")
 	if TouchPad.active:
 		lines[0] = "BURN (hold): fires the engine. It pushes up through the lander's legs,"
 		lines[2] = "The stick (push left or right): tilts the lander. Tilted, a burn also pushes you sideways:"
@@ -1162,6 +1170,7 @@ func _card(title: String, lines: Array, buttons: Array, title_col: Color = UI.GO
 	vb.add_child(UI.row(btns))
 	pc.position = Vector2(94, 40)           # over the views; the numbers below stay readable
 	pc.custom_minimum_size = Vector2(452, 0)
+	pc.add_to_group("pad_menu")
 	ui_root.add_child(pc)
 	return pc
 var demo_step := 0
@@ -1233,7 +1242,7 @@ func _autopilot() -> void:
 		ang_t = clampf(-vx * 0.08, -0.25, 0.25)
 	var ang := float(st["angle"])
 	rot_hold = 0 if absf(ang_t - ang) < 0.04 else (1 if ang_t > ang else -1)
-	var a_net := maxf(GameState.ship.retro_thrust_kn() * 1000.0 / float(st["mass_kg"]) - float(b["g_ms2"]), 0.5)
+	var a_net := maxf(_spare_push(), 0.5)
 	var vy_t := -(2.0 + sqrt(2.0 * a_net * 0.45 * maxf(h, 0.0)))
 	if h < 90.0 and not settle:
 		vy_t = 0.5 if h > 0.0 else 4.0
@@ -1275,13 +1284,13 @@ func _process(delta: float) -> void:
 	if Input.is_key_pressed(KEY_RIGHT) or Input.is_key_pressed(KEY_D): rot = 1
 	st["angle"] = clampf(float(st["angle"]) + rot * 1.4 * delta, -1.2, 1.2)
 	var burn := _keys_burn()
-	var thrust: float = s.retro_thrust_kn() * 1000.0 if burn else 0.0
+	var thrust: float = _engine_n() if burn else 0.0
 	wind = PE.gust_ms(float(b["pressure_bar"]), t)
 	# the air gets thinner the higher you are (scale height); the map's datum is 0 m
 	rho_now = PE.rho_at(float(b["rho"]), maxf(float(st["alt"]), 0.0), scale_h)
 	var steps := 4 * warp
 	for i in steps:
-		st = PE.lander_step(st, sim_dt / steps, float(b["g_ms2"]), thrust, rho_now, CD, AREA, s.RETRO_VE, wind)
+		st = PE.lander_step(st, sim_dt / steps, float(b["g_ms2"]), thrust, rho_now, CD, AREA, s.RETRO_VE * maxf(1.0, thrust / (s.retro_thrust_kn() * 1000.0)), wind)      # the boosters bring their own propellant
 	# the engine blast kicks up dust once it is close to the ground
 	if burn and s.fuel_t > 0.0 and h0 < 70.0:
 		var n := int(ceil((70.0 - h0) / 12.0))
@@ -1443,7 +1452,7 @@ func crash_lines(tier: String) -> Array:
 	lines.append("Tilt %d° (safe < %d°, crash > %d°): %s" % [int(tilt), int(SAFE_TILT), int(CRASH_TILT), mark.call(tilt, SAFE_TILT, CRASH_TILT)])
 	lines.append("Ground slope %d° (safe < %d°, topples > %d°): %s" % [int(slope), int(MAX_SLOPE), int(TIP_SLOPE), mark.call(slope, MAX_SLOPE, TIP_SLOPE)])
 	if tier == "stretch":
-		var a_net: float = GameState.ship.retro_thrust_kn() * 1000.0 / maxf(1.0, float(st.get("mass_kg", 1000.0))) - float(b["g_ms2"])
+		var a_net: float = _spare_push()
 		if a_net > 0.05 and down > 2.0:
 			var s_need := (down * down - 4.0) / (2.0 * a_net)
 			lines.append("v² = u² + 2as: from u = %.1f m/s down to v = 2 m/s, your engine brakes at a = T ÷ m − g = %.2f m/s²," % [down, a_net])
@@ -1705,8 +1714,35 @@ func _draw_descent(ci: RID) -> void:
 	view_side.queue_redraw()
 	view_floor.queue_redraw()
 
+## how fast the landing boosters may leave you: what your engine (topped up) stops in a third of the height you have
+func booster_to() -> float:
+	var s = GameState.ship
+	var a := maxf(s.retro_thrust_kn() / s.total_mass_t() - float(b["g_ms2"]), BRAKE_MIN)
+	return maxf(BOOSTER_TO, sqrt(2.0 * a * HANDOVER_M / 3.0))
+
+## the push you land on, in newtons: your engine, topped up by the landing boosters when the load is too heavy for it
+func _engine_n() -> float:
+	var own: float = GameState.ship.retro_thrust_kn() * 1000.0
+	var m := float(st.get("mass_kg", GameState.ship.total_mass_t() * 1000.0))
+	var v := float(plan.get("speed", BOOSTER_TO)) if not plan.is_empty() else BOOSTER_TO
+	var need := clampf(v * v / 1400.0, 1.0, BRAKE_MIN)      # enough to stop in the last 700 m; a tiny world needs no more push
+	return clampf(m * (float(b["g_ms2"]) + need), own, own * BRAKE_X)
+
+## for a controller (autoload/Pad.gd): in orbit everything is a menu; on the way down the stick and A fly the lander
+func pad_state() -> String:
+	return "" if mode in ["descent", "landing"] or (mode == "entry" and approach != null and approach.step != "ready") else "menu"
+
+## the landing map: a grid of places to put the pointer (the right stick moves it anywhere)
+func pad_points() -> Array:
+	var out: Array = []
+	if mode == "map":
+		for y in 4:
+			for x in 7:
+				out.append(get_global_transform_with_canvas() * (MAP_RECT.position + MAP_RECT.size * Vector2((x + 0.5) / 7.0, (y + 0.5) / 4.0)))
+	return out
+
 func _spare_push() -> float:
-	return GameState.ship.retro_thrust_kn() * 1000.0 / maxf(1.0, float(st.get("mass_kg", 1000.0))) - float(b["g_ms2"])
+	return _engine_n() / maxf(1.0, float(st.get("mass_kg", 1000.0))) - float(b["g_ms2"])
 
 func _stop_m() -> float:
 	# height the engine needs to slow you to 2 m/s: s = (v² − u²) ÷ 2a
@@ -1737,10 +1773,10 @@ func descent_words() -> Array:
 	# sideways: a slide that you can still stop over the pad, v = √(2as) again with a gentle a = 0.8 m/s²
 	var vx := float(st["vx"])
 	var dx := target - float(st["x"])
-	var over := absf(dx) < target_half * 0.6
+	var over := absf(dx) < target_half * (0.6 if h > 60.0 else 0.85)      # low down, over the pad is over the pad
 	var want := 0.0 if over else signf(dx) * minf(40.0, sqrt(2.0 * 0.8 * absf(dx)))
 	var dv := want - vx
-	var lean := "" if absf(dv) < (2.0 if h < 120.0 else 4.0) else ("right" if dv > 0.0 else "left")
+	var lean := "" if absf(dv) < ((1.2 if target_half < 40.0 else 2.0) if h < 120.0 else 4.0) else ("right" if dv > 0.0 else "left")
 	var stop_slide := lean != "" and dv * vx < 0.0
 	var why_lean := ("You are sliding at %d m/s. The legs need less than %d when you touch down." % [int(absf(vx)), int(SAFE_SIDE)]) if stop_slide else ("The pad is %d m to the %s." % [int(absf(dx)), "right" if dx > 0.0 else "left"])
 	if v > 3.0 and h < need * 1.35 + 20.0:
