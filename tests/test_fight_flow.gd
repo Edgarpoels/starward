@@ -103,7 +103,8 @@ func _player_still() -> void:
 				said = true
 	var sp: float = Vector2(enc.me["v"]).length()
 	check("a still player ship gets the 'easy target' hint", said)
-	check("after %.1f s still, station-keeping thrusters drift it (speed %.0f m/s)" % [enc.DRIFT_S, sp], bool(enc.drifting) or sp > enc.STILL_K * float(enc.my_top_now) * 0.8, "speed %.1f" % sp)
+	# (owner, 26 Dec: the automatic sideways nudge is gone, the ship moves only when you fly it)
+	check("and stays where you left it: nothing moves the ship but you", not bool(enc.drifting) and sp < 3.0, "speed %.1f" % sp)
 	enc.queue_free()
 	await get_tree().process_frame
 

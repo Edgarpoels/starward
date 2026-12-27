@@ -250,6 +250,7 @@ func _face(p: Dictionary, i: int) -> Control:
 		CK.draw_member(f, Rect2(2, 2, 30, 30), p, i == who)
 		f.draw_string(font, Vector2(35, 14), nm.split(" ")[0], HORIZONTAL_ALIGNMENT_LEFT, 58, 8, UI.CREAM)
 		f.draw_string(font, Vector2(35, 26), "power %d" % roundi(pw), HORIZONTAL_ALIGNMENT_LEFT, 58, 7, UI.GOLD))
+	f.add_to_group("pad_click")            # a controller can step onto it
 	f.gui_input.connect(func(ev):
 		if ev is InputEventMouseButton and ev.pressed:
 			who = i
@@ -274,6 +275,7 @@ func _slot(sl: String, title: String, id: String, at: Vector2) -> Control:
 		if id == "":
 			c.draw_string(font, Vector2(0, 26), "empty", HORIZONTAL_ALIGNMENT_CENTER, 56, 7, Color(UI.PALE, 0.5))
 		c.draw_string(font, Vector2(0, 50), title, HORIZONTAL_ALIGNMENT_CENTER, 56, 7, UI.GOLD if sl == slot else UI.PALE))
+	c.add_to_group("pad_click")            # a controller can step onto it
 	c.gui_input.connect(func(ev):
 		if ev is InputEventMouseButton and ev.pressed:
 			slot = sl
@@ -348,6 +350,7 @@ func _row(r: Dictionary) -> Control:
 		if slot != "suit":
 			c.draw_string(font, Vector2(210, 12), "▲" if d > 0.01 else ("▼" if d < -0.01 else "="), HORIZONTAL_ALIGNMENT_RIGHT, 32, 9, Color("#7ddc8a") if d > 0.01 else (UI.DANGER if d < -0.01 else UI.PALE))
 		c.draw_string(font, Vector2(196, 24), "locked" if lock != "" else TelemetryExplain.mu(Gear.price(id)) if int(r["k"]) < 0 else "", HORIZONTAL_ALIGNMENT_RIGHT, 46, 7, UI.DANGER if lock != "" or (int(r["k"]) < 0 and Gear.price(id) > s.credits) else UI.GOLD))
+	c.add_to_group("pad_click")            # a controller can step onto it
 	c.gui_input.connect(func(ev):
 		if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
 			pick = r

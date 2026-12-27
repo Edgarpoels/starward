@@ -14,6 +14,7 @@ var title := ""
 var tex: Texture2D
 
 func _ready() -> void:
+	add_to_group("pad_menu")                    # A: the next picture, B: close
 	position = Vector2(0, 16)
 	size = Vector2(640, 334)
 	mouse_filter = Control.MOUSE_FILTER_STOP

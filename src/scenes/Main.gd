@@ -376,6 +376,7 @@ func _build_card() -> void:
 	card.position = Vector2(100, 40)
 	card.custom_minimum_size = Vector2(440, 0)
 	card.visible = false
+	card.add_to_group("pad_menu")               # the explain cards: B or Close shuts them
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 4)
 	card.add_child(v)

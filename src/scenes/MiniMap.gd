@@ -48,6 +48,9 @@ func _lay() -> void:
 	plate.queue_redraw()
 	queue_redraw()
 
+func _enter_tree() -> void:
+	add_to_group("pad_click")              # a controller can step onto it
+
 func _gui_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		toggle()

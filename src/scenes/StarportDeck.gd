@@ -60,6 +60,7 @@ func _ready() -> void:
 	ring.setup(DOORS, Rect2(0, 0, 640, 304))
 	px = ring.px
 	panel = PanelContainer.new()
+	panel.add_to_group("pad_menu")
 	panel.position = Vector2(70, 12)
 	panel.custom_minimum_size = Vector2(500, 0)
 	panel.visible = false

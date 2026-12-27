@@ -1,7 +1,7 @@
 extends Control
 
 func _init() -> void:
-	add_to_group("pad_menu")      # a controller steps from button to button here (autoload/Pad.gd)
+	add_to_group("pad_scene")     # the stick walks, the D-pad steps along the buttons (autoload/Pad.gd)
 ## Pluto's warp core: the fight with the Lattice Brood, the ancient warden that closed Sol's great gate.
 ## Optional (the owner): ships leave Sol on their own short jumps without it; beating it makes jumps from Sol cheaper.
 ## Reached by the lift at the bottom of the warp station's second level (RuinExplore hands over).
@@ -329,14 +329,15 @@ func _squad() -> void:
 		var cp: Dictionary = s.cap.duplicate()
 		cp["role"] = "Captain"
 		cp["name"] = String(s.captain).split(" ")[-1]
-		people.append(cp)
+		if carry.is_empty() or carry.has(String(cp["name"]).split(" ")[0]):
+			people.append(cp)
 	if s and s.has_method("arm_crew"):
 		s.arm_crew()                                  # everyone carries their own kit (Gear)
 	if s:
 		for m in s.crew:
-			if people.size() >= 6:
+			if people.size() >= 4:                        # a ruin takes four at most (RuinExplore.MAX_SQUAD)
 				break
-			if String(m.get("state", "ok")) == "ok":
+			if String(m.get("state", "ok")) == "ok" and (carry.is_empty() or carry.has(String(m.get("name", "Crew")).split(" ")[0])):
 				people.append(m)
 	if people.size() < 2:
 		people = [{"name": "Rowe", "race": "terran", "sex": "f", "role": "Captain"}, {"name": "Rin", "race": "aethel", "sex": "f", "role": "Science"},
@@ -460,6 +461,48 @@ func _clamp_floor(p: Vector3) -> Vector3:
 		flat = Vector3(boss_pos.x, 0, boss_pos.z) + (to_boss.normalized() if to_boss.length() > 0.01 else Vector3(0, 0, 1)) * (R_BOSS + 0.3)
 	return flat
 
+func pad_state() -> String:
+	return "dpad" if over == "" and panel == null else ""
+
+## the stick or the arrow keys: the one picked (or the whole squad) walks that way
+func _walk() -> void:
+	if panel != null:
+		return
+	var v: Vector2 = Pad.stick()
+	if v == Vector2.ZERO:
+		v = Vector2(float(Input.is_key_pressed(KEY_RIGHT)) - float(Input.is_key_pressed(KEY_LEFT)), float(Input.is_key_pressed(KEY_DOWN)) - float(Input.is_key_pressed(KEY_UP))).limit_length(1.0)
+	if v.length() < 0.1:
+		if walking:                                     # let go: they stop where they are
+			walking = false
+			for i in _who():
+				if int(crew[i]["tune"]) < 0:
+					crew[i]["goal"] = crew[i]["pos"]
+		return
+	walking = true
+	for i in _who():
+		var c: Dictionary = crew[i]
+		c["goal"] = _clamp_floor((c["pos"] as Vector3) + Vector3(v.x, 0, v.y) * 1.2)
+		c["tune"] = -1
+var walking := false
+
+func _unhandled_key_input(e: InputEvent) -> void:
+	if over != "" or panel != null or not (e is InputEventKey and e.pressed and not e.echo):
+		return
+	if e.keycode in [KEY_Q, KEY_F, KEY_TAB]:                # LB / RB: the next one standing; past the last, everyone
+		for i in crew.size() + 1:
+			sel = wrapi(sel + (-1 if e.keycode == KEY_Q else 1), -1, crew.size())
+			if sel < 0 or not crew[sel]["down"]:
+				break
+		_say("The whole squad moves together." if sel < 0 else "%s, ready." % String(crew[sel]["m"]["name"]))
+	elif e.keycode in [KEY_SPACE, KEY_E]:                    # A or Y: tune the nearest coil
+		var from: Vector3 = crew[_who()[0]]["pos"] if not _who().is_empty() else Vector3.ZERO
+		var best := -1
+		for k in 3:
+			if not st["coils"][k] and (best < 0 or from.distance_to(pylons[k]["pos"]) < from.distance_to(pylons[best]["pos"])):
+				best = k
+		if best >= 0:
+			send_to_coil(best)
+
 func move_to(g: Vector3) -> void:
 	var who := _who()
 	for k in who.size():
@@ -541,6 +584,7 @@ func _process(delta: float) -> void:
 		_demo(delta)
 	var dt := delta * slow
 	if over == "":
+		_walk()
 		_step_crew(dt)
 		_step_swarm(dt)
 		_step_boss(dt)
@@ -892,6 +936,7 @@ func _result(title: String, text: String, button: String) -> void:
 	v.add_child(UI.button(button, _leave, 140))
 	result_box.add_child(v)
 	result_box.position = Vector2(100, 60)
+	result_box.add_to_group("pad_menu")
 	add_child(result_box)
 
 func _leave() -> void:

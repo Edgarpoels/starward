@@ -273,6 +273,7 @@ func _build_hold() -> void:
 		c.custom_minimum_size = Vector2(162, 36)
 		c.mouse_filter = Control.MOUSE_FILTER_STOP
 		c.draw.connect(_draw_chip.bind(c, i, lot))
+		c.add_to_group("pad_click")            # a controller can step onto it
 		c.gui_input.connect(func(ev):
 			if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
 				sel = i
@@ -738,6 +739,7 @@ func _build_workshop() -> void:
 		c.tooltip_text = ("Locked: " + lock) if lock != "" else ""
 		c.mouse_filter = Control.MOUSE_FILTER_STOP
 		c.draw.connect(_draw_recipe.bind(c, i, r, ok, lock))
+		c.add_to_group("pad_click")            # a controller can step onto it
 		c.gui_input.connect(func(ev):
 			if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
 				bench_sel = i
@@ -1019,6 +1021,7 @@ func _build_market() -> void:
 		c.custom_minimum_size = Vector2(238, 30)
 		c.mouse_filter = Control.MOUSE_FILTER_STOP
 		c.draw.connect(_draw_stock.bind(c, e))
+		c.add_to_group("pad_click")            # a controller can step onto it
 		c.gui_input.connect(func(ev):
 			if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
 				mk = e["key"]

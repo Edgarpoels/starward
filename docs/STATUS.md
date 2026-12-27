@@ -7,8 +7,22 @@ Older plans and notes in `docs/` are history; where they disagree with this page
 - Starward is a space STEM game by DNEP Education, made in Godot 4.3. It plays in the browser:
   <https://edgarpoels.github.io/starward/>
 - Work branch: `claude/drive-and-distance`. It holds everything. `master` is the live site.
-- Live now: master `c7edf43` = `claude/drive-and-distance` `ff5c464` (24 December; the live page was checked). To go back: `4d5ef28` = `claude/sell-refined` `df77bc2`.
+- Live now: master `a2b30fd` (published by another chat; its commits are on the work branch too). Before that `c7edf43` (24 December). To go back: `4d5ef28` = `claude/sell-refined` `df77bc2`.
   `claude/continue-build` is older than the live game: start from `claude/drive-and-distance`.
+- **NOT live yet (27 December, the owner's play report; waiting for the owner's yes):**
+  1. Landing: the boosters brake a heavy lander before the hand-over and push along with the engine (`booster_to`, `_engine_n` in `OrbitalScan`,
+     `booster_to` in `PhysicsEconomy.entry_sim`). Mars with a full hold hands over at about 97 m/s instead of 452 to 731. Test: `_late_pilot` in `test_lander`
+     (somebody who burns a full second late still lands). Venus is still not a safe landing.
+  2. Ruins: walk any way with the stick, arrow keys or held mouse; LB / RB (Tab, 1 to 4) change person and the rest follow; gold arrow to the next room and a
+     mini map; the camera-side walls stay low instead of blinking (`RuinDrive`, `steady` in `EnvKit.cutaway`). At most 2 people near home, 3 further out,
+     4 far out (`squad_max`); packs made smaller to match (`place_foes`; probe with `--ly=`). Test: `test_ruin_drive`.
+  3. Controller: hints are one line in the green footer; the D-pad steps through the buttons of every screen, also while flying, driving or fighting (`Pad.gd`:
+     groups `pad_menu`, `pad_scene`, `pad_click`; `pad_state`, `pad_points`). Every new screen needs one of those: `test_pad_menus` opens each and tries to reach
+     every button. The warp core has stick walking too.
+  4. After a fight the star map says the fight is over and where you are, and the wormhole is last in the list; Start and M do nothing for the first 1.5 s.
+  5. Stars near Sol carry real names, nearest first (`REAL_NEAR` in `StarChart`); far ones are "Survey 123"; no name is used twice. Ids and places did not move.
+  6. Old saves get the class 1 laser and missile rack once, in empty gun places only (`GameState.basic_guns`). Test: `test_old_saves`.
+  Never tried with a real controller or on a real phone.
 - **NOT live yet (26 December, waiting for the owner's yes):** the four Vaurak enemies have real horns, plates, claws, hands and tails instead of paint
   (`tools/blender/crew3d/armour_up.py`, see its README; picture `docs/vaurak-before-after.jpg`), and tails, hip plates and straps swing in every move
   (`_swing` in `Fighter3D`; crew Vaurak tails too). 32 of 32 suites passed. About 13,000 triangles each instead of 9,500: never tried on a real phone.
@@ -64,7 +78,7 @@ git fetch origin && git checkout claude/drive-and-distance
 tools/dev/setup.sh                                                  # Godot if missing, then import (about a minute)
 nohup tools/dev/suites.sh > /tmp/starward/suites.out 2>&1 &         # every suite, about 2.5 to 5 minutes
 ```
-That is the quick set. Before a publish, run `tools/check/run_suites.sh` instead: 32 suites, about 8 minutes, with the
+That is the quick set. Before a publish, run `tools/check/run_suites.sh` instead: 35 suites, about 9 minutes, with the
 tutorial on all three tiers and a whole career on autopilot.
 
 Good = 28 lines, each `fails=0 script-errors=0` (smoke prints no RESULT). Last full run, 23 December: all passed.

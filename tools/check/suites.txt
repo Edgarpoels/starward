@@ -30,3 +30,6 @@ newplayer-support --fixed-fps 30 res://tests/test_newplayer_touch.tscn
 newplayer-stretch --fixed-fps 30 res://tests/test_newplayer_touch.tscn
 minds --fixed-fps 30 res://tests/test_minds.tscn -- --boardtest
 maps --fixed-fps 30 res://tests/test_maps.tscn -- --boardtest
+ruindrive --fixed-fps 60 res://tests/test_ruin_drive.tscn -- --boardtest
+padmenus --fixed-fps 30 res://tests/test_pad_menus.tscn -- --boardtest
+oldsaves res://tests/test_old_saves.tscn
