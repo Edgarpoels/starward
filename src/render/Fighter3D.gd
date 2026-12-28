@@ -718,6 +718,7 @@ func _apply() -> void:
 	_life()
 	_stride()
 	_hold_weapon()
+	_fingers()
 	for b in _touched:
 		_touched[b][1] = skeleton.get_bone_pose_rotation(b)
 	_lock_feet()
@@ -1164,6 +1165,84 @@ func _reach(sd: String, at: Vector3, dir: Vector3, palm: Vector3, w: float) -> v
 	var goal := lq.inverse() * turn * lq * skeleton.get_bone_global_rest(ha).basis.get_rotation_quaternion()
 	var par := skeleton.get_bone_global_pose(skeleton.get_bone_parent(ha)).basis.get_rotation_quaternion()
 	skeleton.set_bone_pose_rotation(ha, skeleton.get_bone_pose_rotation(ha).slerp(par.inverse() * goal, w))
+
+# --- fingers: open at ease, fists in a fight, closed round whatever is held (owner, 28 December) ------
+
+const FIST := ["hook", "jab", "blade", "maul", "lunge", "block", "flinch"]      # what a fighter does with closed hands
+const OPEN := ["push", "knockdown", "fall_b", "fall_c", "get_up", "talk"]       # and with open ones, if they hold nothing
+const FIST_FOR := 2.5               # s: the hands stay closed this long after the last blow
+## how far each joint is bent (rad), knuckle to tip: open, at ease, round a grip, a fist. The first two are measured from
+## straight, the tip and the thumb from how the figure was built. The thumb first swings under the palm.
+const CURLS := [[0.0, 0.16, -0.15], [0.15, 0.56, 0.05], [0.85, 1.46, 0.35], [1.25, 1.61, 0.6]]
+const THUMBS := [[-0.1, -0.25, -0.2], [0.05, -0.1, 0.0], [0.15, 0.25, 0.3], [0.2, 0.4, 0.5]]
+const THUMB_UNDER := [0.0, 0.1, 0.6, 0.75]
+var _fist_till := -1.0
+var _curl := {"l": 1.0, "r": 1.0}   # 0 open, 1 at ease, 2 gripping, 3 fist
+var _trigger := 0.0
+
+## what each hand is doing now, on the scale above
+func hand_wants(sd: String) -> float:
+	var role := String(act.get("role", ""))
+	var fighting := role in FIST or clock < _fist_till
+	match _hold_kind:
+		"long", "pistol":
+			return 2.0 if sd == "r" or _act_w < 0.35 else 1.0
+		"fist":
+			return 3.0
+		"shield":
+			if sd == "l":
+				return 2.0
+		"thrown":
+			if sd == "r":                              # it leaves the hand as the arm comes over
+				return 0.0 if role == "hook" and clock - float(act["start"]) > 0.18 and clock - float(act["start"]) < 0.45 else 2.0
+		"":
+			pass
+		_:
+			if sd == "r":
+				return 2.0
+	if role in OPEN:
+		return 0.0
+	return 3.0 if fighting else 1.0
+
+var _built := {}                    # finger bone -> how far it was bent when the figure was built
+func _built_bend(sd: String, f: String, j: int) -> float:
+	var b := _x("%s.0%d.%s" % [f, j + 1, sd.to_upper()])
+	if not _built.has(b):
+		var at := func(k: int) -> Vector3: return _rest_local(_x("%s.0%d.%s" % [f, k, sd.to_upper()]))
+		var hinge := (_sk_to_local * skeleton.get_bone_global_rest(b)).basis.x.normalized()
+		var from: Vector3 = _arm_dir(sd) if j == 0 else at.call(2) - at.call(1)
+		var to: Vector3 = at.call(j + 2) - at.call(j + 1)
+		_built[b] = from.slide(hinge).signed_angle_to(to.slide(hinge), hinge)      # the bend only, not how far the fingers spread
+	return _built[b]
+
+func _fingers() -> void:
+	if not living or rig != "quaternius" or _x("f_index.01.L") < 0:
+		return
+	if String(act.get("role", "")) in FIST:
+		_fist_till = clock + FIST_FOR
+	_trigger = move_toward(_trigger, 1.0 if _hold_kind in ["long", "pistol"] and _kick < 0.5 else 0.0, _dt * 12.0)
+	for sd in ["l", "r"]:
+		_curl[sd] = move_toward(_curl[sd], hand_wants(sd), _dt * 11.0)
+		var c: float = _curl[sd]
+		var i := mini(int(c), 2)
+		for f in ["thumb", "f_index", "f_middle", "f_ring", "f_pinky"]:
+			var thumb: bool = f == "thumb"
+			var set_: Array = THUMBS if thumb else CURLS
+			for j in 3:
+				var b := _x("%s.0%d.%s" % [f, j + 1, sd.to_upper()])
+				if b < 0:
+					continue
+				var ang := lerpf(set_[i][j], set_[i + 1][j], c - i)
+				if not thumb and j < 2:
+					ang -= _built_bend(sd, f, j)
+				if f == "f_index" and sd == "r":
+					ang -= (0.45 if j == 0 else 0.25) * _trigger       # on the trigger, not round the grip
+				_base(b)
+				var q := skeleton.get_bone_rest(b).basis.get_rotation_quaternion() * Quaternion(Vector3.RIGHT, ang)
+				if thumb and j == 0:
+					var par := (_sk_to_local * skeleton.get_bone_global_rest(skeleton.get_bone_parent(b))).basis.get_rotation_quaternion()
+					q = Quaternion(par.inverse() * Vector3.RIGHT, lerpf(THUMB_UNDER[i], THUMB_UNDER[i + 1], c - i)) * q
+				skeleton.set_bone_pose_rotation(b, q)
 
 # --- things that hang: tails, hip plates and belt straps ------------------------------------------
 

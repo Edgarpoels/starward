@@ -4,13 +4,18 @@ Handover for a new chat. Written 23 December 2026 by the build chat. **Read this
 Older plans and notes in `docs/` are history; where they disagree with this page, this page wins.
 
 ## In one minute
+- **Scanned ground, joined here, not live:** every rocky and icy world has real scanned ground and boulders, one sun with cast shadows, and its own look
+  (`LOOKS`, `_scan_look` in `RoverSurface`; check list in `docs/look.md`). Test: `_scanned` in `test_maps`. Living worlds are unchanged.
 - Starward is a space STEM game by DNEP Education, made in Godot 4.3. It plays in the browser:
   <https://edgarpoels.github.io/starward/>
 - Work branch: `claude/drive-and-distance`. It holds everything. `master` is the live site.
-- Live now: master `8b67863` = `claude/drive-and-distance` `73d0098` (28 December). To go back: `a2b30fd` (27 December). Before that `c7edf43` (24 December). To go back: `4d5ef28` = `claude/sell-refined` `df77bc2`.
+- Live now: master `0a0a5e3` = `claude/star-control-fights` `4bffd49` (28 December, published by the PC chat, which reports it is on dnep.co.uk too). To go back: `8b67863`.
   `claude/continue-build` is older than the live game: start from `claude/drive-and-distance`.
-- **Waiting for the PC chat:** the Star Control (Genesis) comparison, `docs/star-control-pc-task.md`. Results will come on branch `claude/star-control-results`.
-- **On the branch, NOT live (the owner's play report of 28 December):**
+- **Waiting in a pull request to `master` (28 December; merging it publishes):** everything on this branch that is not live: the scanned ground of `claude/mars-look`, hands that open and close,
+  the stronger flagship, and the boarding prompt moved clear of the two ship cards (`banner_rect`).
+  With real drift (`GRIP` 0) the last battle had become easy without the counter-pulse, so her fit is now two steps up (`flagship_level`: class 1 to 4 gives 0, 2, 4, 5). Test pilot, 4 fights each:
+  Core class 1 with the pulse 3, class 2 with 4 and without 0, class 3 with 4 and without 0, class 4 without 4. Support class 1 with 4, class 2 with 3 and without 0. Stretch class 2 with 3, class 3 with 4.
+- **Live since the evening of 28 December (the owner's play report of that day; the fit and figures in 7 are newer, see above):**
   1. Hangar crash (any part, seen with the lander engine): buttons freed themselves while being pressed, which kills a release build. Test: `test_presses` presses them all.
   2. Landing: hands off, the lander levels itself and its side slide fades (`STEADY`, by tier); kinder limits; a slope or small angle is no longer a crash. The first landing on a
      world that is not a crash puts it in `ship.landed`; after that LAND is a 5.5 s computer landing (`_auto_land`) and FLY DOWN is the full one. Old saves: worlds driven on count.
@@ -47,8 +52,12 @@ Older plans and notes in `docs/` are history; where they disagree with this page
   5. Stars near Sol carry real names, nearest first (`REAL_NEAR` in `StarChart`); far ones are "Survey 123"; no name is used twice. Ids and places did not move.
   6. Old saves get the class 1 laser and missile rack once, in empty gun places only (`GameState.basic_guns`). Test: `test_old_saves`.
   Never tried with a real controller or on a real phone.
-  Open on the live site only (fixed on the branch, see 7 above): since `96173a1` (live 26 December) a crash costs a ship at most a tenth of its hull, and the test pilot no longer beats the Pyre flagship: it leaves it at 47 to 69% and
+  History, fixed since (see 7 above): since `96173a1` (live 26 December) a crash costs a ship at most a tenth of its hull, and the test pilot no longer beats the Pyre flagship: it leaves it at 47 to 69% and
   loses every time it tries (before, it won by ramming); a career can still be won by calling the Coalition fleets. Nobody has checked that a person can win that fight now. The autoplay suite only checks that a career ends.
+- **Hands (owner, 28 December):** open at ease, fists in a fight (and 2.5 s after), closed round a weapon, finger on the trigger: `_fingers` in `Fighter3D.gd`, for crew and enemies.
+  Our own crew's hands are simple and painted dark underneath, so close up it shows best on the new characters. On this branch, not live.
+- **Characters (owner, 28 December: "Try the new captain"):** ready-made OpenGame characters tried in a private copy and they work: see OpenGame in `docs/toolkit.md` and
+  `tools/figures/README.md`. **Not in the game and not in this repo:** their rules forbid sharing the files and this repo is public. Waiting for OpenGame's answer and the owner's yes.
 - **Live since 28 December:** the four Vaurak enemies have real horns, plates, claws, hands and tails instead of paint
   (`tools/blender/crew3d/armour_up.py`, see its README; picture `docs/vaurak-before-after.jpg`), and tails, hip plates and straps swing in every move
   (`_swing` in `Fighter3D`; crew Vaurak tails too). 32 of 32 suites passed. About 13,000 triangles each instead of 9,500: never tried on a real phone.

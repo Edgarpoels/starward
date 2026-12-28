@@ -57,6 +57,7 @@ func _run() -> void:
 	check("feet on the floor", toe.y > -0.03 and toe.y < 0.06, "toe at %.3f" % toe.y)
 	check("faces +Z", toe.z > ankle.z, "toe %.2f ankle %.2f" % [toe.z, ankle.z])
 	check("not in T-pose when idle", f.to_local(f.hand_world_position()).y < 1.2, str(f.to_local(f.hand_world_position())))
+	_hands()
 	_walk(f)
 	_strikes(f)
 	_socket(f)
@@ -69,6 +70,36 @@ func _run() -> void:
 	quit(1 if fails > 0 else 0)
 
 ## the loops play at ground speed / stride speed, and the foot lock keeps planted feet planted
+## open at ease, fists in a fight, closed round a weapon (owner, 28 December)
+func _hands() -> void:
+	var f := _fighter()
+	var reach := func(sd: String) -> float:      # wrist to the last joint of the middle finger, m
+		for i in 30:
+			f.step(1.0 / 30.0)
+		return f._local_point(f._x("f_middle.03." + sd)).distance_to(f._local_point(f._x("hand." + sd)))
+	var ease_l: float = reach.call("L")
+	f.raise_guard()
+	var fist: float = reach.call("L")
+	check("hands: a fist when fighting", fist < ease_l - 0.015, "%.3f, at ease %.3f" % [fist, ease_l])
+	f.act = {}
+	for i in 90:
+		f.step(1.0 / 30.0)
+	check("hands: they open again after the fight", absf(reach.call("L") - ease_l) < 0.003)
+	f.play("push", 0.2, true)
+	var flat: float = reach.call("L")
+	check("hands: flat to push", flat > ease_l + 0.002, "%.3f, at ease %.3f" % [flat, ease_l])
+	f.act = {}
+	f.wear({"gun": "carbine", "hand": "cutter_knife"})
+	f.use("hand")
+	var grip: float = reach.call("R")
+	check("hands: closed round a blade, the other at ease", grip < ease_l - 0.01 and f.hand_wants("l") == 1.0, "%.3f, at ease %.3f, left %s" % [grip, ease_l, f.hand_wants("l")])
+	f.use("gun")
+	reach.call("L")
+	check("hands: both on a long gun", f.hand_wants("l") == 2.0 and f.hand_wants("r") == 2.0)
+	f.use("")
+	check("hands: open when it is put away", absf(reach.call("R") - ease_l) < 0.004)
+	f.free()
+
 func _walk(f: Node3D) -> void:
 	var walk: String = f.band_clip("walk")
 	var stride: float = f.info["stride"][walk]

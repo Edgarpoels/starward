@@ -340,6 +340,9 @@ func _sky() -> void:
 		var cols: Array = b.get("colours", [])
 		var base := Color(cols[1]) if cols.size() > 1 else ground_mod
 		sky = base.lerp(Color(0.5, 0.6, 0.75), 0.3).darkened(0.55)
+	elif bar > 0.003 and String(grid.get("world", "")) == "desert":
+		dusty = true
+		sky = Color(0.66, 0.48, 0.34)
 	var r := RandomNumberGenerator.new()
 	r.seed = 7
 	for k in 70:
@@ -575,7 +578,10 @@ func _redraw() -> void:
 
 func _draw_sky(ci: CanvasItem) -> void:
 	ci.draw_rect(Rect2(0, 0, 640, 334), sky)
-	if _rho() < 0.05:
+	if dusty:                                    # Mars by day: fine dust in thin air, palest near the ground
+		for k in 12:
+			ci.draw_rect(Rect2(0, k * 28.0, 640, 28.5), sky.lerp(Color(0.86, 0.70, 0.54), k / 11.0))
+	elif _rho() < 0.05:
 		for st in stars:
 			ci.draw_circle(st, 0.8, Color(1, 1, 1, 0.5))
 
@@ -648,6 +654,7 @@ func _ground_layers() -> void:
 	if grid.get("lava_pool", false):              # the lava lake in a caldera (lava worlds)
 		ground_mat.set_shader_parameter("cald", Vector2(grid["caldera"]) / W)
 		ground_mat.set_shader_parameter("cald_r", 4.0 * float(grid["tile"]) / W)
+	_scan_look()
 	sky_layer = Layer.new()
 	sky_layer.fn = _draw_sky
 	ground_layer = Layer.new()
@@ -659,6 +666,155 @@ func _ground_layers() -> void:
 		ly.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 		add_child(ly)
 		move_child(ly, k)
+
+# --- scanned ground: real materials and one sun (owner, 28 Dec: Mars, then "do the other worlds") ------------------------------
+# Poly Haven scans (CC0), packed by tools/surface/pack_scan.py and render_rocks.gd. The check list is docs/look.md.
+# One look for each kind of world. pack: the scans; rock: the boulders' colour; low, high, bare, stone: what the painting is multiplied by in
+# hollows, on crests, on bare rock, among stones; shade, sun: the light (no air = black shade; ice glows blue in it).
+const LOOKS := {
+	"desert": {"pack": "desert", "rock": Color(0.86, 0.54, 0.38), "low": Vector3(0.92, 0.86, 0.82), "high": Vector3(1.16, 1.17, 1.15), "bare": Vector3(0.76, 0.74, 0.76),
+		"stone": Vector3(0.86, 0.80, 0.78), "shade": Vector3(0.46, 0.44, 0.50), "sun": Vector3(1.14, 1.10, 1.03), "ripples": 0.7, "rough": 1.0, "bare_from": 0.60},
+	"rock": {"pack": "moon", "rock": Color(0.66, 0.65, 0.64), "low": Vector3(0.84, 0.84, 0.86), "high": Vector3(1.16, 1.15, 1.13), "bare": Vector3(0.80, 0.79, 0.78),
+		"stone": Vector3(1.04, 1.03, 1.01), "shade": Vector3(0.24, 0.25, 0.29), "sun": Vector3(1.20, 1.18, 1.14), "ripples": 0.0, "rough": 2.0, "bare_from": 0.62},
+	"carbon": {"pack": "moon", "rock": Color(0.50, 0.48, 0.46), "low": Vector3(1.40, 1.40, 1.43), "high": Vector3(1.96, 1.93, 1.85), "bare": Vector3(1.22, 1.21, 1.22),
+		"stone": Vector3(1.68, 1.66, 1.63), "shade": Vector3(0.24, 0.24, 0.28), "sun": Vector3(1.16, 1.13, 1.08), "ripples": 0.0, "rough": 1.6, "bare_from": 0.55},
+	"ice_shell": {"pack": "ice", "rock": Color(1.20, 1.32, 1.46), "low": Vector3(0.84, 0.93, 1.02), "high": Vector3(1.10, 1.12, 1.14), "bare": Vector3(0.78, 0.92, 1.08),
+		"stone": Vector3(0.92, 1.00, 1.08), "shade": Vector3(0.34, 0.42, 0.56), "sun": Vector3(1.03, 1.03, 1.03), "ripples": 0.0, "rough": 1.05, "bare_from": 0.50},
+	"geyser": {"pack": "ice", "rock": Color(1.22, 1.30, 1.42), "low": Vector3(0.88, 0.93, 1.00), "high": Vector3(1.10, 1.11, 1.12), "bare": Vector3(0.82, 0.93, 1.06),
+		"stone": Vector3(0.94, 1.00, 1.06), "shade": Vector3(0.36, 0.42, 0.54), "sun": Vector3(1.04, 1.04, 1.03), "ripples": 0.0, "rough": 0.95, "bare_from": 0.56},
+	"volcanic": {"pack": "moon", "rock": Color(0.52, 0.45, 0.34), "low": Vector3(1.20, 1.09, 0.92), "high": Vector3(1.60, 1.57, 1.43), "bare": Vector3(0.84, 0.76, 0.64),
+		"stone": Vector3(1.26, 1.18, 1.04), "shade": Vector3(0.28, 0.25, 0.26), "sun": Vector3(1.16, 1.13, 1.04), "ripples": 0.0, "rough": 1.5, "bare_from": 0.52},
+	"hazy": {"pack": "desert", "rock": Color(0.62, 0.50, 0.36), "low": Vector3(0.86, 0.82, 0.78), "high": Vector3(1.10, 1.08, 1.02), "bare": Vector3(0.74, 0.72, 0.70),
+		"stone": Vector3(0.90, 0.88, 0.84), "shade": Vector3(0.62, 0.58, 0.54), "sun": Vector3(1.06, 1.02, 0.96), "ripples": 0.8, "rough": 0.8, "bare_from": 0.64},
+	# round other stars (lava worlds keep their painting: its cracks glow)
+	"iron": {"pack": "moon", "rock": Color(0.58, 0.50, 0.46), "low": Vector3(0.82, 0.80, 0.80), "high": Vector3(1.20, 1.14, 1.10), "bare": Vector3(0.74, 0.70, 0.70),
+		"stone": Vector3(1.02, 0.96, 0.92), "shade": Vector3(0.26, 0.25, 0.29), "sun": Vector3(1.22, 1.17, 1.12), "ripples": 0.0, "rough": 1.9, "bare_from": 0.50},
+	"diamond": {"pack": "moon", "rock": Color(0.56, 0.58, 0.62), "low": Vector3(1.05, 1.08, 1.14), "high": Vector3(1.50, 1.52, 1.58), "bare": Vector3(1.05, 1.08, 1.16),
+		"stone": Vector3(1.40, 1.42, 1.50), "shade": Vector3(0.28, 0.29, 0.34), "sun": Vector3(1.20, 1.18, 1.16), "ripples": 0.0, "rough": 1.9, "bare_from": 0.52},
+	"super_earth": {"pack": "desert", "rock": Color(0.72, 0.60, 0.50), "low": Vector3(0.90, 0.86, 0.84), "high": Vector3(1.14, 1.13, 1.10), "bare": Vector3(0.76, 0.74, 0.74),
+		"stone": Vector3(0.90, 0.87, 0.84), "shade": Vector3(0.54, 0.54, 0.58), "sun": Vector3(1.10, 1.07, 1.02), "ripples": 0.5, "rough": 0.9, "bare_from": 0.56},
+}
+const SCAN_SUN := Vector3(-0.70, 0.15, 0.62)      # towards the sun: ground x, y, up. Low, from the left of the screen
+const ROCK_CELL := 128.0
+const ROCK_FOOT := Vector2(0.5, 0.62)             # where a rock stands in its cell
+const ROCK_M := 1.7                               # rock widths across a cell
+## how much of the borrowed painting's colour to take out: Europa's rust belongs to Europa, Triton and Pluto are a little pink
+const GREY := {"europa": 0.0, "triton": 0.25, "pluto": 0.35, "enceladus": 0.9}
+const GREY_ICE := 0.8
+var scan := false
+var look := {}
+var dusty := false                                # the sky by day on a world with thin, dusty air
+var rock_tex: Texture2D
+var pebbles: Array = []                           # small stones: only to look at, the wheels ignore them
+
+func _scan_look() -> void:
+	look = LOOKS.get(String(grid.get("world", "")), {})
+	scan = not look.is_empty() and (grid.get("biome", {}) as Dictionary).is_empty()      # (living worlds keep their grass and forest)
+	if not scan:
+		return
+	rock_tex = load("res://assets/surface/scan/rocks.png")
+	ground_mat.set_shader_parameter("scan_on", 1.0)
+	ground_mat.set_shader_parameter("t_scan", load("res://assets/surface/scan/%s.png" % look["pack"]))
+	ground_mat.set_shader_parameter("w_form", ImageTexture.create_from_image(_form_map()))
+	var fn := FastNoiseLite.new()
+	fn.seed = 3
+	fn.frequency = 0.0625                            # about 16 bumps across the picture
+	fn.fractal_octaves = 3
+	var ni := fn.get_seamless_image(256, 256)
+	ni.generate_mipmaps()
+	ground_mat.set_shader_parameter("t_noise", ImageTexture.create_from_image(ni))
+	ground_mat.set_shader_parameter("form_w", float(int(grid["n"]) * 2))
+	ground_mat.set_shader_parameter("wind", Vector2(grid.get("dir", Vector2.RIGHT)))
+	for pair in [["c_low", "low"], ["c_high", "high"], ["c_rock", "bare"], ["c_stone", "stone"], ["c_shade", "shade"], ["c_sun", "sun"], ["rough", "rough"], ["bare_from", "bare_from"]]:
+		ground_mat.set_shader_parameter(pair[0], look[pair[1]])
+	ground_mat.set_shader_parameter("grey", float(GREY.get(String(b["id"]), GREY_ICE if look["pack"] == "ice" else 0.0)))
+	var cls := String(grid["info"]["cls"])
+	ground_mat.set_shader_parameter("ripples", 1.0 if cls == "dunes" else float(look["ripples"]))
+	if cls == "canyon":                               # its walls show their layers, youngest on top
+		var si := Image.create(Terrain.STRATA.size(), 1, false, Image.FORMAT_RGB8)
+		for k in Terrain.STRATA.size():
+			var own: bool = not String(grid["world"]) in ["desert", "hazy"]        # no red sandstone on the Moon or on ice
+			ground_mat.set_shader_parameter("strata_own", 1.0 if own else 0.0)
+			var grey: float = (Terrain.STRATA[k] as Color).get_luminance()
+			si.set_pixel(k, 0, Color(grey, grey, grey) if own else Terrain.STRATA[k])
+		ground_mat.set_shader_parameter("t_strata", ImageTexture.create_from_image(si))
+		ground_mat.set_shader_parameter("strata", Vector3(Terrain.STRATA.size(), Terrain.LAYER_M, float(grid["pad"])))
+	elif cls == "volcano":
+		ground_mat.set_shader_parameter("ash", Vector2(float(grid["pad"]), 1.0))
+	ground_mat.set_shader_parameter("blow", 0.8 if dusty else 0.0)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash("%s %s" % [b["id"], site])
+	for k in int(W * W / 900.0):
+		var heap := Vector2(rng.randf(), rng.randf()) * W
+		for j in rng.randi_range(1, 4):               # stones lie in families
+			var p := heap + Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(0.5, 7.0)
+			if p.x > 1.0 and p.y > 1.0 and p.x < W - 1.0 and p.y < W - 1.0 and p.distance_to(lander_pos) > lander_r() + 3.0 and not Terrain.wet(grid, p):
+				pebbles.append({"p": p, "r": 0.25 + 0.75 * pow(rng.randf(), 3.0), "seed": rng.randi(), "z": Terrain.ground(grid, p)})
+	pebbles.sort_custom(func(x, y): return Vector2(x["p"]).x + Vector2(x["p"]).y < Vector2(y["p"]).x + Vector2(y["p"]).y)
+
+## the light on the landform, twice as fine as the height grid so slopes look round: sun, cast shadow, slope, hollow or crest
+func _form_map() -> Image:
+	var n := int(grid["n"])
+	var hg: PackedFloat32Array = grid["h"]
+	var tile := float(grid["tile"])
+	var m := n * 2
+	var hs := PackedFloat32Array()                     # heights at the picture's own points, softened a little
+	hs.resize(m * m)
+	for j in m:
+		for i in m:
+			var p := Vector2((i + 0.5) * 0.5, (j + 0.5) * 0.5) * tile
+			var east := Vector2(p.x + tile * 0.4, p.y)
+			var west := Vector2(p.x - tile * 0.4, p.y)
+			if round_world:                             # the map joins up here
+				east.x = fposmod(east.x, W)
+				west.x = fposmod(west.x, W)
+			hs[j * m + i] = (Terrain.ground(grid, p) * 2.0 + Terrain.ground(grid, east.clampf(0.0, W)) + Terrain.ground(grid, west.clampf(0.0, W))
+				+ Terrain.ground(grid, (p + Vector2(0, tile * 0.4)).clampf(0.0, W)) + Terrain.ground(grid, (p - Vector2(0, tile * 0.4)).clampf(0.0, W))) / 6.0
+	var at := func(i: int, j: int) -> float:
+		return hs[clampi(j, 0, m - 1) * m + (posmod(i, m) if round_world else clampi(i, 0, m - 1))]
+	var L := SCAN_SUN.normalized()
+	var stp := Vector2(L.x, L.y).normalized()
+	var rise := L.z / Vector2(L.x, L.y).length() * tile * 0.5       # how fast a sunbeam climbs, per step
+	var img := Image.create(m + 2, m, false, Image.FORMAT_RGBA8)      # a spare column at each side: the far edge again on a round world
+	for j in m:
+		for i in m:
+			var h0: float = hs[j * m + i]
+			var dx: float = (at.call(i + 1, j) - at.call(i - 1, j)) / tile
+			var dy: float = (at.call(i, j + 1) - at.call(i, j - 1)) / tile
+			var sun := maxf(0.0, Vector3(-dx, -dy, 1.0).normalized().dot(L)) / L.z       # flat ground = 1
+			var shut := 0.0
+			for k in range(1, 15):
+				var over: float = at.call(roundi(i + stp.x * k), roundi(j + stp.y * k)) - h0 - rise * k
+				shut = maxf(shut, smoothstep(0.0, 1.6, over))
+			var around: float = (at.call(i + 3, j) + at.call(i - 3, j) + at.call(i, j + 3) + at.call(i, j - 3)) * 0.25
+			img.set_pixel(i + 1, j, Color(clampf(sun / 1.6, 0.0, 1.0), shut, clampf(Vector2(dx, dy).length(), 0.0, 1.0), clampf(0.5 + (h0 - around) / 6.0, 0.0, 1.0)))
+		img.set_pixel(0, j, img.get_pixel(m if round_world else 1, j))
+		img.set_pixel(m + 1, j, img.get_pixel(1 if round_world else m, j))
+	return img
+
+## maps a picture that stands on the ground (its foot at the origin, up = −y, in screen pixels) to its shadow lying there
+func _shade_x(foot: Vector2) -> Transform2D:
+	var per_m := -Vector2(SCAN_SUN.x, SCAN_SUN.y) / SCAN_SUN.z                # metres of shadow for each metre of height
+	return Transform2D(Vector2(1, 0), -Vector2(per_m.x - per_m.y, (per_m.x + per_m.y) * 0.5) / 1.2247, foot)
+
+func _draw_rock(foot: Vector2, r: float, seed_: int, shade_a := 0.42) -> void:
+	var px := 2.0 * r * K * sqrt(2.0) * ROCK_M
+	var src := Rect2(Vector2(seed_ % 4, (seed_ >> 2) % 2) * ROCK_CELL, Vector2(ROCK_CELL, ROCK_CELL))
+	var dst := Rect2(-ROCK_FOOT * px, Vector2(px, px))
+	draw_set_transform_matrix(_shade_x(foot))
+	draw_texture_rect_region(rock_tex, dst, src, Color(0.08, 0.03, 0.03, shade_a))
+	draw_set_transform_matrix(Transform2D())
+	var v: Color = Color(look["rock"]) * (0.80 + 0.2 * float((seed_ >> 4) % 16) / 15.0)      # no two quite the same
+	draw_texture_rect_region(rock_tex, Rect2(foot + dst.position, dst.size), src, Color(v, 1.0))
+
+func _draw_pebbles() -> void:
+	for pb in pebbles:
+		var at: Vector2 = pb["p"]
+		if round_world:
+			at.x += W * roundf((cam.x - at.x) / W)      # the copy in view
+		var q := P(at, pb["z"])
+		if q.x > -12.0 and q.x < 652.0 and q.y > 0.0 and q.y < 300.0:
+			_draw_rock(q, pb["r"], pb["seed"], 0.36)
 
 func _build_mesh(gtex: Texture2D) -> void:
 	var n := int(grid["n"])
@@ -785,7 +941,7 @@ func _build_mesh(gtex: Texture2D) -> void:
 			var hc := maxf(hg[int(c.y) * (n + 1) + int(c.x)], sea)
 			var q := [_iso_raw(a.x * tile, a.y * tile, ha), _iso_raw(c.x * tile, c.y * tile, hc),
 				_iso_raw(c.x * tile, c.y * tile, bottom), _iso_raw(a.x * tile, a.y * tile, bottom)]
-			var col := ground_mod.darkened(0.55 if e == 0 else 0.4)
+			var col := Color(ground_mod.darkened(0.55 if e == 0 else 0.4), 0.99)     # (not scanned ground: see the shader)
 			for kk in [0, 1, 2, 0, 2, 3]:
 				verts.append(q[kk]); uvs.append(Vector2(0.25, 0.25 + 0.1 * (kk % 2))); cols.append(col)
 	var arr := []
@@ -2200,7 +2356,9 @@ func _draw_scene() -> void:
 	if overview_t > 0.0 or overview_on:
 		_draw_overview()
 		return
-	_draw_tufts()
+	_draw_pebbles()
+	if not scan:                                 # (the scanned ground has its own ripples)
+		_draw_tufts()
 	var font := get_theme_default_font()
 	var liq: Dictionary = grid["liquid"]
 	if not liquid_spots.is_empty():               # liquid shimmer
@@ -2300,7 +2458,7 @@ func _draw_scene() -> void:
 		draw_circle(q, float(p["r"]) * clampf(float(p["life"]), 0.3, 1.0), Color(p["col"], clampf(float(p["life"]), 0.0, 1.0)))
 	ev.draw_weather(self)
 	_draw_scanner_panel(font)
-	draw_rect(Rect2(0, 0, 640, 13), Color(0, 0, 0, 0.45))
+	draw_rect(Rect2(0, 0, 640, 24 if scan and geo_label != null and geo_label.text != "" else 13), Color(0, 0, 0, 0.45))     # (bright sand hides the second line)
 	UI.strip().draw(get_canvas_item(), Rect2(0, 288, 640, 46))
 
 func _obj_pos(o: Array) -> Vector2:
@@ -2434,6 +2592,9 @@ func _draw_boulder(bo: Dictionary) -> void:
 	var p: Vector2 = bo["p"]
 	var r := float(bo["r"])
 	var base := P(p, Terrain.ground(grid, p))
+	if scan:
+		_draw_rock(base, r, int(bo["seed"]))
+		return
 	draw_set_transform_matrix(plane(p))
 	draw_circle(Vector2(1.2, 0.8), r * 1.1, Color(0, 0, 0, 0.3))
 	draw_set_transform_matrix(Transform2D())
@@ -2461,13 +2622,13 @@ func _draw_deposit(d: Dictionary, font: Font) -> void:
 	if d.get("rare", false):
 		var pr := 9.0 + 2.0 * sin(t * 4.0)
 		draw_arc(base + Vector2(0, -4), pr, 0, TAU, 24, Color(0.8, 0.5, 1.0, 0.9), 1.5, true)
-		draw_string(font, base + Vector2(-20, -24 - pr), "RARE", HORIZONTAL_ALIGNMENT_CENTER, 40, 7, Color(0.85, 0.6, 1.0))
+		_tag(font, base + Vector2(-20, -24 - pr), "RARE", 40, 7, Color(0.85, 0.6, 1.0))
 	if rp.distance_to(d["pos"]) < 60.0:
 		var tag := " (placer)" if d.get("placer", false) else (" (salt flat)" if d.get("evaporite", false) else "")
-		draw_string(font, base + Vector2(-44, -16), "%s ~%s t%s" % [_ore_name(d), _tn(float(d["tonnes"])), tag], HORIZONTAL_ALIGNMENT_CENTER, 88, 7, UI.PAPER)
+		_tag(font, base + Vector2(-44, -16), "%s ~%s t%s" % [_ore_name(d), _tn(float(d["tonnes"])), tag], 88, 7, UI.PAPER)
 		var a := assay(d)
 		if a != "":
-			draw_string(font, base + Vector2(-50, -7), a, HORIZONTAL_ALIGNMENT_CENTER, 100, 6, UI.GOLD)
+			_tag(font, base + Vector2(-50, -7), a, 100, 6, UI.GOLD)
 
 func lander_r() -> float:
 	# the lander's footprint between its legs (m), drawn at the same exaggerated scale as the TV
@@ -2478,6 +2639,12 @@ func lander_r() -> float:
 const POD_IMG_M := 15.9
 const POD_ANCHOR := Vector2(0.5, 0.738)
 
+## a label lying on the ground: a dark edge keeps it readable on pale ice and bright sand
+func _tag(font: Font, at: Vector2, text: String, w: float, size_: int, col: Color) -> void:
+	if scan:
+		draw_string_outline(font, at, text, HORIZONTAL_ALIGNMENT_CENTER, w, size_, 3, Color(0, 0, 0, 0.75))
+	draw_string(font, at, text, HORIZONTAL_ALIGNMENT_CENTER, w, size_, col)
+
 func _draw_lander(font: Font) -> void:
 	# the lander and the TV come from the one size table (Sizes.gd): both are drawn model.S
 	# times life size so the TV reads on screen, which keeps the lander 14 m : TV 3.6 m
@@ -2485,15 +2652,19 @@ func _draw_lander(font: Font) -> void:
 	var lw := POD_IMG_M * model.S * K
 	var lh := lw * lander_tex.get_height() / lander_tex.get_width()
 	var top := base - Vector2(lw * POD_ANCHOR.x, lh * POD_ANCHOR.y)
-	draw_set_transform_matrix(plane(lander_pos))
-	draw_circle(Vector2(1.5, 1), lander_r() * 0.9, Color(0, 0, 0, 0.25))
+	if scan:
+		draw_set_transform_matrix(_shade_x(base))
+		draw_texture_rect(lander_tex, Rect2(top - base, Vector2(lw, lh)), false, Color(0.08, 0.03, 0.03, 0.42))
+	else:
+		draw_set_transform_matrix(plane(lander_pos))
+		draw_circle(Vector2(1.5, 1), lander_r() * 0.9, Color(0, 0, 0, 0.25))
 	draw_set_transform_matrix(Transform2D())
 	var see_through := rp.x + rp.y < lander_pos.x + lander_pos.y and rp.distance_to(lander_pos) < lander_r() + 14.0
 	draw_texture_rect(lander_tex, Rect2(top, Vector2(lw, lh)), false, Color(1, 1, 1, 0.45 if see_through else 1.0))
 	if rp.distance_to(lander_pos) < lander_r() + 24.0:
 		var ly := top.y - base.y - 10.0 if top.y > 40.0 else lh * (1.0 - POD_ANCHOR.y) + 10.0     # under the feet when the top would hide under the HUD
-		draw_string(font, base + Vector2(-60, ly), UI.words("Lander — E to unload / launch"), HORIZONTAL_ALIGNMENT_CENTER, 120, 7, UI.GOLD)
-		draw_string(font, base + Vector2(-60, ly + 9), Sizes.line("lander", "rover"), HORIZONTAL_ALIGNMENT_CENTER, 120, 7, UI.CREAM)
+		_tag(font, base + Vector2(-60, ly), UI.words("Lander — E to unload / launch"), 120, 7, UI.GOLD)
+		_tag(font, base + Vector2(-60, ly + 9), Sizes.line("lander", "rover"), 120, 7, UI.CREAM)
 
 func _draw_find(font: Font) -> void:
 	var base := PG(find_pos)
@@ -2515,7 +2686,7 @@ func _draw_find(font: Font) -> void:
 			draw_rect(Rect2(q + Vector2(-3, -h), Vector2(6, 2)), Color(0.82, 0.8, 0.74))
 			draw_rect(Rect2(q + Vector2(1, -h), Vector2(2, h)), Color(0.45, 0.43, 0.4))
 		if not find_done:
-			draw_string(font, base + Vector2(-50, -34), "Forebear ruins — drive in, E", HORIZONTAL_ALIGNMENT_CENTER, 100, 7, UI.GOLD)
+			_tag(font, base + Vector2(-50, -34), "Forebear ruins — drive in, E", 100, 7, UI.GOLD)
 	else:
 		for k in 14:
 			var an := k * 2.4
@@ -2525,7 +2696,7 @@ func _draw_find(font: Font) -> void:
 			draw_circle(q, 3.5 - k * 0.12, Color(0.3, 0.75 + g * 0.2, 0.55, 0.85))
 			draw_circle(q, 1.2, Color(0.8, 1.0, 0.7, g))
 		if not find_done:
-			draw_string(font, base + Vector2(-50, -26), "Living colony — drive in, E", HORIZONTAL_ALIGNMENT_CENTER, 100, 7, UI.GOLD)
+			_tag(font, base + Vector2(-50, -26), "Living colony — drive in, E", 100, 7, UI.GOLD)
 
 func _draw_rover() -> void:
 	var s = GameState.ship
@@ -2537,12 +2708,17 @@ func _draw_rover() -> void:
 	var gz := Terrain.surface(grid, rp)
 	var hgt := maxf(rz - gz, 0.0)
 	draw_set_transform_matrix(plane(rp) * Transform2D(heading, Vector2(1, 0.6) / (1.0 + hgt * 0.05), 0.0, Vector2.ZERO))
-	draw_circle(Vector2.ZERO, 1.8 * model.S, Color(0, 0, 0, 0.32 / (1.0 + hgt * 0.1)))
+	draw_circle(Vector2.ZERO, 1.8 * model.S, Color(0, 0, 0, (0.18 if scan else 0.32) / (1.0 + hgt * 0.1)))
 	draw_set_transform_matrix(Transform2D())
 	var bounce := sin(t * 18.0) * 0.03 if grounded and vel.length() > 2.0 else 0.0
 	model.build(Vector3(rp.x, rp.y, rz + bounce), heading, n, {
 		"spin": spin, "wheel_dz": wheel_dz, "arm": arm, "drill": drill_a, "load": clampf(load_t / 6.0, 0.0, 1.0),
 		"weapon": _weapon(), "boost": boost_look}, P3)
+	if scan:                                     # its own outline as the shadow, sliding away from the sun as it jumps
+		var off := -Vector2(SCAN_SUN.x, SCAN_SUN.y) / SCAN_SUN.z * hgt
+		draw_set_transform_matrix(_shade_x(P(rp + off, gz)))
+		model.draw_shade(self, Color(0.08, 0.03, 0.03, 0.42 / (1.0 + hgt * 0.06)))
+		draw_set_transform_matrix(Transform2D())
 	if jets_on:                                  # jet flames under the pods
 		for jp in model.jet_pts:
 			var q := P3(jp)
