@@ -7,9 +7,9 @@ Older plans and notes in `docs/` are history; where they disagree with this page
 - Starward is a space STEM game by DNEP Education, made in Godot 4.3. It plays in the browser:
   <https://edgarpoels.github.io/starward/>
 - Work branch: `claude/drive-and-distance`. It holds everything. `master` is the live site.
-- Live now: master `a2b30fd` (published by another chat; its commits are on the work branch too). Before that `c7edf43` (24 December). To go back: `4d5ef28` = `claude/sell-refined` `df77bc2`.
+- Live now: master `8b67863` = `claude/drive-and-distance` `73d0098` (28 December). To go back: `a2b30fd` (27 December). Before that `c7edf43` (24 December). To go back: `4d5ef28` = `claude/sell-refined` `df77bc2`.
   `claude/continue-build` is older than the live game: start from `claude/drive-and-distance`.
-- **NOT live yet (27 December, the owner's play report; waiting for the owner's yes):**
+- **Live since 28 December (the owner's play report of 27 December):**
   1. Landing: the boosters brake a heavy lander before the hand-over and push along with the engine (`booster_to`, `_engine_n` in `OrbitalScan`,
      `booster_to` in `PhysicsEconomy.entry_sim`). Mars with a full hold hands over at about 97 m/s instead of 452 to 731. Test: `_late_pilot` in `test_lander`
      (somebody who burns a full second late still lands). Venus is still not a safe landing.
@@ -28,7 +28,7 @@ Older plans and notes in `docs/` are history; where they disagree with this page
   Never tried with a real controller or on a real phone.
   Open: since `96173a1` (live 26 December) a crash costs a ship at most a tenth of its hull, and the test pilot no longer beats the Pyre flagship: it leaves it at 47 to 69% and
   loses every time it tries (before, it won by ramming); a career can still be won by calling the Coalition fleets. Nobody has checked that a person can win that fight now. The autoplay suite only checks that a career ends.
-- **NOT live yet (26 December, waiting for the owner's yes):** the four Vaurak enemies have real horns, plates, claws, hands and tails instead of paint
+- **Live since 28 December:** the four Vaurak enemies have real horns, plates, claws, hands and tails instead of paint
   (`tools/blender/crew3d/armour_up.py`, see its README; picture `docs/vaurak-before-after.jpg`), and tails, hip plates and straps swing in every move
   (`_swing` in `Fighter3D`; crew Vaurak tails too). 32 of 32 suites passed. About 13,000 triangles each instead of 9,500: never tried on a real phone.
 The other 62 characters (crew,
