@@ -38,6 +38,7 @@ func _ready() -> void:
 		await get_tree().process_frame
 	GameState.new_game()
 	_grids()
+	await _scanned()
 	for w in [["moon", Vector2(0.42, 0.4)], ["mars", Vector2(0.3, 0.45)], ["titan", Vector2(0.6, 0.5)]]:
 		await _edges(w[0], w[1])
 	for w in [["ceres", Vector2(0.42, 0.4)], ["phobos", Vector2(0.98, 0.5)], ["enceladus", Vector2(0.1, 0.55)]]:
@@ -209,3 +210,23 @@ func _thumbs() -> void:
 	_hold("BOOST", false)
 	TouchPad._release_all()
 	TouchPad.active = false
+
+## the scanned ground (docs/look.md): Mars has it, others keep theirs, and it changes nothing you can bump into
+func _scanned() -> void:
+	var r = await _land("mars", Vector2(0.4, 0.3))
+	check("Mars: scanned ground is on", r.scan and float(r.ground_mat.get_shader_parameter("scan_on")) == 1.0 and r.dusty)
+	check("... with its pictures", r.rock_tex != null and r.ground_mat.get_shader_parameter("t_scan") != null and r.ground_mat.get_shader_parameter("w_form") != null)
+	var g: Dictionary = T.site_grid(r.b, Vector2(0.4, 0.3))
+	check("... the boulders are where they were", r.grid["boulders"].size() == g["boulders"].size())
+	check("... small stones lie on dry ground, clear of the lander", r.pebbles.size() > 100 and r.pebbles.all(func(p): return p["p"].distance_to(r.lander_pos) > r.lander_r() and absf(float(p["z"]) - T.ground(r.grid, p["p"])) < 0.01))
+	var im: Image = r._form_map()
+	var lit := 0.0
+	var dark := 0
+	for j in im.get_height():
+		for i in im.get_width():
+			lit += im.get_pixel(i, j).r * 1.6
+			dark += 1 if im.get_pixel(i, j).g > 0.5 else 0
+	var px := float(im.get_width() * im.get_height())
+	check("... mostly in the sun, with some shade", lit / px > 0.75 and lit / px < 1.25 and dark / px > 0.002 and dark / px < 0.4, "%.2f, %.3f" % [lit / px, dark / px])
+	r = await _land("moon", Vector2(0.4, 0.3))
+	check("the Moon keeps its own ground for now", not r.scan and r.pebbles.is_empty() and not r.dusty)

@@ -4,6 +4,8 @@ Handover for a new chat. Written 23 December 2026 by the build chat. **Read this
 Older plans and notes in `docs/` are history; where they disagree with this page, this page wins.
 
 ## In one minute
+- **Trial on `claude/mars-look`, not live:** Mars has real scanned ground, boulders, one sun with cast shadows and a dusty sky (`_scan_look` in
+  `RoverSurface`, check list in `docs/look.md`). Test: `_scanned` in `test_maps`. Other worlds are unchanged.
 - Starward is a space STEM game by DNEP Education, made in Godot 4.3. It plays in the browser:
   <https://edgarpoels.github.io/starward/>
 - Work branch: `claude/drive-and-distance`. It holds everything. `master` is the live site.

@@ -282,6 +282,14 @@ The post asks for one per block. Screened from each README and licence only; not
 | Overnight | claude-code-action, github.com/anthropics/claude-code-action | **Not needed.** Our cloud chats already work with the laptop closed. It needs an API key (paid) or a token from the owner's Claude plan. |
 | Tools | github-mcp-server, github.com/github/github-mcp-server | **Not needed:** our chats already reach GitHub. |
 
+### Real materials and a check list for pictures (owner's post, 28 Dec: "Opus can make AAA graphics")
+
+| What | Verdict |
+|---|---|
+| Poly Haven, polyhaven.com | **In use.** Real scanned ground, rock and boulders. CC0, free, no account. Use 512 px versions: 4K to 8K is far too big for a browser. Rules in `docs/look.md`. |
+| Render, look, fix, render again, against a written list | **In use:** `docs/look.md`. |
+| Cycles, 256 samples (Blender) | **Maybe later,** for trailers and title pictures only: far too slow for live play. |
+
 ## How to add to this file (when the owner posts a list)
 
 Screen every item first; don't paste whole lists in.

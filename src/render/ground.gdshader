@@ -27,6 +27,14 @@ uniform vec2 cald = vec2(-1.0);          // a lava lake in the caldera: its cent
 uniform float cald_r = 0.06;             // and its radius (site fraction)
 uniform float whole = 0.0;               // 1: the map joins up east to west, so the painting must too
 uniform float site_m = 512.0;            // the site's width in metres
+// scanned ground (RoverSurface._scan_look): one picture of three real surfaces, and the site's own light and slopes
+uniform float scan_on = 0.0;
+uniform sampler2D t_scan : repeat_enable, filter_linear_mipmap;    // r stony dirt, g cracked rock, b loose stones; 0.5 = average
+uniform sampler2D w_form : filter_linear;    // r sunlight, g in shadow, b slope, a hollow (0) to crest (1)
+uniform sampler2D t_noise : repeat_enable, filter_linear_mipmap;
+uniform vec2 wind = vec2(1.0, 0.0);          // the way the wind blows, in grid directions
+uniform float ripples = 0.4;                 // how much of the open ground is rippled sand
+uniform float blow = 0.0;                    // dust running over the ground (0 to 1)
 
 float hash(vec2 p) {
 	return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
@@ -70,9 +78,63 @@ vec3 lava_lake(vec2 g, vec3 ground, float shade) {
 	return mix(c, ground, smoothstep(1.15, 1.35, d));
 }
 
+// soft noise from a small picture (one lookup instead of a dozen sums: phones), about 16 bumps across it
+float nz(vec2 p) {
+	return texture(t_noise, p / 16.0).r;
+}
+
+// Mars with real materials. `paint` is the world's own picture, blurred: it gives the colour, the scans the detail.
+vec3 scan_ground(vec2 g, vec3 paint, vec3 tint, float scree, float edge_px, vec2 face) {
+	vec2 m = g * site_m;                                   // metres
+	vec4 form = texture(w_form, g);
+	float big = nz(m * 0.021 + 5.0);
+	float mid = nz(m * 0.075 + 17.0);
+	vec3 s1 = texture(t_scan, m / 26.0).rgb;
+	vec3 s2 = texture(t_scan, vec2(-m.y, m.x) / 61.0 + 0.37).rgb;      // the same picture, turned and larger: hides the repeat
+	float dirt = mix(s1.r, s2.r, 0.35);
+	// rock on a cliff is laid on as you see it, not from above: no smears down the face
+	float rock = mix(mix(s1.g, s2.g, 0.55), texture(t_scan, face / 34.0).g, smoothstep(0.35, 0.7, form.b));
+	float stones = mix(s1.b, s2.b, 0.3);
+	float zoomed = clamp(1.0 - edge_px * 0.9, 0.0, 1.0);   // 1 up close, 0 when a pixel is over a metre
+	// where each one lies: rock on steep ground and in bare patches, stones at its foot, drifted sand in between
+	float bare = smoothstep(0.60, 0.76, big + (rock - 0.5) * 0.18);
+	float w_rock = clamp(max(smoothstep(0.30, 0.62, form.b + (rock - 0.5) * 0.35 + (mid - 0.5) * 0.4), bare), 0.0, 1.0);
+	float w_stone = clamp(smoothstep(0.50, 0.68, mid + (stones - 0.5) * 0.3) * (1.0 - w_rock) + scree * 0.5 * (1.0 - w_rock), 0.0, 1.0);
+	float drift = (1.0 - w_rock) * (1.0 - w_stone) * smoothstep(0.62, 0.36, big) * smoothstep(0.34, 0.12, form.b);
+	float det = mix(mix(dirt, stones, w_stone), rock, w_rock);
+	det = mix(det, 0.5 + (dirt - 0.5) * 0.35, drift * ripples);        // blown sand is smooth
+	// wind ripples: crests across the wind, the side facing the sun bright, the far side dark
+	vec2 wn2 = normalize(wind);
+	float sand = drift * ripples * zoomed * smoothstep(0.42, 0.62, mid + 0.1);
+	if (sand > 0.02) {
+		float ph = dot(m, wn2) * 2.1 + (textureLod(t_noise, m / 160.0, 0.0).r - 0.5) * 9.0 + (textureLod(t_noise, m / 53.0, 0.0).r - 0.5) * 1.6;
+		det += (sin(ph) + 0.35 * sin(ph * 2.0 + 0.8)) * 0.085 * sand;
+	}
+	// colour: the painting, redder in the hollows, paler dust on the crests, dark basalt where the rock shows
+	vec3 dust = paint * tint;
+	vec3 c = mix(dust * vec3(0.92, 0.86, 0.82), dust * vec3(1.16, 1.17, 1.15), smoothstep(0.3, 0.7, form.a * 0.6 + mid * 0.4));
+	c = mix(c, dust * vec3(0.76, 0.74, 0.76), w_rock * 0.75);
+	c = mix(c, dust * vec3(0.86, 0.80, 0.78), w_stone * 0.6);
+	c = mix(c, vec3(dot(c, vec3(0.4, 0.4, 0.2))) * vec3(1.18, 1.0, 0.9), w_stone * smoothstep(0.62, 0.85, stones) * 0.45);
+	c *= mix(1.0, det * 2.0, 0.50 + 0.16 * max(w_rock, w_stone));
+	// one sun: warm where it falls, cooler and darker in the shade
+	float sun = form.r * 1.6 * (1.0 - form.g);
+	c *= mix(vec3(0.46, 0.44, 0.50), vec3(1.14, 1.10, 1.03), clamp(sun, 0.0, 1.35));
+	if (blow > 0.0) {
+		// thin streamers of dust running with the wind
+		vec2 a = vec2(dot(m, wn2), dot(m, vec2(-wn2.y, wn2.x)));
+		float st = nz(vec2(a.x * 0.045 - TIME * 0.55, a.y * 0.13 + sin(a.x * 0.05) * 0.8));
+		st *= 0.35 + 0.5 * mid;
+		c = mix(c, dust * vec3(1.25, 1.18, 1.1), smoothstep(0.34, 0.62, st) * 0.32 * blow * clamp(sun, 0.0, 1.0));
+	}
+	return c;
+}
+
 varying vec4 vcol;
+varying vec2 vface;                      // where the ground is on the undrawn screen, in metres
 
 void vertex() {
+	vface = VERTEX / 3.4;                // RoverSurface.K
 	vcol = COLOR;
 }
 
@@ -101,17 +163,22 @@ void fragment() {
 		}
 	} else {
 		vec4 a = texture(w_land, wuv);
-		vec4 l = texture(w_life, wuv);
 		// the vertex colour holds light and shade times the world's ground colour; the
 		// textures take the light and shade but only a hint of that colour
 		vec3 lit = vcol.rgb / max(gmod.rgb, vec3(0.05)) * mix(vec3(1.0), gmod.rgb, 0.25);
 		vec3 c = base.rgb * vcol.rgb;
-		c = mix(c, mix(texture(t_biome, tuv).rgb, wash.rgb, wash.a * 0.35) * lit, l.r);
-		c = mix(c, texture(t_scree, tuv).rgb * lit, a.g);
-		c = mix(c, texture(t_volcanic, tuv).rgb * lit, a.b);
-		c = mix(c, texture(t_salt, tuv).rgb * lit, a.a);
-		c = mix(c, texture(t_beach, tuv).rgb * lit, a.r);
-		c = mix(c, texture(t_seabed, tuv).rgb * lit, l.b);
+		if (scan_on > 0.5 && vcol.a > 0.998) {           // (the cut edge of the map is marked with a lower alpha)
+			vec3 paint = mix(textureLod(TEXTURE, UV, 4.0).rgb, base.rgb, 0.25);
+			c = scan_ground(g, paint, mix(vec3(1.0), gmod.rgb, 0.6), a.g, length(fwidth(g)) * site_m, vface);
+		} else {
+			vec4 l = texture(w_life, wuv);
+			c = mix(c, mix(texture(t_biome, tuv).rgb, wash.rgb, wash.a * 0.35) * lit, l.r);
+			c = mix(c, texture(t_scree, tuv).rgb * lit, a.g);
+			c = mix(c, texture(t_volcanic, tuv).rgb * lit, a.b);
+			c = mix(c, texture(t_salt, tuv).rgb * lit, a.a);
+			c = mix(c, texture(t_beach, tuv).rgb * lit, a.r);
+			c = mix(c, texture(t_seabed, tuv).rgb * lit, l.b);
+		}
 		if (cald.x >= 0.0) {
 			c = lava_lake(g, c, dot(lit, vec3(0.333)));
 		}
