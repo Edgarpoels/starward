@@ -205,6 +205,24 @@ func _at_star() -> void:
 		fb.disabled = want < 1.0
 		side.add_child(fb)
 		_line("Fuel: " + Prices.note(st, owner, Prices.FUEL_BASE, "MU a tonne"), UI.PALE, 6)
+	if not star.get("kindling", false) and s.fuel_t < s.fuel_cap_t() - 0.5 and here != "sol" and star.get("type", "") != "BH":
+		var hot: bool = chart.flaring(here, st.day)
+		var kb := UI.button("The star is flaring: too hot to skim" if hot else "Skim the star for fuel: %.0f t, %.1f days" % [Scoop.room(s), Scoop.days(Scoop.room(s), Scoop.STAR_T_DAY)], _skim, 150)
+		kb.add_theme_font_size_override("font_size", 7)
+		kb.disabled = hot
+		side.add_child(UI.row([kb, UI.help(func(): TelemetryExplain.show_custom("Skimming a star", "time = tonnes ÷ rate", Scoop.card(s, Scoop.STAR_T_DAY, String(st.difficulty), "A star")))]))
+	if CargoPod.owned(s) and (CargoPod.state(s) != "home" or not s.cargo.is_empty()):
+		var ly: float = chart.dist_ly("sol", here) if star.get("region", "sol") == "sol" else 100.0
+		var cb := UI.button(CargoPod.label(s), func():
+			CargoPod.send(s, st, ly)
+			Sound.play("zz_pod_launch", -4.0)
+			GameState.say("Pod away. You are paid when it reaches Earth.")
+			GameState.notify()
+			_build(), 150)
+		cb.add_theme_font_size_override("font_size", 7)
+		cb.disabled = CargoPod.state(s) != "home"
+		pod_btn = cb
+		side.add_child(UI.row([cb, UI.help(func(): TelemetryExplain.show_custom("The cargo pod", "MU = tonnes × price a tonne", CargoPod.card(s, String(st.difficulty), ly)))]))
 	if stranded():
 		_line("You cannot reach any star with the fuel you have or can buy. A rescue ship can tow you home to Earth.", UI.GOLD, 7)
 		var tb := UI.button("Call a rescue tow (%d MU%s)" % [int(s.TOW_COST), "" if s.credits >= s.TOW_COST else ", added to your loan"], func():
@@ -277,6 +295,20 @@ const WANTS := {
 	"oort": ["hydrocarbons", "sulfur", "nitrogen_ice"],
 }
 
+const Scoop = preload("res://src/sim/Scoop.gd")
+const CargoPod = preload("res://src/sim/CargoPod.gd")
+var pod_btn: Button
+func _skim() -> void:
+	var s = GameState.ship
+	var got: Dictionary = Scoop.fill(s, GameState.story, Scoop.STAR_T_DAY)
+	Sound.play("zz_reward", -6.0)
+	GameState.say("The ship skims the star: %.1f t of hydrogen in %.1f days. Tank full." % [float(got["t"]), float(got["days"])])
+	s.xp_for("Science", 5.0)
+	GameState.notify()
+	GameState.save_game(1)
+	if not _check_clock():
+		_build()
+
 const Prices = preload("res://src/sim/StationPrices.gd")
 
 func trade_mult(owner: String, item: String) -> float:
@@ -342,8 +374,8 @@ func fuel_to_buy(owner: String) -> float:
 func stranded() -> bool:
 	var s = GameState.ship
 	var here := _here()
-	if here == "sol":
-		return false
+	if here == "sol" or Scoop.star_ok(chart.star(here), chart.flaring(here, GameState.story.day)):
+		return false                                       # (a star to skim fills the tank)
 	var have: float = s.fuel_t + fuel_to_buy(chart.star(here).get("owner", "terran"))
 	var nav: int = s.skill("Navigation")
 	for id in chart.stars:
@@ -923,6 +955,12 @@ func _process(delta: float) -> void:
 	t += delta
 	_trip_step(delta)
 	_view_step()
+	if pod_btn != null and is_instance_valid(pod_btn) and not pod_btn.is_queued_for_deletion():
+		if pod_btn.disabled and CargoPod.state(GameState.ship) == "home" and trip.is_empty():
+			pod_btn = null
+			_build()
+		elif pod_btn.disabled:
+			pod_btn.text = CargoPod.label(GameState.ship)
 	if "--holedemo" in OS.get_cmdline_user_args():          # recorded with --starmapdemo --mapat=<star>: straight through its wormhole
 		demo_t += delta
 		if demo_t > 3.0 and not has_meta("hole"):

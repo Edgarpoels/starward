@@ -305,9 +305,9 @@ func _ready() -> void:
 	check("RETRY costs fuel", absf(GameState.ship.fuel_t - (fuel0 - cur.RETRY_FUEL_T)) < 0.01, "%.2f -> %.2f" % [fuel0, GameState.ship.fuel_t])
 
 	# the reasons, worked by tier
-	cur.crash_info = {"down": 14.0, "side": 1.0, "tilt": 3.0, "slope": 2.0}
+	cur.crash_info = {"down": 16.0, "side": 1.0, "tilt": 3.0, "slope": 2.0}
 	var sup: Array = cur.crash_lines("support")
-	check("Support: the reason in words", sup.size() >= 1 and String(sup[0]).contains("14 m/s") and String(sup[0]).contains("BURN"))
+	check("Support: the reason in words", sup.size() >= 1 and String(sup[0]).contains("16 m/s") and String(sup[0]).contains("BURN"))
 	var core: Array = cur.crash_lines("core")
 	check("Core: each value against its limit", core.size() == 4 and String(core[0]).contains("CRASH") and String(core[1]).contains("safe"))
 	var stretch := "\n".join(cur.crash_lines("stretch"))
@@ -336,9 +336,9 @@ func _ready() -> void:
 	check("Mars: hitting at 30 m/s is a crash", String(cur.result) == "CRASH", String(cur.result))
 	await _frames(60)
 	check("Mars: the CRASH card is up", cur.crash_box != null and cur.crash_box.is_visible_in_tree())
-	cur.crash_info = {"down": 14.0, "side": 1.0, "tilt": 3.0, "slope": 2.0}
+	cur.crash_info = {"down": 16.0, "side": 1.0, "tilt": 3.0, "slope": 2.0}
 	check("Mars: Stretch maths mentions the air's drag", "\n".join(cur.crash_lines("stretch")).contains("drag"))
-	cur.crash_info = {"down": 2.0, "side": 9.0, "tilt": 3.0, "slope": 2.0}
+	cur.crash_info = {"down": 2.0, "side": 12.0, "tilt": 3.0, "slope": 2.0}
 	check("Mars: a sideways crash mentions the wind", String(cur.crash_lines("support")[0]).contains("wind"))
 	var retry2 := _button(cur.crash_box, "RETRY DESCENT")
 	await _tap(retry2.get_global_rect().get_center())

@@ -120,8 +120,8 @@ func _padtest() -> void:
 	get_tree().quit()
 
 const HINTS := {
-	"Encounter": "Stick: turn, thrust · A/RT fire · LB missile · RB shields · X brake · LT warp · Start pause · Select board",
-	"SpaceFlight": "Stick: fly · X brake · Y orbit or dock · Start star map · D-pad then A: the buttons",
+	"Encounter": "Stick: turn · A thrust · B or RT fire · Y gun 2 · LB missile · RB shields · X brake · LT warp · Start pause · Select board",
+	"SpaceFlight": "Stick: fly · A thrust · X brake · Y orbit or dock · Start star map · D-pad then A: the buttons",
 	"RoverSurface": "Stick: drive · A jets · Y action · LB scan · RB fire · LT field guide · D-pad then A: the buttons",
 	"StarportDeck": "Stick: walk, push further to run · Y go in at a lit door · B back",
 	"OrbitalScan": "Stick: turn, steer · A burn",
@@ -243,6 +243,15 @@ func _rect(b: Control) -> Rect2:
 
 var aim: Control = null                # the button the pointer was stepped onto: it stays on it if the list scrolls
 ## Step the pointer to the nearest button in a direction (or to the first button when it is on none).
+## Buttons a screen wants for itself while you fly (owner, 28 Dec: "the button for thrust does not work"), as
+## {button: key}. A worn right stick used to bring the pointer up, and then A clicked instead of flying the ship.
+var pressed_as := {}
+func _own_keys() -> Dictionary:
+	if _menu() != null:
+		return {}
+	var sc := _scene()
+	return sc.call("pad_keys") if sc != null and sc.has_method("pad_keys") else {}
+
 func _snap(dir: Vector2) -> void:
 	var m := _stepper()
 	if m == null:
@@ -331,6 +340,18 @@ func _input(event: InputEvent) -> void:
 				get_viewport().set_input_as_handled()
 				return
 			b = WEB_BUTTONS.get(b, -1)
+		var own: Dictionary = _own_keys()
+		if own.has(b) or pressed_as.has(b):              # the ship's own buttons: A is the engine whatever the pointer does
+			if event.pressed and not (b == JOY_BUTTON_A and aim != null and pointer_t > 0.0):
+				pressed_as[b] = own[b] if own.has(b) else pressed_as[b]
+				_hold(pressed_as[b], true)
+				get_viewport().set_input_as_handled()
+				return
+			if not event.pressed and pressed_as.has(b):  # let go of what it pressed, even if the screen has changed since
+				_hold(pressed_as[b], false)
+				pressed_as.erase(b)
+				get_viewport().set_input_as_handled()
+				return
 		if b == JOY_BUTTON_A and _menu() != null and pointer_t <= 0.0 and not a_clicked:
 			_snap(Vector2.ZERO)             # first press on a menu: go to a button, then press it
 		if b == JOY_BUTTON_B and event.pressed and _menu() != null and _press_back(_menu()):
@@ -394,7 +415,7 @@ func _process(delta: float) -> void:
 	var st := Vector2(axis(JOY_AXIS_RIGHT_X), axis(JOY_AXIS_RIGHT_Y))
 	if m == null and sc != null and sc.has_method("pad_view") and bool(sc.call("pad_view")):
 		st = Vector2.ZERO                   # this screen turns its own camera with the right stick
-	if st.length() > 0.2:
+	if st.length() > 0.3:
 		aim = null
 		pointer = (pointer + st * st.length() * POINTER_SPEED * delta).clamp(Vector2.ZERO, Vector2(639, 359))
 		pointer_t = POINTER_SHOW_S

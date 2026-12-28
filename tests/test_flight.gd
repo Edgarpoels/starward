@@ -262,6 +262,8 @@ func _broke(s) -> void:
 	s.star = "alpha_cen"
 	s.credits = -640.0
 	s.fuel_t = 0.0
+	var today: float = GameState.story.day
+	GameState.story.day = GameState.galaxy.chart.flare_day("alpha_cen") + 1.0      # flaring: it can't be skimmed for fuel
 	add_child(m)
 	await get_tree().process_frame
 	var words: Array = m.side.find_children("*", "Button", true, false).map(func(b): return b.text)
@@ -274,6 +276,7 @@ func _broke(s) -> void:
 	check("with money for fuel nobody is stranded", not m.stranded())
 	s.credits = -640.0
 	s.rescue_tow()
+	GameState.story.day = today
 	check("the tow brings you home, on the loan", s.star == "sol" and s.fuel_t >= 5.0 and s.loan > 0.0)
 	m.queue_free()
 	await get_tree().process_frame

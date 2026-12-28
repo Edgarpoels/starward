@@ -114,7 +114,7 @@ func _descent(n: Dictionary) -> Dictionary:
 			"At %s m/s, drag = ½ × %s × %s² × 1.2 × 40 m² = %s N" % [f1(absf(v)), "%.3f" % rho, f1(absf(v)), str(int(drag))],
 			"Gravity pulls with %s N, so drag does %s." % [str(int(m * float(n["g_ms2"]))), ("almost nothing" if drag < m * float(n["g_ms2"]) * 0.05 else "real work")],
 			"Kinetic energy to remove: ½ × %s kg × %s² = %s MJ" % [str(int(m)), f1(absf(v)), f1(PE.kinetic_energy(m, v) / 1.0e6)],
-			"Touch down slower than 4 m/s to land safely."]}
+			"Touch down slower than 5 m/s to land safely."]}
 
 func _flux(n: Dictionary) -> Dictionary:
 	var d: float = n["au"]
@@ -267,7 +267,7 @@ func _radar(n: Dictionary) -> Dictionary:
 		"lines": [
 			"The legs are %s m apart. If one foot is %s m higher than the other," % [str(int(n["foot"])), "21"],
 			"the slope is tan⁻¹(21 ÷ %s) = 8°. Green means 8° or less and no big boulders." % str(int(n["foot"])),
-			"Up to 12° the legs cope (gold). Steeper than 20° and the lander tips over.",
+			"Up to 16° the legs cope (gold). Steeper than 32° and the lander tips over.",
 			"Real landers scan the ground with lasers or cameras in the last minute",
 			"and steer to the flattest, smoothest spot."]}
 

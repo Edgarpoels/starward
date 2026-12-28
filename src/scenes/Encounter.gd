@@ -49,7 +49,8 @@ var their_hit_t := -100.0
 const GRIP := 2.6                # 1/s: how fast a burn turns a sideways slide into forward speed
 const CRASH_CAP := 0.1          # a ship-to-ship crash costs each hull at most this share of its full strength
 const TOP_SPEED := 190.0        # m/s; only a slingshot round the planet beats it
-const ENEMY_TURN_K := 2.4      # enemy turn rate scaled so they feel as nimble as the player
+const ENEMY_TURN_K := 1.2      # enemy turn rate scaled so they feel as nimble as the player (halved with ours, 28 Dec)
+const TURN_UP_S := 0.14         # s: a turn takes this long to reach its full rate, and stops at once
 const CRUISE_K := 0.3            # a fighting enemy never drops below this share of its top speed
 const PILOT_CRUISE_K := 0.18     # the test pilot jinks sideways if it drops below this share
 const ENEMY_K := 2.2            # enemy push and top speed scaled to the same feel
@@ -470,6 +471,11 @@ func pad_state() -> String:
 		return ""
 	return "menu" if outcome != "" or paused or (hail_box != null and hail_box.visible) else "dpad"
 
+## while you fly: A is the engine and B fires, as on the Mega Drive / Genesis Star Control (owner, 28 Dec)
+func pad_keys() -> Dictionary:
+	return {JOY_BUTTON_A: KEY_W, JOY_BUTTON_B: KEY_SPACE} if cc == null and talk == null and outcome == "" else {}
+
+var turn_now := 0.0             # -1 .. 1: how hard you are turning, eased in
 ## once it is over there is nothing to fly or fire: no pad, so FIRE 2 cannot lie over CONTINUE
 func touch_controls() -> Dictionary:
 	return {} if outcome != "" else TouchPad.LAYOUTS["Encounter"]
@@ -1607,8 +1613,8 @@ func _my_acc() -> float:
 
 func _my_turn() -> float:
 	# a heavier ship has more moment of inertia, so the same thrusters spin it slower
-	# a skilled Navigator times the thruster pulses better: 6°/s per level above 1
-	return maxf(150.0, float(GameState.ship.combat_handling()["turn"])) * _grav_x()
+	# a skilled Navigator times the thruster pulses better: 3°/s per level above 1
+	return maxf(75.0, float(GameState.ship.combat_handling()["turn"])) * _grav_x()
 
 func _tier() -> String:
 	var d := String(GameState.story.difficulty)
@@ -2083,8 +2089,14 @@ func _process(delta: float) -> void:
 		# Star Control controls: left/right turn the ship, up pushes along the nose
 		# left/right ask the flight computer for a spin; it splits the two engines to get it
 		var turn := 0.0
-		if Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT): turn -= 1.0
-		if Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT): turn += 1.0
+		var js: Vector2 = Pad.stick()                    # a controller's stick turns as hard as it is pushed
+		var stick_on := js != Vector2.ZERO
+		if Input.is_key_pressed(KEY_A) or (Input.is_key_pressed(KEY_LEFT) and not stick_on): turn -= 1.0
+		if Input.is_key_pressed(KEY_D) or (Input.is_key_pressed(KEY_RIGHT) and not stick_on): turn += 1.0
+		if stick_on and turn == 0.0:
+			turn = signf(js.x) * js.x * js.x if absf(js.x) > 0.12 else 0.0       # (gentle near the middle, for aiming)
+		turn_now = move_toward(turn_now, turn, delta / TURN_UP_S) if turn * turn_now >= 0.0 and absf(turn) > absf(turn_now) else turn
+		turn = turn_now
 		var want_w := turn * deg_to_rad(_my_turn())
 		var throttle := 0.0
 		var along := Vector2.ZERO
@@ -2096,13 +2108,13 @@ func _process(delta: float) -> void:
 			if not TouchPad.held("thrust"):
 				throttle = ts.length()
 				along = ts
-		if Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP) or TouchPad.held("thrust"):
+		if Input.is_key_pressed(KEY_W) or (Input.is_key_pressed(KEY_UP) and (not stick_on or js.y < -absf(js.x))) or TouchPad.held("thrust"):
 			throttle = 1.0
 			along = Vector2.ZERO
 		_my_steer(want_w, throttle, delta, along)
 		fwd = Vector2.from_angle(float(me["head"]))
 		retro_on = false
-		if throttle <= 0.0 and (Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN)):
+		if throttle <= 0.0 and (Input.is_key_pressed(KEY_S) or (Input.is_key_pressed(KEY_DOWN) and (not stick_on or js.y > absf(js.x)))):
 			retro_on = true                                  # reverse thrusters in the nose: weaker
 			thrust_k = maxf(thrust_k, 0.4)
 			me["v"] -= fwd * _my_acc() * 0.4 * delta

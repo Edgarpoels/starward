@@ -264,7 +264,8 @@ const REF_T := 60.0            # t: the stock scout, fully fuelled
 const BASE_PUSH := 70.0        # m/s² the stock scout's combat thrusters give it at REF_T
 const BASE_TURN := 267.0       # °/s the stock scout turns at REF_T
 const MIN_ACC := 15.0          # m/s²: even a badly overloaded ship can still move
-const MIN_TURN := 90.0         # °/s: a gentle floor so a heavy ship stays playable
+const MIN_TURN := 150.0        # °/s (before TURN_X): a gentle floor so a heavy ship stays playable
+const TURN_X := 0.5            # ships swing round at half the rate they did (owner, 28 Dec: "turns too quick")
 const COMBAT_TOP := 190.0      # m/s; only a slingshot round the planet beats it
 func combat_force_kn() -> float: return (BASE_PUSH + combat_acc_bonus()) * REF_T      # t·m/s² = kN
 func combat_torque() -> float: return (BASE_TURN + combat_turn_bonus()) * REF_T
@@ -273,7 +274,7 @@ func combat_handling(eng: float = 1.0) -> Dictionary:
 	var m := maxf(1.0, total_mass_t())
 	var size := float(hull_spec()["size"])
 	var acc := maxf(MIN_ACC, combat_force_kn() / m * eng)
-	var turn := maxf(MIN_TURN, combat_torque() / (m * size * size)) + 6.0 * (skill("Navigation") - 1)
+	var turn := (maxf(MIN_TURN, combat_torque() / (m * size * size)) + 6.0 * (skill("Navigation") - 1)) * TURN_X
 	var top := (COMBAT_TOP + combat_top_bonus()) * (1.0 + (eng - 1.0) * 0.5)
 	return {"mass_t": m, "acc": acc, "turn": turn, "top": top, "force_kn": combat_force_kn()}
 ## antigravity hold: a charge store; while it runs the cargo in the hold weighs nothing
@@ -327,7 +328,7 @@ func rover_grip() -> float: return 0.65 + _mod_sum("rv_mu") + diff_grip
 # press the TV onto the ground so its tyres grip even where gravity is weak: grip = μ × (m g + D)
 func rover_motor_kn() -> float: return 30.0 + _mod_sum("rv_kn") * 1.5
 func rover_down_kn() -> float: return 40.0 + _mod_sum("rv_kn")
-func rover_jet_kn() -> float: return 6.0 + _mod_sum("rv_jet") + diff_jet
+func rover_jet_kn() -> float: return 14.0 + _mod_sum("rv_jet") + diff_jet
 func rover_tol() -> float: return 14.0 + _mod_sum("rv_tol")
 func rover_vmax() -> float: return 30.0 + _mod_sum("rv_vmax")   # m/s (108 km/h); the boost adds half as much again
 func rover_floats() -> bool: return _mod_sum("rv_float") > 0.0
@@ -1357,6 +1358,8 @@ const ARTEFACT_DESIGNS := {
 const ARTEFACT_XP := 100.0
 const ARTEFACTS_FOR_LICENCE := 2
 var test_artefacts: Array = []    # tests only: artefacts found when there is no GameState
+var landed: Array = []          # worlds you have set the lander down on: from then on the computer lands it (owner, 28 Dec)
+var pod: Dictionary = {}        # the cargo pod (src/sim/CargoPod.gd)
 var track_xp: Dictionary = {"craft": 0.0, "combat": 0.0, "science": 0.0}
 var deeds: Dictionary = {}        # counters for the licence quests
 var licences: Array = []          # tracks whose licence is earned
@@ -1773,7 +1776,7 @@ func empty_posts() -> Array:
 # --- Save -------------------------------------------------------------------
 
 const SAVE_KEYS := ["credits", "fuel_t", "hull", "modules", "cargo", "crew", "location",
-		"logged", "active", "done", "loan", "trips", "missiles", "captain", "cap", "star", "survey", "materials", "goods", "elements", "known", "glut", "dest", "gun_finds", "gun_plans", "gun_rack", "kit", "locker", "outfit", "hull_id", "impound", "track_xp", "deeds", "licences", "colony_kits", "memorial", "crew_day", "pool", "pool_day"]
+		"logged", "active", "done", "loan", "trips", "missiles", "captain", "cap", "star", "survey", "materials", "goods", "elements", "known", "glut", "dest", "gun_finds", "gun_plans", "gun_rack", "kit", "locker", "outfit", "hull_id", "impound", "track_xp", "deeds", "licences", "colony_kits", "memorial", "crew_day", "pool", "pool_day", "landed", "pod"]
 
 func to_dict() -> Dictionary:
 	var d := {}
@@ -1792,6 +1795,10 @@ func from_dict(d: Dictionary) -> void:
 		track_xp = {"craft": TIER_XP[1], "combat": TIER_XP[1], "science": TIER_XP[1]}
 	for tr in TRACKS:
 		track_xp[tr] = float(track_xp.get(tr, 0.0))
+	if not d.has("landed"):
+		for id in survey:                              # an older save: the worlds its rover has been out on
+			if bool((survey[id] as Dictionary).get("done_land", survey[id].get("land", false))):
+				landed.append(id)
 	trips = int(trips)
 	crew_day = float(crew_day) if d.has("crew_day") else -1.0     # an older save: start the wage clock on load
 	colony_kits = int(colony_kits)

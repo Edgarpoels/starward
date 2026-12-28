@@ -835,6 +835,11 @@ func _mass_kg() -> float:
 func _g() -> float:
 	return float(b["g_ms2"])
 
+## Set by the jets, until the wheels touch again: a jump you meant is this world's own gravity, so you go four times
+## as high on the Moon as on Mars (owner, 28 Dec: check the gravity). A bump is still pressed back down at once.
+var jumped := false
+const JUMP_G := 0.9             # m/s²: on the smallest worlds the downthrusters bring a jump back at least this fast
+
 func micro_g() -> bool:
 	return _g() < MICRO_G
 
@@ -844,6 +849,8 @@ func _press_n(m: float, cos_t: float = 1.0) -> float:
 
 func _g_down() -> float:
 	# what pulls the TV back down: gravity, plus the winch on a tiny world
+	if jumped and not micro_g():
+		return _g() if jets_on else maxf(_g(), JUMP_G)
 	return _g() + (ANCHOR_N / _mass_kg() if micro_g() and not jets_on else 0.0)
 
 func escape_ms() -> float:
@@ -865,7 +872,7 @@ func _surface_mu() -> float:
 
 ## what presses the tyres down: weight plus the downthrusters (off while the jump jets lift)
 func _down_n() -> float:
-	return 0.0 if jets_on else GameState.ship.rover_down_kn() * 1000.0
+	return 0.0 if jets_on or jumped else GameState.ship.rover_down_kn() * 1000.0
 
 func _grip_n(cos_t := 1.0) -> float:
 	return _surface_mu() * (_press_n(_mass_kg(), cos_t) + _down_n())
@@ -889,6 +896,10 @@ func _controls() -> Vector3:
 	if Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT): st += 1.0
 	if Input.is_key_pressed(KEY_SPACE): jet = 1.0
 	boost_hold = Input.is_key_pressed(KEY_SHIFT)
+	var js: Vector2 = Pad.stick()
+	if js != Vector2.ZERO:                 # a controller: as hard as the stick is pushed
+		thr = -js.y if absf(js.y) > 0.15 else 0.0
+		st = signf(js.x) * js.x * js.x if absf(js.x) > 0.12 else 0.0
 	if TouchPad.active and thr == 0.0 and st == 0.0:
 		return _thumbs(jet)
 	return Vector3(thr, st, jet)
@@ -979,6 +990,8 @@ func _edge_say(p: Vector2) -> void:
 	else:
 		_say_once("edge%d" % int(front), "%s This landing area ends here. For more ore, take off and land somewhere else on %s." % [what, String(b["name"])])
 
+const STOP_A := 11.0            # m/s²: letting go or braking slows it at least this fast on any ground
+const KNOCK_MAX := 5.0          # % of the hull: the most one bump or fall can cost
 func _physics(delta: float) -> void:
 	var s = GameState.ship
 	var c := _controls()
@@ -1008,13 +1021,14 @@ func _physics(delta: float) -> void:
 		if c.x * fv > 0.0 and absf(fv) > s.rover_vmax() * bk:
 			want = 0.0                         # governor: faster than the springs can follow
 		if c.x * fv < -0.2:
-			want = c.x * grip                  # braking: wheels brake only as hard as they grip
-		if absf(want) > grip:
+			want = c.x * maxf(grip, STOP_A * m) # braking: wheels brake only as hard as they grip
+		if absf(want) > grip and c.x * fv >= -0.2:
 			wheelspin = c.x * fv >= 0.0
 			want = signf(want) * grip
 		a += fwd * want / m
 		if absf(c.x) < 0.05 and not floating:     # let go and the motor brakes: it stops in a few lengths
-			a -= fwd * clampf(fv / delta, -grip / m * 0.7, grip / m * 0.7)
+			var hold := maxf(grip / m * 0.9, STOP_A)      # (the thrusters help it stop, even on ice)
+			a -= fwd * clampf(fv / delta, -hold, hold)
 		if not floating:                       # the slope pulls you downhill: g sinθ along the ground
 			a -= slope * g / (1.0 + slope.length_squared())
 		if spd > 0.05:                         # rolling resistance (or water drag on the floats)
@@ -1036,7 +1050,7 @@ func _physics(delta: float) -> void:
 		if absf(fv) < s.rover_vmax():
 			a += fwd * c.x * 5.0
 		if absf(c.x) < 0.05:
-			a -= fwd * clampf(fv / delta, -6.0, 6.0)
+			a -= fwd * clampf(fv / delta, -9.0, 9.0)
 	if spd > 0.01:                             # air drag: ½ ρ v² Cd A
 		a -= vel / spd * minf(0.5 * _rho() * spd * spd * CD_A / m, spd / delta)
 	vel += a * delta
@@ -1058,6 +1072,7 @@ func _physics(delta: float) -> void:
 			_say_once("jetweak", "Jets push %.1f kN but the TV weighs %.1f kN here: too heavy to lift off. (Better jets, or a lighter load.)" % [jet_n / 1000.0, m * g / 1000.0])
 		if grounded and jet_n > m * g:
 			grounded = false
+			jumped = true
 			vz = maxf(vz, 0.5)
 			hop_peak = rz
 			air_t = 0.0
@@ -1105,14 +1120,14 @@ func _physics(delta: float) -> void:
 				break
 			if vn < 0.0:
 				if -vn > 18.0:
-					s.damage((-vn - 18.0) * 0.6)
+					s.damage(minf(KNOCK_MAX, (-vn - 18.0) * 0.3))
 					_burst(np, rz + 1.0, Color(1.0, 0.85, 0.5), 8)
 					_msg("Crunch! Hit a boulder at %.0f m/s." % -vn)
 				vel -= nrm * vn * 1.3
 	var gh := _stand_h(np)
 	if grounded:
 		var follow := (gh - rz) / delta        # vertical speed needed to stay on the ground
-		var g_down := _g_down() + _down_n() / m * 2.0      # the downthrusters hold it on over small bumps
+		var g_down := _g_down() + _down_n() / m * 3.0      # the downthrusters hold it on over small bumps
 		if follow < vz - g_down * delta * 1.5 and vel.length() > 2.0:
 			grounded = false                   # the ground drops away faster than gravity pulls: airborne!
 			hop_peak = rz
@@ -1124,7 +1139,7 @@ func _physics(delta: float) -> void:
 			rz = gh
 	else:
 		air_t += delta
-		vz -= (_g_down() + _down_n() / m * 0.9) * delta    # and bring it back down sooner
+		vz -= (_g_down() + _down_n() / m * 1.5) * delta    # and bring it back down sooner
 		if _rho() > 0.0:
 			vz -= signf(vz) * minf(0.5 * _rho() * vz * vz * CD_A / m * delta, absf(vz))
 		rz += vz * delta
@@ -1138,9 +1153,10 @@ func _physics(delta: float) -> void:
 			var impact := maxf(0.0, (rise * 0.35 if rise > 0.0 else rise) - vz) / sqrt(1.0 + gsl.length_squared())
 			rz = gh
 			grounded = true
+			jumped = false
 			_burst(np, gh, ground_mod.lightened(0.2), int(clampf(impact * 3.0, 3.0, 20.0)))
-			if impact > s.rover_tol():
-				s.damage((impact - s.rover_tol()) * 0.7)
+			if impact > s.rover_tol() and air_t > 0.45:      # (a real fall, not a bump taken fast)
+				s.damage(minf(KNOCK_MAX, (impact - s.rover_tol()) * 0.5))
 				_msg("Hard landing at %.1f m/s (springs take %.0f m/s). Hull damaged." % [impact, s.rover_tol()])
 			if air_t > 0.6:
 				GameState.story.note("rover_jump")
