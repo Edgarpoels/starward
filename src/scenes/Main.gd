@@ -520,6 +520,9 @@ func _refresh_hud() -> void:
 	var clock := ""
 	if st:
 		clock = "   Day %d · wave at Sol in %d d" % [int(st.day), int(st.days_left())] if st.days_left() > 0.0 else "   Day %d · the Long Night" % int(st.day)
+	if current and current.name == "Encounter":
+		hud_label.text = where              # in a fight only where you are: the ship's numbers are on her card (owner, 28 Dec)
+		return
 	hud_label.text = "%s   Fuel %s/%s t   Cargo %s/%s t   Hull %d%%   %s%s" % [
 		TelemetryExplain.mu(s.credits), "%.1f" % s.fuel_t, str(int(s.fuel_cap_t())),
 		"%.1f" % s.cargo_mass_t(), str(int(s.cargo_cap_t())), int(s.hull), where, clock]
