@@ -93,7 +93,7 @@ func _process(_d: float) -> void:
 			if f == 50: c._open("yard")
 		"flagship":
 			get_tree().paused = false
-			if c.talk != null:
+			if "talk" in c and c.talk != null:
 				sig += 1
 				if sig == 30: c.talk._open_signal()
 				if sig == 60:
