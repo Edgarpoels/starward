@@ -9,6 +9,7 @@ Older plans and notes in `docs/` are history; where they disagree with this page
 - Work branch: `claude/drive-and-distance`. It holds everything. `master` is the live site.
 - Live now: master `8b67863` = `claude/drive-and-distance` `73d0098` (28 December). To go back: `a2b30fd` (27 December). Before that `c7edf43` (24 December). To go back: `4d5ef28` = `claude/sell-refined` `df77bc2`.
   `claude/continue-build` is older than the live game: start from `claude/drive-and-distance`.
+- **Waiting for the PC chat:** the Star Control (Genesis) comparison, `docs/star-control-pc-task.md`. Results will come on branch `claude/star-control-results`.
 - **On the branch, NOT live (the owner's play report of 28 December):**
   1. Hangar crash (any part, seen with the lander engine): buttons freed themselves while being pressed, which kills a release build. Test: `test_presses` presses them all.
   2. Landing: hands off, the lander levels itself and its side slide fades (`STEADY`, by tier); kinder limits; a slope or small angle is no longer a crash. The first landing on a
