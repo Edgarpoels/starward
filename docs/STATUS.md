@@ -54,6 +54,8 @@ Older plans and notes in `docs/` are history; where they disagree with this page
   Never tried with a real controller or on a real phone.
   Open on the live site only (fixed on the branch, see 7 above): since `96173a1` (live 26 December) a crash costs a ship at most a tenth of its hull, and the test pilot no longer beats the Pyre flagship: it leaves it at 47 to 69% and
   loses every time it tries (before, it won by ramming); a career can still be won by calling the Coalition fleets. Nobody has checked that a person can win that fight now. The autoplay suite only checks that a career ends.
+- **Hands (owner, 28 December):** open at ease, fists in a fight (and 2.5 s after), closed round a weapon, finger on the trigger: `_fingers` in `Fighter3D.gd`, for crew and enemies.
+  Our own crew's hands are simple and painted dark underneath, so close up it shows best on the new characters. On this branch, not live.
 - **Characters (owner, 28 December: "Try the new captain"):** ready-made OpenGame characters tried in a private copy and they work: see OpenGame in `docs/toolkit.md` and
   `tools/figures/README.md`. **Not in the game and not in this repo:** their rules forbid sharing the files and this repo is public. Waiting for OpenGame's answer and the owner's yes.
 - **Live since 28 December:** the four Vaurak enemies have real horns, plates, claws, hands and tails instead of paint

@@ -292,7 +292,9 @@ The post asks for one per block. Screened from each README and licence only; not
 - **Tried in a private copy, 28 December:** the captain and the pointman walk, run, punch, block, fall and hold guns with our own moves, in sparring and in a real boarding, no script errors.
   A figure takes about twice as long to draw as ours (8 on screen: 183 ms a frame before, 278 after, without a graphics card; an empty room 97). Not tried on a phone. No test suites run with them.
   The owner likes them but asked for better faces and hands: done the same day (see `tools/figures/README.md`), waiting for the owner's look. The timing above was taken before that, at 25,000.
-  Still open: blades in hand, the crew's colours (`set_tint` washes the uniform), armour pieces worn on top, different faces for each crew member.
+  The owner then asked for more, and for hands that open and close: `tools/figures/face.py`, and `_fingers` in `Fighter3D.gd`, which every figure of ours uses too.
+  `docs/graphics-pack.md` is the summary for the owner's other games (sent to the Legions of Rome chat, 28 December).
+  Still open:  the crew's colours (`set_tint` washes the uniform), armour pieces worn on top, different faces for each crew member.
 - About 55 are realistic space crew: look for "Sci-Fi Space Opera" with "Photoreal AAA PBR" in `characters.opengame.io/catalogue.json`. Few aliens like our races.
 - Its agent connection (MCP) and command-line tool are not needed: the plain web address gives the same files. Not installed.
 

@@ -43,7 +43,7 @@ J=np.argsort(-full,axis=1)[:,:4]; Wt=np.take_along_axis(full,J,1); Wt/=Wt.sum(1,
 ibm=g.acc(g.j['skins'][0]['inverseBindMatrices']).reshape(-1,4,4).transpose(0,2,1)
 def dirq(a,b):
     a=a/np.linalg.norm(a); b=b/np.linalg.norm(b); v=np.cross(a,b); c=a@b; K=np.array([[0,-v[2],v[1]],[v[2],0,-v[0]],[-v[1],v[0],0]]); return np.eye(3)+K+K@K/(1+c)
-CURL,THUMB=0.26,0.45      # radians: a relaxed hand
+CURL,THUMB=0,0            # radians: straight at rest, the game bends them (Fighter3D._fingers)
 def turn(ax,t):
     x=np.array(ax,float); x/=np.linalg.norm(x); K=np.array([[0,-x[2],x[1]],[x[2],0,-x[0]],[-x[1],x[0],0]]); return np.eye(3)+np.sin(t)*K+(1-np.cos(t))*K@K
 nxt={}

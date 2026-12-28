@@ -6,6 +6,7 @@ Takes a character on the Mixamo skeleton (OpenGame, Mixamo) and makes one that `
     W=$(mktemp -d); T=tools/figures; OURS=assets/models/crew/captain.glb
     python3 $T/fit.py $T new.glb $OURS $W            # pose it like ours, move its weights to our bones
     python3 $T/touch.py $W 1.690                     # paint out dark patches on bare hands; the number is the height of a brow ridge to flatten (leave it out if there is none)
+    python3 $T/face.py $W <name>                     # heal blemishes outlined in faces.json, fill round the eyeballs, smooth the light (look at $W/front.png)
     node $T/outer.js $W                              # drop the hidden skin inside, which pokes through as black marks
     node $T/slim.js $W 30000                         # fewer triangles; the face and hands keep most
     python3 $T/pack.py $T $OURS $W out.glb 1024      # write it, pictures 1024 across
