@@ -74,7 +74,8 @@ const LAYOUTS := {
 	# boarding: orders are the scene's own buttons; no arrows, so the camera never pans by surprise
 	# PAUSE, STANCE and the orders are already on its bar; only FLASH and SEAL are added, up the right edge
 	# long-press = right-click: move or attack with the squad you picked; pinch zooms, two fingers pan
-	"CloseCombat": {"top": [["FLASH", KEY_F], ["SEAL", KEY_D]], "long_press": true},
+	# the stick walks one person (BoardDrive), NEXT is the next one
+	"CloseCombat": {"stick": "analog", "top": [["NEXT ▸", KEY_TAB], ["FLASH", KEY_F], ["SEAL", KEY_D]], "long_press": true},
 	# these have their own buttons or drag controls
 	"OrbitalScan": {}, "Hangar": {}, "Recruit": {}, "Armoury": {}, "Depot": {}, "TalkPanel": {}, "LockPanel": {},
 	"Title": {}, "CrewCreate": {}, "Intro": {}, "StarMap": {}, "Ending": {},

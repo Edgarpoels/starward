@@ -494,6 +494,13 @@ func pad_state() -> String:
 		return ""
 	return "menu" if outcome != "" or paused or (hail_box != null and hail_box.visible) else "dpad"
 
+## boarding: the right stick turns the view there, and the foot of the screen says what the buttons do
+func pad_view() -> bool:
+	return cc != null and is_instance_valid(cc) and cc.drive != null and cc.done == ""
+
+func pad_hint() -> String:
+	return cc.drive.pad_hint() if pad_view() else ""
+
 ## while you fly: A is the engine and B fires, as on the Mega Drive / Genesis Star Control (owner, 28 Dec)
 func pad_keys() -> Dictionary:
 	return {JOY_BUTTON_A: KEY_W, JOY_BUTTON_B: KEY_SPACE} if cc == null and talk == null and outcome == "" else {}

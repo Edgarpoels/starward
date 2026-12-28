@@ -220,13 +220,22 @@ func _make_fog() -> void:
 	fog_mm.mesh = qm
 	fog_tiles = L["walk"].keys()
 	fog_mm.instance_count = fog_tiles.size()
+	fog_low.clear()
 	for k in fog_tiles.size():
-		fog_mm.set_instance_transform(k, Transform3D(Basis(), w3(only, Vector2(fog_tiles[k])) + Vector3(0, (2.6 if kit_info.has(only) else Ship3D.WALL_H + 0.05), 0)))
+		fog_low.append(false)
+		_fog_at(k)
 	var mi := MultiMeshInstance3D.new()
 	mi.multimesh = fog_mm
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	vp.add_child(mi)
 	_look()
+
+## a tile's dark cover hangs over the walls, so from the camera it falls one tile further back: over whoever walks
+## there. Where that tile is better seen, the cover lies on the floor instead (the next one still hides the room).
+var fog_low: Array = []
+func _fog_at(k: int) -> void:
+	var h: float = 0.04 if bool(fog_low[k]) else (2.6 if kit_info.has(only) else Ship3D.WALL_H + 0.05)
+	fog_mm.set_instance_transform(k, Transform3D(Basis(), w3(only, Vector2(fog_tiles[k])) + Vector3(0, h, 0)))
 
 ## the deck in the dark (Rain Hollow, in space): the white kit takes the race's hull colour, lamps in the
 ## race's colours with flicker and strobes, the glow layer, drips, steam, sparks and scorch marks
@@ -264,8 +273,16 @@ func _look() -> void:
 		if int(m["team"]) == 0 and int(m["ship"]) == only and float(m["hp"]) > 0.0 and float(m["fly"]) <= 0.0:
 			eyes.append(Vector2i(m["tile"]))
 	fog.reveal(cc.lay[only], eyes)
+	var back := Vector2i(Vector2(0, -1).rotated(-yaw_i * PI / 2.0).round())      # away from the camera
+	var walk: Dictionary = cc.lay[only]["walk"]
 	for k in fog_tiles.size():
-		fog_mm.set_instance_color(k, Color(0, 0, 0, [0.97, 0.55, 0.0][fog.state(fog_tiles[k])]))
+		var tl: Vector2i = fog_tiles[k]
+		var st: int = fog.state(tl)
+		fog_mm.set_instance_color(k, Color(0, 0, 0, [0.97, 0.55, 0.0][st]))
+		var low: bool = walk.has(tl + back) and fog.state(tl + back) > st
+		if low != bool(fog_low[k]):
+			fog_low[k] = low
+			_fog_at(k)
 
 ## is this person drawn? Ours on this deck always; theirs only where we can see them (the fallen where we saw them)
 func crew_shown(i: int) -> bool:
@@ -796,6 +813,8 @@ func zoom_at(f: float, screen_p: Vector2) -> void:
 
 func _centre() -> Vector3:
 	if only >= 0:
+		if cc.drive and cc.drive.leading and cc.drive.who() >= 0:
+			return w3(only, Vector2(cc.drive.me()["pos"])) * Vector3(1, 0, 1)      # the one you walk
 		# follow our people on this deck (the ship's middle if none are standing)
 		var c0 := Vector3.ZERO
 		var n := 0
@@ -1131,6 +1150,8 @@ func _update_crew(delta: float) -> void:
 		var sq = Locomotion.square_up(Vector2(m1["pos"]), Vector2(o1["pos"]), i)
 		if sq != null:
 			slot_now[i] = sq
+	if cc.drive and cc.drive.pushing:
+		slot_now[cc.sel] = Vector3.ZERO              # walked by hand: just where you put them
 	# their crew give up when morale breaks, they offer terms or the ship is taken
 	var gave_up: bool = cc.offer or String(cc.done) in ["surrendered", "captured"] or float(cc.morale) < 35.0
 	var ys := clampf(cos(deg_to_rad(28.0)) / cos(deg_to_rad(90.0 + PITCH)), 1.0, 1.45)
@@ -1177,7 +1198,11 @@ func _update_crew(delta: float) -> void:
 			spread_off[i] = FighterSprites.spread(p + Vector3(spread_off.get(i, Vector3.ZERO)), spread_off.get(i, Vector3.ZERO), others, i, delta)
 			spot[i] = p
 			spot_side[i] = side
-			p += spread_off[i]
+			if not (cc.drive and cc.drive.pushing and i == cc.sel):
+				p += spread_off[i]
+			else:
+				spread_off[i] = Vector3(spread_off[i]).lerp(Vector3.ZERO, 1.0 - exp(-delta * 6.0))
+				p += spread_off[i]
 		else:
 			spot.erase(i)
 		var walking := not (m.get("path", []) as Array).is_empty()
@@ -1307,6 +1332,11 @@ func screen_to_tile(p: Vector2) -> Array:
 	var hit := _floor_hit(p) - (ships[side] as Node3D).position
 	return [side, Vector2i(int(floorf(hit.x / Ship3D.TILE)), int(floorf(hit.z / Ship3D.TILE)))]
 
+
+## where on the deck a screen point is, in tiles (whole numbers are the tiles' middles)
+func floor_tile(p: Vector2) -> Vector2:
+	var hit := _floor_hit(p) - (ships[maxi(only, 0)] as Node3D).position
+	return Vector2(hit.x, hit.z) / Ship3D.TILE - Vector2(0.5, 0.5)
 
 ## 0..1: how far the finisher cam is pushed in right now (eases in, holds, eases out).
 func _killcam_w() -> float:
