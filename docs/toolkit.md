@@ -288,9 +288,10 @@ The post asks for one per block. Screened from each README and licence only; not
 - **Licence:** no redistribution, even free, and not in a package or library. This GitHub repo is public, so committing the models may count as that. **Do not commit any
   of these files** until OpenGame says yes (team@opengame.io) or the owner decides otherwise. Inside the published game is what they allow.
 - **Tried in Godot 4.3:** three opened as they are (nadia-al-mansoor corvette captain, idris-bamba boarding pointman, hector-aguilera landing marine) and look far better than ours.
-- **Weight:** 45,000 to 230,000 triangles each (ours 12,000) and about 11 MB for these three (ours 1.2). Godot's own reducer stopped at 55,000 to 69,000 with looks intact: Blender on the PC is needed
-  for about 12,000, and smaller pictures.
-- **Skeleton:** Mixamo bone names; `Fighter3D` already has a "mixamo" row in `RIGS`. Still to test: walk, blows and weapons in hand. The 168 clips are Mixamo's.
+- **Weight:** 45,000 to 230,000 triangles each and about 11 MB. `tools/figures` slims one to 25,000 and 2.7 MB without Blender and fits it to our skeleton (ours: 12,000 and 1.2 MB).
+- **Tried in a private copy, 28 December:** the captain and the pointman walk, run, punch, block, fall and hold guns with our own moves, in sparring and in a real boarding, no script errors.
+  A figure takes about twice as long to draw as ours (8 on screen: 183 ms a frame before, 278 after, without a graphics card; an empty room 97). Not tried on a phone. No test suites run with them.
+  Still open: blades in hand, the crew's colours (`set_tint` washes the uniform), armour pieces worn on top, different faces for each crew member.
 - About 55 are realistic space crew: look for "Sci-Fi Space Opera" with "Photoreal AAA PBR" in `characters.opengame.io/catalogue.json`. Few aliens like our races.
 - Its agent connection (MCP) and command-line tool are not needed: the plain web address gives the same files. Not installed.
 
