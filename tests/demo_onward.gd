@@ -4,6 +4,7 @@ extends Node
 var main: Node
 var f := 0
 var show := "land"
+var sig := 0
 func _ready() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--show="):
@@ -42,6 +43,17 @@ func _ready() -> void:
 			s.pod = {}
 			s.credits = 9000.0
 			GameState.goto("StarportDeck")
+		"flagship":
+			s.unlock_all()
+			s.credits = 1e6
+			for m in ["laser_3", "deflector_3", "missile_2"]:
+				s.install(m)
+			s.credits = 9000.0
+			GameState.story.add_clue("resonance")
+			GameState.story.history_seen.append_array(["forebears_rise", "kindling_built", "first_fire"])
+			GameState.story.flags["tut"] = 999
+			GameState.ctx = {"contact": "pyre_late", "contact_key": "flagship", "ending": "breakthrough", "planet": false}
+			GameState.goto("Encounter")
 		"fight":
 			GameState.ctx = {"contact": "raiders", "contact_key": "t"}
 			GameState.goto("Encounter")
@@ -79,6 +91,16 @@ func _process(_d: float) -> void:
 			if f == 60: _press("SEND ORE")
 		"yard":
 			if f == 50: c._open("yard")
+		"flagship":
+			get_tree().paused = false
+			if "talk" in c and c.talk != null:
+				sig += 1
+				if sig == 30: c.talk._open_signal()
+				if sig == 60:
+					c.talk._close_signal()
+					c.talk._answer(int(c.talk.cipher["a"]))
+					if c.talk: c.talk._close()
+					c.autopilot = true
 		"fight":
 			Pad.fake = true
 			if f == 20: c._go_hostile()

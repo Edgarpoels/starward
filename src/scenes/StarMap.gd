@@ -405,9 +405,11 @@ func _kindling() -> void:
 	if co["languages"] >= co["languages_need"] and co["allies"] >= co["allies_need"] and co["clues"] >= co["clues_need"]:
 		side.add_child(UI.button("Call the Coalition fleets", func(): _end("coalition"), 172))
 	if st.has_clue("resonance") and p["breakthrough"]["clues"] >= 3:
-		var ready: bool = (s.fitted_class("laser") >= 5 and s.fitted_class("deflector") >= 5) or (s.hull_id == "vanguard" and s.fitted_class("laser") >= 4 and s.fitted_class("deflector") >= 4)
-		if not ready:
-			_line("Science: the flagship has a 620 MJ hull and 18 MJ plasma bolts. Your ship has a class %d laser and class %d shields. Class 5 of each, or the Vanguard cruiser with class 4 and an ally, is what it takes. The Science Council pays for clues and flare scans." % [s.fitted_class("laser"), s.fitted_class("deflector")], UI.DANGER, 7)
+		var lc: int = s.fitted_class("laser")
+		var dc: int = s.fitted_class("deflector")
+		_line("Your ship: class %d laser, class %d shields. Tune the counter-pulse when the comms open: it stalls the flagship while you fire or board." % [lc, dc], UI.CREAM, 7)
+		if mini(lc, dc) < 3:
+			_line("Science: a very hard fight in this ship. Class 3 of each gives you a fair chance with the counter-pulse; class 4 can win without it." if mini(lc, dc) == 2 else "Science: you would almost certainly lose. Fit class 2 or better of each first.", UI.DANGER, 7)
 		side.add_child(UI.button("Attack the Pyre flagship", func():
 			GameState.ctx = {"contact": "pyre_late", "contact_key": "flagship", "ending": "breakthrough"}
 			GameState.goto("Encounter"), 172))

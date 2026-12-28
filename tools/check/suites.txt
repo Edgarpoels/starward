@@ -35,3 +35,4 @@ padmenus --fixed-fps 30 res://tests/test_pad_menus.tscn -- --boardtest
 oldsaves res://tests/test_old_saves.tscn
 presses --fixed-fps 30 res://tests/test_presses.tscn
 onward --fixed-fps 30 res://tests/test_onward.tscn -- --boardtest
+flagship --fixed-fps 30 res://tests/test_flagship.tscn -- --boardtest
