@@ -586,6 +586,8 @@ func _make_deck(key: String, side: int) -> Dictionary:
 ## Support: a compass in the corner showing which way the frame numbers rise on screen (bow to stern),
 ## so a code like 1-26-2 can be walked to; it turns with the camera
 func _frame_arrow(font: Font) -> void:
+	if drive and drive.leading:
+		return                                      # the small map is there, with the way on it
 	if one_ship < 0 or lay[one_ship].get("kind", "") != "ship" or Downed.tier() != "support":
 		return
 	var L: Dictionary = lay[one_ship]
@@ -609,8 +611,8 @@ func _frame_arrow(font: Font) -> void:
 ## first to reach it this frame cuts, the rest wait behind
 var _cutting := {}
 func _may_cut(key: String) -> bool:
-	var f := Engine.get_process_frames()
-	if int(_cutting.get(key, -1)) == f:
+	var f := t                                      # (the fight's own clock, not the pictures drawn)
+	if float(_cutting.get(key, -1.0)) == f:
 		return false
 	_cutting[key] = f
 	Sound.play_gap("zz_cutting", 0.55, -7.0)        # the cutter's rasp, steady while anyone cuts
@@ -3863,6 +3865,13 @@ func _met(i: int, m: Dictionary, delta: float) -> bool:
 	if Vector2(f["pos"]).distance_to(Vector2(m["pos"])) > reach and not _shot_at(m):
 		return false                                       # out of reach and nobody is shooting: carry on
 	Locomotion.stop(m)
+	if drive and drive.leading and drive.comes(i) and _zone(m) != "HALL":      # they only came along with you: free to fight here as they think best
+		m["room"] = _zone(m)
+		m["to_room"] = m["room"]
+		m["dest"] = m["tile"]
+		m["path"] = []
+		m["move"] = 0.0
+		m["entered_t"] = t
 	if not _tactics(i, m, f, foes, delta):
 		_fight(m, f, foes, sides[int(m["ship"])]["rooms"][m["room"]], delta)
 	return true

@@ -19,6 +19,7 @@ func _ready() -> void:
 	var s = GameState.ship
 	for m in s.crew:
 		m["state"] = "ok"
+	GameState.ship.arm_crew()
 	enc = load("res://src/scenes/Encounter.tscn").instantiate()
 	add_child(enc)
 	await get_tree().process_frame
@@ -27,6 +28,7 @@ func _ready() -> void:
 	cc = load("res://src/scenes/Boarding.gd").start(enc, {"side": "attack", "objective": "capture"})
 	enc.cc = cc
 	cc.offered = true
+	cc.rng.seed = 100
 	cc._begin()
 	if "--touchlook" in OS.get_cmdline_user_args():
 		TouchPad.on_scene(enc, "Encounter")
@@ -37,7 +39,7 @@ func _press(b: int) -> void:
 
 func _process(delta: float) -> void:
 	t += delta
-	if not is_instance_valid(cc) or cc.done != "" or t < 1.5:
+	if not is_instance_valid(cc) or cc.done != "" or t < 1.5 or cc.drive.who() < 0:
 		return
 	var d = cc.drive
 	var v := Vector2.ZERO

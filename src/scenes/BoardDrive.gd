@@ -95,7 +95,8 @@ func _pointer_floor() -> Vector2:
 func _bodies() -> Array:
 	var out: Array = []
 	for m in rx.crew:
-		if int(m["team"]) == 1 and float(m["hp"]) > 0.0 and int(m["ship"]) == rx.one_ship and float(m["fly"]) <= 0.0:
+		if int(m["team"]) == 1 and float(m["hp"]) > 0.0 and int(m["ship"]) == rx.one_ship and float(m["fly"]) <= 0.0 \
+				and not bool(m.get("yield", false)) and not bool(m.get("fled", false)) and float(m["stun"]) < 100.0:      # (someone who gave up lets you by)
 			out.append(Vector2(m["pos"]))
 	return out
 

@@ -457,6 +457,16 @@ func _fight() -> void:
 	u["dodge_t"] = 0.0
 	await press(JOY_BUTTON_X)
 	check("X dodges", float(u.get("dodge_t", 0.0)) > 0.0)
+	for stand in [[false, false], [true, true]]:              # an enemy on their feet is in the way; one who gave up is not
+		cc.crew[foe]["yield"] = stand[0]
+		put(foe, at + Vector2i(1, 0))
+		put(cc.sel, at)
+		push(Vector2(1, 0))
+		for f in 50:
+			d.step(1.0 / 60.0)
+		push(Vector2.ZERO)
+		check("an enemy who %s" % ("gave up lets you by" if stand[0] else "stands is in the way"), (Vector2(u["pos"]).x > at.x + 0.9) == stand[1], str(u["pos"]))
+	cc.crew[foe]["yield"] = false
 	check("in a fight the words say attack", String(d.here().get("what", "")) == "attack")
 
 func _own_ship() -> void:

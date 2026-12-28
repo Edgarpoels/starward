@@ -97,7 +97,7 @@ func _pointer_floor() -> Vector2:
 func _bodies() -> Array:
 	var out: Array = []
 	for f in rx.foes:
-		if float((f["m"] as Dictionary)["hp"]) > 0.0:
+		if float((f["m"] as Dictionary)["hp"]) > 0.0 and not bool((f["m"] as Dictionary).get("yield", false)):      # (someone who gave up lets you by)
 			out.append(Vector2(f["pos"]))
 	return out
 
