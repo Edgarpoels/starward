@@ -23,6 +23,8 @@ Older plans and notes in `docs/` are history; where they disagree with this page
   5. Stars near Sol carry real names, nearest first (`REAL_NEAR` in `StarChart`); far ones are "Survey 123"; no name is used twice. Ids and places did not move.
   6. Old saves get the class 1 laser and missile rack once, in empty gun places only (`GameState.basic_guns`). Test: `test_old_saves`.
   Never tried with a real controller or on a real phone.
+  Open: since `96173a1` (live 26 December) a crash costs a ship at most a tenth of its hull, and the test pilot no longer beats the Pyre flagship: it leaves it at 47 to 69% and
+  loses every time it tries (before, it won by ramming); a career can still be won by calling the Coalition fleets. Nobody has checked that a person can win that fight now. The autoplay suite only checks that a career ends.
 - **NOT live yet (26 December, waiting for the owner's yes):** the four Vaurak enemies have real horns, plates, claws, hands and tails instead of paint
   (`tools/blender/crew3d/armour_up.py`, see its README; picture `docs/vaurak-before-after.jpg`), and tails, hip plates and straps swing in every move
   (`_swing` in `Fighter3D`; crew Vaurak tails too). 32 of 32 suites passed. About 13,000 triangles each instead of 9,500: never tried on a real phone.

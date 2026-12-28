@@ -1,4 +1,4 @@
-autoplay -- --autoplay
+autoplay --fixed-fps 30 -- --autoplay
 boarding --fixed-fps 30 res://tests/test_boarding.tscn -- --boardtest
 guns --fixed-fps 30 res://tests/test_guns.tscn
 market --fixed-fps 30 res://tests/test_market.tscn
