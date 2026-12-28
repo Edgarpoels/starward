@@ -294,9 +294,18 @@ The post asks for one per block. Screened from each README and licence only; not
   The owner likes them but asked for better faces and hands: done the same day (see `tools/figures/README.md`), waiting for the owner's look. The timing above was taken before that, at 25,000.
   The owner then asked for more, and for hands that open and close: `tools/figures/face.py`, and `_fingers` in `Fighter3D.gd`, which every figure of ours uses too.
   `docs/graphics-pack.md` is the summary for the owner's other games (sent to the Legions of Rome chat, 28 December).
-  Still open:  the crew's colours (`set_tint` washes the uniform), armour pieces worn on top, different faces for each crew member.
+  **28 December, later:** 21 people ready in the private copy, a different one for each job, plus human and scavenger enemies (owner: "and the rest of the characters"). Total about 90 MB if all went in, far too heavy for the web page as it is: smaller pictures or loading them one by one first.
+  Still open: the crew's colours (`set_tint` washes the uniform), armour pieces worn on top, alien races.
 - About 55 are realistic space crew: look for "Sci-Fi Space Opera" with "Photoreal AAA PBR" in `characters.opengame.io/catalogue.json`. Few aliens like our races.
 - Its agent connection (MCP) and command-line tool are not needed: the plain web address gives the same files. Not installed.
+
+### Real materials and a check list for pictures (owner's post, 28 Dec: "Opus can make AAA graphics")
+
+| What | Verdict |
+|---|---|
+| Poly Haven, polyhaven.com | **In use.** Real scanned ground, rock and boulders. CC0, free, no account. Use 512 px versions: 4K to 8K is far too big for a browser. Rules in `docs/look.md`. |
+| Render, look, fix, render again, against a written list | **In use:** `docs/look.md`. |
+| Cycles, 256 samples (Blender) | **Maybe later,** for trailers and title pictures only: far too slow for live play. |
 
 ## How to add to this file (when the owner posts a list)
 

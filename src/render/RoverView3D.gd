@@ -213,6 +213,14 @@ func build(pos: Vector3, heading: float, normal: Vector3, st: Dictionary, p: Cal
 	tip_screen = proj.call(_w(Vector3(2.5, 0, 0.0)))
 	jet_pts = [_w(Vector3(0.15, 1.03, 0.8)), _w(Vector3(0.15, -1.03, 0.8))]
 
+## the picture again in one dark colour, its foot at the origin: RoverSurface lays it on the ground as the shadow
+func draw_shade(ci: CanvasItem, col: Color) -> void:
+	if vp == null:
+		return
+	var px := VIEW_M * K * sqrt(2.0) * S
+	var c := -Vector2(0, 0.9 * S * K * sqrt(2.0) * cos(deg_to_rad(30.0)))
+	ci.draw_texture_rect(vp.get_texture(), Rect2(c - Vector2(px, px) * 0.5, Vector2(px, px)), false, Color(0, 0, 0, col.a))
+
 func draw(ci: CanvasItem) -> void:
 	if vp == null:
 		return
