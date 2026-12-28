@@ -5,8 +5,12 @@ Takes a character on the Mixamo skeleton (OpenGame, Mixamo) and makes one that `
 
     W=$(mktemp -d); T=tools/figures; OURS=assets/models/crew/captain.glb
     python3 $T/fit.py $T new.glb $OURS $W            # pose it like ours, move its weights to our bones
-    node $T/slim.js $W 25000                         # fewer triangles; the face and hands keep most
+    python3 $T/touch.py $W 1.690                     # paint out dark patches on bare hands; the number is the height of a brow ridge to flatten (leave it out if there is none)
+    node $T/outer.js $W                              # drop the hidden skin inside, which pokes through as black marks
+    node $T/slim.js $W 30000                         # fewer triangles; the face and hands keep most
     python3 $T/pack.py $T $OURS $W out.glb 1024      # write it, pictures 1024 across
 
-`OURS` must be one of our own figures (it gives the bones). Tried 28 December on nadia-al-mansoor and idris-bamba: 186,000 to 25,000 triangles, 11 MB to 2.7 MB.
-It cannot go far below 20,000: their pictures are cut into many small pieces and every seam is kept. Characters with extra limbs or no fingers have not been tried.
+`OURS` must be one of our own figures (it gives the bones). Tried 28 December on nadia-al-mansoor and idris-bamba: 186,000 to 30,000 triangles, 11 MB to 3.2 MB.
+It cannot go far below 20,000: their pictures are cut into many small pieces and every seam is kept. Some have finger bones that move nothing: `fit.py` shares the hand out among them, so the fingers curl. It works on nadia-al-mansoor; hector-aguilera's gloves came out badly.
+`Fighter3D` also needs softer light and a lighter colour wash for them (0.12, not 0.35): only done in the private copy so far.
+Characters with extra limbs or no fingers have not been tried.

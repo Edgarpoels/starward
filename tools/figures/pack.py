@@ -25,7 +25,7 @@ ix=add(I.astype('<u2') if len(P)<65536 else I.astype('<u4'),5123 if len(P)<65536
 sk['inverseBindMatrices']=add(np.array(ib,'<f4').reshape(-1,16),5126,'MAT4')
 ims=[]
 for k in range(3):
-    b=io.BytesIO(); Image.open(W+'/img%d.jpg'%k).convert('RGB').resize((px,px),Image.LANCZOS).save(b,'JPEG',quality=88); buf+=b'\0'*(-len(buf)%4); views.append({'buffer':0,'byteOffset':len(buf),'byteLength':len(b.getvalue())}); buf+=b.getvalue(); ims.append({'bufferView':len(views)-1,'mimeType':'image/jpeg','name':['albedo','normal','orm'][k]})
+    b=io.BytesIO(); Image.open(W+'/img%d.jpg'%k).convert('RGB').resize((px*2,px*2) if k==0 else (px,px),Image.LANCZOS).save(b,'JPEG',quality=86); buf+=b'\0'*(-len(buf)%4); views.append({'buffer':0,'byteOffset':len(buf),'byteLength':len(b.getvalue())}); buf+=b.getvalue(); ims.append({'bufferView':len(views)-1,'mimeType':'image/jpeg','name':['albedo','normal','orm'][k]})
 j['images']=ims; j['textures']=[{'source':k} for k in range(3)]; j.pop('samplers',None)
 j['materials']=[{'name':'Crew','doubleSided':True,'pbrMetallicRoughness':{'baseColorTexture':{'index':0},'metallicRoughnessTexture':{'index':2}},'normalTexture':{'index':1}}]
 j['meshes']=[{'name':'Crew','primitives':[{'attributes':at,'indices':ix,'material':0}]}]; j.pop('animations',None); j['accessors']=acc; j['bufferViews']=views; buf+=b'\0'*(-len(buf)%4); j['buffers']=[{'byteLength':len(buf)}]

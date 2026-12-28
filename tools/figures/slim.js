@@ -8,12 +8,14 @@ const addq=(v,a,b,c,d,w)=>{const q=[a*a,a*b,a*c,a*d,b*b,b*c,b*d,c*c,c*d,d*d];for
 const ec=new Map();
 for(let f=0;f<nf;f++){const g=[0,1,2].map(k=>geo[I[f*3+k]]);if(g[0]==g[1]||g[1]==g[2]||g[0]==g[2]){dead[f]=1;live--;continue}
  const n=nrm(...g),l=Math.hypot(...n);g.forEach(v=>F[v].add(f));if(l<1e-14)continue;const a=n[0]/l,b=n[1]/l,c=n[2]/l,d=-(a*X[g[0]*3]+b*X[g[0]*3+1]+c*X[g[0]*3+2]);g.forEach(v=>addq(v,a,b,c,d,l/2));
- for(let k=0;k<3;k++){const u=g[k],v=g[(k+1)%3],key=Math.min(u,v)*ng+Math.max(u,v);const e=ec.get(key);if(e)e[0]++;else ec.set(key,[1,u,v,a,b,c])}}
-for(const[,e]of ec)if(e[0]==1){const[,u,v,a,b,c]=e,ex=X[v*3]-X[u*3],ey=X[v*3+1]-X[u*3+1],ez=X[v*3+2]-X[u*3+2];let m=[b*ez-c*ey,c*ex-a*ez,a*ey-b*ex];const l=Math.hypot(...m)||1;m=m.map(x=>x/l);const d=-(m[0]*X[u*3]+m[1]*X[u*3+1]+m[2]*X[u*3+2]);[u,v].forEach(q=>addq(q,...m,d,10*(ex*ex+ey*ey+ez*ez)))}
+ for(let k=0;k<3;k++){const u=g[k],v=g[(k+1)%3],key=Math.min(u,v)*ng+Math.max(u,v);const e=ec.get(key);const cu=I[f*3+k],cv=I[f*3+(k+1)%3];if(e){e[0]++;if(!(e[7]==cv&&e[8]==cu))e[6]=1}else ec.set(key,[1,u,v,a,b,c,0,cu,cv])}}
+for(const[,e]of ec)if(e[0]==1||e[6]){const[,u,v,a,b,c]=e,ex=X[v*3]-X[u*3],ey=X[v*3+1]-X[u*3+1],ez=X[v*3+2]-X[u*3+2];let m=[b*ez-c*ey,c*ex-a*ez,a*ey-b*ex];const l=Math.hypot(...m)||1;m=m.map(x=>x/l);const d=-(m[0]*X[u*3]+m[1]*X[u*3+1]+m[2]*X[u*3+2]);[u,v].forEach(q=>addq(q,...m,d,(e[0]==1?10:1)*(ex*ex+ey*ey+ez*ez)))}
 const err=(u,v)=>{const x=X[v*3],y=X[v*3+1],z=X[v*3+2],q=k=>Q[u*10+k]+Q[v*10+k];return q(0)*x*x+2*q(1)*x*y+2*q(2)*x*z+2*q(3)*x+q(4)*y*y+2*q(5)*y*z+2*q(6)*y+q(7)*z*z+2*q(8)*z+q(9)};
 const H=[];const push=e=>{let i=H.length;H.push(e);while(i){const p=(i-1)>>1;if(H[p][0]<=H[i][0])break;[H[p],H[i]]=[H[i],H[p]];i=p}};const pop=()=>{const r=H[0],e=H.pop();if(H.length){H[0]=e;let i=0;for(;;){let c=2*i+1;if(c>=H.length)break;if(c+1<H.length&&H[c+1][0]<H[c][0])c++;if(H[i][0]<=H[c][0])break;[H[c],H[i]]=[H[i],H[c]];i=c}}return r};
-// faces weigh more: heads keep three times the detail (points above 86% of the height)
-let top=0;for(let v=0;v<ng;v++)top=Math.max(top,X[v*3+1]);const det=v=>X[v*3+1]>top*.86?(X[v*3+2]>.02?150:12):(Math.abs(X[v*3])>.70?40:1);
+// the head and hands keep most of their detail; the front of the face nearly all of it
+const pv=rd('part',Uint8Array),part=new Uint8Array(ng);for(let v=0;v<geo.length;v++)part[geo[v]]=Math.max(part[geo[v]],pv[v]);
+let zh=-9,zl=9;for(let v=0;v<ng;v++)if(part[v]==2){zh=Math.max(zh,X[v*3+2]);zl=Math.min(zl,X[v*3+2])}
+const det=v=>part[v]==2?(X[v*3+2]>zl+(zh-zl)*.55?60:15):(part[v]==1?150:part[v]==3?8:1);
 const cand=(u,v)=>{const l=(X[u*3]-X[v*3])**2+(X[u*3+1]-X[v*3+1])**2+(X[u*3+2]-X[v*3+2])**2;push([(Math.max(0,err(u,v))+1e-7*l)*det(u),u,v,ver[u],ver[v]])};
 const nb=u=>{const s=new Set();for(const f of F[u])for(let k=0;k<3;k++){const g=geo[I[f*3+k]];if(g!=u)s.add(g)}return s};
 for(let u=0;u<ng;u++)for(const v of nb(u))cand(u,v);
@@ -24,4 +26,4 @@ while(live>goal&&H.length){const[,u,v,a,b]=pop();if(gone[u]||gone[v]||ver[u]!=a|
  if(!ok)continue;const nu=nb(u),nv=nb(v);let com=0;for(const x of nu)if(nv.has(x))com++;if(com>2)continue;
  for(const f of shared){dead[f]=1;live--;for(let k=0;k<3;k++)F[geo[I[f*3+k]]].delete(f)}for(const[f,k,c]of mv){I[f*3+k]=c;F[v].add(f)}F[u].clear();gone[u]=1;for(let k=0;k<10;k++)Q[v*10+k]+=Q[u*10+k];
  ver[v]++;for(const x of nb(v)){cand(v,x);cand(x,v)}}
-const out=[];for(let f=0;f<nf;f++)if(!dead[f])out.push(I[f*3],I[f*3+1],I[f*3+2]);fs.writeFileSync(W+'/I2',Buffer.from(new Uint32Array(out).buffer));console.log('tris',nf,'->',out.length/3);
+const out=[];for(let f=0;f<nf;f++)if(!dead[f])out.push(I[f*3],I[f*3+1],I[f*3+2]);fs.writeFileSync(W+'/I2',Buffer.from(new Uint32Array(out).buffer));const n=[0,0,0,0];for(let k=0;k<out.length;k+=3)n[part[geo[out[k]]]]++;console.log('tris',nf,'->',out.length/3,'body, hands, head, cuffs:',...n);
