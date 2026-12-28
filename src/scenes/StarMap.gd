@@ -27,6 +27,7 @@ var backdrop: Texture2D
 var glow_tex: Texture2D
 var galaxy_tex: Texture2D
 var demo_t := 0.0
+var after_fight := false      # we came here straight from a fight: say so
 
 # a star as a telescope sees it: a soft halo in the star's colour, a white-hot core,
 # and four faint diffraction spikes on the brighter ones
@@ -76,6 +77,8 @@ func _ready() -> void:
 	if "--colonymap" in OS.get_cmdline_user_args() and GameState.story.colonies.is_empty():
 		_seed_colony_map()
 	region = chart.star(s.star).get("region", "sol")
+	after_fight = bool(GameState.ctx.get("after_fight", false))
+	GameState.ctx.erase("after_fight")
 	s.location = ""
 	GameState.story.set_crew(s.crew)
 	sel = s.star
@@ -175,7 +178,10 @@ func _at_star() -> void:
 	var st = GameState.story
 	var here := _here()
 	var star: Dictionary = chart.star(here)
-	_line("You are here.", UI.LOGO, 8)
+	if after_fight:
+		_line("The fight is over. You are still at %s: land on a world, trade, or pick a star to go on." % star.get("name", here), UI.GOLD, 8)
+	else:
+		_line("You are here.", UI.LOGO, 8)
 	if here == "sol":
 		side.add_child(UI.button("Fly in the Sol system", func(): s.location = "earth"; GameState.goto("SpaceFlight"), 160))
 	if star.get("kindling", false):
@@ -189,18 +195,6 @@ func _at_star() -> void:
 		side.add_child(b)
 	if s.hull < 99.5:
 		_mend_row()
-	var w: Dictionary = chart.wormhole_at(here)
-	if not w.is_empty():
-		var other: String = chart.wormhole_other(w, here)
-		var label := "Enter the %s → %s (%d days)" % [w["name"], chart.star(other)["name"], int(w["days"])]
-		var wb := UI.button(label, func(): _set_off_hole(w), 172)
-		wb.add_theme_font_size_override("font_size", 7)
-		if w.has("needs_clue") and not st.has_clue(w["needs_clue"]):
-			wb.disabled = true
-			_line("The gate is there, but you do not know a safe path through it.", UI.PALE, 7)
-		if float(w["fuel"]) > s.fuel_t:
-			wb.disabled = true
-		side.add_child(wb)
 	var owner: String = star.get("owner", "terran")
 	if here != "sol" and owner != "pyre" and s.fuel_t < s.fuel_cap_t() - 0.5:
 		var price := fuel_price(owner)
@@ -258,6 +252,19 @@ func _at_star() -> void:
 			pb.add_theme_font_size_override("font_size", 7)
 			pb.alignment = HORIZONTAL_ALIGNMENT_LEFT
 			side.add_child(pb)
+	var w: Dictionary = chart.wormhole_at(here)
+	if not w.is_empty():                                   # last: leaving is the one thing nobody should press by accident
+		_line("Leave this region:", UI.PALE, 7)
+		var other: String = chart.wormhole_other(w, here)
+		var label := "Enter the %s → %s (%d days)" % [w["name"], chart.star(other)["name"], int(w["days"])]
+		var wb := UI.button(label, func(): _set_off_hole(w), 172)
+		wb.add_theme_font_size_override("font_size", 7)
+		if w.has("needs_clue") and not st.has_clue(w["needs_clue"]):
+			wb.disabled = true
+			_line("The gate is there, but you do not know a safe path through it.", UI.PALE, 7)
+		if float(w["fuel"]) > s.fuel_t:
+			wb.disabled = true
+		side.add_child(wb)
 
 ## What each race is short of, so pays more for. Carrying the right cargo to the right
 ## people is worth the fuel: supply and demand.

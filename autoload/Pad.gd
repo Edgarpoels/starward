@@ -16,6 +16,11 @@ extends CanvasLayer
 ##
 ## Menus: a screen in the group "pad_menu" (the title screen) has no ship to steer, so there the
 ## left stick and D-pad step the pointer from button to button and A presses the button.
+## A pop-over with its own buttons joins that group too: it is the menu for as long as it is on screen.
+## A screen that is sometimes a menu and sometimes not (the orbit view, the rover) joins "pad_scene" and answers
+## pad_state(): "menu" (all of it is a menu now), "dpad" (the stick flies or drives; the D-pad steps through the
+## buttons on screen and A presses them) or "" (every button of the controller belongs to the game).
+## What the buttons do is written along the green line at the foot of the screen, where it covers nothing.
 ## A browser only shows a controller to the page after one of its buttons is pressed, and a
 ## controller the browser does not know arrives with the web's own button numbers: both handled below.
 
@@ -65,11 +70,12 @@ func _ready() -> void:
 	cursor.draw.connect(_draw_cursor)
 	add_child(cursor)
 	note = Label.new()
-	note.add_theme_font_size_override("font_size", 8)
+	note.add_theme_font_size_override("font_size", 7)
 	note.add_theme_color_override("font_color", Color(0.94, 0.93, 0.89))
-	note.add_theme_color_override("font_outline_color", Color(0.11, 0.17, 0.13))
-	note.add_theme_constant_override("outline_size", 4)
-	note.position = Vector2(8, 44)
+	note.position = Vector2(214, 349)
+	note.size = Vector2(420, 11)
+	note.clip_text = true
+	note.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	note.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	note.visible = false
 	add_child(note)
@@ -114,36 +120,87 @@ func _padtest() -> void:
 	get_tree().quit()
 
 const HINTS := {
-	"Encounter": "Controller: stick left/right turns, up thrusts.  A or RT: FIRE.  LB: missile.  RB: shields.  X: brake.  Hold LT: warp out.  Start: pause.  Select: board.",
-	"SpaceFlight": "Controller: stick flies.  X: brake.  Y: orbit or dock.  Start: star map.  Right stick + A: the buttons.",
-	"RoverSurface": "Controller: stick drives.  A: jets.  Y: action.  LB: scan.  LT: launch.",
-	"StarportDeck": "Controller: stick walks any way (push further to run).  Push into a lit door or press Y: go in.  B: back.",
-	"StarMap": "Controller: stick steps from star to star.  A: pick.  B: back.",
-	"OrbitalScan": "Controller: stick turns.  A: burn.  Right stick + A: the buttons.",
+	"Encounter": "Stick: turn, thrust · A/RT fire · LB missile · RB shields · X brake · LT warp · Start pause · Select board",
+	"SpaceFlight": "Stick: fly · X brake · Y orbit or dock · Start star map · D-pad then A: the buttons",
+	"RoverSurface": "Stick: drive · A jets · Y action · LB scan · RB fire · LT field guide · D-pad then A: the buttons",
+	"StarportDeck": "Stick: walk, push further to run · Y go in at a lit door · B back",
+	"OrbitalScan": "Stick: turn, steer · A burn",
+	"RuinExplore": "Stick: walk, run · A use · LB/RB change person · X dodge · Y attack · LT grenade · R-stick view · Start menu",
+	"WarpCore": "Stick: walk · LB/RB change person · A tune the nearest coil · D-pad then A: the buttons",
 }
-## Main calls this on every change of scene: with a controller connected, its buttons for that scene show for a while.
+const MENU_HINT := "Stick or D-pad: choose · A press · B back"
+var scene_now := ""
+## Main calls this on every change of scene
 func scene_hint(scene_name: String) -> void:
-	if Input.get_connected_joypads().is_empty() or not HINTS.has(scene_name):
-		return
-	note.text = HINTS[scene_name]
-	note.visible = true
-	note_t = 12.0
+	scene_now = scene_name
 
+## what the buttons do here, along the foot of the screen (only with a controller connected)
+func hint_text() -> String:
+	if note_t > 0.0:
+		return note_line
+	if not on():
+		return ""
+	var m := _menu()
+	if m != null:
+		return String(m.call("pad_hint")) if m.has_method("pad_hint") else MENU_HINT
+	return HINTS.get(scene_now, "")
+
+var note_line := ""
 func _on_joy(device: int, connected: bool) -> void:
-	note.text = ("Controller connected: %s. Stick or D-pad to choose, A to press." % Input.get_joy_name(device)) if connected else "Controller disconnected."
-	note.visible = true
+	note_line = ("Controller connected: %s" % Input.get_joy_name(device)) if connected else "Controller disconnected"
 	note_t = 6.0
 
-## The menu on top: the last screen or panel of the group "pad_menu" that is showing.
+## a pretend controller for tests and pictures: fake = true, and fake_axes[JOY_AXIS_…] for the sticks
+var fake := false
+var fake_axes := {}
+func on() -> bool:
+	return fake or not Input.get_connected_joypads().is_empty()
+
+func axis(a: int) -> float:
+	if fake:
+		return float(fake_axes.get(a, 0.0))
+	var pads := Input.get_connected_joypads()
+	return Input.get_joy_axis(pads[0], a) if not pads.is_empty() else 0.0
+
+## which button a scene that reads the controller itself was sent, whatever the browser calls it (-1: none we know)
+const LT := 100
+const RT := 101
+func code(event: InputEventJoypadButton) -> int:
+	if OS.has_feature("web") and not Input.is_joy_known(event.device):
+		if WEB_TRIGGERS.has(event.button_index):
+			return LT if event.button_index == 6 else RT
+		return WEB_BUTTONS.get(event.button_index, -1)
+	return event.button_index
+
+## The menu on top: the last screen or panel of the group "pad_menu" that is showing, else a screen that says it is one.
 func _menu() -> Node:
 	var top: Node = null
 	for n in get_tree().get_nodes_in_group("pad_menu"):
-		if n.is_inside_tree() and (not n is CanvasItem or (n as CanvasItem).is_visible_in_tree()):
+		if n.is_inside_tree() and not n.is_queued_for_deletion() and (not n is CanvasItem or (n as CanvasItem).is_visible_in_tree()):
+			top = n
+	if top == null:
+		var sc := _scene()
+		if sc != null and String(sc.call("pad_state")) == "menu":
+			top = sc
+	return top
+
+func _scene() -> Node:
+	var top: Node = null
+	for n in get_tree().get_nodes_in_group("pad_scene"):
+		if n.is_inside_tree() and not n.is_queued_for_deletion() and (n as CanvasItem).is_visible_in_tree():
 			top = n
 	return top
 
+## where the D-pad steps from button to button: the menu, or a screen whose stick is busy
+func _stepper() -> Node:
+	var m := _menu()
+	if m != null:
+		return m
+	var sc := _scene()
+	return sc if sc != null and String(sc.call("pad_state")) == "dpad" else null
+
 ## every place the pointer can step to on a menu: its buttons, and any points it offers (the stars of the map)
-func _spots(m: Node) -> Array:
+func _spots(m: Node, who: Array = []) -> Array:
 	var list: Array = []
 	_buttons(m, list)
 	for extra in get_tree().get_nodes_in_group("pad_extra"):     # the guide's own button
@@ -151,6 +208,7 @@ func _spots(m: Node) -> Array:
 	var out: Array = []
 	for b in list:
 		out.append(_rect(b))
+		who.append(b)
 	if m.has_method("pad_points"):
 		for p in m.call("pad_points"):
 			out.append(Rect2(Vector2(p) - Vector2(4, 4), Vector2(8, 8)))
@@ -174,7 +232,7 @@ func _buttons(root: Node, out: Array) -> void:
 	for ch in root.get_children():
 		if ch is CanvasItem and not (ch as CanvasItem).visible:
 			continue
-		if ch is BaseButton and not (ch as BaseButton).disabled and (ch as Control).is_visible_in_tree():
+		if ch is Control and (ch is BaseButton and not (ch as BaseButton).disabled or ch.is_in_group("pad_click")) and (ch as Control).is_visible_in_tree():
 			out.append(ch)
 		_buttons(ch, out)
 
@@ -183,12 +241,14 @@ func _rect(b: Control) -> Rect2:
 	var t := b.get_global_transform_with_canvas()
 	return Rect2(t * Vector2.ZERO, t.basis_xform(b.size))
 
+var aim: Control = null                # the button the pointer was stepped onto: it stays on it if the list scrolls
 ## Step the pointer to the nearest button in a direction (or to the first button when it is on none).
 func _snap(dir: Vector2) -> void:
-	var m := _menu()
+	var m := _stepper()
 	if m == null:
 		return
-	var list := _spots(m)
+	var who: Array = []
+	var list := _spots(m, who)
 	if list.is_empty():
 		return
 	var on_one := false
@@ -218,9 +278,25 @@ func _snap(dir: Vector2) -> void:
 	if best == null:
 		return
 	pointer = (best as Rect2).get_center()
+	aim = null
+	var bi := list.find(best)
+	if bi < who.size():
+		aim = who[bi]
+		var up: Node = (aim as Node).get_parent()
+		while up != null and up != m.get_parent():
+			if up is ScrollContainer:                # a button below the fold: the list moves to show it
+				(up as ScrollContainer).ensure_control_visible(aim)
+			up = up.get_parent()
 	pointer_t = POINTER_SHOW_S
 	_motion()
 	cursor.queue_redraw()
+
+## put the pointer on a place of the 640 x 360 canvas, ready for A
+func step_to(p: Vector2) -> void:
+	aim = null
+	pointer = p
+	pointer_t = POINTER_SHOW_S
+	_motion()
 
 ## A direction from the stick or D-pad: a step between buttons on a menu, an arrow key anywhere else.
 func _dir(key: Key, down: bool) -> void:
@@ -261,7 +337,11 @@ func _input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 			return
 		if b >= JOY_BUTTON_DPAD_UP and b <= JOY_BUTTON_DPAD_RIGHT and BUTTON_KEYS.has(b):
-			_dir(BUTTON_KEYS[b], event.pressed)
+			if _menu() == null and _stepper() != null and not bool(held.get(BUTTON_KEYS[b], false)):
+				if event.pressed:
+					_snap({KEY_UP: Vector2.UP, KEY_DOWN: Vector2.DOWN, KEY_LEFT: Vector2.LEFT, KEY_RIGHT: Vector2.RIGHT}[BUTTON_KEYS[b]])
+			else:
+				_dir(BUTTON_KEYS[b], event.pressed)
 		elif b == JOY_BUTTON_A and (pointer_t > 0.0 or a_clicked):
 			if event.pressed:
 				a_clicked = true
@@ -290,14 +370,13 @@ func _input(event: InputEvent) -> void:
 func _process(delta: float) -> void:
 	if note_t > 0.0:
 		note_t -= delta
-		note.visible = note_t > 0.0
-	var pads := Input.get_connected_joypads()
-	if pads.is_empty():
+	note.text = hint_text()
+	note.visible = note.text != ""
+	if not on():
 		if pointer_t > 0.0:
 			pointer_t = 0.0
 			cursor.queue_redraw()
 		return
-	var dev: int = pads[0]
 	var m := _menu()
 	if m != null:
 		if m != menu_was or pointer_t <= 0.0:
@@ -306,8 +385,17 @@ func _process(delta: float) -> void:
 	elif menu_was != null:
 		pointer_t = 0.0                     # left the menu: A is the fire and next button again
 	menu_was = m
-	var st := Vector2(Input.get_joy_axis(dev, JOY_AXIS_RIGHT_X), Input.get_joy_axis(dev, JOY_AXIS_RIGHT_Y))
+	if aim != null and (not is_instance_valid(aim) or not aim.is_visible_in_tree()):
+		aim = null
+	if aim != null and pointer_t > 0.0 and not _rect(aim).has_point(pointer):
+		pointer = _rect(aim).get_center()
+		_motion()
+	var sc := _scene()
+	var st := Vector2(axis(JOY_AXIS_RIGHT_X), axis(JOY_AXIS_RIGHT_Y))
+	if m == null and sc != null and sc.has_method("pad_view") and bool(sc.call("pad_view")):
+		st = Vector2.ZERO                   # this screen turns its own camera with the right stick
 	if st.length() > 0.2:
+		aim = null
 		pointer = (pointer + st * st.length() * POINTER_SPEED * delta).clamp(Vector2.ZERO, Vector2(639, 359))
 		pointer_t = POINTER_SHOW_S
 		_motion()
@@ -319,10 +407,9 @@ func _process(delta: float) -> void:
 ## strength 0..1. Zero inside the dead zone, with no controller, and while a menu is up.
 const STICK_DEAD := 0.22
 func stick() -> Vector2:
-	var pads := Input.get_connected_joypads()
-	if pads.is_empty() or _menu() != null:
+	if not on() or _menu() != null:
 		return Vector2.ZERO
-	var v := Vector2(Input.get_joy_axis(pads[0], JOY_AXIS_LEFT_X), Input.get_joy_axis(pads[0], JOY_AXIS_LEFT_Y))
+	var v := Vector2(axis(JOY_AXIS_LEFT_X), axis(JOY_AXIS_LEFT_Y))
 	var m := v.length()
 	if m < STICK_DEAD:
 		return Vector2.ZERO

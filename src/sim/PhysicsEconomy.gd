@@ -131,6 +131,8 @@ static func gust_ms(pressure_bar: float, t: float) -> float:
 	var amp := surface_wind_ms(pressure_bar)
 	return amp * (0.6 * sin(t * 0.7) + 0.4 * sin(t * 2.3 + 1.0))
 
+const BOOSTER_ACC := 45.0      # m/s²: the most the landing boosters slow you by (4.6 g)
+const BOOSTER_NET := 25.0      # m/s²: what they plan on, after gravity
 static func entry_sim(p: Dictionary) -> Dictionary:
 	# From low orbit down to the start of the landing (handover height), in 2D.
 	# p: g, radius_m, rho0, scale_h, mass_kg, fuel_kg, cd, area_m2, thrust_n, ve,
@@ -138,6 +140,15 @@ static func entry_sim(p: Dictionary) -> Dictionary:
 	#    handover_m, trace (also return "rows": [time, height, speed, air density, heating, fuel used]
 	#    at every step, for the approach to replay). Gravity weakens with height; the curve of the planet ("centrifugal" term)
 	#    is why orbital speed keeps you up. Drag uses density at each height.
+	if float(p.get("booster_to", 0.0)) > 0.0 and not p.has("booster_on"):
+		# the boosters stay cold if air, parachute and engine do the job by themselves
+		var cold := p.duplicate()
+		cold["booster_to"] = 0.0
+		var r := entry_sim(cold)
+		if float(r["speed"]) <= float(p["booster_to"]) * 1.25 or r["outcome"] != "ok":
+			return r
+		p = p.duplicate()
+		p["booster_on"] = true
 	var g: float = p["g"]
 	var R: float = p["radius_m"]
 	var rho0: float = p["rho0"]
@@ -160,6 +171,7 @@ static func entry_sim(p: Dictionary) -> Dictionary:
 	var outcome := "ok"
 	var chute_open := false
 	var chute_h := 0.0
+	var booster_dv := 0.0
 	var f_max: float = float(p["thrust_n"]) * float(p["throttle"])
 	var trace := bool(p.get("trace", false))
 	var rows := []
@@ -187,6 +199,15 @@ static func entry_sim(p: Dictionary) -> Dictionary:
 			var burned := minf(f * dt / float(p["ve"]), fuel)
 			fuel -= burned
 			m -= burned
+		# the landing boosters (owner, 27 Dec: a full hold came down on Mars far too fast to stop): a stage of its
+		# own that fires only when air, parachute and engine leave you faster than you could still stop from here
+		var to_v: float = float(p.get("booster_to", 0.0))
+		if to_v > 0.0:
+			var b_cap := sqrt(to_v * to_v + 2.0 * BOOSTER_NET * maxf(h - float(p["handover_m"]), 0.0))
+			if sp > b_cap:
+				var b_a := minf(BOOSTER_ACC, (sp - b_cap) / dt + g)
+				a -= v / sp * b_a
+				booster_dv += b_a * dt
 		peak_g = maxf(peak_g, a.length() / 9.81)
 		# stagnation heating (Sutton-Graves, 1 m nose radius), kW per m²
 		var q := 1.74e-4 * sqrt(rho) * sp * sp * sp / 1000.0
@@ -212,7 +233,7 @@ static func entry_sim(p: Dictionary) -> Dictionary:
 	pts.append(Vector2(x, maxf(h, float(p["handover_m"]))))
 	return {"outcome": outcome, "vx": vx, "vy": vy, "speed": Vector2(vx, vy).length(), "t": tt,
 		"peak_g": peak_g, "peak_q_kw": peak_q, "fuel_used_kg": fuel0 - fuel, "mass_kg": m,
-		"downrange_m": x, "points": pts, "h0": h0, "v0": v0, "chute_h": chute_h, "rows": rows}
+		"downrange_m": x, "points": pts, "h0": h0, "v0": v0, "chute_h": chute_h, "rows": rows, "booster_dv": booster_dv}
 
 static func landing_difficulty(g_ms2: float, pressure_bar: float, twr: float = 2.0) -> int:
 	# 1 = easy ... 5 = very hard.

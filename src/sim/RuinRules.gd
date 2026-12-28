@@ -160,14 +160,15 @@ static func place_foes(L: Dictionary, local_race: String = "") -> void:
 		if band > 0 or String(t2[0]) != "Hard-hitting":
 			traits.append(t2)
 	var tr: Array = traits[rng.randi() % traits.size()]
-	var size_lo: int = [1, 2, 2][band]
-	var size_hi: int = [2, 3, 4][band]
+	# (packs sized for the squad that may go in: two or three people near home, four at the most far out)
+	var size_lo: int = [1, 1, 2][band]
+	var size_hi: int = [2, 2, 3][band]
 	var packs: Array = [[String(L["find"]["room"]), rng.randi_range(size_lo, size_hi)]]
 	var order := _rooms_by_depth(L)
 	if band > 0 and rng.randf() < 0.5 and order.size() > 3:
 		var mid: String = order[order.size() / 2]
 		if mid != "R1" and mid != String(L["find"]["room"]):
-			packs.append([mid, 2])
+			packs.append([mid, band])
 	# vents (Aliens): further out, a vent or two in a room next to the find lets small swarmers through
 	L["vents"] = []
 	if band > 0:

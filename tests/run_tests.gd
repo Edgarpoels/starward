@@ -1384,6 +1384,7 @@ func _ruin_foes() -> void:
 		var w := "world_%d" % k
 		var kind := "forebear" if k % 2 == 0 else "federation"
 		var L: Dictionary = RG.generate(w, 10, kind)
+		L["dist_ly"] = [3.0, 8.0, 15.0][k % 3]
 		RR.dress(L)
 		n += 1
 		if L["foes"].is_empty():
@@ -1397,12 +1398,12 @@ func _ruin_foes() -> void:
 				guards += 1
 			if (kind == "forebear") != (String(f["kind"]) == "guardian"):
 				kind_ok = false
-		if guards < 2:
+		if guards < (2 if k % 3 == 2 else 1) or guards > [2, 2, 3][k % 3]:      # sized for a squad of 2, 3 or 4 people
 			guard_ok = false
 	var share := float(with_foes) / float(n)
 	check("about a third of ruins have hostiles", share > 0.2 and share < 0.47, "%d of %d" % [with_foes, n])
 	check("never in the entrance room", entrance_ok)
-	check("a pack of two or more guards the find", guard_ok)
+	check("a pack guards the find: one or two, far out two or three", guard_ok)
 	check("Forebear ruins have guardians, Federation ruins scavengers", kind_ok)
 	var a: Dictionary = RG.generate("world_3", 10, "federation")
 	RR.dress(a)

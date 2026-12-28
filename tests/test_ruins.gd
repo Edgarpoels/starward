@@ -51,7 +51,7 @@ func _ready() -> void:
 	# phone: the TURN pair runs up the left edge (clear of the crew bars and the tracker), and the pad
 	# goes while the briefing, a history picture or the map is up; touch names buttons, not keys
 	var tc: Dictionary = rx.touch_controls()
-	check("touch: TURN buttons up the left edge, nothing over the bottom strip", tc.get("top_side", "") == "left" and (tc.get("top", []) as Array).size() == 2 and not tc.has("context"), str(tc))
+	check("touch: TURN buttons up the left edge, nothing over the bottom strip", tc.get("top_side", "") == "left" and (tc.get("top", []) as Array).size() == 3 and not tc.has("context"), str(tc))
 	rx.map_open = true
 	check("touch: no pad while the map is open", rx.touch_controls().is_empty())
 	rx.map_open = false
@@ -531,11 +531,11 @@ func _casualties() -> void:
 	(s.crew[1] as Dictionary)["state"] = "wounded"
 	rx.queue_free()
 	await _frames(2)
-	GameState.ctx = {"ruin": {"world": "w3", "kind": "forebear", "rooms": 8, "dist_ly": 4.0, "gen": "bsp"}}
+	GameState.ctx = {"ruin": {"world": "w3", "kind": "forebear", "rooms": 8, "dist_ly": 12.0, "gen": "bsp"}}
 	rx = load("res://src/scenes/RuinExplore.tscn").instantiate()
 	add_child(rx)
 	await _frames(3)
-	check("the squad is up to 8", rx.party.size() == 8, str(rx.party.size()))
+	check("the squad is up to 4", rx.party.size() == 4, str(rx.party.size()))
 	var wounded_in := false
 	for p in rx.party:
 		if is_same(p["src"], s.crew[1]):
@@ -548,8 +548,8 @@ func _casualties() -> void:
 		(p["m"] as Dictionary)["stun"] = 999.0
 	var tl: Array = rx.L["tiles"]["R1"]
 	# one alone: bleeds out
-	var a: Dictionary = rx.party[2]
-	var b: Dictionary = rx.party[3]
+	var a: Dictionary = rx.party[1]
+	var b: Dictionary = rx.party[2]
 	var far_t: Vector2i = tl[0]
 	for p in rx.party:
 		p["tile"] = tl[tl.size() - 1]
@@ -571,7 +571,7 @@ func _casualties() -> void:
 	check("alone, they bleed out", bool(a["m"]["dead"]))
 	check("…and stay lying where they fell", bool(a["spr"].get("was_down")) if a["spr"].get("was_down") != null else true)
 	# one with a squadmate beside them for 3 s: stabilised
-	var c: Dictionary = rx.party[4]
+	var c: Dictionary = rx.party[3]
 	c["tile"] = b["tile"]
 	c["pos"] = Vector2(b["tile"])
 	(b["m"] as Dictionary)["hp"] = 0.0
@@ -585,7 +585,7 @@ func _casualties() -> void:
 	check("too far shows as too far", D.reach_text(40.0, 4.0, 10.0).ends_with("too far!"))
 	# Support: nobody dies
 	st.difficulty = "support"
-	var e: Dictionary = rx.party[5]
+	var e: Dictionary = rx.party[0]
 	e["tile"] = far_t
 	e["pos"] = Vector2(far_t)
 	(e["m"] as Dictionary)["hp"] = 0.0
@@ -608,7 +608,7 @@ func _casualties() -> void:
 	await _frames(2)
 	for m in s.crew:
 		(m as Dictionary)["state"] = "ok"
-	GameState.ctx = {"ruin": {"world": "w3", "kind": "forebear", "rooms": 8, "dist_ly": 4.0, "gen": "bsp"}}
+	GameState.ctx = {"ruin": {"world": "w3", "kind": "forebear", "rooms": 8, "dist_ly": 12.0, "gen": "bsp"}}
 	rx = load("res://src/scenes/RuinExplore.tscn").instantiate()
 	add_child(rx)
 	await _frames(3)
@@ -889,6 +889,9 @@ func _hall_and_slabs(rx) -> void:
 			await _frames(1)
 		check("...who walks over and turns it", int(hall.h["st"][0]["m"]) != m0)
 		check("statues are solid, but no door is cut off", _doors_joined(L, room))
+		var caches: Array = L["caches"].map(func(c): return c["taken"])
+		for c in L["caches"]:
+			c["taken"] = true                         # walking over a cache pays too: not what is counted here
 		var mu: float = GameState.ship.credits
 		for n in 60:
 			if hall.done:
@@ -902,7 +905,9 @@ func _hall_and_slabs(rx) -> void:
 				if hall.job.is_empty() and hall.moving.is_empty():
 					break
 		check("the squad solves the hall on foot", hall.done)
-		check("the eye pays out once", is_equal_approx(GameState.ship.credits - mu, hall.PRIZE_MU))
+		check("the eye pays out once", is_equal_approx(GameState.ship.credits - mu, hall.PRIZE_MU), str(GameState.ship.credits - mu))
+		for k in caches.size():
+			L["caches"][k]["taken"] = caches[k]
 		check("a solved hall is kept in the save", bool(GameState.story.ruins[rx.save_key]["hall"]))
 		await _hall_manners(rx, hall, LH)
 	if String(L.get("kind", "")) == "forebear":

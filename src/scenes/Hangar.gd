@@ -71,6 +71,9 @@ var idle_t := 0.0
 var t := 0.0
 var cycle_t := -1.0         # --hangarcycle: step through the classes of the picked part, for recordings
 
+func _init() -> void:
+	add_to_group("pad_menu")      # a controller steps from button to button here; LB / RB turn the model
+
 func _ready() -> void:
 	size = Vector2(640, 334)          # the stage under the HUD (Main.STAGE_RECT)
 	mouse_filter = Control.MOUSE_FILTER_STOP

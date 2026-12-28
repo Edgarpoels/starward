@@ -94,7 +94,8 @@ static func build_grid(parent: Node3D, style: String, walk: Dictionary, doors: A
 	var dress := bool(opts.get("dress", true))
 	var broken := float(opts.get("broken", 0.06))
 	var batches := {}               # piece -> [Transform3D]
-	var walls: Array = []           # [piece, xf] for the cutaway
+	var walls: Array = []           # [piece, xf, place in its batch] for the cutaway
+	var hung: Array = []            # pipes and cables: they go when the wall they hang on is lowered
 	var door_set := {}
 	for d in doors:
 		door_set[_dk(d[0], d[1])] = true
@@ -136,7 +137,7 @@ static func build_grid(parent: Node3D, style: String, walk: Dictionary, doors: A
 			add.call(piece, xf)
 			if piece != "doorway":
 				add.call("wall_sill", xf)              # the wall sinks into its sill when cut away
-				walls.append([piece, xf])
+				walls.append([piece, xf, (batches[piece] as Array).size() - 1])
 			else:
 				var axis := Vector3(1, 0, 0) if dv.x == 0 else Vector3(0, 0, 1)
 				var la := put(parent, style, "door", Transform3D(xf.basis, xf.origin - axis * DOOR_W * 0.25))
@@ -161,6 +162,7 @@ static func build_grid(parent: Node3D, style: String, walk: Dictionary, doors: A
 				var off := -fx.basis.z * 0.0 + fx.basis.z * (WALL_T * 0.5 + 0.02)
 				var pc := "pipe_run" if rng.randf() < 0.6 else "cable_bundle"
 				add.call(pc, Transform3D(fx.basis, fx.origin + off + Vector3(0, 1.85 if pc == "pipe_run" else 2.2, 0)))
+				hung.append([pc, (batches[pc] as Array).size() - 1, (batches[pc] as Array)[-1], xf.origin])
 	# a drop's open sides (onto nothing): the shaft wall, down from the floor and up as a parapet
 	for tl in drops:
 		for dv in DIRS:
@@ -196,14 +198,16 @@ static func build_grid(parent: Node3D, style: String, walk: Dictionary, doors: A
 		parent.add_child(mmi)
 		mmi_for[piece] = mm
 		info["nodes"].append(mmi)
-	var idx := {}
 	for w in walls:
 		var mm: MultiMesh = mmi_for.get(w[0])
 		if mm == null:
 			continue
-		var k: int = idx.get(w[0], 0)
-		idx[w[0]] = k + 1
-		info["walls"].append({"mm": mm, "i": k, "tf": w[1], "h": 1.0})
+		# (the place each wall was given when it was added: a shaft's side walls share the list, so counting along went wrong)
+		info["walls"].append({"mm": mm, "i": int(w[2]), "tf": w[1], "h": 1.0})
+	info["hung"] = []
+	for w in hung:
+		if mmi_for.has(w[0]):
+			info["hung"].append({"mm": mmi_for[w[0]], "i": int(w[1]), "tf": w[2], "at": w[3], "off": false})
 	return info
 
 ## Opt-in (--envkit): swap a built Ship3D deck's floor plates, grates, wall segments and door pieces
@@ -258,18 +262,38 @@ static func set_wall_height(info: Dictionary, h: float) -> void:
 ## Lower the walls between the camera and the focus into their sills (RuinStone.cutaway's rule),
 ## raise the rest. A wall at h = 0.12 is hidden inside its sill.
 const CUT_H := 0.12
-static func cutaway(info: Dictionary, focus: Vector3, cam_pos: Vector3, delta: float) -> void:
+const LOW_H := 0.15            # a ruin's lowered walls are a kerb: the room keeps its edges and nobody's feet are hidden (they seemed to stand in the wall)
+## does this wall hide floor behind it from a camera on side dir (a step in tiles)? steady = {walk, dir}
+static func hides(o: Vector3, steady: Dictionary) -> bool:
+	var dir: Vector2i = steady["dir"]
+	var q := Vector2(o.x, o.z) / TILE
+	var along := q.x if dir.x != 0 else q.y
+	if absf(along - roundf(along)) > 0.2:
+		return false                       # it runs along the view: it hides nothing
+	var back := q - Vector2(dir) * 0.5
+	return (steady["walk"] as Dictionary).has(Vector2i(floori(back.x), floori(back.y)))
+
+static func cutaway(info: Dictionary, focus: Vector3, cam_pos: Vector3, delta: float, steady := {}) -> void:
 	var to_cam := Vector3(cam_pos.x - focus.x, 0.0, cam_pos.z - focus.z)
 	if to_cam.length() < 0.01:
 		return
 	to_cam = to_cam.normalized()
 	var k := 1.0 if delta <= 0.0 else 1.0 - exp(-delta * 8.0)
+	if not steady.is_empty():
+		for w in info.get("hung", []):
+			var off := hides(w["at"], steady)
+			if off != bool(w["off"]):
+				w["off"] = off
+				var ht: Transform3D = w["tf"]
+				(w["mm"] as MultiMesh).set_instance_transform(int(w["i"]), Transform3D(ht.basis.scaled(Vector3.ONE * (0.001 if off else 1.0)), ht.origin))
 	for w in info["walls"]:
 		var tf: Transform3D = w["tf"]
 		var v := Vector3(tf.origin.x - focus.x, 0.0, tf.origin.z - focus.z)
 		var along := v.dot(to_cam)
 		var lateral := (v - to_cam * along).length()
 		var want := CUT_H if (along > 0.6 and along < 10.0 and lateral < 8.0) else float(info.get("max_h", 1.0))
+		if not steady.is_empty():
+			want = LOW_H if hides(tf.origin, steady) else 1.0
 		var h := lerpf(float(w["h"]), want, k)
 		if absf(h - float(w["h"])) < 0.002 and absf(h - want) < 0.002:
 			continue

@@ -130,6 +130,8 @@ func _langs() -> String:
 
 func _deck(cur) -> void:
 	var s = GameState.ship
+	if s.hull < 70.0:
+		did.erase("deck%d" % leg)                # towed home on the same leg again: mend her again
 	if not did.has("deck%d" % leg):
 		did["deck%d" % leg] = true
 		if explore:

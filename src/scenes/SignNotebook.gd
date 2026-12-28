@@ -119,6 +119,20 @@ func _word_r(w: int) -> Rect2:
 func _tab_r(k: int) -> Rect2:
 	return Rect2(20, 36 + k * 30.0, 168, 27)
 
+## where a controller's pointer can step besides the buttons (autoload/Pad.gd)
+func pad_points() -> Array:
+	var out: Array = []
+	if page == "tablets":
+		for k in SignBook.TABLETS.size():
+			if b["tablets"].has(k):
+				out.append(_tab_r(k).get_center())
+	else:
+		for g in SignBook.WORDS.size():
+			if SignBook.met(b, g):
+				out.append(_sign_r(g).get_center())
+			out.append(_word_r(g).get_center())
+	return out.map(func(p): return get_global_transform_with_canvas() * Vector2(p))
+
 func _tap(e: InputEvent) -> void:
 	if not (e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT):
 		return

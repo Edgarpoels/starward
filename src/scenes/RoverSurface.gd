@@ -139,6 +139,7 @@ var input_on := true
 var launching: Control = null   # the launch sequence, once it is playing
 
 func _ready() -> void:
+	add_to_group("pad_scene")
 	b = GameState.galaxy.body(GameState.ship.location)
 	site = GameState.ctx.get("site", Vector2(0.5, 0.5))
 	if site.x < 0.0:
@@ -291,6 +292,7 @@ func _ready() -> void:
 	dialog.visible = false
 	dialog_box = VBoxContainer.new()
 	dialog.add_child(dialog_box)
+	dialog.add_to_group("pad_menu")
 	add_child(dialog)
 	_save_trip()
 
@@ -1811,6 +1813,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			_interact()
 
 # --- interactions ----------------------------------------------------------------------
+
+## for a controller (autoload/Pad.gd): the stick drives, the D-pad steps through the buttons on screen
+func pad_state() -> String:
+	return "dpad" if launching == null and input_on else ""
 
 # --- ruins: the RuinExplore scene (built by the ruins session) ---------------------------
 const RUIN_SCENE := "res://src/scenes/RuinExplore.tscn"

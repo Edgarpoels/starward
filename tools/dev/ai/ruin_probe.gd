@@ -22,7 +22,7 @@ func _ready() -> void:
 		GameState.new_game() if GameState.has_method("new_game") else null
 		GameState.story.difficulty = tier
 		GameState.ship.arm_crew()
-		GameState.ctx = {"ruin": {"world": "p%d" % (s0 + k), "kind": kinds[(s0 + k) % kinds.size()], "rooms": 8, "dist_ly": 12.0, "gen": "bsp"},
+		GameState.ctx = {"ruin": {"world": "p%d" % (s0 + k), "kind": kinds[(s0 + k) % kinds.size()], "rooms": 8, "dist_ly": float(_arg("ly", "12")), "gen": "bsp"},
 			"ruin_return": {"scene": "RoverSurface", "site": Vector2(5, 6), "world": "old_lantern_0"}}
 		var rx = load("res://src/scenes/RuinExplore.tscn").instantiate()
 		add_child(rx)

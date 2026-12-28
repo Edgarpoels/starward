@@ -31,9 +31,11 @@ const ShipLayout = preload("res://src/sim/ShipLayout.gd")
 const Strikes = preload("res://src/sim/Strikes.gd")
 const SpaceMood = preload("res://src/render/SpaceMood.gd")
 const EnvKit = preload("res://src/render/EnvKit.gd")
+const RuinDoors = preload("res://src/render/RuinDoors.gd")
 const StrikeClock = preload("res://src/sim/StrikeClock.gd")
 const WarpStation = preload("res://src/sim/WarpStation.gd")
-const MAX_SQUAD := 8                         # X-COM: officers and fighters, picked in the briefing
+const RuinDrive = preload("res://src/scenes/RuinDrive.gd")
+const MAX_SQUAD := 4                         # the most any ruin takes (owner, 27 Dec); easier ones take 2 or 3: squad_max()
 const UI = preload("res://src/scenes/ui_kit.gd")
 const TILT := preload("res://src/render/tiltshift.gdshader")
 const VIEW := Rect2(0, 18, 640, 268)
@@ -46,6 +48,7 @@ const ROLE_COL := {"Navigation": Color(0.95, 0.78, 0.3), "Communications": Color
 	"Medicine": Color(0.45, 0.85, 0.5), "Engineering": Color(0.95, 0.55, 0.25), "captain": Color(0.95, 0.8, 0.35)}
 
 var params := {}
+var drive = RuinDrive.new(self)               # walking by hand, changing person, the way ahead
 var L: Dictionary
 var kind := "forebear"
 var world := "ruin"
@@ -74,6 +77,7 @@ var hall: Node3D                           # the hall of light, if this level ha
 var slabs: Node3D                          # the Forebears' carved walls and tablets
 var puzzle_wait := 0.0                     # after leaving a puzzle: a moment before it comes up again
 var trap_nodes := {}                       # tile -> MeshInstance3D (spotted traps)
+var ruin_doors: Node3D                       # the sliding doors (RuinDoors)
 var lock_nodes: Array = []                 # [lock, glow material]
 var disarm := {}                           # {tile, who, left}
 var hazard_told := {}
@@ -122,6 +126,7 @@ func _ready() -> void:
 	if int(hand.get("level", 1)) <= 1 and String(hand.get("arrive", "")) == "":
 		D20.forget()                           # a new visit; the lift between levels keeps the count
 	dice_rng.seed = randi()                    # (a test that sets the seed gets the same rolls again)
+	add_to_group("pad_scene")
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	if params.is_empty():
@@ -183,7 +188,7 @@ func _ready() -> void:
 	slabs.setup(self)
 	_look()
 	_brief()
-	_say("%s RUINS. Click a spot to walk there. M: map. Q / E: turn. Wheel: zoom." % ("SOL GATE" if station else ("FOREBEAR" if kind == "forebear" else "FEDERATION")))
+	_say("%s RUINS. " % ("SOL GATE" if station else ("FOREBEAR" if kind == "forebear" else "FEDERATION")) + ("Left stick: walk. LB / RB: change person. Start: everything else." if Pad.on() else "Hold the mouse on the floor (or the arrow keys) to walk. 1 to 4: change person. M: map. Q / E: turn."))
 
 # --- the diorama ---------------------------------------------------------------------------
 func _build_3d() -> void:
@@ -199,7 +204,7 @@ func _build_3d() -> void:
 	e.background_color = Color(0.01, 0.012, 0.02)
 	e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	e.ambient_light_color = Color8(72, 80, 108)    # dark and cold (Rain Hollow, in space): the lamps make the pools
-	e.ambient_light_energy = 0.22
+	e.ambient_light_energy = 0.5       # (0.22 was so dark that walls and floor were one black: owner, 27 Dec, "did not know the way")
 	e.fog_enabled = true                          # haze gathering in the distance
 	e.fog_light_color = Color(0.05, 0.06, 0.1)
 	e.fog_density = 0.012
@@ -249,6 +254,10 @@ func _build_3d() -> void:
 			lt.light_color = [Color(0.85, 0.92, 1.0), Color(1.0, 0.7, 0.35)][k % 2]
 		lt.light_energy = 0.45                         # dim old lamps and crystal glow
 		k += 1
+	ruin_doors = RuinDoors.new()
+	vp.add_child(ruin_doors)
+	ruin_doors.setup(deck, L, kit_info, kind == "forebear")
+	ruin_doors.moved.connect(_door_sound)
 	_props()
 	_lock_marks()
 	_find_marks()
@@ -395,9 +404,15 @@ func _make_party() -> void:
 		cp["role"] = "captain"
 		cp["name"] = String(s.captain).split(" ")[-1]
 		people.append(cp)
+	var carried: Dictionary = params.get("carry", {})
+	if not carried.is_empty() and not srcs.is_empty() and not carried.has(String(people[0]["name"]).split(" ")[0]):
+		people.clear()                           # the captain stayed on the rover this time
+		srcs.clear()
 	for i in Downed.deployable():                # the wounded stay in the medbay
-		if people.size() >= MAX_SQUAD:
+		if people.size() >= (squad_max() if GameState.test_mode("--ruintest") else 8):      # the briefing picks from up to eight
 			break
+		if not carried.is_empty() and not carried.has(String(s.crew[i].get("name", "Crew")).split(" ")[0]):
+			continue                             # down (or up) a lift: only the people who came in
 		people.append(s.crew[i])
 		srcs.append(s.crew[i])
 	if people.is_empty():
@@ -463,6 +478,7 @@ func _look() -> void:
 func go_to(tile: Vector2i) -> void:
 	if not L["walk"].has(tile):
 		return
+	drive.leading = false                         # an order for everyone
 	if hall:
 		hall.job = {}                             # a new order: whoever was off to a statue goes too
 		tile = hall.free_near(tile)
@@ -499,12 +515,15 @@ func _place_cam(delta: float) -> void:
 	var hv: Array = hall.view() if hall and briefed else []
 	zoom = lerpf(zoom, zoom_to if hv.is_empty() else minf(zoom_to, hv[1]), k)
 	var c := Vector3.ZERO
-	for p in party:
-		c += (p["spr"] as Node3D).position
-	c /= maxf(1.0, float(party.size()))
+	if (sel >= 0 or drive.leading) and not drive.me().is_empty():
+		c = (drive.me()["spr"] as Node3D).position      # with the one you drive
+	else:
+		for p in party:
+			c += (p["spr"] as Node3D).position
+		c /= maxf(1.0, float(party.size()))
 	if not hv.is_empty():
 		c = hv[0]
-	focus = focus.lerp(c, 1.0 - exp(-delta * 3.0)) if focus != Vector3.ZERO else c    # a soft follow, no jumps
+	focus = focus.lerp(c, 1.0 - exp(-delta * 4.0)) if focus != Vector3.ZERO else c    # a soft follow, no jumps
 	var yr := deg_to_rad(yaw)
 	var pr := deg_to_rad(PITCH)
 	var dist := 34.0 / zoom
@@ -512,13 +531,16 @@ func _place_cam(delta: float) -> void:
 	cam.look_at(focus, Vector3.UP)
 	if fill:
 		fill.global_transform.basis = cam.global_transform.basis      # the fill shines from where we look
+	_doors(delta)
 	if not "--nocut" in OS.get_cmdline_user_args():
+		# the walls that would hide floor are low everywhere and stay low: they change only when the view is turned
+		var steady := {"walk": L["walk"], "dir": Vector2i(roundi(sin(yaw_i * PI * 0.5)), roundi(cos(yaw_i * PI * 0.5)))}
 		if deck.has_meta("env_info"):
-			EnvKit.cutaway(deck.get_meta("env_info"), focus, cam.global_position, delta)
+			EnvKit.cutaway(deck.get_meta("env_info"), focus, cam.global_position, delta, steady)
 		elif not kit_info.is_empty():
-			EnvKit.cutaway(kit_info, focus, cam.global_position, delta)   # the kit's walls sink into their sills
+			EnvKit.cutaway(kit_info, focus, cam.global_position, delta, steady)   # the kit's walls sink into their sills
 		else:
-			RuinStone.cutaway(deck, focus, cam.global_position, delta)   # walls in front of the squad lower
+			RuinStone.cutaway(deck, focus, cam.global_position, delta, steady)   # walls in front of the squad lower
 	if shake > 0.0:                                # hit feel: a short shake on a heavy blow
 		cam.position += Vector3(randf_range(-1, 1), randf_range(-0.5, 0.5), randf_range(-1, 1)) * shake * 0.3
 		shake = maxf(0.0, shake - delta * 1.5)
@@ -531,6 +553,38 @@ func screen_to_tile(p: Vector2) -> Vector2i:
 		return Vector2i(-1, -1)
 	var hit := o + d * (-o.y / d.y)
 	return Vector2i(int(floorf(hit.x / Ship3D.TILE)), int(floorf(hit.z / Ship3D.TILE)))
+
+## the same spot as a place on the floor, in tiles (whole numbers are the middles of tiles)
+func floor_at(p: Vector2) -> Vector2:
+	var lp: Vector2 = (p - VIEW.position) * float(SS)
+	var o := cam.project_ray_origin(lp)
+	var d := cam.project_ray_normal(lp)
+	var hit := o + d * (-o.y / minf(d.y, -0.0001))
+	return Vector2(hit.x, hit.z) / Ship3D.TILE - Vector2(0.5, 0.5)
+
+func pointer_at() -> Vector2:
+	return get_local_mouse_position()
+
+## working the hall of light: the pointer and the D-pad choose statues there
+func in_hall() -> bool:
+	return hall != null and not hall.done and hall.inside() and not _threat_seen()
+
+## for the controller (autoload/Pad.gd): the ruin has its own buttons, except the pointer among the statues
+func pad_state() -> String:
+	return "dpad" if briefed and puzzle_box == null and in_hall() else ""
+
+func pad_view() -> bool:
+	return briefed and not in_hall()
+
+func pad_points() -> Array:
+	var out: Array = []
+	if in_hall():
+		for m in hall.marks():
+			out.append(Vector2(m[0]) + global_position)
+		for i in (hall.h["st"] as Array).size():
+			if fog.seen.has(hall.h["st"][i]["at"]) and i != hall.sel:
+				out.append(hall._to_screen(hall._at3(hall.h["st"][i]["at"], 1.1)) + global_position)
+	return out
 
 func _gui_input(event: InputEvent) -> void:
 	if event is InputEventMagnifyGesture:         # touch: pinch to zoom, like the wheel
@@ -546,6 +600,7 @@ func _gui_input(event: InputEvent) -> void:
 			var k := int((event.position.y - VIEW.end.y - 4.0) / minf(10.0, 72.0 / maxf(1.0, float(party.size()))))
 			if k >= 0 and k < party.size():
 				sel = -1 if sel == k else k
+				drive.way_t = 0.0
 		elif event.button_index in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT] and VIEW.has_point(event.position) and not map_open:
 			var tl := screen_to_tile(event.position)
 			if aiming_grenade:
@@ -560,6 +615,8 @@ func _gui_input(event: InputEvent) -> void:
 					return
 			if fog.state(tl) != Fog.UNKNOWN or _next_to_seen(tl):
 				go_to(tl)
+				drive.hold = event.button_index == MOUSE_BUTTON_LEFT      # kept down: they walk towards it
+				drive.hold_t = 0.0
 
 func _next_to_seen(tl: Vector2i) -> bool:
 	for dv in RuinGen.DIRS:
@@ -568,7 +625,17 @@ func _next_to_seen(tl: Vector2i) -> bool:
 	return false
 
 func _input(event: InputEvent) -> void:
-	if event is InputEventKey and event.pressed and not event.echo:
+	if event is InputEventJoypadButton and briefed and puzzle_box == null and not leaving and Pad._menu() == null:
+		if drive.button(Pad.code(event), event.pressed):
+			get_viewport().set_input_as_handled()
+		return
+	if event is InputEventJoypadMotion and event.axis in [JOY_AXIS_TRIGGER_LEFT, JOY_AXIS_TRIGGER_RIGHT] and briefed and puzzle_box == null and not leaving and Pad._menu() == null:
+		var tb: int = Pad.LT if event.axis == JOY_AXIS_TRIGGER_LEFT else Pad.RT
+		if (event.axis_value > 0.5) != bool(drive.swallowed.get(tb, false)):
+			drive.button(tb, event.axis_value > 0.5)
+		get_viewport().set_input_as_handled()
+		return
+	if event is InputEventKey and event.pressed and not event.echo and not leaving:
 		match event.keycode:
 			KEY_SPACE, KEY_P:
 				if briefed and puzzle_box == null:
@@ -592,7 +659,15 @@ func _input(event: InputEvent) -> void:
 			KEY_0, KEY_QUOTELEFT: sel = -1
 			KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_7, KEY_8:
 				var k: int = event.keycode - KEY_1
-				sel = k if k < party.size() else sel      # Diablo-style: drive this one; the rest follow
+				drive.pick(k)                             # drive this one; the rest follow
+			KEY_TAB:
+				drive.switch(1)
+				get_viewport().set_input_as_handled()
+			KEY_ESCAPE:
+				if map_open:
+					map_open = false
+				elif briefed and puzzle_box == null:
+					drive.open_menu()
 
 var sel := -1                                  # the crew member driven directly (1–8), -1: the whole squad
 var shake := 0.0
@@ -628,7 +703,7 @@ func touch_controls() -> Dictionary:
 	var hist = main.get("history") if main and main != self else null
 	if briefing != null or map_open or (hist is CanvasItem and (hist as CanvasItem).visible):
 		return {}
-	return {"top": [["TURN ↺", KEY_Q], ["TURN ↻", KEY_E]], "top_side": "left"}
+	return {"stick": "all", "top": [["TURN ↺", KEY_Q], ["TURN ↻", KEY_E], ["NEXT ▸", KEY_TAB]], "top_side": "left"}
 
 func _say(text: String) -> void:
 	text = UI.words(text)
@@ -686,6 +761,7 @@ func _process(delta: float) -> void:
 		t += delta
 		return
 	t += delta
+	drive.look(delta)
 	if puzzle_box != null:                         # the ruin waits while a door puzzle is up: no air used, nobody hurt
 		if "--ruindemo" in OS.get_cmdline_user_args():
 			_demo(delta)
@@ -702,17 +778,22 @@ func _process(delta: float) -> void:
 		seen_foe = true
 		_auto_pause("enemy in sight")
 	_slots()
+	if drive.step(delta):
+		moved = true
+	drive.follow(delta, threat)
+	drive.find_way(delta)
 	for p in party:
 		var m: Dictionary = p["m"]
 		m["stun"] = maxf(0.0, float(m["stun"]) - delta)
 		_under_fire(m, delta)
-		m["run"] = threat or recalling                 # walk while it is quiet; run when something is coming
+		if not bool(p.get("driven", false)):
+			m["run"] = threat or recalling or drive.hurry(p)      # walk while it is quiet; run when something is coming
 		var here_rn: String = L["walk"].get(p["tile"], "")
 		var top := Locomotion.top_ms(m) * (RuinRules.FLOOD_SLOW if L["hazards"].get(here_rn, "") == "flood" else 1.0)
 		if float(m["stun"]) > 0.0 or float(m["hp"]) <= 0.0:
 			top = 0.0
 			Locomotion.stop(m)
-		if _move_unit(p, delta, top):
+		if not bool(p.get("driven", false)) and _move_unit(p, delta, top):
 			moved = true
 		var spr = p["spr"]
 		spr.y_stretch = clampf(cos(deg_to_rad(28.0)) / cos(deg_to_rad(90.0 + PITCH)), 1.0, 1.45)
@@ -900,6 +981,28 @@ func _lock_marks() -> void:
 		vp.add_child(mi)
 		lock_nodes.append([lk, m])
 
+## every door slides open for whoever comes near (enemies too), unless it is locked or welded
+func _doors(delta: float) -> void:
+	var here: Array = []
+	for u in party + foes:
+		if not bool(u.get("fled", false)):
+			here.append(u["pos"])
+	ruin_doors.step(delta, here, fog.seen, {"walk": L["walk"], "dir": Vector2i(roundi(sin(yaw_i * PI * 0.5)), roundi(cos(yaw_i * PI * 0.5)))}, _door_state)
+
+func _door_state(a: Vector2i, b: Vector2i) -> String:
+	for lk in L["locks"]:
+		if not bool(lk["open"]) and Vector2i(lk["door"][0]) in [a, b] and Vector2i(lk["door"][1]) in [a, b]:
+			return "locked"
+	for k in welds:
+		if Vector2i(welds[k]["door"][0]) in [a, b] and Vector2i(welds[k]["door"][1]) in [a, b]:
+			return "welded"
+	return ""
+
+func _door_sound(key: String, opening: bool) -> void:
+	var d: Dictionary = ruin_doors.doors[key]
+	if opening and briefed and (fog.now.has(d["a"]) or fog.now.has(d["b"])):
+		Sound.play_gap("door", 0.4, -14.0)
+
 ## standing at a locked door: a key opens it, or the puzzle comes up
 func _locks_near() -> void:
 	for ln in lock_nodes:
@@ -985,14 +1088,19 @@ func _brief() -> void:
 	if GameState.test_mode("--ruintest"):
 		briefed = true
 		return
+	var most := squad_max()
+	var order: Array = range(1, party.size())      # the first to lead; where something moves, the fighters come before the officers
+	if not foes.is_empty():
+		order.sort_custom(func(a, b): return int(String(party[a]["m"]["role"]) == "Fighter") * 100 - a > int(String(party[b]["m"]["role"]) == "Fighter") * 100 - b)
+	for k in order.slice(most - 1):
+		left_behind[k] = true
 	var v := VBoxContainer.new()
 	v.add_child(UI.label("BRIEFING — %s ruins, %s" % [kind.capitalize(), world.replace("_", " ")], UI.GOLD, 11))
 	var lines: Array = [
 		"Objective: reach the heart of the ruin (the deepest room), take what it holds, and get back to the entrance." if not station else "Objective: take the lifts down to the gate's core and free it from what holds it shut.",
 		"Known: the entrance. Scans suggest about %d rooms. Sensors: %s." % [L["rooms"].size(), "MOVEMENT deeper in (%s)" % ("guardian machines" if kind == "forebear" else "scavengers") if not foes.is_empty() else "nothing moving"],
-		"It is dark in there: the torches light the way. Traps show once someone is within 2 squares (D disarms).",
-		"W welds the nearest door shut; anything that wants through must cut it (time = strength ÷ cutting rate).",
-		"X brings everyone back to the entrance. M shows the map.",
+		"It is dark in there: the torches light the way, and the gold arrow points to the nearest place nobody has looked. Traps show within 2 squares.",
+				("Left stick walks, LB / RB change person, A uses what is there. Start: every command." if Pad.on() else "Hold on the floor (or use the arrow keys) to walk, 1 to 4 change person. EXIT brings everyone back."),
 	]
 	if station:
 		lines = WarpStation.BRIEF + lines
@@ -1002,7 +1110,7 @@ func _brief() -> void:
 		lb.custom_minimum_size = Vector2(440, 0)
 		v.add_child(lb)
 	# the squad (X-COM): everyone fit is picked; click a name to leave them on the rover
-	v.add_child(UI.label("Squad (%d fit, up to %d) — click a name to leave them behind:" % [party.size(), MAX_SQUAD], UI.GOLD, 9))
+	v.add_child(UI.label("This ruin takes %d. You have %d fit: pick who goes in." % [most, party.size()], UI.GOLD, 9))
 	var row := HFlowContainer.new()
 	row.custom_minimum_size = Vector2(440, 0)
 	for k in party.size():
@@ -1015,8 +1123,18 @@ func _brief() -> void:
 	var pc := PanelContainer.new()
 	pc.add_child(v)
 	pc.position = Vector2(80, 60)
+	pc.add_to_group("pad_menu")
 	add_child(pc)
 	briefing = pc
+
+## how many this ruin takes: 2 near home, 3 further out or somewhere big, 4 in the hard ones and the Sol gate
+func squad_max() -> int:
+	if station:
+		return MAX_SQUAD
+	var base: Dictionary = params.get("carry", {})
+	if not base.is_empty():
+		return clampi(base.size(), 1, MAX_SQUAD)         # whoever came in goes on down
+	return clampi(2 + RuinRules.danger_band(_dist_from_sol()) + (1 if int(params.get("rooms", 12)) >= 15 else 0), 2, MAX_SQUAD)
 
 var left_behind := {}                         # party index -> true: not picked in the briefing
 
@@ -1027,6 +1145,12 @@ func _pick_label(k: int, b: Button) -> void:
 
 func _toggle_pick(k: int, b: Button) -> void:
 	if left_behind.has(k):
+		if party.size() - left_behind.size() >= squad_max():      # full: the last one picked makes room
+			for j in range(party.size() - 1, -1, -1):
+				if not left_behind.has(j) and j != k:
+					left_behind[j] = true
+					_pick_label(j, b.get_parent().get_child(j))
+					break
 		left_behind.erase(k)
 	elif party.size() - left_behind.size() > 1:
 		left_behind[k] = true
@@ -1052,6 +1176,8 @@ func begin() -> void:
 	left_behind.clear()
 	if not keys.is_empty():
 		_look()
+	if sel < 0 and not GameState.test_mode("--ruintest") and not "--ruindemo" in OS.get_cmdline_user_args():
+		drive.pick(0)                                 # somebody is always in your hands
 
 ## each of the party carries a torch (a cone where they face) and a small helmet light
 func _make_torches() -> void:
@@ -1093,7 +1219,7 @@ func _tracker(delta: float) -> void:
 	track_sweep = fposmod(track_sweep + delta * 2.4, TAU)
 	if foes.is_empty() or party.is_empty():
 		return
-	var me: Vector2 = party[0]["pos"]
+	var me: Vector2 = drive.me()["pos"]
 	var nearest := -1
 	var nd := INF
 	for k in foes.size():
@@ -1137,7 +1263,7 @@ func _draw_tracker() -> void:
 	overlay.draw_arc(c, r, 0, TAU, 40, Color(0.3, 1.0, 0.5, 0.8), 1.5, true)
 	overlay.draw_arc(c, r * 0.5, 0, TAU, 30, Color(0.3, 1.0, 0.5, 0.3), 1.0, true)
 	overlay.draw_line(c, c + Vector2(cos(track_sweep), sin(track_sweep)) * r, Color(0.3, 1.0, 0.5, 0.5), 1.0)
-	var me: Vector2 = party[0]["pos"]
+	var me: Vector2 = drive.me()["pos"]
 	var yr := deg_to_rad(yaw)
 	for k in track:
 		var f: Dictionary = foes[k]
@@ -1656,6 +1782,7 @@ func _squad_report() -> bool:
 	var pc := PanelContainer.new()
 	pc.add_child(v)
 	pc.position = Vector2(200, 80)
+	pc.add_to_group("pad_menu")
 	add_child(pc)
 	report_box = pc
 	if "--ruindemo" in OS.get_cmdline_user_args():
@@ -1703,7 +1830,7 @@ func _touch_bar() -> void:
 	row.add_theme_constant_override("separation", 1)
 	var cmds := [["PAUSE", toggle_pause], ["MAP", func(): map_open = not map_open], ["DISARM", disarm_nearest], ["WELD", weld_nearest],
 		["SENTRY", deploy_sentry], ["GRENADE", func(): aiming_grenade = true; _say("Tap where the grenade should land.")],
-		["DODGE", dodge], ["LIFT", take_lift], ["SIGNS", func(): RuinSigns.open_on(self)], ["SQUAD", func(): sel = -1], ["EXIT ⇧", exit_ruin]]
+		["DODGE", dodge], ["LIFT", take_lift], ["SIGNS", func(): RuinSigns.open_on(self)], ["NEXT", func(): drive.switch(1)], ["EXIT ⇧", exit_ruin]]
 	for c in cmds:
 		var b: Button = UI.button(String(c[0]), c[1], 36)
 		b.add_theme_font_size_override("font_size", 6)
@@ -1834,6 +1961,14 @@ func _save_state() -> void:
 	d["caches"] = _caches_taken()
 	st.ruins[save_key] = d
 
+## where on its tile a terminal stands (metres): in the corner, out of the way of anyone walking through
+const TERM_AT := Vector2(-0.66, -0.7)
+func terminal_on(tl: Vector2i) -> bool:
+	for id in L["terminals"]:
+		if Vector2i(L["terminals"][id]["tile"]) == tl:
+			return true
+	return false
+
 func _find_marks() -> void:
 	if not bool(L["find"]["taken"]):
 		var mi := MeshInstance3D.new()
@@ -1851,10 +1986,10 @@ func _find_marks() -> void:
 		var tm: Dictionary = L["terminals"][id]
 		var mi2 := MeshInstance3D.new()
 		var bm := BoxMesh.new()
-		bm.size = Vector3(0.8, 1.2, 0.3)
+		bm.size = Vector3(0.55, 1.2, 0.3)
 		bm.material = _glow(Color(0.35, 0.8, 1.0) if not bool(tm["read"]) else Color(0.3, 0.35, 0.4), 0.9)
 		mi2.mesh = bm
-		mi2.position = (deck as Node3D).tile3(Vector2(tm["tile"])) + Vector3(0, 0.6, -0.6)
+		mi2.position = (deck as Node3D).tile3(Vector2(tm["tile"])) + Vector3(TERM_AT.x, 0.6, TERM_AT.y)
 		vp.add_child(mi2)
 		term_nodes[id] = mi2
 
@@ -2005,7 +2140,7 @@ func _speak(m: Dictionary, what: String) -> void:
 
 ## the one the player drives: they never act by themselves
 func _driven(u: Dictionary) -> bool:
-	return is_same(u, party[sel if sel >= 0 and sel < party.size() else 0])
+	return is_same(u, drive.me() if sel >= 0 or drive.leading else party[0])
 
 ## the fall of a fighter shakes their friends and heartens the others
 func _mind_falls(all: Array) -> void:
@@ -2070,7 +2205,7 @@ func _mind_fight(u: Dictionary, best: Dictionary, seen: Array, all: Array, delta
 	if not Mind.noticed(m, delta, _tier(), randf()):
 		if theirs:
 			u["path"] = []
-		if (u["path"] as Array).is_empty():
+		if (u["path"] as Array).is_empty() and not bool(u.get("driven", false)):
 			Locomotion.turn_to(m, Vector2(best["pos"]) - Vector2(u["pos"]), delta)
 		return true
 	if fresh:
@@ -2201,6 +2336,8 @@ func _mind_quiet(u: Dictionary, delta: float) -> void:
 	if int(m["team"]) == 0:
 		if _driven(u) or recalling:
 			return
+		if drive.leading and Vector2(u["pos"]).distance_to(Vector2(drive.me()["pos"])) > RuinDrive.FOLLOW:
+			return                                     # coming along behind
 		u["quiet_t"] = float(u.get("quiet_t", 0.0)) + delta if Vector2i(u.get("quiet_at", Vector2i(-9, -9))) == Vector2i(u["tile"]) else 0.0
 		u["quiet_at"] = u["tile"]
 		if float(m["think_t"]) <= 0.0:
@@ -2302,7 +2439,7 @@ func _combat(delta: float) -> void:
 		m["tile"] = u["tile"]
 		m["pos"] = u["pos"]
 		m["room"] = L["walk"].get(u["tile"], "")
-		m["move"] = 0.0 if (u["path"] as Array).is_empty() else 1.0
+		m["move"] = 0.0 if (u["path"] as Array).is_empty() and not bool(u.get("driven", false)) else 1.0
 	if minds:
 		_mind_falls(all)
 	for u in all:
@@ -2349,14 +2486,14 @@ func _combat(delta: float) -> void:
 		var h_them := _h(best["tile"])
 		var use_gun: bool = String(st["gun"]) != "" and bd <= Tactics.high_range(float(st["range"]), h_me, h_them) and bd > 1.2
 		var reach := 1.15 + float(st.get("reach", 0.0))
-		if (u["path"] as Array).is_empty():
+		if (u["path"] as Array).is_empty() and not bool(u.get("driven", false)):
 			Locomotion.turn_to(m, Vector2(best["pos"]) - Vector2(u["pos"]), delta)    # square up, no snap
 		m["foe_i"] = fighters.find(e2)
 		m["foe_at"] = best["pos"]
 		m["gun_on"] = use_gun
 		if not use_gun and bd > reach:
 			# close in: foes always; our crew only if they are not walking somewhere on an order
-			if int(m["team"]) == 1 or (u["path"] as Array).is_empty():
+			if int(m["team"]) == 1 or (u["path"] as Array).is_empty() and not (_driven(u) and drive.hands_t < 4.0 and drive.leading):
 				u["repath"] = float(u["repath"]) - delta
 				if float(u["repath"]) <= 0.0:
 					u["repath"] = 0.5
@@ -2817,10 +2954,10 @@ func _draw() -> void:
 	var share: float = fog.explored_share(L)
 	draw_string(font, Vector2(14 + font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, 8).x, 13), "%d%% seen" % int(share * 100.0), HORIZONTAL_ALIGNMENT_LEFT, -1, 7, UI.CREAM)
 	var kit := "grenades %d" % grenades_left + ("  ·  sentry %d rounds" % int(sentry["rounds"]) if not sentry.is_empty() else "")
-	draw_string(font, Vector2(300, VIEW.end.y + 10), kit, HORIZONTAL_ALIGNMENT_LEFT, -1, 6, UI.CREAM)
 	# (the commands are buttons along this bar now: M D W S G N L, 0 for the squad, 1–8 to drive one)
 	var ly := VIEW.end.y + 10.0
 	draw_rect(Rect2(0, VIEW.end.y, 640, 360 - VIEW.end.y), Color(UI.INK, 0.95))
+	draw_string(font, Vector2(8, VIEW.end.y + 44), kit, HORIZONTAL_ALIGNMENT_LEFT, -1, 7, UI.GOLD)
 	for l in log_lines:
 		draw_string(font, Vector2(8, ly), String(l), HORIZONTAL_ALIGNMENT_LEFT, 400, 7, UI.CREAM)
 		ly += 11.0
@@ -2830,7 +2967,7 @@ func _draw() -> void:
 	for p in party:
 		var m: Dictionary = p["m"]
 		var rk := Tactics.rank_of(int(m.get("missions", 0)))
-		draw_string(font, Vector2(px, py + 7), ("▶ " if party.find(p) == sel else "") + String(m["name"]), HORIZONTAL_ALIGNMENT_LEFT, 36, 6, UI.GOLD if party.find(p) == sel else UI.CREAM)
+		draw_string(font, Vector2(px, py + 7), ("▶ " if is_same(p, drive.me()) else "") + String(m["name"]), HORIZONTAL_ALIGNMENT_LEFT, 36, 6, UI.GOLD if is_same(p, drive.me()) else UI.CREAM)
 		for c in rk:                                # one gold chevron per rank above Recruit
 			draw_colored_polygon(PackedVector2Array([Vector2(px + 38 + c * 4, py + 2), Vector2(px + 40 + c * 4, py + 5), Vector2(px + 42 + c * 4, py + 2)]), UI.GOLD)
 		var hp_max := 100.0 + float(Tactics.rank_bonus(int(m.get("missions", 0)))["hp"])
@@ -2957,6 +3094,9 @@ func _on_overlay_draw() -> void:
 			overlay.draw_string(font, sp2, String(pp["text"]), HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color(pp["col"], minf(1.0, float(pp["life"]) * 2.0)))
 	if briefed:
 		_draw_tracker()
+		if not map_open:
+			drive.draw_over(overlay, font)
+			drive.draw_mini(overlay, font)
 	if hall and not map_open:
 		hall.draw_over(overlay)
 	if map_open:

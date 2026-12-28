@@ -76,6 +76,17 @@ func _bar_rect(lv: int) -> Rect2:
 	var w := 330.0 - (lv - 1) * 78.0
 	return Rect2(BASE.x - w * 0.5, BASE.y - lv * BAR_H, w, BAR_H - 4.0)
 
+## where a controller's pointer can step besides the buttons (autoload/Pad.gd)
+func pad_points() -> Array:
+	var out: Array = []
+	if page != "temper":
+		for i in _unplaced().size():
+			out.append(Vector2(470, 200 + i * 14))
+		if picked != "":
+			for lv in range(1, 5):
+				out.append(_bar_rect(lv).get_center())
+	return out.map(func(p): return get_global_transform_with_canvas() * Vector2(p))
+
 func _gui_input(event: InputEvent) -> void:
 	if not (event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT):
 		return

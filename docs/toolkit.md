@@ -3,7 +3,7 @@
 The one shared list of tools, repos and links for every chat working on Starward.
 When the owner sends a new link or tool, add it here (with a one-line verdict) in a small commit.
 
-Owner rules that decide what goes in: **free only** (no paid AI, no Tripo, no Mixamo, no asset purchases),
+Owner rules that decide what goes in: **free only** (no paid AI, no Mixamo, no asset purchases; Tripo: see its row),
 **ask before installing anything**, Godot 4.3 with the `gl_compatibility` renderer (phones and web).
 
 ## In use now
@@ -101,7 +101,7 @@ Links ending in "…" were shortened in the owner's own post; the full address w
 | mink | https://github.com/kevinzakka/mink | Python inverse kinematics for robot arms; not needed (Godot has IK). |
 | Closed Chain IK | github.com/gkjohnson/clos… | Same for Three.js; not for us. |
 | MuJoCo (DeepMind) | github.com/google-deepmin… | Robot physics simulator; not for us. |
-| Tripo | (paid) | **Refused by the owner:** "I don't want to use money for this". |
+| Tripo | (its use here may cost money: ask first) | **Allowed, not needed.** Owner, 26 Dec: "I didn't say no to Tripo. We said we can. It was not worth it, as we can do the same with what we already have." |
 
 ### Making 3D models with Claude and Blender (owner's link, 23 Dec: "How to Make 3D in Blender With Claude", @semichenkko)
 
@@ -125,9 +125,42 @@ Rules to follow from now on when a chat builds a model (`tools/blender/`, `tools
 |---|---|
 | Official Blender MCP (Blender Lab, blender.org/lab/mcp-server) | **Maybe later, owner's PC only.** Lets Claude work live in an open Blender window. Needs Blender 5.1+ and Claude Desktop. Blender warns it runs AI-written code with no guards, so only on copies of files. Ask before installing. |
 | MCP for Blender (community) | Same idea for older Blender; see row 10. Never run both: they share port 9876. |
+| Sculta, called Forma until December 2026 (github.com/wrong-nebula/sculta) | **Maybe later, for hard-edged props only.** Screened 26 Dec by reading; not run. Small free tool (GPL-3.0) that builds solid shapes (crates, pipes, consoles) from short scripts and saves GLB, which Godot reads. No image painting, bones or animation seen in its notes, so it can't replace Blender for the crew. Blender is already set up here and its speed is not holding us up. Use the npm name `sculta-3d`: `forma-3d` is marked as renamed. |
 | Hunyuan3D | Free, but needs a strong graphics card; not possible here. |
-| Tripo, Meshy | Paid: refused. |
+| Tripo | Allowed, not needed: see its row above. |
+| Meshy | Paid: refused. |
 | Mixamo | Skipped, as before (owner's rule). |
+
+### One Drawing, by Kensei (owner's link, 26 Dec: one-drawing.pages.dev)
+
+**Verdict: very useful to learn from. Nothing to install.** A gallery of 54 game characters and 22 objects made by Claude or GPT with Blender scripts, with the
+full instructions for many of them and a list of repos. No licence shown for his models: learn from the steps, do not copy his models or code into the game.
+- **Most characters start from Tripo.** The owner allows it, but it was not worth it: we get the same with what we have. Three routes need no such service: `viking` (all built by code from concept sheets), `blacksuit` (a free
+  MakeHuman body fitted to a drawing's outline) and the objects (measured shapes in code, as in our `tools/env/`). They match our own way: free body, then scripts.
+- For a new character, open the site, press the character, then Prompt; the text is there to copy.
+
+His checks, added to our rules above for every new or changed character:
+1. Place every joint by measuring the body (slices by height), not by eye. At most 4 bones per point, no point without a bone.
+2. Test about 12 poses (arms up, squat, lunge, fist). No edge stretched more than 3 times; hard plates no more than 3 mm inside the body.
+3. Held things: the grip passes through the closed fist, within 1 cm of the middle of the palm; no finger through another or through the handle. Turn the weapon, never the arm.
+4. Bad hands are replaced whole with one clean pair, the join hidden under a cuff.
+5. Straps, braids, capes and plates that would swing get their own short bone chains with springs. Godot 4.3 has no ready-made spring bones, so bake the swing into the moves or write it.
+6. If automatic weights fail because of holes: close a copy of the body, weight the copy, copy the weights back.
+7. A second copy of about 3,000 triangles for crowds; test the same walk on both.
+8. Numbers do not replace looking: look at every still before reporting.
+
+**First used on 26 December, on the four Vaurak enemies:** `tools/blender/crew3d/armour_up.py` (how: its README). Worst stretch in a deep squat went from about
+10 times to under 3 (99.9 % of edges). The other 62 characters: 10 to 16
+times too, now about 4 (`even_hips.py`; gentler on purpose, more opens a dark fold at the groin).
+
+| From his repo list (names only; not opened or run) | Verdict |
+|---|---|
+| MakeHuman / MPFB2 (makehumancommunity) | **Maybe later.** Free human bodies with clean hands. Our crew already stand on the Quaternius body. Check the terms of its bodies first. |
+| robust-weight-transfer (sentfromspacevr) | **Maybe later.** Copies how skin follows bones from one model to another: for new armour on our crew. |
+| fake-bpy-module (nutti) | **Maybe later.** Tells a chat which Blender commands exist. |
+| kokoro (hexgrad) | **Maybe later.** Free computer voice; could speak radio lines. |
+| UniRig, GVHMR, freemocap | Need a graphics card or cameras: not possible here. |
+| Unreal, Unity and Roblox tools, three.js | Not for us (other engines, or web only). |
 
 ### Letting the computer play-test the game (owner's link, 23 Dec: "Self-Improving Software", Johnny Ho, on The Salt Road)
 
