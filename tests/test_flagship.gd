@@ -82,6 +82,17 @@ func _ready() -> void:
 			e.me["p"] = Vector2(e.them["p"]) + Vector2(90.0, 0.0)
 			await frames(1)
 		check("%s: and the flare is back" % tier, float(e.me["shield"]) < GameState.ship.shield_mj() or GameState.ship.hull < 100.0)
+	# on a phone: the enemy's card clear of the pad's own buttons, and the prompt's words right
+	TouchPad.active = true
+	var ph = await fight("laser_2", "deflector_2", "core")
+	var pads: Array = TouchPad.pad_rects()
+	var foe := Rect2(ph.foe_card_x(), ph.HUD_H + 20.0, ph.CARD.x, ph.CARD.y)
+	check("phone: PAUSE and SHIP do not cover the enemy's card", pads.size() > 4 and not pads.any(func(q): return foe.intersects(q)), "%s %s" % [foe, pads])
+	check("phone: the prompt still fits between the cards", ph.banner_rect(true).size.x > 250.0 and ph.banner_rect(true).position.x >= foe.end.x, str(ph.banner_rect(true)))
+	ph.me["p"] = Vector2(ph.them["p"]) + Vector2(90.0, 0.0)
+	var words: String = load("res://src/scenes/touch_words.gd").of(ph._board_words("DEAD IN SPACE"))
+	check("phone: the prompt names the button", words == "DEAD IN SPACE: press BOARD", words)
+	TouchPad.active = false
 	check("Support holds her longest, Stretch shortest", secs.size() == 3 and secs[0] > secs[1] and secs[1] > secs[2], str(secs))
 	print("RESULT passes=%d fails=%d" % [n - bad, bad])
 	get_tree().quit(1 if bad else 0)

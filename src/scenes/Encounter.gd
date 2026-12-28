@@ -2546,9 +2546,18 @@ func _banner(font: Font) -> void:
 		draw_rect(Rect2(r.position + Vector2(6, 26), Vector2(r.size.x - 12, 4)), Color(1, 1, 1, 0.15))
 		draw_rect(Rect2(r.position + Vector2(6, 26), Vector2((r.size.x - 12) * bar, 4)), UI.LOGO if bar >= 1.0 else UI.GOLD)
 
+## where the enemy's card starts: at the left edge, or on a phone just right of the PAUSE and SHIP buttons
+func foe_card_x() -> float:
+	var x := 4.0
+	if TouchPad.active:
+		for r in TouchPad.pad_rects():
+			if r.get_center().x < 100.0 and r.position.y < HUD_H + 20.0 + CARD.y:
+				x = maxf(x, r.end.x + 3.0)
+	return x
+
 ## the prompt sits between the two ships' cards, over neither
 func banner_rect(with_bar: bool) -> Rect2:
-	var left := 4.0 + CARD.x + 6.0
+	var left := foe_card_x() + CARD.x + 6.0
 	var right := VIEW.end.x - CARD.x - 22.0 - 6.0
 	return Rect2(left, VIEW.position.y + HUD_H + 4.0, right - left, 34.0 if with_bar else 26.0)
 
@@ -3555,11 +3564,11 @@ func _panel(font: Font) -> void:
 	if dead:
 		their_lines.append("DEAD IN SPACE %d s" % int(maxf(0.0, stun_t)))
 	elif board_ready():
-		their_lines.append("BOARD: B")
+		their_lines.append("BOARD: tap it" if TouchPad.active else "BOARD: B")
 	elif scanned:
 		their_lines.append("hull %d  sh %d MJ" % [int(maxf(0.0, float(them["hull"]))), int(them["shield"]) if them["up"] else 0])
 	var top := HUD_H + 4.0
-	_card(font, Rect2(Vector2(4, top), Vector2(CARD.x, CARD.y - 9.0 * (2 - their_lines.size()))), nm, them_tex, UI.DANGER if hostile else UI.GOLD,
+	_card(font, Rect2(Vector2(foe_card_x(), top), Vector2(CARD.x, CARD.y - 9.0 * (2 - their_lines.size()))), nm, them_tex, UI.DANGER if hostile else UI.GOLD,
 		float(them["hull"]) / maxf(1.0, float(c["hull_mj"])), float(them["shield"]) / maxf(1.0, float(c["shield_mj"])) if them["up"] else 0.0, their_lines, [])
 	var our_lines: Array = ["REACTOR DOWN %d s" % int(my_dead_t) if my_dead_t > 0.0 else "%d m/s  %s" % [int(Vector2(me["v"]).length()), String(POWER[power]["name"]).to_lower()]]
 	if not me["up"]:

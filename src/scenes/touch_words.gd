@@ -42,7 +42,7 @@ static var key: RegEx
 
 static func of(text: String) -> String:
 	for p in PHRASES:
-		if text.contains(p[0]):
+		if text.contains(p[0]) and not (String(p[1]).begins_with(p[0]) and text.contains(p[1])):      # already said (or "press BOARD" becomes "press BOARDOARD")
 			text = text.replace(p[0], p[1])
 	if click == null:
 		click = RegEx.create_from_string("\\b([Cc])lick\\b")
