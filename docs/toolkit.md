@@ -290,7 +290,7 @@ The post asks for one per block. Screened from each README and licence only; not
 - **Tried in Godot 4.3:** three opened as they are (nadia-al-mansoor corvette captain, idris-bamba boarding pointman, hector-aguilera landing marine) and look far better than ours.
 - **Weight:** 45,000 to 230,000 triangles each (ours 12,000) and about 11 MB for these three (ours 1.2). Godot's own reducer stopped at 55,000 to 69,000 with looks intact: Blender on the PC is needed
   for about 12,000, and smaller pictures.
-- **Skeleton:** Mixamo bone names; our moves use another, so `Fighter3D` needs a row in `RIGS` and a test of walk, blows and weapons in hand. The 168 clips are Mixamo's.
+- **Skeleton:** Mixamo bone names; `Fighter3D` already has a "mixamo" row in `RIGS`. Still to test: walk, blows and weapons in hand. The 168 clips are Mixamo's.
 - About 55 are realistic space crew: look for "Sci-Fi Space Opera" with "Photoreal AAA PBR" in `characters.opengame.io/catalogue.json`. Few aliens like our races.
 - Its agent connection (MCP) and command-line tool are not needed: the plain web address gives the same files. Not installed.
 
