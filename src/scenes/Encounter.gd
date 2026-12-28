@@ -184,6 +184,7 @@ var paused := false
 var hail_box: HBoxContainer
 var info: Label
 var demo_step := 0
+var pulse_offered := false      # the last battle: the comms have opened by themselves once
 var talk: Control               # the comms panel, while talking
 var autopilot := false          # the autoplay bot is flying (testing)
 var auto_t := 0.0
@@ -234,6 +235,8 @@ func _ready() -> void:
 	# enemies fit upgrades as the game goes on (FoeFit): not in Battle Practice (fixed fair fights)
 	# and not for the Pyre flagship (its fight is tuned by hand)
 	var foe_lv := 0 if (GameState.ctx.get("practice", false) or GameState.ctx.get("ending", "") != "") else FoeFit.level(GameState.story)
+	if GameState.ctx.get("ending", "") == "breakthrough":
+		foe_lv = flagship_level(GameState.ship)
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--foelevel="):
 			foe_lv = int(a.substr(11))
@@ -351,18 +354,25 @@ func gift_relic() -> String:
 	return a
 	_keys()
 
+## The flagship's fit: stock against class 1 and 2, then better the better armed you come, so the last battle is never a
+## walkover (measured 28 Dec: with class 3 guns and shields the stock flagship could not scratch you).
+static func flagship_level(s) -> int:
+	return clampi((mini(s.fitted_class("laser"), s.fitted_class("deflector")) - 2) * 2, 0, 5)
+
+## how long the counter-pulse holds the flagship: long enough to hurt her badly or board her, not to finish her at leisure
+const PULSE_STUN_S := {"support": 55.0, "core": 45.0, "stretch": 38.0}
 func pyre_stunned() -> void:
 	if GameState.ctx.get("ending", "") == "breakthrough":
 		# the flagship cannot run: its shields fall and its guns jam for a while
 		them["shield"] = 0.0
 		them["up"] = false
-		stun_t = 60.0
+		stun_t = float(PULSE_STUN_S.get(String(GameState.story.difficulty), 35.0))
 		dead = true                      # dead in space: board her (Black Flag / X4 style)
 		c["crew"] = 4                    # the pulse knocks out most of her crew
-		them["cd"] = 60.0
-		them["mcd"] = 60.0
+		them["cd"] = stun_t
+		them["mcd"] = stun_t
 		hostile = true
-		_say("The flagship's shields collapse; its engines and guns stall for about a minute, and most of her crew lie stunned! She is DEAD IN SPACE: close to %d m and board her (B)." % int(POD_RANGE))
+		_say("The flagship's shields collapse; its engines and guns stall for %d s, and most of her crew lie stunned! She is DEAD IN SPACE: close to %d m and board her (B), or fire all you have." % [int(stun_t), int(POD_RANGE)])
 		_keys()
 		return
 	outcome = "left"
@@ -615,6 +625,8 @@ func _scan_result() -> void:
 
 func _toggle_shields() -> void:
 	if int(me.get("breaks", 0)) >= SHIELD_BREAKS and not me["up"]:
+		if autopilot:
+			return
 		_say("Our shield generator is burnt out for this fight: it came back once already.")
 		return
 	me["up"] = not me["up"]
@@ -1816,34 +1828,6 @@ func _shield_breaks() -> void:
 				_say("Our shields are down! They can recharge once more this fight." if who == me else "Their shields are down! They can recharge once: keep hitting to stop them.")
 		who["flat"] = flat
 
-## One plain line in the middle of the screen says when boarding is on, and how (owner, 26 Dec).
-var board_tip: Label
-func _board_tip_step() -> void:
-	if board_tip == null:
-		board_tip = UI.label("", UI.GOLD, 11)
-		board_tip.add_theme_color_override("font_outline_color", Color(0.05, 0.08, 0.06))
-		board_tip.add_theme_constant_override("outline_size", 4)
-		board_tip.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		board_tip.position = Vector2(0, 34)
-		board_tip.size = Vector2(VIEW.size.x, 14)
-		board_tip.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		add_child(board_tip)
-	var txt := ""
-	var col: Color = UI.GOLD
-	if outcome == "" and cc == null and plan_box == null:
-		var r: float = _rel(me["p"], them["p"]).length()
-		if grab_t >= 0.0:
-			txt = "THEY ARE GRAPPLING YOU: thrust away from them!  %d s" % int(ceil(grab_t))
-			col = UI.DANGER
-		elif board_ready():
-			if r <= POD_RANGE:
-				txt = "YOU CAN BOARD HER NOW: press B  (touch: BOARD, controller: Select)"
-			else:
-				txt = "Her shields are down. To board: close to %d m (now %d m), then press B" % [int(POD_RANGE), int(r)]
-	board_tip.text = txt
-	board_tip.add_theme_color_override("font_color", col)
-	board_tip.visible = txt != ""
-
 ## both ships break off after a clash (or a stand-off at close range) and extend before the next pass
 func _break_off(why: String) -> void:
 	disengage_t = 1.8
@@ -2046,6 +2030,13 @@ func _process(delta: float) -> void:
 		return
 	delta *= PACE
 	sim_dt = delta
+	# the last battle turns on the counter-pulse, so the signal is put in front of you rather than behind HAIL
+	if not pulse_offered and t > 1.5 and GameState.ctx.get("ending", "") == "breakthrough" and outcome == "" and not hostile:
+		pulse_offered = true
+		if not "--flagshiptest=" in " ".join(OS.get_cmdline_user_args()):
+			_say("Comms: we know the Swarm's rhythm. TUNE THE SIGNAL and the counter-pulse will stall her.")
+			_open_talk()
+			return
 	if hail_in > 0.0:
 		hail_in -= delta
 		if hail_in <= 0.0 and outcome == "" and not hostile:
@@ -2187,7 +2178,6 @@ func _process(delta: float) -> void:
 	_ally_step(delta)
 	if helps_box and is_instance_valid(helps_box):
 		helps_box.visible = false                               # the cards show only while paused
-	_board_tip_step()
 	for bm in beams:
 		bm["life"] = float(bm["life"]) - delta
 	beams = beams.filter(func(x): return float(x["life"]) > 0.0)
@@ -2513,14 +2503,14 @@ func _banner(font: Font) -> void:
 		col = UI.DANGER
 		var away: Vector2 = _rel(them["p"], me["p"]).normalized()
 		var opening: float = (me["v"] - them["v"]).dot(away)
-		txt = "BOARDING ATTEMPT!  %.1f s" % grab_t
+		txt = "THEY ARE GRAPPLING YOU: thrust away from them!  %.1f s" % grab_t
 		sub = "Burn away: open the gap faster than %d m/s (now %d)" % [int(ESCAPE_V), int(opening)]
 		bar = clampf(opening / ESCAPE_V, 0.0, 1.0)
 	elif dead:
-		txt = "DEAD IN SPACE: press B to board"
+		txt = _board_words("DEAD IN SPACE")
 		sub = "Her reactor restarts in %d s. Fire again to scuttle her instead." % int(maxf(0.0, stun_t))
 	elif board_ready():
-		txt = "SHE CAN BE BOARDED: press B"
+		txt = _board_words("SHE CAN BE BOARDED")
 		sub = "Hull failing, shields down. Pods reach %d m." % int(POD_RANGE)
 	elif my_dead_t > 0.0:
 		col = UI.DANGER
@@ -2537,6 +2527,13 @@ func _banner(font: Font) -> void:
 	if bar >= 0.0:
 		draw_rect(Rect2(r.position + Vector2(6, 26), Vector2(r.size.x - 12, 4)), Color(1, 1, 1, 0.15))
 		draw_rect(Rect2(r.position + Vector2(6, 26), Vector2((r.size.x - 12) * bar, 4)), UI.LOGO if bar >= 1.0 else UI.GOLD)
+
+## how to board from here: how far to close, or which button (B fires on a controller, so there it is Select)
+func _board_words(what: String) -> String:
+	var r: float = _rel(me["p"], them["p"]).length()
+	if r > POD_RANGE:
+		return "%s: close to %d m to board (now %d m)" % [what, int(POD_RANGE), int(r)]
+	return what + (": press Select to board" if not Input.get_connected_joypads().is_empty() and not TouchPad.active else ": press B to board")
 
 func _grab_line() -> String:
 	if grab_t < 0.0:
@@ -2981,6 +2978,8 @@ func _their_ai(delta: float) -> void:
 		burn_t = 2.0
 		Sound.play_var("sp_burner", 1, _far_db(r))
 		_say("They light the afterburners! (×3 push for 2 s)")
+	if stun_t > 0.0 or dead:
+		return                           # dead in space: no flare, no guns (28 Dec: the stunned flagship went on flaring)
 	if c["special"] == "flare" and r < 120.0 and spec_cd <= 0.0:
 		spec_cd = 6.0
 		booms.append({"p": them["p"], "life": 0.9, "size": 110.0})
@@ -3168,8 +3167,8 @@ func _readout(r: float) -> String:
 
 func _say(text: String) -> void:
 	text = UI.words(text)
-	if "--fightdemo" in OS.get_cmdline_user_args():
-		print("%5.1f  %s" % [t, text])
+	if "--fightdemo" in OS.get_cmdline_user_args() or "--fightlog" in OS.get_cmdline_user_args():
+		print("%5.1f  me %d/%d them %d/%d  %s" % [t, int(GameState.ship.hull), int(me["shield"]), int(them["hull"]), int(them["shield"]), text])
 	log_lines.append(text)
 	if log_lines.size() > 4:
 		log_lines.pop_front()
@@ -3756,7 +3755,21 @@ func _demo() -> void:
 			if not busy and not want_board and not board and GameState.ship.missiles > 0 and r > 150.0 and r < 420.0 and t - float(get_meta("mt", 0.0)) > 2.5:
 				set_meta("mt", t)
 				_fire_missile()
-			if not busy and dead and not want_board and r > 260.0:
+			var still: bool = (dead or stun_t > 0.0) and not want_board and not "--board" in OS.get_cmdline_user_args()
+			if not busy and still:
+				# a helpless ship we can't board: stop about 200 m off (v = √(2as)) and put everything into her
+				var line: Vector2 = _rel(me["p"], them["p"])
+				var vrel: Vector2 = Vector2(me["v"]) - Vector2(them["v"])
+				var stop_v := sqrt(2.0 * maxf(0.0, r - 200.0) * _my_acc() * 0.3) if r > 200.0 else -20.0
+				var dv2: Vector2 = line.normalized() * minf(stop_v, 170.0) - vrel
+				demo_dir = dv2 if dv2.length() > 14.0 else line
+				demo_throttle = 1.0 if dv2.length() > 14.0 else 0.0
+				if r < LASER_MAX_M and absf(angle_difference(float(me["head"]), line.angle())) < AIM_CONE:
+					_fire_laser()
+				if GameState.ship.missiles > 0 and r > 150.0 and r < 450.0 and t - float(get_meta("mt", 0.0)) > 4.0:
+					set_meta("mt", t)
+					_fire_missile()
+			elif not busy and dead and not want_board and r > 260.0:
 				# (audit P12) a dead ship we will not board: close fast, nose on, and fire from laser reach,
 				# not a minute of creeping in at 35 m/s with nothing to shoot
 				var to_d: Vector2 = _rel(me["p"], them["p"])

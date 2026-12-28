@@ -264,9 +264,17 @@ func _ready() -> void:
 			for m in a.substr(15).split(",", false):
 				fs.install(m)
 			fs.credits = 3000.0
+			for x in OS.get_cmdline_user_args():
+				if x.begins_with("--tier="):              # support | core | stretch
+					GameState.set_difficulty(x.substr(7))
+				if x == "--vanguard":
+					fs.hull_id = "vanguard"
+					fs.fuel_t = fs.fuel_cap_t()
 			GameState.ctx = {"contact": "pyre_late", "contact_key": "flagship", "ending": "breakthrough"}
 			_goto("Encounter")
 			current.autopilot = true
+			if "--pulse" in OS.get_cmdline_user_args():     # the counter-pulse has been sent
+				current.pyre_stunned.call_deferred()
 	for a in OS.get_cmdline_user_args():                  # time a practice fight flown by the test pilot
 		if a.begins_with("--practicetime="):
 			_goto("Title")
