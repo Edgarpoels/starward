@@ -66,6 +66,40 @@ func _drop(cur: Node, down: float, side: float = 0.0) -> void:
 	cur.burn_hold = false
 	await _frames(30)
 
+## owner, 27 Dec: "crash landed twice on Mars; the boosters did not slow the lander enough". Somebody who does what the
+## top line says a full second late must still get down, with an empty hold and with a full one.
+func _late_pilot() -> void:
+	for id in ["mars", "moon"]:
+		for load_t in [0.0, 15.0, 20.0]:
+			var s = GameState.ship
+			s.hull = 100.0
+			s.fuel_t = 25.0
+			s.cargo.clear()
+			if load_t > 0.0:
+				s.cargo.append({"id": "olivine", "tonnes": load_t, "purity": 0.9})
+			s.location = id
+			var cur: Node = await _descent()
+			if cur.guide_box:
+				cur.guide_box.queue_free()
+				cur.guide_box = null
+			var v0: float = -float(cur.st["vy"])
+			cur.st["x"] = cur.target
+			var said: Array = []
+			var k := 0
+			while String(cur.result) == "" and k < 30 * 240:
+				k += 1
+				cur.st["x"] = cur.target                   # this one only works the engine
+				cur.st["vx"] = 0.0
+				var w := String(cur.descent_words()[0])
+				said.append(w.begins_with("Hold BURN") or (w.begins_with("Gently") and -float(cur.st["vy"]) > 2.5))
+				cur.burn_hold = bool(said[maxi(0, said.size() - (31 if w.begins_with("Hold") else 8))])
+				await get_tree().process_frame
+			cur.burn_hold = false
+			check("%s with %d t aboard: a player a second late still lands (from %d m/s)" % [id, int(load_t), int(v0)], String(cur.result) in ["SOFT LANDING", "HARD LANDING"], "%s at %.1f m/s, fuel %.1f" % [cur.result, float(cur.crash_info.get("down", 0.0)) if cur.crash_info else 0.0, s.fuel_t])
+			print("   late pilot %s %d t: %s after %.0f s" % [id, int(load_t), cur.result, k / 30.0])
+	GameState.ship.cargo.clear()
+	GameState.ship.fuel_t = 20.0
+
 func _hold(key: int, on: bool) -> void:
 	if Input.is_key_pressed(key) == on:
 		return
@@ -314,6 +348,7 @@ func _ready() -> void:
 	check("Mars: a 1 m/s touchdown on the pad is soft", String(cur.result) == "SOFT LANDING", String(cur.result))
 	await _frames(90)
 	check("Mars: a soft landing reaches the rover", String(main.current.get_script().resource_path).ends_with("RoverSurface.gd"))
+	await _late_pilot()
 	await _approach_tests()
 	print("RESULT passes=%d fails=%d" % [passes, fails])
 	get_tree().quit(1 if fails > 0 else 0)

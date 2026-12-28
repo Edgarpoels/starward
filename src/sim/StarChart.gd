@@ -40,7 +40,16 @@ const NAME_PARTS := {
 	"scutum": [["Grak", "Dur", "Mor", "Thrag", "Kol", "Vor"], ["hold", "gar", "ak", "dun", "rok", "mar"]],
 	"core": [["Ash", "Py", "Cind", "Ember", "Sear", "Fla"], ["rex", "oth", "ix", "al", "ure", "on"]],
 }
-const CATALOGUE := ["Gliese", "Ross", "LHS", "HD", "Wolf", "Luyten", "Struve", "Kepler", "TOI", "Lalande"]
+## Round Sol every star is a real one (owner, 27 Dec: "are the names of the stars correct?"): the 32 nearest ordinary
+## star systems after those in stars.json, [name, light years from the Sun, type]. Rounded; catalogues differ by 0.1 or so.
+const REAL_NEAR := [["Lalande 21185", 8.3, "M2"], ["UV Ceti", 8.7, "M5"], ["Ross 154", 9.7, "M3"], ["Ross 248", 10.3, "M5"],
+	["Lacaille 9352", 10.7, "M1"], ["Ross 128", 11.0, "M4"], ["EZ Aquarii", 11.1, "M5"], ["61 Cygni", 11.4, "K5"],
+	["Struve 2398", 11.5, "M3"], ["Groombridge 34", 11.6, "M1"], ["DX Cancri", 11.7, "M6"], ["Epsilon Indi", 11.9, "K5"],
+	["Gliese 1061", 12.0, "M5"], ["YZ Ceti", 12.1, "M4"], ["Luyten's Star", 12.3, "M3"], ["Teegarden's Star", 12.5, "M7"],
+	["Kapteyn's Star", 12.8, "M1"], ["Lacaille 8760", 12.9, "M0"], ["Kruger 60", 13.1, "M3"], ["Ross 614", 13.4, "M4"],
+	["Wolf 1061", 14.0, "M3"], ["Wolf 424", 14.0, "M5"], ["Gliese 1", 14.2, "M1"], ["TZ Arietis", 14.6, "M4"],
+	["Gliese 674", 14.8, "M2"], ["Gliese 687", 14.8, "M3"], ["LHS 292", 14.9, "M6"], ["Gliese 876", 15.2, "M3"],
+	["Groombridge 1618", 15.9, "K7"], ["AD Leonis", 16.2, "M3"], ["40 Eridani", 16.3, "K1"], ["Altair", 16.7, "A7"]]
 
 func _generate_extra() -> void:
 	var rng := RandomNumberGenerator.new()
@@ -78,7 +87,9 @@ func _generate_extra() -> void:
 			var nm := ""
 			var parts: Array = NAME_PARTS.get(rid, [])
 			if parts.is_empty() or rng.randf() < 0.35:
-				nm = "%s %d" % [CATALOGUE[rng.randi() % CATALOGUE.size()], rng.randi_range(12, 980)]
+				# far from home the real catalogues of nearby stars (Ross, Wolf, Gliese) would be wrong: a Federation survey number
+				rng.randi()
+				nm = "Survey %d" % rng.randi_range(12, 980)
 			else:
 				nm = "%s%s" % [parts[0][rng.randi() % parts[0].size()], parts[1][rng.randi() % parts[1].size()]]
 				if rng.randf() < 0.4:
@@ -88,6 +99,31 @@ func _generate_extra() -> void:
 				"owner": regions[rid].get("owner", "terran"), "planets": rng.randi_range(1, 3),
 				"life": 1 if rng.randf() < 0.08 else 0, "minor": true}
 			made += 1
+	_name_the_near()
+	_no_twins()
+
+## no two systems with the same name: the later one gets a number (made here, so the dice above stay as they were)
+func _no_twins() -> void:
+	var used := {}
+	for id in stars:
+		var nm := String(stars[id]["name"])
+		if used.has(nm):
+			for tail in ["Secundus", "Tertius", "Far", "Low", "High"]:
+				if not used.has(nm + " " + tail):
+					nm += " " + tail
+					break
+			stars[id]["name"] = nm
+		used[nm] = true
+
+## the real stars, nearest first, on the chart's places nearest Sol first (ids and places stay, so old saves do too)
+func _name_the_near() -> void:
+	var near: Array = in_region("sol").filter(func(id): return bool(stars[id].get("minor", false)))
+	near.sort_custom(func(a, b): return dist_ly("sol", a) < dist_ly("sol", b))
+	for k in mini(near.size(), REAL_NEAR.size()):
+		var s: Dictionary = stars[near[k]]
+		s["name"] = REAL_NEAR[k][0]
+		s["type"] = REAL_NEAR[k][2]
+		s["real"] = "%s ly away." % str(REAL_NEAR[k][1])
 
 func count_stars() -> int:
 	return stars.size()

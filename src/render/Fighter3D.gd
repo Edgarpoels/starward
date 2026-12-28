@@ -367,7 +367,11 @@ func _fit() -> void:
 		var b: AABB = _rel(mi, pivot) * (mi as MeshInstance3D).get_aabb()
 		box = b if first else box.merge(b)
 		first = false
-	var s := CREW_HEIGHT / maxf(box.size.y, 0.01)
+	var tall := box.size.y
+	var crown := _bone_index("Mark.crown")            # horns stand above the crown: they must not make the body smaller
+	if crown >= 0:
+		tall = (_rel(skeleton, pivot) * skeleton.get_bone_global_rest(crown).origin).y - box.position.y
+	var s := CREW_HEIGHT / maxf(tall, 0.01)
 	pivot.scale = Vector3.ONE * s
 	pivot.position.y = -box.position.y * s
 	_sk_to_local = pivot.transform * _rel(skeleton, pivot)
@@ -717,6 +721,7 @@ func _apply() -> void:
 	for b in _touched:
 		_touched[b][1] = skeleton.get_bone_pose_rotation(b)
 	_lock_feet()
+	_swing()
 	if weapon_socket:
 		weapon_socket.on_skeleton_update()           # follow the hand now, not at the end of the frame
 
@@ -1159,6 +1164,91 @@ func _reach(sd: String, at: Vector3, dir: Vector3, palm: Vector3, w: float) -> v
 	var goal := lq.inverse() * turn * lq * skeleton.get_bone_global_rest(ha).basis.get_rotation_quaternion()
 	var par := skeleton.get_bone_global_pose(skeleton.get_bone_parent(ha)).basis.get_rotation_quaternion()
 	skeleton.set_bone_pose_rotation(ha, skeleton.get_bone_pose_rotation(ha).slerp(par.inverse() * goal, w))
+
+# --- things that hang: tails, hip plates and belt straps ------------------------------------------
+
+## Bones called "Swing.…" (hip plates, straps) and "Tail.…" lag behind the body and swing back, in every
+## clip, also the borrowed ones that know nothing of them. Each bone's end is a weight on a stick: it keeps
+## its speed, is drawn back to where the clip puts it, and a leg that comes up pushes it out of the way.
+const SWING := {"hip": {"pull": 90.0, "damp": 9.0, "max": 0.7}, "strap": {"pull": 45.0, "damp": 5.0, "max": 1.2}, "tail": {"pull": 55.0, "damp": 5.5, "max": 0.45}}
+const SWAY := 0.09                  # rad: a tail is never quite still
+var _swings: Array = []             # {b, kind, dir (bone space), len, tip, vel, leg, depth}
+var _swing_looked := false
+func _find_swings() -> void:
+	_swing_looked = true
+	for b in skeleton.get_bone_count():
+		var n := _norm(skeleton.get_bone_name(b))
+		if not (n.begins_with("swing_") or n.begins_with("tail_")):
+			continue
+		var kind := "tail" if n.begins_with("tail_") else ("strap" if n.contains("strap") else "hip")
+		var kids := skeleton.get_bone_children(b)
+		var dir := skeleton.get_bone_rest(kids[0]).origin if not kids.is_empty() else Vector3(0, 0.2, 0)     # Blender's bones run along +y
+		var depth := 0
+		var p := skeleton.get_bone_parent(b)
+		while p >= 0 and _norm(skeleton.get_bone_name(p)).begins_with(n.get_slice("_", 0) + "_"):
+			depth += 1
+			p = skeleton.get_bone_parent(p)
+		_swings.append({"b": b, "kind": kind, "dir": dir.normalized(), "len": maxf(dir.length(), 0.05), "tip": Vector3.INF, "want": Vector3.ZERO, "vel": Vector3.ZERO,
+			"leg": "" if kind == "tail" else ("l" if n.ends_with("_l") else "r"), "depth": depth})
+
+func _swing() -> void:
+	if not _swing_looked:
+		_find_swings()
+	for s in _swings:
+		var b: int = s["b"]
+		var k: Dictionary = SWING[s["kind"]]
+		_base(b)
+		var gp := skeleton.global_transform * skeleton.get_bone_global_pose(b)
+		var at := gp.origin
+		var d := (gp.basis * (s["dir"] as Vector3)).normalized()
+		var len: float = s["len"]
+		if s["kind"] == "tail":
+			d = d.rotated(Vector3.UP, SWAY * sin(clock * 2.2 - 0.7 * float(s["depth"])))
+		var want := at + d * len
+		var tip: Vector3 = s["tip"]
+		if tip == Vector3.INF or clock < 0.1 or tip.distance_to(want) > 1.2:          # just appeared, or moved to another room
+			tip = want
+			s["vel"] = Vector3.ZERO
+			s["want"] = want
+		var going: Vector3 = (want - (s["want"] as Vector3)) / _dt * 0.85 if _dt > 0.0 else Vector3.ZERO      # carried along, less a little for the air
+		s["want"] = want
+		var left := minf(_dt, 0.1)
+		while left > 1e-5:                                           # small steps, so a slow phone swings the same
+			var h := minf(left, 1.0 / 60.0)
+			left -= h
+			s["vel"] = ((s["vel"] as Vector3) + ((want - tip) * float(k["pull"]) + going * float(k["damp"])) * h) / (1.0 + float(k["damp"]) * h)
+			tip += (s["vel"] as Vector3) * h
+		var to := (tip - at).normalized()
+		if s["leg"] != "":
+			to = _clear_of_leg(at, to, len, String(s["leg"]), 0.13 if s["kind"] == "strap" else 0.0)
+		var ang := d.angle_to(to)
+		if ang > float(k["max"]):
+			to = d.slerp(to, float(k["max"]) / ang)
+		s["tip"] = at + to * len
+		if ang > 1e-3:
+			var ax := d.cross(to)
+			if ax.length() > 1e-5:
+				var was := (gp.basis * (s["dir"] as Vector3)).normalized()
+				ax = was.cross(to)
+				if ax.length() > 1e-5:
+					_twist(b, (global_transform.basis.inverse() * ax).normalized(), was.angle_to(to))
+		if _touched.has(b):
+			_touched[b][1] = skeleton.get_bone_pose_rotation(b)
+
+## the strap hangs in front of the thigh, the plate beside it: a lifted thigh takes them along
+func _clear_of_leg(at: Vector3, to: Vector3, len: float, sd: String, off: float) -> Vector3:
+	var hip := skeleton.global_transform * skeleton.get_bone_global_pose(bone["thigh_" + sd]).origin
+	var knee := skeleton.global_transform * skeleton.get_bone_global_pose(bone["shin_" + sd]).origin
+	var fwd := global_transform.basis.z.normalized()
+	var leg := knee - hip
+	var up := clampf(atan2(leg.dot(fwd), -leg.y), -0.5, 1.5)          # how far the thigh is lifted ahead
+	if off == 0.0:                                                   # hip plate: turns with the thigh, half as far
+		var side := global_transform.basis.x.normalized()
+		return to.rotated(side, -up * 0.5)
+	var tip := at + to * len
+	var t := clampf((tip - hip).dot(leg) / leg.length_squared(), 0.0, 1.0)
+	var gap := (tip - (hip + leg * t)).dot(fwd)
+	return (tip + fwd * maxf(0.0, off - gap) - at).normalized()
 
 # --- foot lock: pin a planted foot and bend the leg to keep it there ------------------------------
 

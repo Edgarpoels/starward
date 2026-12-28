@@ -921,6 +921,7 @@ def texture(args, body, F, views):
 
 def make_material(body, tex_path):
     mat = bpy.data.materials.new("Crew")
+    mat.use_nodes = True                              # (Blender 4; always on from 5)
     nt = mat.node_tree
     bsdf = nt.nodes.get("Principled BSDF")
     bsdf.inputs["Roughness"].default_value = 0.75

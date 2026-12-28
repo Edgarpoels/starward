@@ -128,7 +128,7 @@ static func cut_walls(deck: Node3D) -> Array:
 	return cut
 
 ## lower the walls in front of the focus (on the camera's side, within reach of the view), raise the rest
-static func cutaway(deck: Node3D, focus: Vector3, cam_pos: Vector3, delta: float) -> void:
+static func cutaway(deck: Node3D, focus: Vector3, cam_pos: Vector3, delta: float, steady := {}) -> void:
 	var to_cam := Vector3(cam_pos.x - focus.x, 0.0, cam_pos.z - focus.z)
 	if to_cam.length() < 0.01:
 		return
@@ -140,7 +140,9 @@ static func cutaway(deck: Node3D, focus: Vector3, cam_pos: Vector3, delta: float
 		var along := v.dot(to_cam)
 		var lateral := (v - to_cam * along).length()
 		var front := along > 0.6 and along < 10.0 and lateral < 8.0
-		var want := CUT_H if front else 1.0
+		if not steady.is_empty():
+			front = preload("res://src/render/EnvKit.gd").hides(pos, steady)
+		var want := (0.24 if not steady.is_empty() else CUT_H) if front else 1.0
 		var h := lerpf(float(w["h"]), want, k)
 		if absf(h - float(w["h"])) < 0.002 and absf(h - want) < 0.002:
 			continue
@@ -536,7 +538,7 @@ static func chunk_kit(info: Dictionary, cell: float = 12.0) -> void:
 		remap[mm] = rm
 		parent.remove_child(mmi)
 		mmi.queue_free()
-	for w in info.get("walls", []):
+	for w in info.get("walls", []) + info.get("hung", []):
 		if remap.has(w["mm"]):
 			var e: Array = remap[w["mm"]][int(w["i"])]
 			w["mm"] = e[0]

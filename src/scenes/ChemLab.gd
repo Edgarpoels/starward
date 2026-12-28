@@ -50,6 +50,7 @@ func _ready() -> void:
 		c.position = Vector2(10 + (i % 4) * 61, 62 + (i / 4) * 44)
 		c.size = Vector2(58, 41)
 		c.draw.connect(_draw_tile.bind(c, els[i]))
+		c.add_to_group("pad_click")            # a controller can step onto it
 		c.gui_input.connect(func(ev):
 			if ev is InputEventMouseButton and ev.button_index == MOUSE_BUTTON_LEFT:
 				pressing = sym if ev.pressed else ""
@@ -315,6 +316,7 @@ func _fill_book() -> void:
 		c.name = "Book_" + String(ch["id"])
 		c.custom_minimum_size = Vector2(174, 27 if ch["id"] in s.known else 34)
 		c.draw.connect(_draw_page.bind(c, ch))
+		c.add_to_group("pad_click")            # a controller can step onto it
 		c.gui_input.connect(func(ev):
 			if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT and mode != "heat":
 				if ch["id"] in s.known:

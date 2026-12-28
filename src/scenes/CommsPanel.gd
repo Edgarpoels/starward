@@ -222,6 +222,7 @@ func _inbox() -> void:
 		row.custom_minimum_size = Vector2(174, 32)
 		row.mouse_filter = Control.MOUSE_FILTER_STOP
 		row.draw.connect(_draw_mail_row.bind(row, i, m))
+		row.add_to_group("pad_click")            # a controller can step onto it
 		row.gui_input.connect(func(ev):
 			if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
 				sel = i

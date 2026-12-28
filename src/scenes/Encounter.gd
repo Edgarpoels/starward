@@ -210,6 +210,7 @@ var side_me := Vector2(0.44, 0.0)         # right-hand side thruster (the round 
 var side_them := Vector2(0.3, 0.0)
 
 func _ready() -> void:
+	add_to_group("pad_scene")
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	D20.forget()
 	backdrop = load("res://assets/map/backdrop.jpg")
@@ -461,6 +462,13 @@ func _keys() -> void:
 	add_child(grid)
 	helps_box = grid
 	grid.visible = paused and plan_box == null       # the [?] cards wait on the pause screen (owner, 26 Dec)
+
+## for a controller (autoload/Pad.gd): in the fight the stick steers and the D-pad steps along the bar; paused, being
+## talked to by the buttons (hail), or once it is over, everything on screen is a menu
+func pad_state() -> String:
+	if cc != null or talk != null:
+		return ""
+	return "menu" if outcome != "" or paused or (hail_box != null and hail_box.visible) else "dpad"
 
 ## once it is over there is nothing to fly or fire: no pad, so FIRE 2 cannot lie over CONTINUE
 func touch_controls() -> Dictionary:
@@ -1536,6 +1544,7 @@ func _leave() -> void:
 		GameState.say("The Clan respects a winner. The gate is open to you.")
 	elif outcome in ["parted", "left"] and GameState.ctx.get("contact_key", "") == "gate":
 		GameState.story.stand("vaurak", 20.0)
+	GameState.ctx["after_fight"] = true                # the next screen says where you are
 	if GameState.ship.star != "sol":
 		GameState.goto("StarMap")
 		return
@@ -2400,6 +2409,7 @@ func _board_plan() -> void:
 		l.custom_minimum_size = Vector2(320, 0)
 		v.add_child(l)
 	v.add_child(UI.row([_key("LAUNCH PODS", true, _launch_pods, 110, true), _key("NOT YET", false, _close_plan, 80, true)]))
+	plan_box.add_to_group("pad_menu")
 	add_child(plan_box)
 
 func _close_plan() -> void:
@@ -2574,6 +2584,7 @@ func _prize_menu() -> void:
 		_key("PATCH YOUR HULL TO 100%%: %s" % TelemetryExplain.mu(money * 2.0), false, func(): _prize("repair"), 180, true)]))
 	v.add_child(UI.row([_key("TAKE HER STORES: fuel, 4 missiles, %s" % TelemetryExplain.mu(money * 2.0), false, func(): _prize("stores"), 210, true),
 		_key("FREE HER CREW: goodwill, %s" % TelemetryExplain.mu(money * 1.6), false, func(): _prize("free"), 160, true)]))
+	reward_box.add_to_group("pad_menu")
 	add_child(reward_box)
 	_keys()
 	keys_box.visible = true

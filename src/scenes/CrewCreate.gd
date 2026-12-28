@@ -206,6 +206,15 @@ func _portrait_rect(k: int) -> Rect2:
 func _slot_rect(i: int) -> Rect2:
 	return Rect2(6 + i * 41.5, 254, 39, 38)
 
+## where a controller's pointer can step besides the buttons (autoload/Pad.gd): the six chips and the faces
+func pad_points() -> Array:
+	var out: Array = []
+	for i in officers.size():
+		out.append(_slot_rect(i).get_center())
+	for k in _faces().size():
+		out.append(_portrait_rect(k).get_center())
+	return out.map(func(p): return get_global_transform_with_canvas() * Vector2(p))
+
 func _gui_input(event: InputEvent) -> void:
 	if not (event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT):
 		return

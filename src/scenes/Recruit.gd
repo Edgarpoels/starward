@@ -104,6 +104,7 @@ func _build() -> void:
 		card.position = Vector2(x, ROOM_RECT.position.y)
 		card.size = Vector2(CARD_W, CARD_Y + 88.0 - ROOM_RECT.position.y)     # the figure above and the card
 		card.mouse_filter = Control.MOUSE_FILTER_STOP
+		card.add_to_group("pad_click")            # a controller can step onto it
 		card.gui_input.connect(func(ev):
 			if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
 				sel = k

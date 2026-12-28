@@ -347,6 +347,7 @@ func _brief(force: bool = false) -> void:
 	var pc := PanelContainer.new()
 	pc.add_child(v)
 	pc.position = Vector2(90, 60)
+	pc.add_to_group("pad_menu")
 	add_child(pc)
 	briefing = pc
 	_fit_brief.call_deferred(scroll, notes)
@@ -1451,7 +1452,7 @@ func _toggle_pause() -> void:
 	_build_keys()
 
 func _input(event: InputEvent) -> void:
-	if v3 and event is InputEventJoypadButton and event.pressed and done == "":
+	if v3 and event is InputEventJoypadButton and event.pressed and done == "" and Pad._menu() == null:
 		_pad_button(event.button_index)
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
@@ -3395,6 +3396,7 @@ func _show_report(rows: Array) -> void:
 	v.add_child(UI.button("CONTINUE", pc.queue_free, 100))
 	pc.add_child(v)
 	pc.position = Vector2(200, 80)
+	pc.add_to_group("pad_menu")
 	enc.add_child(pc)
 	if "--fightdemo" in OS.get_cmdline_user_args() or "--boardone" in OS.get_cmdline_user_args():
 		get_tree().create_timer(5.0).timeout.connect(pc.queue_free)

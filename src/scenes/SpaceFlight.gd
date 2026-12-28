@@ -88,7 +88,9 @@ var inserting := false         # the orbit-insertion cut-in is playing
 var contacts: Array = []     # [{key, id, p, hostile}] blips on the scanner
 const CONTACT_PLAN := [["drone", "moon", Vector2(70, -40)], ["raiders", "mars", Vector2(-80, 60)], ["surveyor", "ceres", Vector2(50, 50)]]
 
+var calm_until := 0          # ms: no star map before this
 func _ready() -> void:
+	add_to_group("pad_scene")
 	var g = GameState.galaxy
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	backdrop = _tex("res://assets/map/backdrop.jpg")
@@ -98,6 +100,9 @@ func _ready() -> void:
 	glow_tex = _radial(Color(1.0, 0.85, 0.45, 0.32))
 	_make_bodies()
 	flame_tex = _radial(Color(0.65, 0.85, 1.0, 0.95))
+	if GameState.ctx.has("after_fight"):          # a thumb still busy from the fight must not open the star map
+		GameState.ctx.erase("after_fight")
+		calm_until = Time.get_ticks_msec() + 1500
 	var on_the_way := false
 	var from: String = GameState.ship.location
 	if not g.bodies.has(from):
@@ -180,6 +185,10 @@ func _ready() -> void:
 # --- the destination -------------------------------------------------------------------------------
 
 var dest_btn: Button
+## for a controller (autoload/Pad.gd): the stick flies, the D-pad steps through the buttons on screen
+func pad_state() -> String:
+	return "" if inserting else "dpad"
+
 var asking: Control            # the "Where to?" page, while it is open
 
 func ask_where() -> void:
@@ -665,7 +674,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode in [KEY_E, KEY_ENTER]:
 		_enter()
-	elif event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_M:
+	elif event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_M and Time.get_ticks_msec() >= calm_until:
 		GameState.ship.star = "sol"
 		GameState.goto("StarMap")
 

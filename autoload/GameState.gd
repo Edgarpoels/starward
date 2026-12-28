@@ -99,11 +99,28 @@ func set_difficulty(id: String) -> void:
 func story_start() -> void:
 	# the commission: day 0, the briefing waits at Operations
 	story.set_flag("commissioned")
-	if ship.laser_mw() <= 0.0 and ship.module_table.has("laser_1"):
-		ship.modules.append("laser_1")     # the survey scout is commissioned with a class 1 laser (owner, 26 Dec)
-	if ship.launchers() <= 0 and ship.module_table.has("missile_1") and ship.hardpoints().has(""):
-		ship.modules.append("missile_1")   # ... and a basic missile rack in the second hardpoint
-		ship.missiles = ship.missile_load()
+	basic_guns()
+
+## The guns every ship is commissioned with (owner, 26 Dec), once per career: a class 1 laser, and a basic missile rack
+## in the second hardpoint. A career saved before that gets them when it is loaded (owner, 27 Dec). Nothing fitted is
+## replaced. The Federation's skiff carries no guns: the player's own ship, held for ransom, gets them instead.
+func basic_guns() -> bool:
+	if story.flag("basic_guns"):
+		return false
+	var held: bool = ship.hull_id == "skiff"
+	if held and (ship.impound as Dictionary).is_empty():
+		return false                                 # no ship to put them on: they are fitted once there is one
+	story.set_flag("basic_guns")
+	var mods: Array = ship.impound["modules"] if held else ship.modules
+	var added := false
+	for g in [["laser", "laser_1"], ["missile", "missile_1"]]:
+		var guns: Array = mods.filter(func(id): return ship.is_weapon(String(id)))
+		if guns.size() < ship.HARDPOINTS and not guns.any(func(id): return String(ship.module_table[id]["group"]) == g[0]):
+			mods.append(g[1])
+			added = true
+			if g[0] == "missile" and not held:
+				ship.missiles = ship.missile_load()
+	return added
 
 func goto(scene_name: String) -> void:
 	goto_requested.emit(scene_name)
@@ -167,6 +184,8 @@ func load_game(slot: int = 1) -> bool:
 	if d.has("story"):
 		story.from_dict(d["story"])
 	apply_difficulty(false)
+	if (story.flag("commissioned") or ship.trips > 0 or story.day > 0.0) and basic_guns():
+		say("Port Control has fitted your ship's basic guns: a class 1 laser and a missile rack, wherever a mount was empty.")
 	var at: Variant = d.get("at", {})
 	if typeof(at) == TYPE_DICTIONARY and at.has("site") and String(at.get("world", "")) == String(ship.location):
 		ctx = {"site": Vector2(float(at["site"][0]), float(at["site"][1])), "trip": at, "resumed": true}

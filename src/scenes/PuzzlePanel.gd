@@ -52,6 +52,7 @@ func setup(kind: String, level: int, seed_n: int, where: String, tier_name: Stri
 	first = s.duplicate(true)
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_STOP
+	add_to_group("pad_menu")          # a controller steps between the pieces and the buttons (pad_points)
 	add_to_group("puzzle")            # the touch pad clears off while one is up
 	var info: Dictionary = DP.INFO[kind]
 	var title := UI.label(String(info["name"]), UI.GOLD, 14)
@@ -228,6 +229,35 @@ func _ease(k: float) -> void:
 			for c in s["mask"]:
 				show_v[c] = move_toward(float(show_v.get(c, 0.0)), 0.0, k * 1.6) if k < 1.0 else 0.0
 
+## the pieces a controller's pointer can step to: each spot is one a tap would work on
+func pad_points() -> Array:
+	var out: Array = []
+	match String(s["kind"]):
+		"light", "grid":
+			for c in (s["mir"] if s["kind"] == "light" else s["mask"]):
+				out.append(_cell_mid(Vector2(c)))
+		"wheels":
+			var rr := _rings()
+			for k in rr.size() - 1:
+				for side in [-1.0, 1.0]:
+					out.append(_mid() + Vector2(side * (float(rr[k]) + float(rr[k + 1])) * 0.5, 0))
+		"glyphs":
+			for g in _bank_rects():
+				out.append((g[1] as Rect2).get_center())
+		"glide":
+			for d in [Vector2.RIGHT, Vector2.LEFT, Vector2.UP, Vector2.DOWN]:
+				out.append((_cell_mid(Vector2(s["pos"])) + Vector2(d) * _cs()).clamp(Vector2(4, 4), BOARD.size - Vector2(4, 4)))
+		"pour":
+			for i in 3:
+				out.append(_vessel(i).get_center())
+		"crates":
+			for i in (s["at"] as Array).size():
+				var r := _crate_rect(i, float(s["at"][i]))
+				var e := Vector2(r.size.x * 0.5 - 8.0, 0) if int(s["pieces"][i][3]) == 1 else Vector2(0, r.size.y * 0.5 - 8.0)
+				out.append(r.get_center() - e)
+				out.append(r.get_center() + e)
+	return out.map(func(p): return board.get_global_transform_with_canvas() * Vector2(p))
+
 # --- touch and mouse -------------------------------------------------------------------------------------------
 
 func _input(e: InputEvent) -> void:
@@ -321,6 +351,9 @@ func _release(p: Vector2) -> void:
 						to = r.y
 					elif r.y == drag_from and r.x < drag_from:
 						to = r.x
+					elif r.x < drag_from and r.y > drag_from:    # both ways open: a step towards the end you tapped
+						var cr := _crate_rect(i, float(drag_from))
+						to = drag_from + (1 if ((p - cr.get_center()).x if int(s["pieces"][i][3]) == 1 else (p - cr.get_center()).y) > 0.0 else -1)
 				show_v[i] = drag_at
 				pick = -1
 				if to != drag_from:
