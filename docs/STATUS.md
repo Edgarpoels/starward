@@ -15,6 +15,9 @@ Older plans and notes in `docs/` are history; where they disagree with this page
      world that is not a crash puts it in `ship.landed`; after that LAND is a 5.5 s computer landing (`_auto_land`) and FLY DOWN is the full one. Old saves: worlds driven on count.
   3. Fights: A thrusts and B fires (Genesis Star Control), whatever the pointer does: a scene's `pad_keys()` claims buttons in `Pad.gd`. A also thrusts between worlds.
      Everybody turns at half the old rate (`TURN_X`, `ENEMY_TURN_K`), turns ease in, and the stick is analogue.
+     Star Control 2's own numbers, read from the free Ur-Quan Masters source (24 frames a second, 22.5° steps): turning 108°/s for the big ships (Dreadnought), 180 middling,
+     270 nimble, 540 the Fury; top speed in 0.2 to 1.8 s; no drag, a coasting ship drifts for ever. Our stock scout: 135°/s (267 before), floor 75. Ours bleeds a slide off faster while
+     thrusting (`GRIP` 2.6): lower it if the owner wants more drift, then measure the last battle again.
   4. Rover: gravity is GM ÷ r² on all 29 worlds (measured). Jets are 14 kN and the downthrusters are off in a jump (`jumped`), so hops go about 1 m on Mars, 4 m on the Moon,
      9 m on Ceres. On worlds near Earth's gravity they still need jets class 3. It stops in under 50 m everywhere, and one knock costs at most 5% of the hull before armour.
   5. Fuel in space (`Scoop.gd`): SCOOP FUEL at gas giants, "Skim star" at stars other than Sol that are not flaring. Free but takes days (10 and 6 t a day).
