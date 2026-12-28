@@ -7,9 +7,30 @@ Older plans and notes in `docs/` are history; where they disagree with this page
 - Starward is a space STEM game by DNEP Education, made in Godot 4.3. It plays in the browser:
   <https://edgarpoels.github.io/starward/>
 - Work branch: `claude/drive-and-distance`. It holds everything. `master` is the live site.
-- Live now: master `a2b30fd` (published by another chat; its commits are on the work branch too). Before that `c7edf43` (24 December). To go back: `4d5ef28` = `claude/sell-refined` `df77bc2`.
+- Live now: master `8b67863` = `claude/drive-and-distance` `73d0098` (28 December). To go back: `a2b30fd` (27 December). Before that `c7edf43` (24 December). To go back: `4d5ef28` = `claude/sell-refined` `df77bc2`.
   `claude/continue-build` is older than the live game: start from `claude/drive-and-distance`.
-- **NOT live yet (27 December, the owner's play report; waiting for the owner's yes):**
+- **Waiting for the PC chat:** the Star Control (Genesis) comparison, `docs/star-control-pc-task.md`. Results will come on branch `claude/star-control-results`.
+- **On the branch, NOT live (the owner's play report of 28 December):**
+  1. Hangar crash (any part, seen with the lander engine): buttons freed themselves while being pressed, which kills a release build. Test: `test_presses` presses them all.
+  2. Landing: hands off, the lander levels itself and its side slide fades (`STEADY`, by tier); kinder limits; a slope or small angle is no longer a crash. The first landing on a
+     world that is not a crash puts it in `ship.landed`; after that LAND is a 5.5 s computer landing (`_auto_land`) and FLY DOWN is the full one. Old saves: worlds driven on count.
+  3. Fights: A thrusts and B fires (Genesis Star Control), whatever the pointer does: a scene's `pad_keys()` claims buttons in `Pad.gd`. A also thrusts between worlds.
+     Everybody turns at half the old rate (`TURN_X`, `ENEMY_TURN_K`), turns ease in, and the stick is analogue.
+     Star Control 2's own numbers, read from the free Ur-Quan Masters source (24 frames a second, 22.5° steps): turning 108°/s for the big ships (Dreadnought), 180 middling,
+     270 nimble, 540 the Fury; top speed in 0.2 to 1.8 s; no drag, a coasting ship drifts for ever. Our stock scout: 135°/s (267 before), floor 75. Ours bleeds a slide off faster while
+     thrusting (`GRIP` 2.6): lower it if the owner wants more drift, then measure the last battle again.
+  4. Rover: gravity is GM ÷ r² on all 29 worlds (measured). Jets are 14 kN and the downthrusters are off in a jump (`jumped`), so hops go about 1 m on Mars, 4 m on the Moon,
+     9 m on Ceres. On worlds near Earth's gravity they still need jets class 3. It stops in under 50 m everywhere, and one knock costs at most 5% of the hull before armour.
+  5. Fuel in space (`Scoop.gd`): SCOOP FUEL at gas giants, "Skim star" at stars other than Sol that are not flaring. Free but takes days (10 and 6 t a day).
+  6. Cargo pod (`CargoPod.gd`, `ship.pod`): 2,500 MU in the hangar (ship bay) or at the airlock, 20 t to Earth at Earth's price, 40 s each way (up to 90 s from far stars).
+  Test: `test_onward`; clips: `demo_onward --show=`.
+  7. The last battle (Pyre flagship). It was lost every time because the counter-pulse did not work as told: the "helpless" flagship went on flaring and burnt out your
+     shields (fixed for every dead ship), and the test pilot rammed her. Now the comms open by themselves so the signal can be tuned; it stalls her 55 / 45 / 38 s
+     (Support / Core / Stretch, `PULSE_STUN_S`); her fit follows the weaker of your laser and shield class (`flagship_level`). Measured with the test pilot, 4 fights each,
+     Core: class 2 with the pulse wins with 18 to 80% hull and mostly loses without; class 3 needs the pulse; class 4 and 5 win without it. Stretch class 2 with the pulse: 2 of 4.
+     Careers: Support 3 of 3 and Core 3 of 3 won (one of the Core ones at the second try), Stretch 2 of 2 (one at the second try). A fourth Support career never fought: too few clues.
+     Ramming still costs at most a tenth of a hull. The pilot aims perfectly, so a person will find it harder. Test: `test_flagship`; measure: `--flagshiptest=` with `--pulse`, `--tier=`, `--fightlog`.
+- **Live since 28 December (the owner's play report of 27 December):**
   1. Landing: the boosters brake a heavy lander before the hand-over and push along with the engine (`booster_to`, `_engine_n` in `OrbitalScan`,
      `booster_to` in `PhysicsEconomy.entry_sim`). Mars with a full hold hands over at about 97 m/s instead of 452 to 731. Test: `_late_pilot` in `test_lander`
      (somebody who burns a full second late still lands). Venus is still not a safe landing.
@@ -26,9 +47,9 @@ Older plans and notes in `docs/` are history; where they disagree with this page
   5. Stars near Sol carry real names, nearest first (`REAL_NEAR` in `StarChart`); far ones are "Survey 123"; no name is used twice. Ids and places did not move.
   6. Old saves get the class 1 laser and missile rack once, in empty gun places only (`GameState.basic_guns`). Test: `test_old_saves`.
   Never tried with a real controller or on a real phone.
-  Open: since `96173a1` (live 26 December) a crash costs a ship at most a tenth of its hull, and the test pilot no longer beats the Pyre flagship: it leaves it at 47 to 69% and
+  Open on the live site only (fixed on the branch, see 7 above): since `96173a1` (live 26 December) a crash costs a ship at most a tenth of its hull, and the test pilot no longer beats the Pyre flagship: it leaves it at 47 to 69% and
   loses every time it tries (before, it won by ramming); a career can still be won by calling the Coalition fleets. Nobody has checked that a person can win that fight now. The autoplay suite only checks that a career ends.
-- **NOT live yet (26 December, waiting for the owner's yes):** the four Vaurak enemies have real horns, plates, claws, hands and tails instead of paint
+- **Live since 28 December:** the four Vaurak enemies have real horns, plates, claws, hands and tails instead of paint
   (`tools/blender/crew3d/armour_up.py`, see its README; picture `docs/vaurak-before-after.jpg`), and tails, hip plates and straps swing in every move
   (`_swing` in `Fighter3D`; crew Vaurak tails too). 32 of 32 suites passed. About 13,000 triangles each instead of 9,500: never tried on a real phone.
 The other 62 characters (crew,

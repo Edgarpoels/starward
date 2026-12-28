@@ -35,7 +35,7 @@ const NAMES := {
 const STANDARD := {
 	"thruster": "standard thrusters", "armour": "standard hull", "tank": "30 t tank", "cargo": "20 t hold",
 	"engine": "450 kN landing engine", "shield": "600 kW/m² heat shield", "radar": "sees 900 m", "wheels": "grip 0.65",
-	"rv_motor": "6 kN motor", "rv_susp": "lands from 4 m/s", "rv_jets": "6 kN jets", "drill": "steel bit", "scanner": "standard",
+	"rv_motor": "6 kN motor", "rv_susp": "lands from 4 m/s", "rv_jets": "14 kN jets", "drill": "steel bit", "scanner": "standard",
 }
 const MOON_G := 1.62
 const MARS_G := 3.72
@@ -538,7 +538,8 @@ func _lock_reason(id: String) -> String:
 
 func _fill_detail() -> void:
 	for c in detail.get_children():
-		c.free()
+		detail.remove_child(c)
+		c.queue_free()                    # never free(): the button being pressed is one of these, and the web version crashes
 	var s = GameState.ship
 	var fitted := _fitted_id(group)
 	detail.add_child(UI.label(NAMES.get(group, group), UI.GOLD, 11))
@@ -642,7 +643,8 @@ func _class_button(text: String, selected: bool, cb: Callable) -> Button:
 
 func _fill_list() -> void:
 	for c in list.get_children():
-		c.free()
+		list.remove_child(c)
+		c.queue_free()                    # never free(): the button being pressed is one of these, and the web version crashes
 	var s = GameState.ship
 	for g in BAYS[bay]["groups"]:
 		var fc: int = s.fitted_class(g) if not g.begins_with("hp") else 0
@@ -752,7 +754,8 @@ func _rover_rows(s) -> Array:
 
 func _fill_stats() -> void:
 	for c in stats_grid.get_children():
-		c.free()
+		stats_grid.remove_child(c)
+		c.queue_free()                    # never free(): the button being pressed is one of these, and the web version crashes
 	var s = GameState.ship
 	var before := _stats_for(s.modules.duplicate())
 	var after := _stats_for(_trial())
@@ -772,7 +775,19 @@ func _fill_stats() -> void:
 	var card_btn := UI.button("[?] the physics", _explain, 0)
 	card_btn.add_theme_font_size_override("font_size", 8)
 	stats_grid.add_child(card_btn)
+	if bay == "ship":                     # the cargo pod is bought here, or at the airlock
+		var pod := UI.button("Buy cargo pod: %d MU" % int(CargoPod.PRICE) if not CargoPod.owned(s) else "Cargo pod: aboard" if CargoPod.state(s) == "home" else "Cargo pod: away", func():
+			if CargoPod.buy(GameState.ship):
+				Sound.play("zz_reward", -6.0)
+				GameState.say("Cargo pod fitted. Out in space, press SEND ORE TO EARTH.")
+				GameState.notify()
+				GameState.save_game(1)
+			_refresh(), 0)
+		pod.add_theme_font_size_override("font_size", 8)
+		pod.disabled = CargoPod.owned(s) or s.credits < CargoPod.PRICE
+		stats_grid.add_child(pod)
 
+const CargoPod = preload("res://src/sim/CargoPod.gd")
 ## the [?] card for this bay, with the numbers for the part being tried on
 func _explain() -> void:
 	var s = GameState.ship

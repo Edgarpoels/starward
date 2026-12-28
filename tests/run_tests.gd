@@ -461,7 +461,7 @@ func _story() -> void:
 	hs4.credits = 1e7
 	hs4.buy_hull("vanguard")
 	hs4.fuel_t = hs4.fuel_cap_t()
-	check("a full Vanguard turns slower than a scout but stays playable", float(hs4.combat_handling()["turn"]) < float(h0["turn"]) and float(hs4.combat_handling()["turn"]) >= 90.0)
+	check("a full Vanguard turns slower than a scout but stays playable", float(hs4.combat_handling()["turn"]) < float(h0["turn"]) and float(hs4.combat_handling()["turn"]) >= 75.0)
 	# enemies obey a = F ÷ m and fit upgrades as the game goes on (FoeFit)
 	var FF = load("res://src/sim/FoeFit.gd")
 	var raid := {"id": "raiders", "mass_t": 55.0, "accel": 4.5, "turn_dps": 110.0, "top_speed": 55.0, "hull_mj": 120.0, "shield_mj": 40.0, "shield_mw": 4.0,

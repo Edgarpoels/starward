@@ -122,6 +122,13 @@ func basic_guns() -> bool:
 				ship.missiles = ship.missile_load()
 	return added
 
+const CargoPod = preload("res://src/sim/CargoPod.gd")
+func _process(delta: float) -> void:
+	var news := CargoPod.tick(ship, story, delta)
+	if news != "":
+		say(news)
+		notify()
+
 func goto(scene_name: String) -> void:
 	goto_requested.emit(scene_name)
 

@@ -264,9 +264,17 @@ func _ready() -> void:
 			for m in a.substr(15).split(",", false):
 				fs.install(m)
 			fs.credits = 3000.0
+			for x in OS.get_cmdline_user_args():
+				if x.begins_with("--tier="):              # support | core | stretch
+					GameState.set_difficulty(x.substr(7))
+				if x == "--vanguard":
+					fs.hull_id = "vanguard"
+					fs.fuel_t = fs.fuel_cap_t()
 			GameState.ctx = {"contact": "pyre_late", "contact_key": "flagship", "ending": "breakthrough"}
 			_goto("Encounter")
 			current.autopilot = true
+			if "--pulse" in OS.get_cmdline_user_args():     # the counter-pulse has been sent
+				current.pyre_stunned.call_deferred()
 	for a in OS.get_cmdline_user_args():                  # time a practice fight flown by the test pilot
 		if a.begins_with("--practicetime="):
 			_goto("Title")
@@ -512,6 +520,9 @@ func _refresh_hud() -> void:
 	var clock := ""
 	if st:
 		clock = "   Day %d · wave at Sol in %d d" % [int(st.day), int(st.days_left())] if st.days_left() > 0.0 else "   Day %d · the Long Night" % int(st.day)
+	if current and current.name == "Encounter":
+		hud_label.text = where              # in a fight only where you are: the ship's numbers are on her card (owner, 28 Dec)
+		return
 	hud_label.text = "%s   Fuel %s/%s t   Cargo %s/%s t   Hull %d%%   %s%s" % [
 		TelemetryExplain.mu(s.credits), "%.1f" % s.fuel_t, str(int(s.fuel_cap_t())),
 		"%.1f" % s.cargo_mass_t(), str(int(s.cargo_cap_t())), int(s.hull), where, clock]

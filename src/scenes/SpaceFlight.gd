@@ -171,6 +171,7 @@ func _ready() -> void:
 	add_child(dest_btn)
 	_dest_text()
 	_mend_button()
+	_pod_button()
 	minimap = MiniMap.new()
 	minimap.flight = self
 	minimap.big = "--bigmap" in OS.get_cmdline_user_args()
@@ -188,6 +189,9 @@ var dest_btn: Button
 ## for a controller (autoload/Pad.gd): the stick flies, the D-pad steps through the buttons on screen
 func pad_state() -> String:
 	return "" if inserting else "dpad"
+
+func pad_keys() -> Dictionary:
+	return {} if inserting or asking != null else {JOY_BUTTON_A: KEY_SPACE}
 
 var asking: Control            # the "Where to?" page, while it is open
 
@@ -299,6 +303,32 @@ func _mend_button() -> void:
 	mend_row.position = Vector2(8, 56)
 	add_child(mend_row)
 
+## the cargo pod (owner, 28 Dec; src/sim/CargoPod.gd): your ore to Earth from out here
+const CargoPod = preload("res://src/sim/CargoPod.gd")
+var pod_row: Control
+var pod_was := ""
+func _pod_button() -> void:
+	if pod_row:
+		pod_row.queue_free()
+		pod_row = null
+	var s = GameState.ship
+	pod_was = CargoPod.state(s)
+	if not CargoPod.owned(s) or (pod_was == "home" and s.cargo.is_empty()):
+		return
+	var reach := maxf(0.0, TouchPad.px(48.0) - UI.SLIM_H - 4.0) if TouchPad.active else 0.0
+	var pb := UI.slim(CargoPod.label(s), func():
+		var p: Dictionary = CargoPod.send(s, GameState.story, 0.0)
+		if not p.is_empty():
+			Sound.play("zz_pod_launch", -4.0)
+			GameState.say("Pod away: %.1f t of ore for Earth. You are paid when it arrives." % float(p["t"]))
+			GameState.notify()
+		_pod_button()
+		_mend_button(), 190, false, reach)
+	pb.disabled = pod_was != "home"
+	pod_row = UI.row([pb, UI.slim("?", func(): TelemetryExplain.show_custom("The cargo pod", "MU = tonnes × price a tonne", CargoPod.card(s, String(GameState.story.difficulty), 0.0)), 22, false, reach)])
+	pod_row.position = Vector2(8, 75 if not TouchPad.active else 92)
+	add_child(pod_row)
+
 func _tex(path: String) -> Texture2D:
 	var img: Image = load(path).get_image()
 	img.generate_mipmaps()
@@ -318,6 +348,12 @@ func _radial(col: Color) -> Texture2D:
 
 func _process(delta: float) -> void:
 	t += delta
+	if CargoPod.state(GameState.ship) != pod_was:
+		_pod_button()
+	elif pod_row != null and pod_was != "home":
+		(pod_row.get_child(0) as Button).text = CargoPod.label(GameState.ship)
+	if pod_row != null:
+		pod_row.visible = asking == null       # (not over the "Where to?" card)
 	if inserting or asking != null:
 		return
 	if Guide.active() and GameState.ship.dest != Guide.flight_dest():
@@ -335,9 +371,10 @@ func _process(delta: float) -> void:
 	if Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT): keys.x += 1.0
 	if Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP): keys.y -= 1.0
 	if Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN): keys.y += 1.0
-	var stick := Vector2(Input.get_joy_axis(0, JOY_AXIS_LEFT_X), Input.get_joy_axis(0, JOY_AXIS_LEFT_Y))
-	if stick.length() < 0.3:
-		stick = Vector2.ZERO
+	var stick: Vector2 = Pad.stick()
+	if stick != Vector2.ZERO:
+		keys = Vector2.ZERO                # (the controller also sends arrow keys: the stick itself is finer)
+	var burn := Input.is_key_pressed(KEY_SPACE)       # A on a controller: full thrust the way the nose points
 	# modern touch controls: the stick points the way to go and pushes as hard as it is pushed;
 	# THRUST burns full along the nose
 	var touch: Vector2 = _help(TouchPad.stick_vector())
@@ -374,6 +411,11 @@ func _process(delta: float) -> void:
 			if line > 0.0:
 				dir = Vector2.from_angle(heading)
 				power = line * minf(want.length(), 1.0)
+	if burn and not TouchPad.held("thrust"):
+		if dir == Vector2.ZERO and stick == Vector2.ZERO and keys == Vector2.ZERO:
+			heading = _turn_to(heading, _help(Vector2.from_angle(heading)).angle(), TURN_RATE * 0.5 * delta)
+		dir = Vector2.from_angle(heading)
+		power = 1.0
 	var brakes: bool = Input.is_key_pressed(KEY_X) or Input.is_key_pressed(KEY_SHIFT)
 	# time to brake for the destination: the engine eases off by itself, and at Support the computer brakes too
 	if not brakes and s.dest != "" and aim.get("id", "") == s.dest and float(aim["brake"]) <= 0.0 and vel.length() > ORBIT_SPEED_MAX * 0.6:
@@ -644,7 +686,7 @@ func _prompt_keys() -> String:
 	if near_id == "earth":
 		return UI.words("E: dock at Earth Orbital Spaceport")
 	if b["type"] == "gas_giant":
-		return UI.words("E: orbit %s (%.1f g at the cloud tops, no surface: scan its clouds)") % [b["name"], float(b["g"])]
+		return UI.words("E: orbit %s (%.1f g at the cloud tops, no surface: scoop fuel from its clouds)") % [b["name"], float(b["g"])]
 	if b.has("station"):
 		return UI.words("E: enter orbit of %s — %s is there (fuel, repairs, buys cargo)") % [b["name"], b["station"]["name"]]
 	return UI.words("E: enter orbit of %s") % b["name"]

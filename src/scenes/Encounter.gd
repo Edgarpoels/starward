@@ -43,18 +43,25 @@ var reward_box: Control
 const ARENA := 4800.0           # metres across; fly off one edge, come back on the other
 var has_planet := true          # deep-space fights have no world: no gravity, nothing to hide behind
 const PLANET_R := 120.0         # metres
-const PLANET_G := 20.0          # m/s² at the planet's surface; falls off as 1/r²
+const PLANET_G := 20.0          # m/s² at the surface of a world with Earth's gravity; falls off as 1/r²
+var planet_g := PLANET_G         # this fight's world: PLANET_G times its real surface gravity in g (owner, 28 Dec: follow the world)
+var planet_name := ""
 const SHIELD_REST_S := 5.0       # their shields wait this long after a hit before they recharge
 var their_hit_t := -100.0
-const GRIP := 2.6                # 1/s: how fast a burn turns a sideways slide into forward speed
+const GRIP := 0.0                # 1/s: how fast a burn turns a sideways slide into forward speed
 const CRASH_CAP := 0.1          # a ship-to-ship crash costs each hull at most this share of its full strength
 const TOP_SPEED := 190.0        # m/s; only a slingshot round the planet beats it
-const ENEMY_TURN_K := 2.4      # enemy turn rate scaled so they feel as nimble as the player
+const ENEMY_TURN_K := 1.2      # enemy turn rate scaled so they feel as nimble as the player (halved with ours, 28 Dec)
+const TURN_UP_S := 0.14         # s: a turn takes this long to reach its full rate, and stops at once
 const CRUISE_K := 0.3            # a fighting enemy never drops below this share of its top speed
 const PILOT_CRUISE_K := 0.18     # the test pilot jinks sideways if it drops below this share
 const ENEMY_K := 2.2            # enemy push and top speed scaled to the same feel
 const AIM_CONE := 0.5          # radians either side of the nose the laser can reach
 const WARP_S := 3.0             # hold G this long to warp out
+const CLASSIC := true              # the fight screen after Star Control on the Mega Drive (owner, 28 Dec): no rings round the ships and
+                                  # no bars under them; a small card for each ship (theirs left, ours right) and the radar bottom right
+const PLAIN_SPACE := false        # black space with a few stars in place of the star picture (the owner kept the picture)
+const CARD := Vector2(82, 94)
 const VIEW := Rect2(0, 0, 640, 307)     # down to the slim command bar (UI.BAR; owner, 22 Dec); the battle has the whole width (owner, 20 Dec); a slim overlay on top
 const HUD_H := 25.0                     # the overlay band along the top edge
 const CloseCombat = preload("res://src/scenes/CloseCombat.gd")
@@ -183,6 +190,7 @@ var paused := false
 var hail_box: HBoxContainer
 var info: Label
 var demo_step := 0
+var pulse_offered := false      # the last battle: the comms have opened by themselves once
 var talk: Control               # the comms panel, while talking
 var autopilot := false          # the autoplay bot is flying (testing)
 var auto_t := 0.0
@@ -233,6 +241,8 @@ func _ready() -> void:
 	# enemies fit upgrades as the game goes on (FoeFit): not in Battle Practice (fixed fair fights)
 	# and not for the Pyre flagship (its fight is tuned by hand)
 	var foe_lv := 0 if (GameState.ctx.get("practice", false) or GameState.ctx.get("ending", "") != "") else FoeFit.level(GameState.story)
+	if GameState.ctx.get("ending", "") == "breakthrough":
+		foe_lv = flagship_level(GameState.ship)
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--foelevel="):
 			foe_lv = int(a.substr(11))
@@ -295,14 +305,21 @@ func _ready() -> void:
 	_chase_setup()
 	var loc: String = String(GameState.ship.location)
 	var pp := "res://assets/map/%s.png" % loc
+	var world_id := loc
 	if not ResourceLoader.exists(pp):
 		# away from a charted world: half of these meetings are in open space, half near some nameless rock
 		var pick := ["mars", "moon", "ceres", "europa", "mercury"]
 		var hsh: int = abs(hash(String(GameState.ship.star) + loc + String(GameState.ctx.get("contact_key", ""))))
-		pp = "res://assets/map/%s.png" % pick[hsh % pick.size()]
+		world_id = pick[hsh % pick.size()]
+		pp = "res://assets/map/%s.png" % world_id
 		has_planet = (hsh / 7) % 2 == 0
 	if GameState.ctx.has("planet"):
 		has_planet = bool(GameState.ctx["planet"])
+	if has_planet:
+		# the world pulls as hard as it really does: the Moon a sixth of Earth, a gas giant two and a half times
+		var wb: Dictionary = GameState.galaxy.body(world_id) if GameState.galaxy.has_method("body") else {}
+		planet_g = clampf(PLANET_G * float(wb.get("g", 1.0)), 1.0, 50.0)
+		planet_name = String(wb.get("name", world_id.capitalize()))
 	if has_planet and ResourceLoader.exists(pp):
 		planet_tex = load(pp)
 		back = PlanetShade.make_back(self, _draw_back)
@@ -350,18 +367,25 @@ func gift_relic() -> String:
 	return a
 	_keys()
 
+## The flagship's fit: stock against class 1 and 2, then better the better armed you come, so the last battle is never a
+## walkover (measured 28 Dec: with class 3 guns and shields the stock flagship could not scratch you).
+static func flagship_level(s) -> int:
+	return clampi((mini(s.fitted_class("laser"), s.fitted_class("deflector")) - 2) * 2, 0, 5)
+
+## how long the counter-pulse holds the flagship: long enough to hurt her badly or board her, not to finish her at leisure
+const PULSE_STUN_S := {"support": 55.0, "core": 45.0, "stretch": 38.0}
 func pyre_stunned() -> void:
 	if GameState.ctx.get("ending", "") == "breakthrough":
 		# the flagship cannot run: its shields fall and its guns jam for a while
 		them["shield"] = 0.0
 		them["up"] = false
-		stun_t = 60.0
+		stun_t = float(PULSE_STUN_S.get(String(GameState.story.difficulty), 35.0))
 		dead = true                      # dead in space: board her (Black Flag / X4 style)
 		c["crew"] = 4                    # the pulse knocks out most of her crew
-		them["cd"] = 60.0
-		them["mcd"] = 60.0
+		them["cd"] = stun_t
+		them["mcd"] = stun_t
 		hostile = true
-		_say("The flagship's shields collapse; its engines and guns stall for about a minute, and most of her crew lie stunned! She is DEAD IN SPACE: close to %d m and board her (B)." % int(POD_RANGE))
+		_say("The flagship's shields collapse; its engines and guns stall for %d s, and most of her crew lie stunned! She is DEAD IN SPACE: close to %d m and board her (B), or fire all you have." % [int(stun_t), int(POD_RANGE)])
 		_keys()
 		return
 	outcome = "left"
@@ -470,6 +494,11 @@ func pad_state() -> String:
 		return ""
 	return "menu" if outcome != "" or paused or (hail_box != null and hail_box.visible) else "dpad"
 
+## while you fly: A is the engine and B fires, as on the Mega Drive / Genesis Star Control (owner, 28 Dec)
+func pad_keys() -> Dictionary:
+	return {JOY_BUTTON_A: KEY_W, JOY_BUTTON_B: KEY_SPACE} if cc == null and talk == null and outcome == "" else {}
+
+var turn_now := 0.0             # -1 .. 1: how hard you are turning, eased in
 ## once it is over there is nothing to fly or fire: no pad, so FIRE 2 cannot lie over CONTINUE
 func touch_controls() -> Dictionary:
 	return {} if outcome != "" else TouchPad.LAYOUTS["Encounter"]
@@ -609,6 +638,8 @@ func _scan_result() -> void:
 
 func _toggle_shields() -> void:
 	if int(me.get("breaks", 0)) >= SHIELD_BREAKS and not me["up"]:
+		if autopilot:
+			return
 		_say("Our shield generator is burnt out for this fight: it came back once already.")
 		return
 	me["up"] = not me["up"]
@@ -1607,8 +1638,8 @@ func _my_acc() -> float:
 
 func _my_turn() -> float:
 	# a heavier ship has more moment of inertia, so the same thrusters spin it slower
-	# a skilled Navigator times the thruster pulses better: 6°/s per level above 1
-	return maxf(150.0, float(GameState.ship.combat_handling()["turn"])) * _grav_x()
+	# a skilled Navigator times the thruster pulses better: 3°/s per level above 1
+	return maxf(75.0, float(GameState.ship.combat_handling()["turn"])) * _grav_x()
 
 func _tier() -> String:
 	var d := String(GameState.story.difficulty)
@@ -1627,6 +1658,8 @@ func _my_steer(want_w: float, throttle: float, delta: float, along := Vector2.ZE
 	TwinEngine.step(eng_me, want_w, throttle, wmax, _my_rcs(), _tier(), delta)
 	var w := clampf(want_w, -wmax, wmax)
 	eng_me["w"] = w
+	# A turn is only a turn (owner, 28 Dec, after Star Control): the ship swings smoothly about its middle,
+	# any angle, at full rate at once, and stops the moment you let go. Turning moves her nowhere.
 	me["head"] = float(me["head"]) + w * delta
 	var fwd := Vector2.from_angle(float(me["head"]))
 	var push := clampf(throttle, 0.0, 1.0)
@@ -1718,7 +1751,7 @@ func _gravity(p: Vector2) -> Vector2:
 	var r := maxf(p.length(), PLANET_R)
 	# the pull is only felt near the world (owner, 26 Dec): it fades out between 4 and 6 planet radii
 	var near := clampf((PLANET_R * 6.0 - r) / (PLANET_R * 2.0), 0.0, 1.0)
-	return -p.normalized() * PLANET_G * PLANET_R * PLANET_R / (r * r) * near
+	return -p.normalized() * planet_g * PLANET_R * PLANET_R / (r * r) * near
 
 ## ships bounce off the world and off rocks, and take damage
 func _bumps(delta: float) -> void:
@@ -1809,34 +1842,6 @@ func _shield_breaks() -> void:
 			else:
 				_say("Our shields are down! They can recharge once more this fight." if who == me else "Their shields are down! They can recharge once: keep hitting to stop them.")
 		who["flat"] = flat
-
-## One plain line in the middle of the screen says when boarding is on, and how (owner, 26 Dec).
-var board_tip: Label
-func _board_tip_step() -> void:
-	if board_tip == null:
-		board_tip = UI.label("", UI.GOLD, 11)
-		board_tip.add_theme_color_override("font_outline_color", Color(0.05, 0.08, 0.06))
-		board_tip.add_theme_constant_override("outline_size", 4)
-		board_tip.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		board_tip.position = Vector2(0, 34)
-		board_tip.size = Vector2(VIEW.size.x, 14)
-		board_tip.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		add_child(board_tip)
-	var txt := ""
-	var col: Color = UI.GOLD
-	if outcome == "" and cc == null and plan_box == null:
-		var r: float = _rel(me["p"], them["p"]).length()
-		if grab_t >= 0.0:
-			txt = "THEY ARE GRAPPLING YOU: thrust away from them!  %d s" % int(ceil(grab_t))
-			col = UI.DANGER
-		elif board_ready():
-			if r <= POD_RANGE:
-				txt = "YOU CAN BOARD HER NOW: press B  (touch: BOARD, controller: Select)"
-			else:
-				txt = "Her shields are down. To board: close to %d m (now %d m), then press B" % [int(POD_RANGE), int(r)]
-	board_tip.text = txt
-	board_tip.add_theme_color_override("font_color", col)
-	board_tip.visible = txt != ""
 
 ## both ships break off after a clash (or a stand-off at close range) and extend before the next pass
 func _break_off(why: String) -> void:
@@ -2040,6 +2045,13 @@ func _process(delta: float) -> void:
 		return
 	delta *= PACE
 	sim_dt = delta
+	# the last battle turns on the counter-pulse, so the signal is put in front of you rather than behind HAIL
+	if not pulse_offered and t > 1.5 and GameState.ctx.get("ending", "") == "breakthrough" and outcome == "" and not hostile:
+		pulse_offered = true
+		if not "--flagshiptest=" in " ".join(OS.get_cmdline_user_args()):
+			_say("Comms: we know the Swarm's rhythm. TUNE THE SIGNAL and the counter-pulse will stall her.")
+			_open_talk()
+			return
 	if hail_in > 0.0:
 		hail_in -= delta
 		if hail_in <= 0.0 and outcome == "" and not hostile:
@@ -2083,8 +2095,14 @@ func _process(delta: float) -> void:
 		# Star Control controls: left/right turn the ship, up pushes along the nose
 		# left/right ask the flight computer for a spin; it splits the two engines to get it
 		var turn := 0.0
-		if Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT): turn -= 1.0
-		if Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT): turn += 1.0
+		var js: Vector2 = Pad.stick()                    # a controller's stick turns as hard as it is pushed
+		var stick_on := js != Vector2.ZERO
+		if Input.is_key_pressed(KEY_A) or (Input.is_key_pressed(KEY_LEFT) and not stick_on): turn -= 1.0
+		if Input.is_key_pressed(KEY_D) or (Input.is_key_pressed(KEY_RIGHT) and not stick_on): turn += 1.0
+		if stick_on and turn == 0.0:
+			turn = signf(js.x) * js.x * js.x if absf(js.x) > 0.12 else 0.0       # (gentle near the middle, for aiming)
+		turn_now = turn                                  # no easing: full rate at once, and it stops at once
+		turn = turn_now
 		var want_w := turn * deg_to_rad(_my_turn())
 		var throttle := 0.0
 		var along := Vector2.ZERO
@@ -2096,13 +2114,13 @@ func _process(delta: float) -> void:
 			if not TouchPad.held("thrust"):
 				throttle = ts.length()
 				along = ts
-		if Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP) or TouchPad.held("thrust"):
+		if Input.is_key_pressed(KEY_W) or (Input.is_key_pressed(KEY_UP) and (not stick_on or js.y < -absf(js.x))) or TouchPad.held("thrust"):
 			throttle = 1.0
 			along = Vector2.ZERO
 		_my_steer(want_w, throttle, delta, along)
 		fwd = Vector2.from_angle(float(me["head"]))
 		retro_on = false
-		if throttle <= 0.0 and (Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN)):
+		if throttle <= 0.0 and (Input.is_key_pressed(KEY_S) or (Input.is_key_pressed(KEY_DOWN) and (not stick_on or js.y > absf(js.x)))):
 			retro_on = true                                  # reverse thrusters in the nose: weaker
 			thrust_k = maxf(thrust_k, 0.4)
 			me["v"] -= fwd * _my_acc() * 0.4 * delta
@@ -2151,7 +2169,7 @@ func _process(delta: float) -> void:
 	elif sp > top:
 		if has_planet and not sling_said and sp > top + 15.0 and pd < PLANET_R * 7.0:
 			sling_said = true
-			_say("Slingshot! The planet's pull flung you out at %d m/s, %d over top speed. Its gravity, %.0f m/s² at the surface, falls off as 1/r²." % [int(sp), int(sp - top), PLANET_G])
+			_say("Slingshot! The planet's pull flung you out at %d m/s, %d over top speed. Its gravity, %.0f m/s² at the surface, falls off as 1/r²." % [int(sp), int(sp - top), planet_g])
 		me["v"] = (me["v"] as Vector2).limit_length(maxf(top, sp - (40.0 if thrusting else 12.0) * delta))
 	me["p"] = _wrap(me["p"] + me["v"] * delta)
 	_bumps(delta)
@@ -2175,7 +2193,6 @@ func _process(delta: float) -> void:
 	_ally_step(delta)
 	if helps_box and is_instance_valid(helps_box):
 		helps_box.visible = false                               # the cards show only while paused
-	_board_tip_step()
 	for bm in beams:
 		bm["life"] = float(bm["life"]) - delta
 	beams = beams.filter(func(x): return float(x["life"]) > 0.0)
@@ -2501,14 +2518,14 @@ func _banner(font: Font) -> void:
 		col = UI.DANGER
 		var away: Vector2 = _rel(them["p"], me["p"]).normalized()
 		var opening: float = (me["v"] - them["v"]).dot(away)
-		txt = "BOARDING ATTEMPT!  %.1f s" % grab_t
+		txt = "THEY ARE GRAPPLING YOU: thrust away from them!  %.1f s" % grab_t
 		sub = "Burn away: open the gap faster than %d m/s (now %d)" % [int(ESCAPE_V), int(opening)]
 		bar = clampf(opening / ESCAPE_V, 0.0, 1.0)
 	elif dead:
-		txt = "DEAD IN SPACE: press B to board"
+		txt = _board_words("DEAD IN SPACE")
 		sub = "Her reactor restarts in %d s. Fire again to scuttle her instead." % int(maxf(0.0, stun_t))
 	elif board_ready():
-		txt = "SHE CAN BE BOARDED: press B"
+		txt = _board_words("SHE CAN BE BOARDED")
 		sub = "Hull failing, shields down. Pods reach %d m." % int(POD_RANGE)
 	elif my_dead_t > 0.0:
 		col = UI.DANGER
@@ -2525,6 +2542,13 @@ func _banner(font: Font) -> void:
 	if bar >= 0.0:
 		draw_rect(Rect2(r.position + Vector2(6, 26), Vector2(r.size.x - 12, 4)), Color(1, 1, 1, 0.15))
 		draw_rect(Rect2(r.position + Vector2(6, 26), Vector2((r.size.x - 12) * bar, 4)), UI.LOGO if bar >= 1.0 else UI.GOLD)
+
+## how to board from here: how far to close, or which button (B fires on a controller, so there it is Select)
+func _board_words(what: String) -> String:
+	var r: float = _rel(me["p"], them["p"]).length()
+	if r > POD_RANGE:
+		return "%s: close to %d m to board (now %d m)" % [what, int(POD_RANGE), int(r)]
+	return what + (": press Select to board" if not Input.get_connected_joypads().is_empty() and not TouchPad.active else ": press B to board")
 
 func _grab_line() -> String:
 	if grab_t < 0.0:
@@ -2870,7 +2894,7 @@ func _their_ai(delta: float) -> void:
 	top += 170.0 * far
 	acc += 40.0 * far
 	# keep clear of the world: inside R·√(g ÷ a) its pull beats their engines (a = GM/r², whatever their mass)
-	var trap_r: float = PLANET_R * sqrt(PLANET_G / maxf(0.1, acc))
+	var trap_r: float = PLANET_R * sqrt(planet_g / maxf(0.1, acc))
 	if has_planet and (them["p"] as Vector2).length() < maxf(PLANET_R * 2.2, trap_r * 1.3):
 		them["v"] += (them["p"] as Vector2).normalized() * acc * 0.8 * delta
 	var want: Vector2
@@ -2969,6 +2993,8 @@ func _their_ai(delta: float) -> void:
 		burn_t = 2.0
 		Sound.play_var("sp_burner", 1, _far_db(r))
 		_say("They light the afterburners! (×3 push for 2 s)")
+	if stun_t > 0.0 or dead:
+		return                           # dead in space: no flare, no guns (28 Dec: the stunned flagship went on flaring)
 	if c["special"] == "flare" and r < 120.0 and spec_cd <= 0.0:
 		spec_cd = 6.0
 		booms.append({"p": them["p"], "life": 0.9, "size": 110.0})
@@ -3156,8 +3182,8 @@ func _readout(r: float) -> String:
 
 func _say(text: String) -> void:
 	text = UI.words(text)
-	if "--fightdemo" in OS.get_cmdline_user_args():
-		print("%5.1f  %s" % [t, text])
+	if "--fightdemo" in OS.get_cmdline_user_args() or "--fightlog" in OS.get_cmdline_user_args():
+		print("%5.1f  me %d/%d them %d/%d  %s" % [t, int(GameState.ship.hull), int(me["shield"]), int(them["hull"]), int(them["shield"]), text])
 	log_lines.append(text)
 	if log_lines.size() > 4:
 		log_lines.pop_front()
@@ -3178,20 +3204,21 @@ func _draw() -> void:
 	if away_t >= 0.0:                                        # leaving: the picture closes in on our own ship
 		cam = _wrap(cam + _rel(cam, me["p"]) * smoothstep(0.0, 0.6, away_t))
 		want = 1.0
-	zoom = lerpf(zoom, want, 0.08)
+	zoom = lerpf(zoom, want, 1.0 - exp(-minf(get_process_delta_time(), 0.1) * 3.2))      # one smooth glide, the same at any frame rate
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	var bw := 1000.0
 	var off := Vector2(fposmod(cam.x * 0.03, 200.0), fposmod(cam.y * 0.03, 120.0))
+	back_cam = cam
 	if back != null:
 		back_off = off
 		back.queue_redraw()
 	else:
-		draw_texture_rect(backdrop, Rect2(Vector2(-200, -120) - off, Vector2(bw, bw * 9.0 / 16.0)), false)
+		_space(self)
 	var font := get_theme_default_font()
 	# the world in the middle, with a faint ring where its pull is strong
 	var pc := _w2s(Vector2.ZERO, cam)
 	var pr := PLANET_R * zoom
-	if has_planet:
+	if has_planet and not CLASSIC:
 		draw_arc(pc, pr * 2.2, 0, TAU, 64, Color(UI.PALE, 0.12), 1.0, true)
 	if not has_planet:
 		pass
@@ -3212,10 +3239,12 @@ func _draw() -> void:
 		draw_polyline(pts, Color(0.62, 0.58, 0.52), 1.0, true)
 	var mp := _w2s(me["p"], cam)
 	# laser reach, drawn faint round you when you carry one
-	if GameState.ship.laser_mw() <= 0.0 and GameState.ship.armed():
+	if CLASSIC:
+		pass
+	elif GameState.ship.laser_mw() <= 0.0 and GameState.ship.armed():
 		var nose_c := Vector2.from_angle(float(me["head"]))
 		draw_line(mp + nose_c * 18.0, mp + nose_c * 44.0, Color(UI.GOLD, 0.5), 1.0, true)
-	if GameState.ship.laser_mw() > 0.0:
+	if GameState.ship.laser_mw() > 0.0 and not CLASSIC:
 		draw_arc(mp, _my_full_m() * zoom, 0, TAU, 48, Color(UI.LOGO, 0.25), 1.0, true)
 		draw_arc(mp, LASER_MAX_M * zoom, 0, TAU, 72, Color(UI.GOLD, 0.12), 1.0, true)
 		# where the laser will go: a short line off the nose
@@ -3250,7 +3279,7 @@ func _draw() -> void:
 		if not dead:
 			_draw_side_puffs(tp, float(them["head"]), their_px, them_tex, side_them, eng_them)
 		if hostile:
-			_bars(tp + Vector2(0, their_px * 0.62 + 5.0), float(them["hull"]) / maxf(1.0, float(c["hull_mj"])), float(them["shield"]) / maxf(1.0, float(c["shield_mj"])), them["up"])
+			if not CLASSIC: _bars(tp + Vector2(0, their_px * 0.62 + 5.0), float(them["hull"]) / maxf(1.0, float(c["hull_mj"])), float(them["shield"]) / maxf(1.0, float(c["shield_mj"])), them["up"])
 		if spm:
 			spm.draw(cam, font)
 			var sl: String = spm.hud_line()
@@ -3309,7 +3338,7 @@ func _draw() -> void:
 		if outcome == "":
 			_draw_side_puffs(mp, float(me["head"]), my_px, ship_tex, side_me, eng_me)
 		if hostile and away_t < 0.0:
-			_bars(mp + Vector2(0, my_px * 0.62 + 5.0), GameState.ship.hull / 100.0, float(me["shield"]) / maxf(1.0, GameState.ship.shield_mj()), me["up"])
+			if not CLASSIC: _bars(mp + Vector2(0, my_px * 0.62 + 5.0), GameState.ship.hull / 100.0, float(me["shield"]) / maxf(1.0, GameState.ship.shield_mj()), me["up"])
 		if grav_on and away_t < 0.0:                       # the antigravity hold: a violet shimmer round the hull
 			for k in 3:
 				var rr: float = my_px * (0.62 + 0.1 * k + 0.05 * sin(Time.get_ticks_msec() * 0.012 + k))
@@ -3360,6 +3389,8 @@ func _draw() -> void:
 		draw_rect(Rect2(wr.position + Vector2(20, 22), Vector2(180.0 * (1.0 - wait_t / WAIT_S), 4)), UI.LOGO)
 		draw_string(font, wr.position + Vector2(0, 34), "(the game waits)", HORIZONTAL_ALIGNMENT_CENTER, 220, 6, UI.PALE)
 	_hud(font)
+	if CLASSIC:
+		_panel(font)
 	if outcome != "" and GameState.ctx.get("practice", false) and cc == null:
 		var sr := Rect2(VIEW.get_center().x - 160, 60, 320, 62)
 		draw_rect(sr, Color(UI.INK, 0.9))
@@ -3505,6 +3536,66 @@ func _hud_bar(p: Vector2, w: float, hull_k: float, shield_k: float, shield_up: b
 	if shield_up:
 		draw_rect(Rect2(p + Vector2(0, 4), Vector2(w * clampf(shield_k, 0.0, 1.0), 2)), Color(0.45, 0.75, 1.0))
 
+## The side panel: a card for them (top) and a card for us, each with the ship, a HULL bar on its left and a
+## SHIELD bar on its right in blocks, and two or three short lines. Messages go underneath (on a phone they
+## keep their place between the thumbs, and the panel stops above the thumb buttons).
+func _panel(font: Font) -> void:
+	var s = GameState.ship
+	var nm: String = c["name"] if (scanned or not bool(c["talks"]) or hails > 0) else "Unknown ship"
+	var their_lines: Array = []
+	if dead:
+		their_lines.append("DEAD IN SPACE %d s" % int(maxf(0.0, stun_t)))
+	elif board_ready():
+		their_lines.append("BOARD: B")
+	elif scanned:
+		their_lines.append("hull %d  sh %d MJ" % [int(maxf(0.0, float(them["hull"]))), int(them["shield"]) if them["up"] else 0])
+	var top := HUD_H + 4.0
+	_card(font, Rect2(Vector2(4, top), Vector2(CARD.x, CARD.y - 9.0 * (2 - their_lines.size()))), nm, them_tex, UI.DANGER if hostile else UI.GOLD,
+		float(them["hull"]) / maxf(1.0, float(c["hull_mj"])), float(them["shield"]) / maxf(1.0, float(c["shield_mj"])) if them["up"] else 0.0, their_lines, [])
+	var our_lines: Array = ["REACTOR DOWN %d s" % int(my_dead_t) if my_dead_t > 0.0 else "%d m/s  %s" % [int(Vector2(me["v"]).length()), String(POWER[power]["name"]).to_lower()]]
+	if not me["up"]:
+		our_lines.append("shields DOWN")
+	var mine := Rect2(Vector2(VIEW.end.x - CARD.x - 22.0, top), Vector2(CARD.x, CARD.y - 9.0 * (2 - our_lines.size())))      # clear of the [i] button
+	_card(font, mine, "YOUR SHIP", ship_tex, UI.LOGO, float(s.hull) / 100.0, float(me["shield"]) / maxf(1.0, s.shield_mj()) if me["up"] else 0.0, our_lines, [])
+	# the radar: bottom right; on a phone the thumb buttons are there, so it sits under our card
+	if TouchPad.active:
+		_radar(Vector2(mine.end.x - RADAR_PX, mine.end.y + 4.0))
+	else:
+		_radar(Vector2(VIEW.end.x - RADAR_PX - 4.0, VIEW.end.y - RADAR_PX - 4.0))
+
+func _card(font: Font, r: Rect2, title: String, tex: Texture2D, edge: Color, hull_k: float, shield_k: float, lines: Array, lit: Array) -> void:
+	draw_rect(r, Color(Color("#141c18"), 0.78))
+	draw_rect(r, Color(edge, 0.7), false, 1.0)
+	draw_string(font, r.position + Vector2(2, 9), title, HORIZONTAL_ALIGNMENT_CENTER, r.size.x - 4, 6, edge.lightened(0.25))
+	var text_h := 9.0 * lines.size() + 11.0
+	var pic := Rect2(r.position + Vector2(16, 13), Vector2(r.size.x - 32, r.size.y - 13 - text_h))
+	if tex != null:
+		var k := minf(pic.size.x * 0.8 / tex.get_width(), pic.size.y * 0.86 / tex.get_height())
+		var sz := Vector2(tex.get_width(), tex.get_height()) * k
+		draw_texture_rect(tex, Rect2(pic.get_center() - sz * 0.5, sz), false, Color(1, 1, 1, 1.0 if hull_k > 0.0 else 0.4))
+	_blocks(Rect2(r.position + Vector2(4, 13), Vector2(9, pic.size.y)), hull_k, UI.LOGO if hull_k > 0.5 else (UI.GOLD if hull_k > 0.25 else UI.DANGER))
+	_blocks(Rect2(Vector2(r.end.x - 13, r.position.y + 13), Vector2(9, pic.size.y)), shield_k, Color(0.4, 0.72, 1.0))
+	draw_string(font, Vector2(r.position.x + 3, pic.end.y + 7), "HULL", HORIZONTAL_ALIGNMENT_LEFT, 40, 5, UI.PALE)
+	draw_string(font, Vector2(r.end.x - 43, pic.end.y + 7), "SHIELD", HORIZONTAL_ALIGNMENT_RIGHT, 40, 5, UI.PALE)
+	var y := pic.end.y + 17.0
+	for i in lines.size():
+		var on: bool = i >= lit.size() or bool(lit[i])
+		var x := r.position.x + 5.0
+		if i > 0 and not lit.is_empty():
+			draw_circle(Vector2(x + 2, y - 2.5), 2.0, UI.LOGO if on else Color(UI.PALE, 0.35))
+			x += 8.0
+		draw_string(font, Vector2(x, y), String(lines[i]), HORIZONTAL_ALIGNMENT_LEFT, r.end.x - x - 3, 6, UI.CREAM if on else Color(UI.PALE, 0.6))
+		y += 9.0
+
+## a bar of ten blocks that empties from the top, as on the old cartridge
+func _blocks(r: Rect2, k: float, col: Color) -> void:
+	var n := 10
+	var bh := r.size.y / n
+	var on := int(ceil(clampf(k, 0.0, 1.0) * n - 0.001))
+	for i in n:
+		var br := Rect2(r.position.x, r.end.y - (i + 1) * bh + 1.0, r.size.x, bh - 1.5)
+		draw_rect(br, col if i < on else Color(col, 0.13))
+
 ## the vital numbers in a slim band along the top: them (left), us (right), weapons below
 func _hud(font: Font) -> void:
 	var s = GameState.ship
@@ -3527,12 +3618,12 @@ func _hud(font: Font) -> void:
 	draw_string(font, Vector2(184, 9), their_txt, HORIZONTAL_ALIGNMENT_LEFT, 250, 7, UI.CREAM)
 	# us
 	var us_x := VIEW.end.x - 196.0
-	draw_string(font, Vector2(us_x, 9), "US", HORIZONTAL_ALIGNMENT_LEFT, 20, 7, UI.LOGO)
-	_hud_bar(Vector2(us_x + 16, 4), 50, float(s.hull) / 100.0, float(me["shield"]) / maxf(1.0, s.shield_mj()), bool(me["up"]))
+	if not CLASSIC: draw_string(font, Vector2(us_x, 9), "US", HORIZONTAL_ALIGNMENT_LEFT, 20, 7, UI.LOGO)
+	if not CLASSIC: _hud_bar(Vector2(us_x + 16, 4), 50, float(s.hull) / 100.0, float(me["shield"]) / maxf(1.0, s.shield_mj()), bool(me["up"]))
 	var us_txt := "%d m/s  hull %d%%" % [int(Vector2(me["v"]).length()), int(s.hull)]
 	if my_dead_t > 0.0:
 		us_txt = "REACTOR DOWN %d s" % int(my_dead_t)
-	draw_string(font, Vector2(us_x + 70, 9), us_txt, HORIZONTAL_ALIGNMENT_LEFT, 108, 7, UI.CREAM)
+	if not CLASSIC: draw_string(font, Vector2(us_x + 70, 9), us_txt, HORIZONTAL_ALIGNMENT_LEFT, 108, 7, UI.CREAM)
 	# weapons: readiness and reach
 	var wx := 6.0
 	for k in s.HARDPOINTS:
@@ -3558,6 +3649,8 @@ func _hud(font: Font) -> void:
 		draw_circle(Vector2(wx + 2, 18), 2.0, UI.LOGO if ready else Color(UI.PALE, 0.5))
 		draw_string(font, Vector2(wx + 7, 21), txt, HORIZONTAL_ALIGNMENT_LEFT, 250, 6, UI.CREAM if ready else UI.PALE)
 		wx += 250.0
+	if CLASSIC:
+		return
 	_radar(Vector2(VIEW.end.x - RADAR_PX - 4.0, HUD_H + 4.0))
 	var pw := "power: " + String(POWER[power]["name"]).to_lower() + ("   shields DOWN" if not me["up"] else "")
 	draw_string(font, Vector2(VIEW.end.x - 140, 21), pw, HORIZONTAL_ALIGNMENT_LEFT, 112, 6, UI.PALE)
@@ -3744,7 +3837,21 @@ func _demo() -> void:
 			if not busy and not want_board and not board and GameState.ship.missiles > 0 and r > 150.0 and r < 420.0 and t - float(get_meta("mt", 0.0)) > 2.5:
 				set_meta("mt", t)
 				_fire_missile()
-			if not busy and dead and not want_board and r > 260.0:
+			var still: bool = (dead or stun_t > 0.0) and not want_board and not "--board" in OS.get_cmdline_user_args()
+			if not busy and still:
+				# a helpless ship we can't board: stop about 200 m off (v = √(2as)) and put everything into her
+				var line: Vector2 = _rel(me["p"], them["p"])
+				var vrel: Vector2 = Vector2(me["v"]) - Vector2(them["v"])
+				var stop_v := sqrt(2.0 * maxf(0.0, r - 200.0) * _my_acc() * 0.3) if r > 200.0 else -20.0
+				var dv2: Vector2 = line.normalized() * minf(stop_v, 170.0) - vrel
+				demo_dir = dv2 if dv2.length() > 14.0 else line
+				demo_throttle = 1.0 if dv2.length() > 14.0 else 0.0
+				if r < LASER_MAX_M and absf(angle_difference(float(me["head"]), line.angle())) < AIM_CONE:
+					_fire_laser()
+				if GameState.ship.missiles > 0 and r > 150.0 and r < 450.0 and t - float(get_meta("mt", 0.0)) > 4.0:
+					set_meta("mt", t)
+					_fire_missile()
+			elif not busy and dead and not want_board and r > 260.0:
 				# (audit P12) a dead ship we will not board: close fast, nose on, and fire from laser reach,
 				# not a minute of creeping in at 35 m/s with nothing to shoot
 				var to_d: Vector2 = _rel(me["p"], them["p"])
@@ -3982,4 +4089,32 @@ func smoke_test() -> void:
 	_process(0.1)
 
 func _draw_back(c: Control) -> void:
-	c.draw_texture_rect(backdrop, Rect2(Vector2(-200, -120) - back_off, Vector2(1000.0, 1000.0 * 9.0 / 16.0)), false)
+	_space(c)
+
+## Black space with a few small stars, in two depths that slide a little as the fight moves (they stand
+## still when the view draws back, so a turn and a drift can be judged against them).
+var back_cam := Vector2.ZERO
+var star_pts: Array = []
+func _space(c: CanvasItem) -> void:
+	if not PLAIN_SPACE:
+		c.draw_texture_rect(backdrop, Rect2(Vector2(-200, -120) - back_off, Vector2(1000.0, 1000.0 * 9.0 / 16.0)), false)
+		return
+	c.draw_rect(Rect2(0, 0, 640, 360), Color("#020308"))
+	if star_pts.is_empty():
+		var sr := RandomNumberGenerator.new()
+		sr.seed = 20261228
+		for i in 46:
+			var far := i % 3 != 0
+			star_pts.append({"p": Vector2(sr.randf(), sr.randf()), "tile": 240.0 if far else 480.0, "k": 0.05 if far else 0.1,
+				"r": 0.5 if far else (0.8 if sr.randf() < 0.7 else 1.1), "c": [Color(0.75, 0.8, 0.9), Color(0.45, 0.6, 1.0), Color(0.95, 0.92, 0.8)][sr.randi() % 3] * (0.55 if far else 1.0)})
+	for st in star_pts:
+		var tile: float = st["tile"]                 # the arena is 4800 m: 4800 × k is one tile, so crossing its edge shows no jump
+		var q: Vector2 = (st["p"] as Vector2) * tile - back_cam * float(st["k"])
+		q = Vector2(fposmod(q.x, tile), fposmod(q.y, tile))
+		var x := q.x
+		while x < VIEW.end.x:
+			var y := q.y
+			while y < VIEW.end.y:
+				c.draw_circle(Vector2(x, y), float(st["r"]), st["c"])
+				y += tile
+			x += tile

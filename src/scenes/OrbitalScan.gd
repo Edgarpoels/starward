@@ -124,7 +124,7 @@ func _console() -> void:
 		_key("SCAN", page == "scan", _scan_mode, 66),
 		_key("ANALYSE", page == "analyse", _analyse_mode, 76),
 		_key("MAP", page == "map", _map_mode, 56),
-		_key("LAND", page == "entry", _land_pressed, 60, bool(b["landable"])),
+		_key("LAND", page == "entry", _land_pressed, 60, bool(b["landable"])) if not Scoop.giant(b) else _key("SCOOP FUEL", false, _scoop, 86, Scoop.room(s) >= 0.1),
 		_key("LOGGED ✓" if logged else "LOG SURVEY", false, func():
 			s.logged.append(b["id"])
 			s.xp_for("Science", 40.0)
@@ -132,6 +132,10 @@ func _console() -> void:
 			_refresh(), 92, not logged),
 		_key("LEAVE ORBIT", false, func(): GameState.goto("SpaceFlight" if s.star == "sol" else "StarMap"), 96),
 	]
+	if b["id"] in s.landed and float(b["g_ms2"]) >= 0.05:
+		keys.insert(4, _key("FLY DOWN", false, _fly_down, 70))
+	if Scoop.giant(b):
+		keys.insert(4, UI.help(func(): TelemetryExplain.show_custom("Scooping fuel", "time = tonnes ÷ rate", Scoop.card(s, Scoop.GIANT_T_DAY, String(GameState.story.difficulty), String(b["name"])))))
 	if b.has("station"):
 		keys.insert(4, _key("OUTPOST", false, _outpost, 76))
 	_place(UI.row(keys), Vector2(14, 293))
@@ -216,6 +220,13 @@ func _refresh() -> void:
 		"map": _map_mode()
 		"entry": _entry_mode()
 
+## the whole landing by hand on a world the computer already knows
+func _fly_down() -> void:
+	if site.x < 0.0 or Terrain.classify(b, site)["cls"] == "sea":
+		_land_pressed()                        # (says what is wrong with the site)
+		return
+	_entry_mode()
+
 func _land_pressed() -> void:
 	if site.x < 0.0:
 		GameState.say("Choose a landing site on the MAP first.")
@@ -225,8 +236,77 @@ func _land_pressed() -> void:
 		_map_mode()
 	elif float(b["g_ms2"]) < 0.05:
 		_anchor_landing()
+	elif b["id"] in GameState.ship.landed:
+		_auto_land()
 	else:
 		_entry_mode()
+
+## You have landed on this world before, so the computer does it (owner, 28 Dec: "only do the full landing once"):
+## straight to the last few hundred metres, a few seconds to watch. FLY DOWN still flies it by hand, all the way.
+const AUTO_H := 420.0
+const AUTO_S := 5.5
+var auto_down := false
+var auto_t := 0.0
+func _auto_land() -> void:
+	_auto_plan()
+	auto_down = true
+	auto_t = 0.0
+	_descent_mode(0.0, 0.0)
+	var s = GameState.ship
+	var stop_kg := PE.fuel_for_delta_v(float(plan["speed"]) + 40.0, s.RETRO_VE, s.total_mass_t() * 1000.0)   # what stopping from there burns
+	s.fuel_t = maxf(0.0, s.fuel_t - stop_kg / 1000.0)
+	st["x"] = target
+	st["alt"] = _contact_h(target) + AUTO_H
+	_view_reset()
+	GameState.say("The computer has landed on %s before: it is taking you down." % b["name"])
+
+func _auto_step(delta: float) -> void:
+	auto_t += delta
+	var k := clampf(auto_t / AUTO_S, 0.0, 1.0)
+	var h := AUTO_H * (1.0 - k) * (1.0 - k)
+	st["vy"] = -maxf(1.5, 2.0 * AUTO_H * (1.0 - k) / AUTO_S)
+	st["vx"] = 0.0
+	st["angle"] = 0.0
+	st["alt"] = _contact_h(target) + h
+	burn_hold = true
+	if h < 70.0:
+		_dust_puff(target, 1.0 - h / 70.0)
+	queue_redraw()
+	if k >= 1.0:
+		_touchdown()
+
+## hydrogen from a gas giant's clouds (src/sim/Scoop.gd)
+const Scoop = preload("res://src/sim/Scoop.gd")
+var scoop_from := -1.0
+var scoop_t := 0.0
+func _scoop() -> void:
+	if scoop_from >= 0.0 or Scoop.room(GameState.ship) < 0.1:
+		return
+	scoop_from = GameState.ship.fuel_t
+	scoop_t = 0.0
+	GameState.say("Dipping into the cloud tops of %s. Scoop open." % b["name"])
+
+func _scoop_step(delta: float) -> void:
+	if scoop_from < 0.0:
+		return
+	var s = GameState.ship
+	scoop_t += delta
+	Sound.loop("sp_warp_loop", 0.4, 0.6 + 0.3 * scoop_t, -10.0)
+	s.fuel_t = lerpf(scoop_from, s.fuel_cap_t(), clampf(scoop_t / 2.5, 0.0, 1.0))
+	if scoop_t >= 2.5:
+		s.fuel_t = scoop_from
+		var got: Dictionary = Scoop.fill(s, GameState.story, Scoop.GIANT_T_DAY)
+		scoop_from = -1.0
+		Sound.play("zz_reward", -6.0)
+		GameState.say("%.1f t of hydrogen scooped from %s in %.1f days. Tank full." % [float(got["t"]), b["name"], float(got["days"])])
+		s.xp_for("Science", 5.0)
+		GameState.save_game(1)
+		_refresh()
+	GameState.notify()
+
+func _exit_tree() -> void:
+	if scoop_from >= 0.0:                      # left half way: keep what was in the tank before
+		GameState.ship.fuel_t = scoop_from
 
 func _anchor_landing() -> void:
 	# a tiny world (Phobos, Deimos) is not landed on but docked with: the lander matches its
@@ -788,6 +868,7 @@ func _entry_mode() -> void:
 	page = "entry"
 	_clear_ui()
 	approach = Approach.new()
+	auto_down = false
 	approach.setup(self)
 	approach.arrived.connect(_finish_entry)
 	approach.left.connect(_map_mode)
@@ -903,8 +984,8 @@ var view_floor: Control
 const N_PTS := 481
 const FOOT := 150.0          # distance between the lander's outer feet (m)
 const SAFE_SLOPE := 8.0      # degrees: settles fine
-const MAX_SLOPE := 12.0      # degrees: legs cope (Apollo-style limit), steeper = hard landing
-const TIP_SLOPE := 20.0      # degrees: tips over
+const MAX_SLOPE := 16.0      # degrees: the legs cope; steeper = hard landing
+const TIP_SLOPE := 32.0      # degrees: tips over
 var terrain := PackedFloat32Array()
 var zones: Array = []        # safe stretches found by the landing radar: [{a, b}] in metres
 var target := 2100.0
@@ -917,12 +998,15 @@ var scale_h := 1.0e9
 var rho_now := 0.0
 var cam_x := 0.0
 # a crash: the lander tumbles, sparks fly, then a CRASH card explains why and offers a choice
-const SAFE_DOWN := 4.0       # m/s: a soft landing is slower than this
-const SAFE_SIDE := 3.0       # m/s sideways
-const SAFE_TILT := 12.0      # degrees from upright
-const CRASH_DOWN := 10.0     # beyond these it is a crash, not just a hard landing
-const CRASH_SIDE := 6.0
-const CRASH_TILT := 26.0
+const SAFE_DOWN := 5.0       # m/s: a soft landing is slower than this
+const SAFE_SIDE := 4.0       # m/s sideways
+const SAFE_TILT := 18.0      # degrees from upright
+const CRASH_DOWN := 14.0     # beyond these it is a crash, not just a hard landing
+const CRASH_SIDE := 11.0
+const CRASH_TILT := 45.0
+# With your hands off the tilt, the computer levels the lander and its side jets ease off the slide (owner, 28 Dec:
+# "crashed on Europa because of a small angle"). [radians a second, m/s²]
+const STEADY := {"support": [1.6, 3.0], "core": [1.2, 1.8], "stretch": [0.6, 0.6]}
 const RETRY_FUEL_T := 0.3    # the lander climbs back to the hand-over point to try again
 var crash_t := -1.0
 var crash_box: Control
@@ -1062,7 +1146,7 @@ func _descent_mode(off_m: float = -260.0, vx: float = 0.0) -> void:
 	_view_reset()
 	GameState.notify()
 	_descent_controls()
-	if _want_guide():
+	if not auto_down and _want_guide():
 		_show_guide()
 
 func guide_quiet() -> bool:
@@ -1074,7 +1158,7 @@ func guide_quiet() -> bool:
 func touch_controls() -> Dictionary:
 	if mode == "entry" and approach != null:
 		return approach.touch_controls()
-	if mode == "descent" and not landed and guide_box == null and crash_box == null:
+	if mode == "descent" and not landed and not auto_down and guide_box == null and crash_box == null:
 		return {"stick": "h", "primary": ["BURN", KEY_SPACE]}
 	return {}
 
@@ -1131,9 +1215,9 @@ func _show_guide() -> void:
 		"BURN (hold, or ▲ / W / Space): fires the engine. It pushes up through the lander's legs,",
 		"   so while you are upright it slows your fall.",
 		"◀ LEFT / RIGHT ▶ (hold, or A / D): tilts the lander. Tilted, a burn also pushes you sideways:",
-		"   tilt against a drift and burn to stop it.",
+		"   tilt against a drift and burn to stop it. Let go and it levels itself.",
 		"Fly to the gold PAD. Low down, the radar paints flat ground green.",
-		"Touch down slower than 4 m/s down and 3 m/s sideways, less than 12° from upright.",
+		"Touch down slower than %d m/s down and %d m/s sideways, less than %d° from upright." % [int(SAFE_DOWN), int(SAFE_SIDE), int(SAFE_TILT)],
 		"   The readout turns green when you are safe, amber when it will hurt, red for a crash.",
 	]
 	if tier == "support":
@@ -1220,7 +1304,9 @@ func _demo() -> void:
 	elif demo_step == 5 and mode == "descent" and not landed:
 		_autopilot()
 
+var computer_flies := false    # the recorded demo pilot steers with the same keys, and wants no help
 func _autopilot() -> void:
+	computer_flies = true
 	# demo pilot: fly across, hover once low, settle straight down on the radar's safe ground.
 	# Its braking uses the real spare thrust, so it adapts to each world's gravity.
 	var x := float(st["x"])
@@ -1261,6 +1347,7 @@ func _process(delta: float) -> void:
 	t += delta
 	if "--surfdemo" in OS.get_cmdline_user_args():
 		_demo()
+	_scoop_step(delta)
 	if mode != "descent":
 		queue_redraw()
 	if mode == "descent":
@@ -1273,6 +1360,9 @@ func _process(delta: float) -> void:
 		if mode == "descent":
 			queue_redraw()                   # the guide card waits; the wreck still tumbles
 		return
+	if auto_down:
+		_auto_step(delta)
+		return
 	var s = GameState.ship
 	# real time all the way, except a long slow fall (thick air or almost no gravity) with the engine off
 	var h0 := float(st["alt"]) - _contact_h(float(st["x"]))
@@ -1282,7 +1372,18 @@ func _process(delta: float) -> void:
 	var rot := rot_hold
 	if Input.is_key_pressed(KEY_LEFT) or Input.is_key_pressed(KEY_A): rot = -1
 	if Input.is_key_pressed(KEY_RIGHT) or Input.is_key_pressed(KEY_D): rot = 1
-	st["angle"] = clampf(float(st["angle"]) + rot * 1.4 * delta, -1.2, 1.2)
+	var js: Vector2 = Pad.stick()
+	var near := clampf(1.0 - h0 / 60.0, 0.0, 1.0)              # close to the ground it will not lean right over
+	if js != Vector2.ZERO:                                     # a controller: it leans as far as the stick is pushed
+		st["angle"] = move_toward(float(st["angle"]), clampf(js.x if absf(js.x) > 0.15 else 0.0, -1.0, 1.0) * lerpf(0.8, 0.35, near), 1.6 * delta)
+		rot = 1 if absf(js.x) > 0.15 else 0
+	else:
+		st["angle"] = clampf(float(st["angle"]) + rot * 1.1 * delta, -1.2, 1.2)
+	if rot == 0 and not computer_flies:
+		var steady: Array = STEADY.get(String(GameState.story.difficulty), STEADY["core"])
+		st["angle"] = move_toward(float(st["angle"]), 0.0, float(steady[0]) * delta)
+		if h0 < 900.0:
+			st["vx"] = move_toward(float(st["vx"]), 0.0, float(steady[1]) * delta)
 	var burn := _keys_burn()
 	var thrust: float = _engine_n() if burn else 0.0
 	wind = PE.gust_ms(float(b["pressure_bar"]), t)
@@ -1370,19 +1471,29 @@ func _touchdown() -> void:
 	var tilt := absf(rad_to_deg(float(st["angle"])))
 	var slope := _slope_deg(float(st["x"]))
 	var rough := _rough_m(float(st["x"]))
+	if auto_down:
+		vx = 0.0
+		tilt = 0.0
+		slope = minf(slope, MAX_SLOPE)
+		rough = 0.0
 	var why := "%.1f m/s down, %.1f m/s sideways, tilt %d°, ground slope %d°" % [vy, vx, int(tilt), int(slope)]
 	crash_info = {"down": vy, "side": vx, "tilt": tilt, "slope": slope, "rough": rough}
 	if vy > CRASH_DOWN or vx > CRASH_SIDE or tilt > CRASH_TILT or slope > TIP_SLOPE:
-		s.damage(60.0)
+		s.damage(40.0)
 		result = "CRASH"
 		GameState.say("Crash! %s — heavy hull damage." % why)
-	elif vy > SAFE_DOWN or vx > SAFE_SIDE or tilt > SAFE_TILT or slope > MAX_SLOPE or rough > 8.0:
-		s.damage(20.0)
+	elif vy > SAFE_DOWN or vx > SAFE_SIDE or tilt > SAFE_TILT or slope > MAX_SLOPE or rough > 14.0:
+		s.damage(10.0)
 		result = "HARD LANDING"
-		GameState.say("Hard landing (%s) — landing legs damaged.%s" % [why, " Look for green on the landing radar: flatter ground." if slope > MAX_SLOPE or rough > 8.0 else ""])
+		GameState.say("Hard landing (%s) — landing legs damaged.%s" % [why, " Look for green on the landing radar: flatter ground." if slope > MAX_SLOPE or rough > 14.0 else ""])
 	else:
 		result = "SOFT LANDING"
 		GameState.say("Soft landing (%s). Rover ready." % why)
+	if auto_down:
+		result = "SOFT LANDING"
+	if result != "CRASH" and s.hull > 0.0 and not b["id"] in s.landed:
+		s.landed.append(b["id"])
+		GameState.say("%s is charted: from now on the computer can land you here." % b["name"])
 	print("LANDING ", result, " ", why, " t=%.1f" % t)
 	GameState.notify()
 	queue_redraw()
@@ -1436,9 +1547,9 @@ func crash_lines(tier: String) -> Array:
 	var lines := []
 	if tier == "support":
 		# the biggest problem first, in words
-		var worst := [[down / CRASH_DOWN, "You hit the ground at %d m/s. A safe landing is under 4 m/s: hold BURN earlier to slow your fall." % int(round(down))],
-			[side / CRASH_SIDE, "You were sliding sideways at %d m/s (safe is under 3). Tilt against the slide and burn to stop it.%s" % [int(round(side)), " The wind pushes you too: watch the Wind line." if float(b.get("pressure_bar", 0.0)) > 0.0 else ""]],
-			[tilt / CRASH_TILT, "The lander was tipped %d° over (safe is under 12°). Level it with LEFT / RIGHT before you touch down." % int(round(tilt))],
+		var worst := [[down / CRASH_DOWN, "You hit the ground at %d m/s. A safe landing is under %d m/s: hold BURN earlier to slow your fall." % [int(round(down)), int(SAFE_DOWN)]],
+			[side / CRASH_SIDE, "You were sliding sideways at %d m/s (safe is under %d). Tilt against the slide and burn to stop it.%s" % [int(round(side)), int(SAFE_SIDE), " The wind pushes you too: watch the Wind line." if float(b.get("pressure_bar", 0.0)) > 0.0 else ""]],
+			[tilt / CRASH_TILT, "The lander was tipped %d° over (safe is under %d°). Let go of LEFT / RIGHT and it levels itself." % [int(round(tilt)), int(SAFE_TILT)]],
 			[slope / TIP_SLOPE, "The ground was too steep (%d°) and the lander toppled. Land on the gold pad, where the radar is green." % int(round(slope))]]
 		worst.sort_custom(func(a, c): return float(a[0]) > float(c[0]))
 		lines.append(worst[0][1])
@@ -1729,6 +1840,9 @@ func _engine_n() -> float:
 	return clampf(m * (float(b["g_ms2"]) + need), own, own * BRAKE_X)
 
 ## for a controller (autoload/Pad.gd): in orbit everything is a menu; on the way down the stick and A fly the lander
+func pad_keys() -> Dictionary:
+	return {JOY_BUTTON_A: KEY_SPACE} if mode == "descent" and not landed and guide_box == null and crash_box == null else {}
+
 func pad_state() -> String:
 	return "" if mode in ["descent", "landing"] or (mode == "entry" and approach != null and approach.step != "ready") else "menu"
 
@@ -1759,6 +1873,8 @@ func descent_words() -> Array:
 	var h := maxf(0.0, float(st["alt"]) - _contact_h(float(st["x"])))
 	var v := -float(st["vy"])
 	var stick := TouchPad.active
+	if auto_down and result == "":
+		return ["The computer is landing", "It has been down here before. Sit back: %d m to go. FLY DOWN in orbit lets you do it yourself." % int(h), UI.LOGO]
 	match result:
 		"SOFT LANDING": return ["Soft landing", "The rover rolls out.", UI.LOGO]
 		"HARD LANDING": return ["Hard landing. The legs took a knock", "The rover rolls out.", UI.GOLD]
@@ -1914,7 +2030,7 @@ func _radar_col(x: float, a: float) -> Color:
 	var rgh := _rough_m(x)
 	if sl <= SAFE_SLOPE and rgh <= 4.0:
 		return Color(0.35, 1.0, 0.45, 0.85 * a)
-	if sl <= MAX_SLOPE and rgh <= 8.0:
+	if sl <= MAX_SLOPE and rgh <= 14.0:
 		return Color(UI.GOLD, 0.6 * a)
 	return Color(0, 0, 0, 0)
 
@@ -1952,7 +2068,7 @@ func _draw_floor(c: Control) -> void:
 		if wx < FOOT or wx > WORLD_M - FOOT:
 			continue
 		var sl := _slope_deg(wx)
-		if sl <= MAX_SLOPE and _rough_m(wx) <= 8.0:
+		if sl <= MAX_SLOPE and _rough_m(wx) <= 14.0:
 			continue
 		for k in 9:
 			var hs := absi(hash(Vector2i(i, k)))
