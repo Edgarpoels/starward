@@ -1873,6 +1873,8 @@ func descent_words() -> Array:
 	var h := maxf(0.0, float(st["alt"]) - _contact_h(float(st["x"])))
 	var v := -float(st["vy"])
 	var stick := TouchPad.active
+	if auto_down and result == "":
+		return ["The computer is landing", "It has been down here before. Sit back: %d m to go. FLY DOWN in orbit lets you do it yourself." % int(h), UI.LOGO]
 	match result:
 		"SOFT LANDING": return ["Soft landing", "The rover rolls out.", UI.LOGO]
 		"HARD LANDING": return ["Hard landing. The legs took a knock", "The rover rolls out.", UI.GOLD]

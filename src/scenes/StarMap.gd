@@ -207,7 +207,7 @@ func _at_star() -> void:
 		_line("Fuel: " + Prices.note(st, owner, Prices.FUEL_BASE, "MU a tonne"), UI.PALE, 6)
 	if not star.get("kindling", false) and s.fuel_t < s.fuel_cap_t() - 0.5 and here != "sol" and star.get("type", "") != "BH":
 		var hot: bool = chart.flaring(here, st.day)
-		var kb := UI.button("The star is flaring: too hot to skim" if hot else "Skim the star for fuel: %.0f t, %.1f days" % [Scoop.room(s), Scoop.days(Scoop.room(s), Scoop.STAR_T_DAY)], _skim, 150)
+		var kb := UI.button("Flaring: too hot to skim" if hot else "Skim star for fuel: %.0f t, %.1f days" % [Scoop.room(s), Scoop.days(Scoop.room(s), Scoop.STAR_T_DAY)], _skim, 134)
 		kb.add_theme_font_size_override("font_size", 7)
 		kb.disabled = hot
 		side.add_child(UI.row([kb, UI.help(func(): TelemetryExplain.show_custom("Skimming a star", "time = tonnes ÷ rate", Scoop.card(s, Scoop.STAR_T_DAY, String(st.difficulty), "A star")))]))
@@ -218,7 +218,7 @@ func _at_star() -> void:
 			Sound.play("zz_pod_launch", -4.0)
 			GameState.say("Pod away. You are paid when it reaches Earth.")
 			GameState.notify()
-			_build(), 150)
+			_build(), 134)
 		cb.add_theme_font_size_override("font_size", 7)
 		cb.disabled = CargoPod.state(s) != "home"
 		pod_btn = cb

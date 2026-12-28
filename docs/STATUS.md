@@ -9,6 +9,17 @@ Older plans and notes in `docs/` are history; where they disagree with this page
 - Work branch: `claude/drive-and-distance`. It holds everything. `master` is the live site.
 - Live now: master `8b67863` = `claude/drive-and-distance` `73d0098` (28 December). To go back: `a2b30fd` (27 December). Before that `c7edf43` (24 December). To go back: `4d5ef28` = `claude/sell-refined` `df77bc2`.
   `claude/continue-build` is older than the live game: start from `claude/drive-and-distance`.
+- **On the branch, NOT live (the owner's play report of 28 December):**
+  1. Hangar crash (any part, seen with the lander engine): buttons freed themselves while being pressed, which kills a release build. Test: `test_presses` presses them all.
+  2. Landing: hands off, the lander levels itself and its side slide fades (`STEADY`, by tier); kinder limits; a slope or small angle is no longer a crash. The first landing on a
+     world that is not a crash puts it in `ship.landed`; after that LAND is a 5.5 s computer landing (`_auto_land`) and FLY DOWN is the full one. Old saves: worlds driven on count.
+  3. Fights: A thrusts and B fires (Genesis Star Control), whatever the pointer does: a scene's `pad_keys()` claims buttons in `Pad.gd`. A also thrusts between worlds.
+     Everybody turns at half the old rate (`TURN_X`, `ENEMY_TURN_K`), turns ease in, and the stick is analogue.
+  4. Rover: gravity is GM ÷ r² on all 29 worlds (measured). Jets are 14 kN and the downthrusters are off in a jump (`jumped`), so hops go about 1 m on Mars, 4 m on the Moon,
+     9 m on Ceres. On worlds near Earth's gravity they still need jets class 3. It stops in under 50 m everywhere, and one knock costs at most 5% of the hull before armour.
+  5. Fuel in space (`Scoop.gd`): SCOOP FUEL at gas giants, "Skim star" at stars other than Sol that are not flaring. Free but takes days (10 and 6 t a day).
+  6. Cargo pod (`CargoPod.gd`, `ship.pod`): 2,500 MU in the hangar (ship bay) or at the airlock, 20 t to Earth at Earth's price, 40 s each way (up to 90 s from far stars).
+  Test: `test_onward`; clips: `demo_onward --show=`.
 - **Live since 28 December (the owner's play report of 27 December):**
   1. Landing: the boosters brake a heavy lander before the hand-over and push along with the engine (`booster_to`, `_engine_n` in `OrbitalScan`,
      `booster_to` in `PhysicsEconomy.entry_sim`). Mars with a full hold hands over at about 97 m/s instead of 452 to 731. Test: `_late_pilot` in `test_lander`

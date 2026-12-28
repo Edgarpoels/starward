@@ -57,7 +57,7 @@ func _ready() -> void:
 	await _fuel()
 	await _pod()
 	_saves()
-	print("ONWARD: %d checks, %d failed" % [n, bad])
+	print("RESULT passes=%d fails=%d" % [n - bad, bad])
 	get_tree().quit(1 if bad else 0)
 
 func _landing() -> void:
@@ -95,7 +95,7 @@ func _landing() -> void:
 	sc.site = Vector2(0.4, 0.3)
 	check("a known world: FLY DOWN is offered", button(sc, "FLY DOWN") != null)
 	sc._land_pressed()
-	check("a known world: the computer lands it, no guide card", sc.auto_down and sc.guide_box == null)
+	check("a known world: the computer lands it, no guide card", sc.auto_down and sc.guide_box == null and String(sc.descent_words()[0]).contains("computer"))
 	check("... and it burns fuel", s.fuel_t < 30.0 and s.fuel_t > 0.0, str(s.fuel_t))
 	var k := 0
 	while not sc.landed and k < 400:
@@ -211,7 +211,7 @@ func _fuel() -> void:
 	var m = load("res://src/scenes/StarMap.gd").new()
 	add_child(m)
 	await frames(2)
-	var k := button(m, "Skim the star")
+	var k := button(m, "Skim star")
 	check("a star far from home can be skimmed with no money at all", k != null and not k.disabled and not m.stranded())
 	if k:
 		k.pressed.emit()
@@ -229,14 +229,20 @@ func _pod() -> void:
 	s.credits = CargoPod.PRICE + 1000.0
 	s.location = "earth"
 	var y = await open("StarportDeck")
-	y._yard()
+	y._open("yard")                          # the door goes straight into the hangar
+	await frames(4)
 	await frames(2)
-	var b := button(y, "Buy a cargo pod")
+	var b := button(y.hangar, "Buy cargo pod")
 	check("the yard sells it", b != null and not b.disabled)
 	if b:
 		b.pressed.emit()
 	await frames(2)
 	check("... it is yours and paid for", CargoPod.state(s) == "home" and is_equal_approx(s.credits, 1000.0), str(s.credits))
+	s.pod = {}
+	y._open("airlock")
+	await frames(2)
+	check("the airlock offers one too", button(y.panel_box, "Buy a cargo pod") != null)
+	s.pod = {"state": "home", "left": 0.0, "leg": 40.0, "lots": []}
 	s.cargo.clear()
 	s.add_cargo("nickel_iron", 30.0, 0.8)
 	GameState.ctx = {"from": "earth"}

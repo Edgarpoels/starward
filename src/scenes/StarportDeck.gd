@@ -730,14 +730,8 @@ const YARD_GROUPS := [
 	["rv_net", "TV specimen net", "none"], ["rv_laser", "TV cutting laser", "none"], ["rv_sonic", "TV sonic pulse", "none"]]
 
 const CargoPod = preload("res://src/sim/CargoPod.gd")
-func _yard() -> void:
+func _pod_offer() -> void:
 	var s = GameState.ship
-	_title("Ship & TV Yard — upgrades")
-	panel_box.add_child(UI.row([
-		UI.button("Into the hangar: your ship in 3D", func(): _open_hangar("ship"), 190),
-		UI.button("Lander bay", func(): _open_hangar("lander"), 90),
-		UI.button("Rover bay", func(): _open_hangar("rover"), 90)]))
-	_text("Dry mass %.1f t  ·  Fuel %d t  ·  Cargo %d t  ·  Landing thrust %d kN  ·  Heat shield %d kW/m²  ·  Radar %d m" % [s.dry_mass_t(), int(s.fuel_cap_t()), int(s.cargo_cap_t()), int(s.retro_thrust_kn()), int(s.heat_limit_kw()), int(s.radar_m())])
 	if CargoPod.owned(s):
 		_text("Cargo pod: fitted. Out in space, press SEND ORE TO EARTH. It holds %d t." % int(CargoPod.CAP_T), UI.LOGO)
 	else:
@@ -751,6 +745,16 @@ func _yard() -> void:
 		pb.disabled = s.credits < CargoPod.PRICE
 		panel_box.add_child(UI.row([pb, UI.help(func(): TelemetryExplain.show_custom("The cargo pod", "MU = tonnes × price a tonne", CargoPod.card(s, String(GameState.story.difficulty), 0.0)))]))
 		_text("It takes up to %d t of ore to Earth while you carry on exploring, sells it, and flies back to you." % int(CargoPod.CAP_T), UI.PALE)
+
+func _yard() -> void:
+	var s = GameState.ship
+	_title("Ship & TV Yard — upgrades")
+	panel_box.add_child(UI.row([
+		UI.button("Into the hangar: your ship in 3D", func(): _open_hangar("ship"), 190),
+		UI.button("Lander bay", func(): _open_hangar("lander"), 90),
+		UI.button("Rover bay", func(): _open_hangar("rover"), 90)]))
+	_text("Dry mass %.1f t  ·  Fuel %d t  ·  Cargo %d t  ·  Landing thrust %d kN  ·  Heat shield %d kW/m²  ·  Radar %d m" % [s.dry_mass_t(), int(s.fuel_cap_t()), int(s.cargo_cap_t()), int(s.retro_thrust_kn()), int(s.heat_limit_kw()), int(s.radar_m())])
+	_pod_offer()
 	_text("Every part has a class. Better classes cost more and most weigh more: a heavier ship needs more fuel and a stronger engine. Your old part is traded in for half its price.", UI.PALE)
 	var pv := Control.new()                     # the ship as it looks now, parts and all
 	pv.custom_minimum_size = Vector2(0, 150)
@@ -1043,6 +1047,7 @@ func _airlock() -> void:
 		GameState.goto("StarMap"), 220)
 	j.disabled = s.fuel_t < 1.0
 	panel_box.add_child(j)
+	_pod_offer()
 	if GameState.has_save(1):
 		panel_box.add_child(UI.button("Load last autosave", func(): GameState.load_game(1); GameState.goto(GameState.resume_scene())))
 

@@ -352,6 +352,8 @@ func _process(delta: float) -> void:
 		_pod_button()
 	elif pod_row != null and pod_was != "home":
 		(pod_row.get_child(0) as Button).text = CargoPod.label(GameState.ship)
+	if pod_row != null:
+		pod_row.visible = asking == null       # (not over the "Where to?" card)
 	if inserting or asking != null:
 		return
 	if Guide.active() and GameState.ship.dest != Guide.flight_dest():

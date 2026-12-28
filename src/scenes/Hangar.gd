@@ -775,7 +775,19 @@ func _fill_stats() -> void:
 	var card_btn := UI.button("[?] the physics", _explain, 0)
 	card_btn.add_theme_font_size_override("font_size", 8)
 	stats_grid.add_child(card_btn)
+	if bay == "ship":                     # the cargo pod is bought here, or at the airlock
+		var pod := UI.button("Buy cargo pod: %d MU" % int(CargoPod.PRICE) if not CargoPod.owned(s) else "Cargo pod: aboard" if CargoPod.state(s) == "home" else "Cargo pod: away", func():
+			if CargoPod.buy(GameState.ship):
+				Sound.play("zz_reward", -6.0)
+				GameState.say("Cargo pod fitted. Out in space, press SEND ORE TO EARTH.")
+				GameState.notify()
+				GameState.save_game(1)
+			_refresh(), 0)
+		pod.add_theme_font_size_override("font_size", 8)
+		pod.disabled = CargoPod.owned(s) or s.credits < CargoPod.PRICE
+		stats_grid.add_child(pod)
 
+const CargoPod = preload("res://src/sim/CargoPod.gd")
 ## the [?] card for this bay, with the numbers for the part being tried on
 func _explain() -> void:
 	var s = GameState.ship
