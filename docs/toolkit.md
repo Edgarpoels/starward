@@ -282,6 +282,18 @@ The post asks for one per block. Screened from each README and licence only; not
 | Overnight | claude-code-action, github.com/anthropics/claude-code-action | **Not needed.** Our cloud chats already work with the laptop closed. It needs an API key (paid) or a token from the owner's Claude plan. |
 | Tools | github-mcp-server, github.com/github/github-mcp-server | **Not needed:** our chats already reach GitHub. |
 
+## Owner-shared, 28 Dec 2026: OpenGame Game Character Database, opengame.io/gcd
+
+**Useful, the best answer yet for our characters; not in use: the licence question comes first.** 2,375 rigged 3D characters and 168 moves, free, no account, also for games that are sold.
+- **Licence:** no redistribution, even free, and not in a package or library. This GitHub repo is public, so committing the models may count as that. **Do not commit any
+  of these files** until OpenGame says yes (team@opengame.io) or the owner decides otherwise. Inside the published game is what they allow.
+- **Tried in Godot 4.3:** three opened as they are (nadia-al-mansoor corvette captain, idris-bamba boarding pointman, hector-aguilera landing marine) and look far better than ours.
+- **Weight:** 45,000 to 230,000 triangles each (ours 12,000) and about 11 MB for these three (ours 1.2). Godot's own reducer stopped at 55,000 to 69,000 with looks intact: Blender on the PC is needed
+  for about 12,000, and smaller pictures.
+- **Skeleton:** Mixamo bone names; our moves use another, so `Fighter3D` needs a row in `RIGS` and a test of walk, blows and weapons in hand. The 168 clips are Mixamo's.
+- About 55 are realistic space crew: look for "Sci-Fi Space Opera" with "Photoreal AAA PBR" in `characters.opengame.io/catalogue.json`. Few aliens like our races.
+- Its agent connection (MCP) and command-line tool are not needed: the plain web address gives the same files. Not installed.
+
 ## How to add to this file (when the owner posts a list)
 
 Screen every item first; don't paste whole lists in.
