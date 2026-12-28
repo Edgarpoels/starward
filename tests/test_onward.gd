@@ -79,6 +79,23 @@ func _landing() -> void:
 	sc.st["vx"] = 5.0
 	await frames(45)
 	check("hands off: the lander levels itself and stops sliding", absf(float(sc.st["angle"])) < 0.02 and absf(float(sc.st["vx"])) < 4.0, str(sc.st))
+	# owner: "by hand successfully; if failed you do it again"
+	sc.st["x"] = sc.target
+	sc.st["alt"] = sc._contact_h(sc.target) + 0.3
+	sc.st["vy"] = -30.0
+	await frames(20)
+	check("a crash does not count as knowing the world", String(sc.result) == "CRASH" and not "europa" in s.landed, String(sc.result))
+	sc = await open("OrbitalScan")
+	s.hull = 100.0
+	s.fuel_t = 30.0
+	sc.site = Vector2(0.4, 0.3)
+	sc._land_pressed()
+	check("... so LAND is by hand again", not sc.auto_down and sc.mode == "entry" and button(sc, "FLY DOWN") == null, String(sc.mode))
+	sc.approach.skip_down()
+	await frames(4)
+	if sc.guide_box:
+		sc.guide_box.queue_free()
+		sc.guide_box = null
 	# what crashed the owner on Europa: a small angle at touchdown
 	sc.st["x"] = sc.target
 	sc.st["alt"] = sc._contact_h(sc.target) + 0.3
