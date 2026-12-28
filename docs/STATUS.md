@@ -11,6 +11,7 @@ Older plans and notes in `docs/` are history; where they disagree with this page
   `claude/continue-build` is older than the live game: start from `claude/drive-and-distance`.
 - **The owner said on 28 December: do not publish until the Star Control work is in.** The PC chat's results are on `claude/star-control-results`
   (from a video: nobody has played both games side by side yet) and it is building the new fight steering and screen on `claude/star-control-fights` (still moving: `4bffd49` at 20:16).
+  The owner has said yes to joining it and fixing (a) and (b) once the PC chat has finished; publishing needs a separate yes.
   Not joined. Tried `526c3bf` by itself: 38 of 38 suites. To do when joining: (a) the DEAD IN SPACE banner is drawn over the enemy's card; (b) with `GRIP` 0 the last battle
   is easier for the test pilot: Core class 2 and 3 WITHOUT the counter-pulse now win 3 of 4 each (class 3 was 0 of 4), so tune the flagship again and re-measure.
   `claude/mars-look` (scanned ground, the first build chat) is also waiting to be published with it.
