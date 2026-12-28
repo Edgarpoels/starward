@@ -370,7 +370,7 @@ func gift_relic() -> String:
 ## The flagship's fit: stock against class 1 and 2, then better the better armed you come, so the last battle is never a
 ## walkover (measured 28 Dec: with class 3 guns and shields the stock flagship could not scratch you).
 static func flagship_level(s) -> int:
-	return clampi((mini(s.fitted_class("laser"), s.fitted_class("deflector")) - 2) * 2, 0, 5)
+	return clampi((mini(s.fitted_class("laser"), s.fitted_class("deflector")) - 1) * 2, 0, 5)
 
 ## how long the counter-pulse holds the flagship: long enough to hurt her badly or board her, not to finish her at leisure
 const PULSE_STUN_S := {"support": 55.0, "core": 45.0, "stretch": 38.0}
@@ -2534,14 +2534,23 @@ func _banner(font: Font) -> void:
 	if txt == "":
 		return
 	txt = UI.words(txt)
-	var r := Rect2(VIEW.position.x + 60, VIEW.position.y + 22, VIEW.size.x - 120, 34.0 if bar >= 0.0 else 26.0)
+	var r := banner_rect(bar >= 0.0)
 	draw_rect(r, Color(0, 0, 0, 0.7))
 	draw_rect(r, col, false, 1.0)
-	draw_string(font, r.position + Vector2(6, 11), txt, HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 12, 10, col)
+	var big := 10
+	while big > 7 and font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, big).x > r.size.x - 12.0:
+		big -= 1
+	draw_string(font, r.position + Vector2(6, 11), txt, HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 12, big, col)
 	draw_string(font, r.position + Vector2(6, 22), sub, HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 12, 7, UI.CREAM)
 	if bar >= 0.0:
 		draw_rect(Rect2(r.position + Vector2(6, 26), Vector2(r.size.x - 12, 4)), Color(1, 1, 1, 0.15))
 		draw_rect(Rect2(r.position + Vector2(6, 26), Vector2((r.size.x - 12) * bar, 4)), UI.LOGO if bar >= 1.0 else UI.GOLD)
+
+## the prompt sits between the two ships' cards, over neither
+func banner_rect(with_bar: bool) -> Rect2:
+	var left := 4.0 + CARD.x + 6.0
+	var right := VIEW.end.x - CARD.x - 22.0 - 6.0
+	return Rect2(left, VIEW.position.y + 22, right - left, 34.0 if with_bar else 26.0)
 
 ## how to board from here: how far to close, or which button (B fires on a controller, so there it is Select)
 func _board_words(what: String) -> String:

@@ -4,6 +4,7 @@ from PIL import Image; import io
 our,W,out,px=sys.argv[2:5]+[int(sys.argv[5])]
 o=Glb(our); j=o.j; G,par=globs(j); pos=json.load(open(W+'/pos.json')); R=lambda f,t,n:np.fromfile(W+'/'+f,t).reshape(-1,n)
 I=np.fromfile(W+'/I2','<u4'); use,I=np.unique(I,return_inverse=True); P,N_,UV,J,Wt=R('P','<f4',3)[use],R('N','<f4',3)[use],R('UV','<f4',2)[use],R('J','u1',4)[use],R('W','<f4',4)[use]
+bad=~np.isfinite(N_).all(1); N_=np.where(bad[:,None],np.array([0,0,1],'<f4'),N_).astype('<f4')              # a point with no direction would stop the file loading
 nodes=j['nodes']; NP={}
 for i,n in enumerate(nodes): NP[i]=np.array(pos.get(n.get('name'),G[i][:3,3]))
 sk=j['skins'][0]; bones=set(sk['joints'])

@@ -44,7 +44,7 @@ func _ready() -> void:
 	for k in [["laser_1", "deflector_1"], ["laser_2", "deflector_2"], ["laser_3", "deflector_3"], ["laser_5", "deflector_5"], ["laser_5", "deflector_2"]]:
 		var e0 = await fight(k[0], k[1], "core")
 		lv.append(int(e0.foe_level))
-	check("her fit follows the weaker of your guns and shields", lv == [0, 0, 2, 5, 0], str(lv))
+	check("her fit follows the weaker of your guns and shields", lv == [0, 2, 4, 5, 2], str(lv))
 	var secs := []
 	for tier in ["support", "core", "stretch"]:
 		var e = await fight("laser_2", "deflector_2", tier)
@@ -62,6 +62,9 @@ func _ready() -> void:
 			e.talk._close()
 		check("%s: the right rhythm stalls her, shields down" % tier, e.dead and e.stun_t > 20.0 and float(e.them["shield"]) == 0.0)
 		check("%s: she can be boarded" % tier, e.board_ready())
+		var prompt: Rect2 = e.banner_rect(true)
+		var card: Vector2 = e.CARD
+		check("%s: the boarding prompt covers neither ship's card" % tier, prompt.position.x >= 4.0 + card.x and prompt.end.x <= e.VIEW.end.x - card.x - 22.0 and prompt.size.x > 300.0, str(prompt))
 		secs.append(e.stun_t)
 		# sit right beside her: nothing may hit you while she is stalled
 		var sh0: float = e.me["shield"]
