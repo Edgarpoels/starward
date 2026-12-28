@@ -11,3 +11,7 @@ Permission is hereby granted, free of charge, to any person obtaining a copy of 
 The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
 
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+## Scanned rocks and ground
+Poly Haven (https://polyhaven.com), CC0: free for any use, no credit needed, given with thanks. Ground: dry_ground_rocks, rock_boulder_cracked,
+rocks_ground_02, moon_01, moon_03, moon_meteor_02, rock_surface, marble_cliff_05, marble_rock_03. Boulders: namaqualand_boulder_02 to 06. Used in `assets/surface/scan/`.
