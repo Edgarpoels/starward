@@ -43,7 +43,9 @@ var reward_box: Control
 const ARENA := 4800.0           # metres across; fly off one edge, come back on the other
 var has_planet := true          # deep-space fights have no world: no gravity, nothing to hide behind
 const PLANET_R := 120.0         # metres
-const PLANET_G := 20.0          # m/s² at the planet's surface; falls off as 1/r²
+const PLANET_G := 20.0          # m/s² at the surface of a world with Earth's gravity; falls off as 1/r²
+var planet_g := PLANET_G         # this fight's world: PLANET_G times its real surface gravity in g (owner, 28 Dec: follow the world)
+var planet_name := ""
 const SHIELD_REST_S := 5.0       # their shields wait this long after a hit before they recharge
 var their_hit_t := -100.0
 const GRIP := 0.0                # 1/s: how fast a burn turns a sideways slide into forward speed
@@ -303,14 +305,21 @@ func _ready() -> void:
 	_chase_setup()
 	var loc: String = String(GameState.ship.location)
 	var pp := "res://assets/map/%s.png" % loc
+	var world_id := loc
 	if not ResourceLoader.exists(pp):
 		# away from a charted world: half of these meetings are in open space, half near some nameless rock
 		var pick := ["mars", "moon", "ceres", "europa", "mercury"]
 		var hsh: int = abs(hash(String(GameState.ship.star) + loc + String(GameState.ctx.get("contact_key", ""))))
-		pp = "res://assets/map/%s.png" % pick[hsh % pick.size()]
+		world_id = pick[hsh % pick.size()]
+		pp = "res://assets/map/%s.png" % world_id
 		has_planet = (hsh / 7) % 2 == 0
 	if GameState.ctx.has("planet"):
 		has_planet = bool(GameState.ctx["planet"])
+	if has_planet:
+		# the world pulls as hard as it really does: the Moon a sixth of Earth, a gas giant two and a half times
+		var wb: Dictionary = GameState.galaxy.body(world_id) if GameState.galaxy.has_method("body") else {}
+		planet_g = clampf(PLANET_G * float(wb.get("g", 1.0)), 1.0, 50.0)
+		planet_name = String(wb.get("name", world_id.capitalize()))
 	if has_planet and ResourceLoader.exists(pp):
 		planet_tex = load(pp)
 		back = PlanetShade.make_back(self, _draw_back)
@@ -1742,7 +1751,7 @@ func _gravity(p: Vector2) -> Vector2:
 	var r := maxf(p.length(), PLANET_R)
 	# the pull is only felt near the world (owner, 26 Dec): it fades out between 4 and 6 planet radii
 	var near := clampf((PLANET_R * 6.0 - r) / (PLANET_R * 2.0), 0.0, 1.0)
-	return -p.normalized() * PLANET_G * PLANET_R * PLANET_R / (r * r) * near
+	return -p.normalized() * planet_g * PLANET_R * PLANET_R / (r * r) * near
 
 ## ships bounce off the world and off rocks, and take damage
 func _bumps(delta: float) -> void:
@@ -2160,7 +2169,7 @@ func _process(delta: float) -> void:
 	elif sp > top:
 		if has_planet and not sling_said and sp > top + 15.0 and pd < PLANET_R * 7.0:
 			sling_said = true
-			_say("Slingshot! The planet's pull flung you out at %d m/s, %d over top speed. Its gravity, %.0f m/s² at the surface, falls off as 1/r²." % [int(sp), int(sp - top), PLANET_G])
+			_say("Slingshot! The planet's pull flung you out at %d m/s, %d over top speed. Its gravity, %.0f m/s² at the surface, falls off as 1/r²." % [int(sp), int(sp - top), planet_g])
 		me["v"] = (me["v"] as Vector2).limit_length(maxf(top, sp - (40.0 if thrusting else 12.0) * delta))
 	me["p"] = _wrap(me["p"] + me["v"] * delta)
 	_bumps(delta)
@@ -2885,7 +2894,7 @@ func _their_ai(delta: float) -> void:
 	top += 170.0 * far
 	acc += 40.0 * far
 	# keep clear of the world: inside R·√(g ÷ a) its pull beats their engines (a = GM/r², whatever their mass)
-	var trap_r: float = PLANET_R * sqrt(PLANET_G / maxf(0.1, acc))
+	var trap_r: float = PLANET_R * sqrt(planet_g / maxf(0.1, acc))
 	if has_planet and (them["p"] as Vector2).length() < maxf(PLANET_R * 2.2, trap_r * 1.3):
 		them["v"] += (them["p"] as Vector2).normalized() * acc * 0.8 * delta
 	var want: Vector2
