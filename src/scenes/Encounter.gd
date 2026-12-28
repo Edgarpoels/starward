@@ -2550,7 +2550,7 @@ func _banner(font: Font) -> void:
 func banner_rect(with_bar: bool) -> Rect2:
 	var left := 4.0 + CARD.x + 6.0
 	var right := VIEW.end.x - CARD.x - 22.0 - 6.0
-	return Rect2(left, VIEW.position.y + 22, right - left, 34.0 if with_bar else 26.0)
+	return Rect2(left, VIEW.position.y + HUD_H + 4.0, right - left, 34.0 if with_bar else 26.0)
 
 ## how to board from here: how far to close, or which button (B fires on a controller, so there it is Select)
 func _board_words(what: String) -> String:
