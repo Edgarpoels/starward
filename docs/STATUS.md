@@ -54,6 +54,9 @@ Older plans and notes in `docs/` are history; where they disagree with this page
   Never tried with a real controller or on a real phone.
   Open on the live site only (fixed on the branch, see 7 above): since `96173a1` (live 26 December) a crash costs a ship at most a tenth of its hull, and the test pilot no longer beats the Pyre flagship: it leaves it at 47 to 69% and
   loses every time it tries (before, it won by ramming); a career can still be won by calling the Coalition fleets. Nobody has checked that a person can win that fight now. The autoplay suite only checks that a career ends.
+- **Characters, tried 28 December (nothing in the game changed):** the owner asked for the graphics upgrade on the characters. Relief and shine maps worked out from each
+  figure's painted picture: armour gains real metal, cloth hardly changes, and faces must be left out (they turn blotchy). The weak part is the shape (hooked hands, painted hair,
+  belts and collars), so the way forward is real parts as for the Vaurak (`armour_up.py`), with metal shine on armour only. Waiting for the owner's yes.
 - **Live since 28 December:** the four Vaurak enemies have real horns, plates, claws, hands and tails instead of paint
   (`tools/blender/crew3d/armour_up.py`, see its README; picture `docs/vaurak-before-after.jpg`), and tails, hip plates and straps swing in every move
   (`_swing` in `Fighter3D`; crew Vaurak tails too). 32 of 32 suites passed. About 13,000 triangles each instead of 9,500: never tried on a real phone.
