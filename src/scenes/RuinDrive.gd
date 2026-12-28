@@ -147,11 +147,12 @@ func slide(u: Dictionary, d: Vector2) -> bool:
 		if next > WALL_GAP and room <= 0.5:
 			var clear := open(c, n)
 			if clear:                                        # line up with the opening before going through
-				var lim := _limits(n, side)
+				var lim := DOOR_LIM if door(c, n) else _limits(n, side)
 				var fit := clampf(off, lim.x, lim.y)
 				if absf(off - fit) > 0.02:
 					pos[side] = c[side] + move_toward(off, fit, moved)
-					next = minf(next, maxf(room, WALL_GAP))
+					if absf(off - fit) > moved + 0.02:       # (nearly there: on you go, so a slanting push never sticks)
+						next = minf(next, maxf(room, WALL_GAP))
 			else:
 				next = minf(next, maxf(room, WALL_GAP))
 				# pushing at the wall right beside a doorway: step across to it
@@ -175,9 +176,21 @@ func slide(u: Dictionary, d: Vector2) -> bool:
 		var lim := _limits(t, ax)
 		var off: float = pos[ax] - t[ax]
 		pos[ax] = t[ax] + move_toward(off, clampf(off, lim.x, lim.y), moved + 0.002)
+	for dv in [Vector2i.RIGHT, Vector2i.LEFT, Vector2i.UP, Vector2i.DOWN]:      # in a doorway: between its posts
+		if door(t, t + dv) and 0.5 - (pos - Vector2(t)).dot(Vector2(dv)) < 0.15:
+			var sd := 1 if dv.x != 0 else 0
+			var o2: float = pos[sd] - t[sd]
+			pos[sd] = t[sd] + clampf(o2, DOOR_LIM.x, DOOR_LIM.y)
+	var tm: Vector2 = Vector2(t) + rx.TERM_AT / Locomotion.TILE_M              # round the terminal, not through it
+	if rx.terminal_on(t) and pos.distance_to(tm) < 0.3:
+		pos = tm + (pos - tm).normalized() * 0.3 if pos.distance_to(tm) > 0.01 else Vector2(t)
 	u["pos"] = pos
 	u["tile"] = t
 	return t != was
+
+const DOOR_LIM := Vector2(-0.16, 0.16)      # how far off the middle you may be in a doorway (tiles)
+func door(a: Vector2i, b: Vector2i) -> bool:
+	return rx.ruin_doors != null and rx.ruin_doors.doors.has(rx.RuinDoors.key_of(a, b))
 
 ## how far off the middle of tile c you may stand along an axis: (least, most)
 func _limits(c: Vector2i, ax: int) -> Vector2:

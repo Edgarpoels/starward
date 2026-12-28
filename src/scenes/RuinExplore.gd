@@ -31,6 +31,7 @@ const ShipLayout = preload("res://src/sim/ShipLayout.gd")
 const Strikes = preload("res://src/sim/Strikes.gd")
 const SpaceMood = preload("res://src/render/SpaceMood.gd")
 const EnvKit = preload("res://src/render/EnvKit.gd")
+const RuinDoors = preload("res://src/render/RuinDoors.gd")
 const StrikeClock = preload("res://src/sim/StrikeClock.gd")
 const WarpStation = preload("res://src/sim/WarpStation.gd")
 const RuinDrive = preload("res://src/scenes/RuinDrive.gd")
@@ -76,6 +77,7 @@ var hall: Node3D                           # the hall of light, if this level ha
 var slabs: Node3D                          # the Forebears' carved walls and tablets
 var puzzle_wait := 0.0                     # after leaving a puzzle: a moment before it comes up again
 var trap_nodes := {}                       # tile -> MeshInstance3D (spotted traps)
+var ruin_doors: Node3D                       # the sliding doors (RuinDoors)
 var lock_nodes: Array = []                 # [lock, glow material]
 var disarm := {}                           # {tile, who, left}
 var hazard_told := {}
@@ -252,6 +254,10 @@ func _build_3d() -> void:
 			lt.light_color = [Color(0.85, 0.92, 1.0), Color(1.0, 0.7, 0.35)][k % 2]
 		lt.light_energy = 0.45                         # dim old lamps and crystal glow
 		k += 1
+	ruin_doors = RuinDoors.new()
+	vp.add_child(ruin_doors)
+	ruin_doors.setup(deck, L, kit_info, kind == "forebear")
+	ruin_doors.moved.connect(_door_sound)
 	_props()
 	_lock_marks()
 	_find_marks()
@@ -525,6 +531,7 @@ func _place_cam(delta: float) -> void:
 	cam.look_at(focus, Vector3.UP)
 	if fill:
 		fill.global_transform.basis = cam.global_transform.basis      # the fill shines from where we look
+	_doors(delta)
 	if not "--nocut" in OS.get_cmdline_user_args():
 		# the walls that would hide floor are low everywhere and stay low: they change only when the view is turned
 		var steady := {"walk": L["walk"], "dir": Vector2i(roundi(sin(yaw_i * PI * 0.5)), roundi(cos(yaw_i * PI * 0.5)))}
@@ -973,6 +980,28 @@ func _lock_marks() -> void:
 		mi.position = mid + Vector3(0, 0.08, 0)
 		vp.add_child(mi)
 		lock_nodes.append([lk, m])
+
+## every door slides open for whoever comes near (enemies too), unless it is locked or welded
+func _doors(delta: float) -> void:
+	var here: Array = []
+	for u in party + foes:
+		if not bool(u.get("fled", false)):
+			here.append(u["pos"])
+	ruin_doors.step(delta, here, fog.seen, {"walk": L["walk"], "dir": Vector2i(roundi(sin(yaw_i * PI * 0.5)), roundi(cos(yaw_i * PI * 0.5)))}, _door_state)
+
+func _door_state(a: Vector2i, b: Vector2i) -> String:
+	for lk in L["locks"]:
+		if not bool(lk["open"]) and Vector2i(lk["door"][0]) in [a, b] and Vector2i(lk["door"][1]) in [a, b]:
+			return "locked"
+	for k in welds:
+		if Vector2i(welds[k]["door"][0]) in [a, b] and Vector2i(welds[k]["door"][1]) in [a, b]:
+			return "welded"
+	return ""
+
+func _door_sound(key: String, opening: bool) -> void:
+	var d: Dictionary = ruin_doors.doors[key]
+	if opening and briefed and (fog.now.has(d["a"]) or fog.now.has(d["b"])):
+		Sound.play_gap("door", 0.4, -14.0)
 
 ## standing at a locked door: a key opens it, or the puzzle comes up
 func _locks_near() -> void:
@@ -1932,6 +1961,14 @@ func _save_state() -> void:
 	d["caches"] = _caches_taken()
 	st.ruins[save_key] = d
 
+## where on its tile a terminal stands (metres): in the corner, out of the way of anyone walking through
+const TERM_AT := Vector2(-0.66, -0.7)
+func terminal_on(tl: Vector2i) -> bool:
+	for id in L["terminals"]:
+		if Vector2i(L["terminals"][id]["tile"]) == tl:
+			return true
+	return false
+
 func _find_marks() -> void:
 	if not bool(L["find"]["taken"]):
 		var mi := MeshInstance3D.new()
@@ -1949,10 +1986,10 @@ func _find_marks() -> void:
 		var tm: Dictionary = L["terminals"][id]
 		var mi2 := MeshInstance3D.new()
 		var bm := BoxMesh.new()
-		bm.size = Vector3(0.8, 1.2, 0.3)
+		bm.size = Vector3(0.55, 1.2, 0.3)
 		bm.material = _glow(Color(0.35, 0.8, 1.0) if not bool(tm["read"]) else Color(0.3, 0.35, 0.4), 0.9)
 		mi2.mesh = bm
-		mi2.position = (deck as Node3D).tile3(Vector2(tm["tile"])) + Vector3(0, 0.6, -0.6)
+		mi2.position = (deck as Node3D).tile3(Vector2(tm["tile"])) + Vector3(TERM_AT.x, 0.6, TERM_AT.y)
 		vp.add_child(mi2)
 		term_nodes[id] = mi2
 

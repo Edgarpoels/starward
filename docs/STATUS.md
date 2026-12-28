@@ -16,6 +16,9 @@ Older plans and notes in `docs/` are history; where they disagree with this page
   2. Ruins: walk any way with the stick, arrow keys or held mouse; LB / RB (Tab, 1 to 4) change person and the rest follow; gold arrow to the next room and a
      mini map; the camera-side walls stay low instead of blinking (`RuinDrive`, `steady` in `EnvKit.cutaway`). At most 2 people near home, 3 further out,
      4 far out (`squad_max`); packs made smaller to match (`place_foes`; probe with `--ly=`). Test: `test_ruin_drive`.
+     Doors (28 December, owner: "they go through the wall"): `RuinDoors` draws coloured leaves that slide open for anyone near (blue shut, green open, red locked,
+     orange welded); before, the leaves had the wall's paint and never moved. Lowered walls are a kerb (`LOW_H`), pipes on them go too, and `EnvKit.build_grid`
+     no longer lowers the wrong walls in ruins with a shaft. Terminals stand in the corner of their tile.
   3. Controller: hints are one line in the green footer; the D-pad steps through the buttons of every screen, also while flying, driving or fighting (`Pad.gd`:
      groups `pad_menu`, `pad_scene`, `pad_click`; `pad_state`, `pad_points`). Every new screen needs one of those: `test_pad_menus` opens each and tries to reach
      every button. The warp core has stick walking too.

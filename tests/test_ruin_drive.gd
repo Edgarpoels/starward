@@ -185,7 +185,7 @@ func _ready() -> void:
 	push(Vector2.ZERO)
 	var h1: Array = info["walls"].map(func(w): return snappedf(float(w["h"]), 0.05))
 	check("walls do not change as you walk", h0 == h1)
-	check("some walls are low, most are up, none are gone", h0.has(1.0) and h0.min() > 0.3 and h0.min() < 0.5, str(h0.min()))
+	check("some walls are low, most are up, none are gone", h0.has(1.0) and h0.min() > 0.1 and h0.min() < 0.5, str(h0.min()))
 	# start: the menu, every command, and back
 	await press(JOY_BUTTON_START)
 	check("Start: a menu, and the ruin waits", rx.drive.menu != null and rx.paused and Pad._menu() == rx.drive.menu)
@@ -206,6 +206,58 @@ func _ready() -> void:
 	rx = await open_ruin("mars", 12, 14.0, {"level": 2, "carry": carry})
 	rx.begin()
 	check("down the lift go the same people", rx.party.map(func(p): return p["m"]["name"]) == names, str(rx.party.map(func(p): return p["m"]["name"])))
+	# doors (owner, 28 Dec: people walked through shut doors that looked like wall)
+	var loose := 0
+	for w in ["mars", "luna", "ceres_b"]:
+		for kd in ["federation", "forebear"]:
+			var G: Dictionary = rx.RuinGen.generate(w, 12, kd)
+			for tl in G["walk"]:
+				for nb in G["adj"].get(tl, []):
+					if String(G["walk"][tl]) != String(G["walk"][nb]) and not G["doors"].any(func(d): return Vector2i(d[0]) in [tl, nb] and Vector2i(d[1]) in [tl, nb]):
+						loose += 1
+	check("the only way from space to space is a door", loose == 0, str(loose))
+	check("every door is drawn", rx.ruin_doors.doors.size() == rx.L["doors"].size() and rx.L["doors"].size() > 3)
+	rx.foes.clear()
+	var dr: Array = rx.L["doors"][0]
+	for lk in rx.L["locks"]:
+		rx.RuinRules.open_lock(rx.L, lk)
+	var inwards := Vector2(dr[0]) - Vector2(dr[1])
+	for p in rx.party:
+		p["path"] = []
+		p["tile"] = rx.L["console"]["R1"]
+		p["pos"] = Vector2(-50, -50)
+	await frames(60)
+	check("nobody near: shut", rx.ruin_doors.openness(dr[0], dr[1]) == 0.0)
+	var least := 1.0
+	for k in 60:                                      # at a run through the doorway
+		rx.party[0]["pos"] = Vector2(dr[0]) + inwards * (2.0 - k * 0.0833 * 0.6)
+		rx.ruin_doors.step(1.0 / 60.0, [rx.party[0]["pos"]], {}, {}, func(_a, _b): return "")
+		if absf((Vector2(rx.party[0]["pos"]) - (Vector2(dr[0]) + Vector2(dr[1])) * 0.5).dot(inwards)) < 0.2:
+			least = minf(least, rx.ruin_doors.openness(dr[0], dr[1]))
+	check("it is wide open before anyone is in it", least > 0.95, str(least))
+	rx.ruin_doors.step(1.0, [Vector2(dr[0])], {}, {}, func(_a, _b): return "locked")
+	# at a slant, hugging the side: still between the posts, and never stuck there
+	var wide := 0.0
+	var past := true
+	for side in [-1.0, 1.0]:
+		for slant in [0.3, 0.8, 1.2]:
+			for back in [false, true]:
+				var sd: Vector2 = inwards.orthogonal() * float(side)
+				var on := inwards if back else -inwards
+				var who: Dictionary = rx.party[0]
+				who["tile"] = Vector2i(dr[1] if back else dr[0])
+				who["pos"] = Vector2(who["tile"]) + sd * 0.2
+				for k in 120:
+					if Vector2i(who["tile"]) == Vector2i(dr[0] if back else dr[1]):
+						break
+					rx.drive.slide(who, (on + sd * float(slant)).normalized() * 0.03)
+					if absf((Vector2(who["pos"]) - (Vector2(dr[0]) + Vector2(dr[1])) * 0.5).dot(inwards)) < 0.1:
+						wide = maxf(wide, absf((Vector2(who["pos"]) - Vector2(dr[0])).dot(sd)))
+				var side_open: bool = rx.drive.open(Vector2i(dr[1] if back else dr[0]), Vector2i(dr[1] if back else dr[0]) + Vector2i(sd))
+				past = past and (side_open or Vector2i(who["tile"]) == Vector2i(dr[0] if back else dr[1]))
+	check("nobody walks through a door post", wide < 0.2, str(wide))
+	check("a slanting push goes through the doorway", past)
+	check("a locked door stays shut", rx.ruin_doors.openness(dr[0], dr[1]) == 0.0)
 	Pad.fake = false
 	print("RESULT %d/%d ruin walking checks" % [n - bad, n])
 	get_tree().quit(1 if bad else 0)

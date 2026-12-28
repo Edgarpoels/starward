@@ -142,7 +142,7 @@ static func cutaway(deck: Node3D, focus: Vector3, cam_pos: Vector3, delta: float
 		var front := along > 0.6 and along < 10.0 and lateral < 8.0
 		if not steady.is_empty():
 			front = preload("res://src/render/EnvKit.gd").hides(pos, steady)
-		var want := (0.4 if not steady.is_empty() else CUT_H) if front else 1.0
+		var want := (0.24 if not steady.is_empty() else CUT_H) if front else 1.0
 		var h := lerpf(float(w["h"]), want, k)
 		if absf(h - float(w["h"])) < 0.002 and absf(h - want) < 0.002:
 			continue
@@ -538,7 +538,7 @@ static func chunk_kit(info: Dictionary, cell: float = 12.0) -> void:
 		remap[mm] = rm
 		parent.remove_child(mmi)
 		mmi.queue_free()
-	for w in info.get("walls", []):
+	for w in info.get("walls", []) + info.get("hung", []):
 		if remap.has(w["mm"]):
 			var e: Array = remap[w["mm"]][int(w["i"])]
 			w["mm"] = e[0]
