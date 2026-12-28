@@ -9,7 +9,11 @@ Older plans and notes in `docs/` are history; where they disagree with this page
 - Work branch: `claude/drive-and-distance`. It holds everything. `master` is the live site.
 - Live now: master `8b67863` = `claude/drive-and-distance` `73d0098` (28 December). To go back: `a2b30fd` (27 December). Before that `c7edf43` (24 December). To go back: `4d5ef28` = `claude/sell-refined` `df77bc2`.
   `claude/continue-build` is older than the live game: start from `claude/drive-and-distance`.
-- **The owner said on 28 December: do not publish until this is back.** Waiting for the PC chat: the Star Control (Genesis) comparison, `docs/star-control-pc-task.md`. Results will come on branch `claude/star-control-results`.
+- **The owner said on 28 December: do not publish until the Star Control work is in.** The PC chat's results are on `claude/star-control-results`
+  (from a video: nobody has played both games side by side yet) and it is building the new fight steering and screen on `claude/star-control-fights` (still moving: `4bffd49` at 20:16).
+  Not joined. Tried `526c3bf` by itself: 38 of 38 suites. To do when joining: (a) the DEAD IN SPACE banner is drawn over the enemy's card; (b) with `GRIP` 0 the last battle
+  is easier for the test pilot: Core class 2 and 3 WITHOUT the counter-pulse now win 3 of 4 each (class 3 was 0 of 4), so tune the flagship again and re-measure.
+  `claude/mars-look` (scanned ground, the first build chat) is also waiting to be published with it.
 - **On the branch, NOT live (the owner's play report of 28 December):**
   1. Hangar crash (any part, seen with the lander engine): buttons freed themselves while being pressed, which kills a release build. Test: `test_presses` presses them all.
   2. Landing: hands off, the lander levels itself and its side slide fades (`STEADY`, by tier); kinder limits; a slope or small angle is no longer a crash. The first landing on a
