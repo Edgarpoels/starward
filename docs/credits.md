@@ -14,4 +14,4 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ## Scanned rocks and ground
 Poly Haven (https://polyhaven.com), CC0: free for any use, no credit needed, given with thanks. Ground: dry_ground_rocks, rock_boulder_cracked,
-rocks_ground_02. Boulders: namaqualand_boulder_02 to 06. Used in `assets/surface/scan/`.
+rocks_ground_02, moon_01, moon_03, moon_meteor_02, rock_surface, marble_cliff_05, marble_rock_03. Boulders: namaqualand_boulder_02 to 06. Used in `assets/surface/scan/`.

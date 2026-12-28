@@ -35,6 +35,20 @@ uniform sampler2D t_noise : repeat_enable, filter_linear_mipmap;
 uniform vec2 wind = vec2(1.0, 0.0);          // the way the wind blows, in grid directions
 uniform float ripples = 0.4;                 // how much of the open ground is rippled sand
 uniform float blow = 0.0;                    // dust running over the ground (0 to 1)
+uniform vec3 c_low = vec3(0.92, 0.86, 0.82);     // the look of this kind of world (RoverSurface.LOOKS): what the painting is
+uniform vec3 c_high = vec3(1.16, 1.17, 1.15);    // multiplied by in hollows, on crests, on bare rock and among loose stones
+uniform vec3 c_rock = vec3(0.76, 0.74, 0.76);
+uniform vec3 c_stone = vec3(0.86, 0.80, 0.78);
+uniform vec3 c_shade = vec3(0.46, 0.44, 0.50);   // the light in the shade and in the sun
+uniform vec3 c_sun = vec3(1.14, 1.10, 1.03);
+uniform float form_w = 128.0;                     // w_form's width without its spare columns
+uniform float grey = 0.0;                        // how much of the painting's colour is taken out
+uniform float rough = 1.0;                       // how strongly the scans show
+uniform float bare_from = 0.60;                  // lower: more bare rock on flat ground
+uniform sampler2D t_strata : filter_nearest;     // canyon walls: one texel for each rock layer, repeating upwards
+uniform vec3 strata = vec3(0.0);                 // (number of layers, metres each, the canyon floor's height); 0 = no canyon
+uniform float strata_own = 0.0;                  // 1: layers in shades of the world's own ground, not red sandstone
+uniform vec2 ash = vec2(0.0);                    // a volcano: dark rock at the foot (height of the foot, 1 = on)
 
 float hash(vec2 p) {
 	return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
@@ -83,21 +97,28 @@ float nz(vec2 p) {
 	return texture(t_noise, p / 16.0).r;
 }
 
-// Mars with real materials. `paint` is the world's own picture, blurred: it gives the colour, the scans the detail.
+// the length nearest to `len` metres that goes a whole number of times across the site
+float fit(float len) {
+	return site_m / max(1.0, floor(site_m / len + 0.5));
+}
+
+// Rocky and icy worlds with real materials. `paint` is the world's own picture, blurred: it gives the colour, the scans the detail.
 vec3 scan_ground(vec2 g, vec3 paint, vec3 tint, float scree, float edge_px, vec2 face) {
 	vec2 m = g * site_m;                                   // metres
-	vec4 form = texture(w_form, g);
-	float big = nz(m * 0.021 + 5.0);
-	float mid = nz(m * 0.075 + 17.0);
-	vec3 s1 = texture(t_scan, m / 26.0).rgb;
-	vec3 s2 = texture(t_scan, vec2(-m.y, m.x) / 61.0 + 0.37).rgb;      // the same picture, turned and larger: hides the repeat
+	float height = (m.x + m.y) * 0.5 - face.y;             // the drawing is y = (x + y) / 2 - height
+	vec4 form = texture(w_form, vec2((g.x * form_w + 1.0) / (form_w + 2.0), g.y));      // one spare column at each side
+	// every pattern fits a whole number of times across the site, so a world drawn whole joins up east to west
+	float big = nz(m * 16.0 / fit(762.0) + 5.0);
+	float mid = nz(m * 16.0 / fit(213.0) + 17.0);
+	vec3 s1 = texture(t_scan, m / fit(26.0)).rgb;
+	vec3 s2 = texture(t_scan, vec2(-m.y, m.x) / fit(61.0) + 0.37).rgb;      // the same picture, turned and larger: hides the repeat
 	float dirt = mix(s1.r, s2.r, 0.35);
 	// rock on a cliff is laid on as you see it, not from above: no smears down the face
-	float rock = mix(mix(s1.g, s2.g, 0.55), texture(t_scan, face / 34.0).g, smoothstep(0.35, 0.7, form.b));
+	float rock = mix(mix(s1.g, s2.g, 0.55), texture(t_scan, face / (fit(68.0) * 0.5)).g, smoothstep(0.35, 0.7, form.b));
 	float stones = mix(s1.b, s2.b, 0.3);
 	float zoomed = clamp(1.0 - edge_px * 0.9, 0.0, 1.0);   // 1 up close, 0 when a pixel is over a metre
 	// where each one lies: rock on steep ground and in bare patches, stones at its foot, drifted sand in between
-	float bare = smoothstep(0.60, 0.76, big + (rock - 0.5) * 0.18);
+	float bare = smoothstep(bare_from, bare_from + 0.16, big + (rock - 0.5) * 0.18);
 	float w_rock = clamp(max(smoothstep(0.30, 0.62, form.b + (rock - 0.5) * 0.35 + (mid - 0.5) * 0.4), bare), 0.0, 1.0);
 	float w_stone = clamp(smoothstep(0.50, 0.68, mid + (stones - 0.5) * 0.3) * (1.0 - w_rock) + scree * 0.5 * (1.0 - w_rock), 0.0, 1.0);
 	float drift = (1.0 - w_rock) * (1.0 - w_stone) * smoothstep(0.62, 0.36, big) * smoothstep(0.34, 0.12, form.b);
@@ -112,14 +133,21 @@ vec3 scan_ground(vec2 g, vec3 paint, vec3 tint, float scree, float edge_px, vec2
 	}
 	// colour: the painting, redder in the hollows, paler dust on the crests, dark basalt where the rock shows
 	vec3 dust = paint * tint;
-	vec3 c = mix(dust * vec3(0.92, 0.86, 0.82), dust * vec3(1.16, 1.17, 1.15), smoothstep(0.3, 0.7, form.a * 0.6 + mid * 0.4));
-	c = mix(c, dust * vec3(0.76, 0.74, 0.76), w_rock * 0.75);
-	c = mix(c, dust * vec3(0.86, 0.80, 0.78), w_stone * 0.6);
-	c = mix(c, vec3(dot(c, vec3(0.4, 0.4, 0.2))) * vec3(1.18, 1.0, 0.9), w_stone * smoothstep(0.62, 0.85, stones) * 0.45);
-	c *= mix(1.0, det * 2.0, 0.50 + 0.16 * max(w_rock, w_stone));
+	vec3 c = mix(dust * c_low, dust * c_high, smoothstep(0.3, 0.7, form.a * 0.6 + mid * 0.4));
+	c = mix(c, dust * c_rock, w_rock * 0.75);
+	c = mix(c, dust * c_stone, w_stone * 0.6);
+	c = mix(c, vec3(dot(c, vec3(0.4, 0.4, 0.2))) * mix(vec3(1.0), c_sun / c_sun.g, 0.6) * 1.05, w_stone * smoothstep(0.62, 0.85, stones) * 0.45);
+	if (strata.x > 0.0 && height > strata.z + 2.0) {
+		// the layers in a canyon wall: the lower one is the older one
+		float layer = floor((height - strata.z + (mid - 0.5) * 1.5) / strata.y);
+		vec3 band = texture(t_strata, vec2((mod(layer, strata.x) + 0.5) / strata.x, 0.5)).rgb;
+		c = mix(c, mix(band * 1.15, dust * band * 1.5, strata_own), 0.78);
+	}
+	c = mix(c, vec3(0.24, 0.21, 0.20), ash.y * 0.6 * (1.0 - clamp((height - ash.x) / 70.0, 0.0, 1.0)));
+	c *= mix(1.0, det * 2.0, min(1.0, (0.50 + 0.16 * max(w_rock, w_stone)) * rough));
 	// one sun: warm where it falls, cooler and darker in the shade
 	float sun = form.r * 1.6 * (1.0 - form.g);
-	c *= mix(vec3(0.46, 0.44, 0.50), vec3(1.14, 1.10, 1.03), clamp(sun, 0.0, 1.35));
+	c *= mix(c_shade, c_sun, clamp(sun, 0.0, 1.35));
 	if (blow > 0.0) {
 		// thin streamers of dust running with the wind
 		vec2 a = vec2(dot(m, wn2), dot(m, vec2(-wn2.y, wn2.x)));
@@ -168,8 +196,17 @@ void fragment() {
 		vec3 lit = vcol.rgb / max(gmod.rgb, vec3(0.05)) * mix(vec3(1.0), gmod.rgb, 0.25);
 		vec3 c = base.rgb * vcol.rgb;
 		if (scan_on > 0.5 && vcol.a > 0.998) {           // (the cut edge of the map is marked with a lower alpha)
-			vec3 paint = mix(textureLod(TEXTURE, UV, 4.0).rgb, base.rgb, 0.25);
+			vec3 paint = textureLod(TEXTURE, UV, 4.0).rgb;
+			if (whole > 0.5) {
+				paint = mix(paint, textureLod(TEXTURE, vec2(fract(g.x + 0.5) * 0.496 + 0.002, UV.y), 4.0).rgb, smoothstep(0.3, 0.48, abs(g.x - 0.5)));
+			}
+			paint = mix(paint, base.rgb, 0.25);
+			paint = mix(paint, vec3(dot(paint, vec3(0.3, 0.55, 0.15))), grey);
 			c = scan_ground(g, paint, mix(vec3(1.0), gmod.rgb, 0.6), a.g, length(fwidth(g)) * site_m, vface);
+			if (water_on > 0.5) {                          // shores keep their sand and the bed of the sea
+				c = mix(c, texture(t_beach, tuv).rgb * lit, a.r * 0.7);
+				c = mix(c, texture(t_seabed, tuv).rgb * lit, texture(w_life, wuv).b);
+			}
 		} else {
 			vec4 l = texture(w_life, wuv);
 			c = mix(c, mix(texture(t_biome, tuv).rgb, wash.rgb, wash.a * 0.35) * lit, l.r);

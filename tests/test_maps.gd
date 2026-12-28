@@ -228,5 +228,36 @@ func _scanned() -> void:
 			dark += 1 if im.get_pixel(i, j).g > 0.5 else 0
 	var px := float(im.get_width() * im.get_height())
 	check("... mostly in the sun, with some shade", lit / px > 0.75 and lit / px < 1.25 and dark / px > 0.002 and dark / px < 0.4, "%.2f, %.3f" % [lit / px, dark / px])
+	# every world of the Sol system you can stand on has a look, and airless ones have no dusty sky
+	for id in GameState.galaxy.bodies:
+		var b: Dictionary = GameState.galaxy.bodies[id]
+		if not bool(b.get("landable", false)) or T.has_biomes(b):
+			continue
+		var w := String(T.site_grid(b, Vector2(0.4, 0.3)).get("world", ""))
+		if w != "":
+			check("%s (%s) has a look" % [id, w], r.LOOKS.has(w) and ResourceLoader.exists("res://assets/surface/scan/%s.png" % r.LOOKS[w]["pack"]))
 	r = await _land("moon", Vector2(0.4, 0.3))
-	check("the Moon keeps its own ground for now", not r.scan and r.pebbles.is_empty() and not r.dusty)
+	check("the Moon: moon dust, black sky, no ripples", r.scan and not r.dusty and r.look["pack"] == "moon" and float(r.ground_mat.get_shader_parameter("ripples")) == 0.0)
+	r = await _land("mimas", Vector2(0.4, 0.3))
+	im = r._form_map()
+	var jump := 0.0
+	var step := 0.0
+	for j in im.get_height():
+		jump += absf(im.get_pixel(0, j).r - im.get_pixel(1, j).r)
+		step += absf(im.get_pixel(40, j).r - im.get_pixel(41, j).r)
+	check("Mimas: the light has no seam where the map joins", r.round_world and jump < step * 2.0 + 0.5, "%.2f against %.2f" % [jump, step])
+	check("... and ice without Europa's rust", float(r.ground_mat.get_shader_parameter("grey")) > 0.5)
+	r = await _land("europa", Vector2(0.4, 0.3))
+	check("Europa keeps its rust", r.look["pack"] == "ice" and float(r.ground_mat.get_shader_parameter("grey")) == 0.0)
+	# a canyon still shows its layers (lower = older), in red sandstone on Mars only
+	for id in ["mars", "moon"]:
+		var cb: Dictionary = GameState.galaxy.bodies[id]
+		var rng := RandomNumberGenerator.new()
+		rng.seed = 5
+		for k in 4000:
+			var at := Vector2(rng.randf(), rng.randf_range(0.15, 0.85))
+			if T.classify(cb, at)["cls"] == "canyon":
+				r = await _land(id, at)
+				var st: Vector3 = r.ground_mat.get_shader_parameter("strata")
+				check("%s: the canyon's layers show" % id, int(st.x) == T.STRATA.size() and st.y == T.LAYER_M and float(r.ground_mat.get_shader_parameter("strata_own")) == (0.0 if id == "mars" else 1.0))
+				break
