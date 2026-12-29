@@ -214,7 +214,7 @@ func _thumbs() -> void:
 ## the scanned ground (docs/look.md): Mars has it, others keep theirs, and it changes nothing you can bump into
 func _scanned() -> void:
 	var r = await _land("mars", Vector2(0.4, 0.3))
-	check("Mars: scanned ground is on", r.scan and float(r.ground_mat.get_shader_parameter("scan_on")) == 1.0 and r.dusty)
+	check("Mars: scanned ground is on", r.scan and String(r.ground_mat.shader.resource_path).ends_with("ground_scan.gdshader") and r.dusty)
 	check("... with its pictures", r.rock_tex != null and r.ground_mat.get_shader_parameter("t_scan") != null and r.ground_mat.get_shader_parameter("w_form") != null)
 	var g: Dictionary = T.site_grid(r.b, Vector2(0.4, 0.3))
 	check("... the boulders are where they were", r.grid["boulders"].size() == g["boulders"].size())

@@ -91,7 +91,7 @@ func _build() -> void:
 	var x := 130.0
 	for tb in [["hold", "HOLD"], ["refinery", "REFINERY"], ["lab", "LAB"], ["workshop", "WORKSHOP"], ["market", "MARKET"]]:
 		var id: String = tb[0]
-		var b := _btn(tb[1], func(): tab = id; _build(), Vector2(x, 3), 58)
+		var b := _btn(tb[1], func(): tab = id; ask = {}; _build(), Vector2(x, 3), 58)
 		if tab == id:
 			b.add_theme_stylebox_override("normal", UI.key(true))
 			b.add_theme_color_override("font_color", UI.INK)
@@ -696,6 +696,9 @@ func _build_workshop() -> void:
 	var s = GameState.ship
 	var cd: Dictionary = s.craft_data()
 	bench_rows = []
+	if not ask.is_empty():
+		_build_ask()
+		return
 	var list := _recipes()
 	if not build_fx.is_empty() and list.has(build_fx["r"]) and t - float(build_fx["t0"]) < BUILD_TIME:
 		bench_sel = list.find(build_fx["r"])         # stay with the one being made
@@ -708,12 +711,13 @@ func _build_workshop() -> void:
 	v.add_theme_constant_override("separation", 2)
 	sc.add_child(v)
 	ui.add_child(sc)
+	_keep_scroll(sc)
 	var busy: bool = not build_fx.is_empty() and t - float(build_fx["t0"]) < BUILD_TIME
 	var kinds := HBoxContainer.new()
 	kinds.add_theme_constant_override("separation", 4)
 	for kd in [["ship", "SHIP PARTS"], ["guns", "SHIP GUNS"], ["goods", "THINGS TO SELL"]]:
 		var kid: String = kd[0]
-		var kb := UI.button(kd[1], func(): bench_list = kid; bench_sel = 0; _build(), 103)
+		var kb := UI.button(kd[1], func(): bench_list = kid; _pick(0); bench_scroll = 0; _build(), 103)
 		kb.add_theme_font_size_override("font_size", 8)
 		if bench_list == kid:
 			kb.add_theme_stylebox_override("normal", UI.key(true))
@@ -742,25 +746,182 @@ func _build_workshop() -> void:
 		c.add_to_group("pad_click")            # a controller can step onto it
 		c.gui_input.connect(func(ev):
 			if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
-				bench_sel = i
+				_pick(i)
 				_build())
 		row.add_child(c)
-		var bb := UI.button(("Make" if r.has("price") else "Build") if lock == "" else "Locked", func():
-			bench_sel = i
-			var xp0 := _craft_xp()
-			if s.build(r, GameState.story.artefacts):
-				GameState.say(_gun_said(r, _xp_gained(xp0, Vector2(470, 196))) if r.has("gun") else _made_said(r, _xp_gained(xp0, Vector2(470, 196))) if r.has("price")
-					else "Built: %s. %s%s" % [r["name"], r["text"], _xp_gained(xp0, Vector2(470, 196))])
-				GameState.story.note("crafted")
-				build_fx = {"t0": t, "r": r}
-			elif _lock_of(r) != "":
-				GameState.say(_lock_of(r))
-			_changed(), 50)
+		var most: int = int(s.how_many(r, GameState.story.artefacts)["n"]) if ok else 0
+		if i == bench_sel:
+			bench_n = clampi(bench_n, 1, maxi(1, most))
+		var word := "Make" if r.has("price") else "Build"
+		var bb := UI.button((word if i != bench_sel or bench_n == 1 else "%s %d" % [word, bench_n]) if lock == "" else "Locked", func():
+			_pick(i)
+			_make(r, bench_n), 50)
 		bb.add_theme_font_size_override("font_size", 8)
 		bb.tooltip_text = c.tooltip_text
 		bb.disabled = not ok or busy
 		row.add_child(bb)
 		v.add_child(row)
+		if i == bench_sel and lock == "":
+			_amount_rows(v, r, most, busy)
+
+var bench_n := 1                # how many of the chosen thing to make
+var bench_scroll := 0           # the list stays where it was when the page is built again
+var ask := {}                   # {r, n, safe, lost}: "this would use up what you need for ...": waiting for an answer
+
+func _pick(i: int) -> void:
+	if i != bench_sel:
+		bench_n = 1
+	bench_sel = i
+
+func _keep_scroll(sc: ScrollContainer) -> void:
+	var at := bench_scroll
+	await get_tree().process_frame
+	if is_instance_valid(sc):
+		sc.scroll_vertical = at
+		sc.get_v_scroll_bar().value_changed.connect(func(x): bench_scroll = int(x))
+
+## under the chosen thing: how many, the sum behind ALL, and what else the material is good for
+func _amount_rows(v: VBoxContainer, r: Dictionary, most: int, busy: bool) -> void:
+	var s = GameState.ship
+	if most > 1:
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 4)
+		var l := UI.label("How many: %d" % bench_n, UI.GOLD, 8)
+		l.custom_minimum_size = Vector2(72, 0)
+		row.add_child(l)
+		for step in [["−", -1], ["+", 1], ["ALL (%d)" % most, 999]]:
+			var d: int = step[1]
+			var b := UI.button(step[0], func(): bench_n = clampi(bench_n + d, 1, most); _build(), 58 if d == 999 else 34)
+			b.add_theme_font_size_override("font_size", 8)
+			b.disabled = busy or (bench_n <= 1 if d < 0 else bench_n >= most)
+			row.add_child(b)
+		var sum := UI.label(_all_sum(r), UI.PALE, 7)
+		sum.custom_minimum_size = Vector2(110, 0)
+		sum.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		row.add_child(sum)
+		v.add_child(row)
+	var others: Array = s.other_uses(r)
+	if others.is_empty():
+		return
+	var lost: Array = s.used_up_for(r, bench_n, GameState.story.artefacts) if most > 0 else []
+	var rest: Array = others.filter(func(o): return not o in lost)
+	var also := "" if rest.is_empty() else "Its materials also make: %s." % _names(rest)
+	var u := UI.label(("⚠ Making %s leaves too little for: %s. %s" % ["it" if bench_n == 1 else "these %d" % bench_n, _names(lost), also]) if not lost.is_empty() else also, Color("#ffb060") if not lost.is_empty() else UI.PALE, 7)
+	u.custom_minimum_size = Vector2(320, 0)
+	u.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	v.add_child(u)
+
+## "10.4 t ÷ 2 t = 5, 0.4 t left": the material that runs out first decides
+func _all_sum(r: Dictionary) -> String:
+	var s = GameState.ship
+	var h: Dictionary = s.how_many(r, GameState.story.artefacts)
+	var k := String(h["k"])
+	if k == "":
+		return ""
+	var have: float = s.have_need(k)
+	var each := float(r["needs"][k])
+	var left := have - each * int(h["n"])
+	if k.contains(":") and not k.begins_with("el:"):
+		return "%s: %d ÷ %d = %d" % [String(s.good(k.get_slice(":", 1))["name"]), int(have), int(each), int(h["n"])]
+	return "%s: %s t ÷ %s t = %d, %s t left" % [_need_name(k), _num(have), _num(each), int(h["n"]), _num(left)]
+
+func _num(x: float) -> String:
+	return str(snappedf(maxf(0.0, x), 0.01))
+
+func _need_name(k: String) -> String:
+	var s = GameState.ship
+	return String(s.element(k.substr(3))["name"]) if k.begins_with("el:") else String(s.craft_data()["materials"].get(k, k))
+
+func _names(list: Array, most := 3) -> String:
+	var out := []
+	for o in list.slice(0, most):
+		out.append(String(o["name"]).get_slice(" (", 0))
+	return ", ".join(out) + (" and %d more" % (list.size() - most) if list.size() > most else "")
+
+## the button: asks first when the material is wanted elsewhere. One alone only asks for the ship's sake, a batch for anything
+func _make(r: Dictionary, n: int) -> void:
+	var s = GameState.ship
+	var art: Array = GameState.story.artefacts
+	var lost: Array = s.used_up_for(r, n, art)
+	if n == 1:
+		lost = lost.filter(func(o): return not o.has("price"))
+	if lost.is_empty():
+		_make_now(r, n)
+		return
+	var safe := n
+	while safe > 0 and not s.used_up_for(r, safe, art).is_empty():
+		safe -= 1
+	ask = {"r": r, "n": n, "safe": safe, "lost": lost}
+	Sound.play("click", -4.0)
+	_build()
+
+func _make_now(r: Dictionary, n: int) -> void:
+	var s = GameState.ship
+	var xp0 := _craft_xp()
+	ask = {}
+	var got: Dictionary = s.build_many(r, GameState.story.artefacts, n)
+	var made := int(got["n"])
+	if made > 0:
+		var xp := _xp_gained(xp0, Vector2(470, 196))
+		if r.has("gun"):
+			GameState.say(_gun_said(r, xp))
+		elif r.has("price"):
+			GameState.say(_made_said(r, xp) if made == 1 else _batch_said(r, got, xp))
+		else:
+			GameState.say("Built: %s%s. %s%s" % ["" if made == 1 else "%d × " % made, r["name"], r["text"], xp])
+		GameState.story.note("crafted")
+		build_fx = {"t0": t, "r": r, "n": made}
+		bench_n = 1
+	elif _lock_of(r) != "":
+		GameState.say(_lock_of(r))
+	_changed()
+
+func _batch_said(r: Dictionary, got: Dictionary, xp: String) -> String:
+	var s = GameState.ship
+	var bits := []
+	var qs: Array = got["q"].keys()
+	qs.sort()
+	for q in qs:
+		bits.append("%d %s" % [int(got["q"][q]), s.QUALITY[q]])
+	return "Made %d × %s: %s, by %s.%s" % [int(got["n"]), r["name"], ", ".join(bits), String(s.last_made["maker"]), xp]
+
+## in place of the list: what would be lost, and three ways to answer
+func _build_ask() -> void:
+	var r: Dictionary = ask["r"]
+	var n := int(ask["n"])
+	var safe := int(ask["safe"])
+	var v := VBoxContainer.new()
+	v.position = Vector2(16, 219)
+	v.size = Vector2(338, 104)
+	v.add_theme_constant_override("separation", 5)
+	ui.add_child(v)
+	var left := []
+	for k in r["needs"]:
+		if not String(k).contains(":"):
+			left.append("%s t of %s" % [_num(GameState.ship.have_need(String(k)) - n * float(r["needs"][k])), _need_name(String(k)).to_lower()])
+	var words := "%s × %s%s." % [n, String(r["name"]).get_slice(" (", 0), " leaves " + " and ".join(left) if not left.is_empty() else ""]
+	for line in [["⚠ You may want to keep some", UI.GOLD, 10], [words, UI.CREAM, 8], ["Then there is too little for: %s." % _names(ask["lost"], 5), Color("#ffb060"), 8]]:
+		var l := UI.label(line[0], line[1], line[2])
+		l.custom_minimum_size = Vector2(338, 0)
+		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		v.add_child(l)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 6)
+	var answers := [["Make %s anyway" % ("it" if n == 1 else "all %d" % n), n]]
+	if safe > 0 and safe < n:
+		answers.push_front(["Make only %d" % safe, safe])
+	answers.append(["Go back", 0])
+	for a in answers:
+		var k: int = a[1]
+		var b := UI.button(a[0], func():
+			if k > 0:
+				_make_now(r, k)
+			else:
+				ask = {}
+				_build(), 104)
+		b.add_theme_font_size_override("font_size", 9)
+		row.add_child(b)
+	v.add_child(row)
 
 var bench_list := "ship"        # which recipes the bench shows: parts for the ship, or things to sell
 func _recipes() -> Array:
@@ -846,8 +1007,9 @@ func _draw_recipe(c: Control, i: int, r: Dictionary, ok: bool, lock := "") -> vo
 	c.draw_rect(Rect2(Vector2.ZERO, c.size), BRASS if on else BRASS_D, false, 1.0)
 	var cls: int = int(s.module_table.get(String(r["gives"]), {}).get("class", 0))
 	var title := String(r["name"]) + ("  · class %d" % cls if cls > 0 and not r.has("gun") else "")
+	var n := bench_n if on and lock == "" else 1
 	if r.has("price"):
-		title += "  · sells for %s" % TelemetryExplain.mu(s.good_price(String(r["id"])))
+		title += "  · sells for %s" % TelemetryExplain.mu(s.good_price(String(r["id"]))) if n == 1 else "  · %d sell for %s" % [n, TelemetryExplain.mu(s.goods_value("%s@1" % r["id"], n))]
 	c.draw_string(font, Vector2(5, 10), title, HORIZONTAL_ALIGNMENT_LEFT, 258, 8, UI.GOLD if ok else (Color(UI.PALE, 0.6) if lock != "" else UI.CREAM))
 	if r.has("price"):
 		# who would make it, and how well it should come out
@@ -862,8 +1024,8 @@ func _draw_recipe(c: Control, i: int, r: Dictionary, ok: bool, lock := "") -> vo
 		if String(k).begins_with("artefact:"):
 			have = String(k).substr(9) in GameState.story.artefacts
 		else:
-			have = s.have_need(String(k)) >= float(r["needs"][k]) - 0.0001
-		var txt := _need_text(String(k), r["needs"][k])
+			have = s.have_need(String(k)) >= n * float(r["needs"][k]) - 0.0001
+		var txt := _need_text(String(k), r["needs"][k] if n == 1 else snappedf(n * float(r["needs"][k]), 0.001))
 		c.draw_string(font, Vector2(x, 21), ("✓ " if have else "✗ ") + txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 6, OK if have else Color("#e08a7a"))
 		x += font.get_string_size(("✓ " if have else "✗ ") + txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 6).x + 8.0
 
@@ -968,7 +1130,7 @@ func _draw_workshop(font: Font) -> void:
 		else:
 			_draw_part(String(r["gives"]), centre - Vector2(0, 4), a)
 		if k < 1.6:
-			_plate(font, Rect2(centre.x - 30, 196, 60, 13), "BUILT ✓", Color(OK, a), 8)
+			_plate(font, Rect2(centre.x - 34, 196, 68, 13), "BUILT ✓" if int(fx.get("n", 1)) == 1 else "%d BUILT ✓" % int(fx["n"]), Color(OK, a), 8)
 
 # --- MARKET: sell ore, refined metal and finished goods ------------------------------------------------
 

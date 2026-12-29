@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Folds Poly Haven ground scans (CC0), three at a time, into small pictures for ground.gdshader.
+"""Folds Poly Haven ground scans (CC0), three at a time, into small pictures for ground.gdshaderinc.
   python3 tools/surface/pack_scan.py FOLDER      -> assets/surface/scan/desert.png, moon.png, ice.png
 FOLDER holds <name>_d.jpg (colour), <name>_n.jpg (normal, OpenGL), <name>_ao.jpg, 1k each.
 Red = open ground, green = bare rock (or cracked ice), blue = loose stones (little craters, broken ice). Each is brightness only, 0.5 = average, with the

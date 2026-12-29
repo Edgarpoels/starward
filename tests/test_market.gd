@@ -83,6 +83,7 @@ func _ready() -> void:
 	await get_tree().process_frame
 	check("sell all the steel", _press(d.ui, "Sell all") and s.materials.is_empty(), str(s.materials))
 	check("nothing can be sold twice", s.sell_material("steel", 5.0) == 0.0 and s.sell_good("beams") == 0.0)
+	await _batches(d, s)
 	# every row and chain draws, for every ore, metal and good
 	for o in cd["refine"]:
 		s.cargo.append({"id": o, "tonnes": 2.0, "purity": 0.7})
@@ -119,3 +120,61 @@ func _ready() -> void:
 	check("an older save loads with no goods", s3.goods.is_empty())
 	print("RESULT passes=%d fails=%d" % [passes, fails])
 	get_tree().quit(1 if fails > 0 else 0)
+
+## several at once, and a question before the last of a metal goes (owner, 29 Dec)
+func _batches(d, s) -> void:
+	var beams: Dictionary = s.good("beams")
+	var keep_hull: float = s.hull
+	s.hull = 100.0
+	s.materials = {"steel": 10.4}
+	s.goods.clear()
+	d.tab = "workshop"
+	d.bench_list = "goods"
+	d.build_fx = {}
+	d.ask = {}
+	d.bench_n = 1
+	d.bench_sel = 0
+	d._build()
+	await get_tree().process_frame
+	check("beams come first, five of them from 10.4 t", d._recipes()[0]["id"] == "beams" and int(s.how_many(beams, [])["n"]) == 5)
+	check("the sum shows it", d._all_sum(beams) == "Steel: 10.4 t ÷ 2 t = 5, 0.4 t left", d._all_sum(beams))
+	check("+ and ALL", _press(d.ui, "+") and d.bench_n == 2 and _press(d.ui, "ALL (5)") and d.bench_n == 5)
+	await get_tree().process_frame
+	check("the cargo pods would lose their steel", s.used_up_for(beams, 5, []).any(func(o): return o["id"] == "cargo_3") or s.lock_reason("cargo_3") != "")
+	s.materials["glass"] = 1.0                       # now a hull patch could be made: it wants 1 t of steel
+	d._build()
+	await get_tree().process_frame
+	check("making all of them asks first", _press(d.ui, "Make 5") and not d.ask.is_empty() and s.goods.is_empty() and absf(float(s.materials["steel"]) - 10.4) < 0.001)
+	await get_tree().process_frame
+	check("... naming the hull patch", d.ask["lost"].any(func(o): return o["id"] == "hull_patch"))
+	var safe := int(d.ask["safe"])
+	check("... and offering a number that spares everything", safe >= 1 and safe < 5 and s.used_up_for(beams, safe, []).is_empty() and not s.used_up_for(beams, safe + 1, []).is_empty(), str(safe))
+	check("going back makes nothing", _press(d.ui, "Go back") and d.ask.is_empty() and s.goods.is_empty() and d.bench_n == 5)
+	await get_tree().process_frame
+	check("making the safe number", _press(d.ui, "Make 5") and _press(d.ui, "Make only %d" % safe) and int(s.have_need("good:beams")) == safe, str(s.goods))
+	d.build_fx = {}
+	d._build()
+	await get_tree().process_frame
+	var left := int(s.how_many(beams, [])["n"])
+	d.bench_n = left
+	d._make(beams, left)
+	await get_tree().process_frame
+	check("... or all of it anyway", _press(d.ui, "Make %s anyway" % ("it" if left == 1 else "all %d" % left)) and int(s.have_need("good:beams")) == 5 and absf(float(s.materials["steel"]) - 0.4) < 0.011, str(s.materials))
+	# never more than there is, of anything
+	for m in s.craft_data()["materials"]:
+		s.materials[m] = 7.3
+	for r in s.all_recipes():
+		if r["gives"] in ["goods", "missiles", "colony_kit"]:
+			var h: Dictionary = s.how_many(r, [])
+			var got: Dictionary = s.build_many(r, [], int(h["n"]))
+			check("%s: all %d come out, and not one more" % [r["id"], int(h["n"])], int(got["n"]) == int(h["n"]) and not s.can_build(r, []) and s.materials.values().all(func(x): return float(x) >= -0.0001))
+			for m in s.craft_data()["materials"]:
+				s.materials[m] = 7.3
+	s.hull = 55.0
+	check("no more hull patches than damage", int(s.how_many(s.craft_data()["build"][0], [])["n"]) == 2)
+	check("a ship part is made once", int(s.how_many({"id": "x", "gives": "tank_3", "needs": {"titanium": 1.2}}, [])["n"]) <= 1)
+	s.hull = keep_hull
+	s.materials.clear()
+	s.goods.clear()
+	d.build_fx = {}
+	d.bench_scroll = 0

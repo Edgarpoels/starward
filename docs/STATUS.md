@@ -9,8 +9,16 @@ Older plans and notes in `docs/` are history; where they disagree with this page
 - Starward is a space STEM game by DNEP Education, made in Godot 4.3. It plays in the browser:
   <https://edgarpoels.github.io/starward/>
 - Work branch: `claude/drive-and-distance`. It holds everything. `master` is the live site.
-- Live now: master `aae9df8` = this branch at `027a131` (28 December, late evening: the phone fixes for the last battle). Checked live: the opening up to the starport walk. To go back: `95293db`, before that `0a0a5e3` (the PC chat's fights; it reports that one is on dnep.co.uk too, so that copy is one version behind).
-- **Not published yet: boardings walked by hand** (owner, 28 December: "bring ruins style to boarding"), built on this branch after `027a131`:
+- Live now: master `eaccfda` = this branch at `d3a5ece` (29 December: boardings walked by hand). Checked live: the opening up to the starport walk, and that the new boarding is in the published file; a boarding itself was not played on the live page. To go back: `aae9df8` (phone fixes for the last battle), `95293db`, before that `0a0a5e3` (the PC chat's fights; it reports that one is on dnep.co.uk too, so that copy is one version behind).
+- **Not published yet (29 December, afternoon):**
+  - **Black ground on phones and tablets, every rocky and icy world** (owner's tablet, Io). The scanned ground of 28 December read 16 pictures in one shader, 19 with
+    the engine's; phones stop at 16 and drew nothing. Now two shaders (`ground.gdshader`, `ground_scan.gdshader`, shared code in `ground.gdshaderinc`) and the
+    ground pictures in one stack: 4 and 6. Never more than 8 of our own: the engine keeps the rest. `test_shader_limits`; `live_check.sh` now has a phone's limit
+    and says PHONE LIMIT. Seen in that browser on Io, Mars, Europa and Earth; not on a real phone.
+  - **Workshop: several at once** (`how_many`, `build_many`, `used_up_for` in `ShipState`; `_amount_rows`, `_make`, `_build_ask` in `Depot`). − + ALL, with the sum;
+    the bench says what else a material makes, and asks before a batch uses up what something else needs (one alone asks only for ship parts and guns).
+    Not in the LAB. Tests in `test_market`; pictures with `tests/demo_workshop.tscn`.
+- **Live since 29 December: boardings walked by hand** (owner, 28 December: "bring ruins style to boarding"), built on this branch after `027a131`:
   - `src/scenes/BoardDrive.gd` extends the ruins' `RuinDrive.gd` (same walking and sliding along walls). One person is walked with the left stick,
     the arrow keys, the touch stick, or the left button resting on the deck. LB / RB, Tab, NEXT or 1 to 8 change person.
   - Attacking, the others follow and fight for themselves. Defending, they keep their posts until TO ME (M). HOLD is for the others. Several people sent somewhere stay there.
@@ -125,7 +133,7 @@ git fetch origin && git checkout claude/drive-and-distance
 tools/dev/setup.sh                                                  # Godot if missing, then import (about a minute)
 nohup tools/dev/suites.sh > /tmp/starward/suites.out 2>&1 &         # every suite, about 2.5 to 5 minutes
 ```
-That is the quick set. Before a publish, run `tools/check/run_suites.sh` instead: 40 suites, about 9 minutes, with the
+That is the quick set. Before a publish, run `tools/check/run_suites.sh` instead: 41 suites, about 9 minutes, with the
 tutorial on all three tiers and a whole career on autopilot.
 
 Good = 28 lines, each `fails=0 script-errors=0` (smoke prints no RESULT). Last full run, 23 December: all passed.

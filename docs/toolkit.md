@@ -307,6 +307,21 @@ The post asks for one per block. Screened from each README and licence only; not
 | Render, look, fix, render again, against a written list | **In use:** `docs/look.md`. |
 | Cycles, 256 samples (Blender) | **Maybe later,** for trailers and title pictures only: far too slow for live play. |
 
+### AI Game Dev 2027 course (owner's link, 29 Dec), https://aigame2027.xyz/course
+
+15 short beginner lessons (first prototype, sprites, 3D, physics, impact, release). The lesson text was read in full enough to judge; none of its code was run. Nothing to install.
+
+| Idea | Verdict |
+|---|---|
+| A "less shaking and flashing" switch (lesson 12) | **Useful: we do not have one.** The camera shakes in space fights, boardings, ruins and quakes, with no way to turn it down. Owner, 29 Dec: "not yet". Do not build it until they ask. |
+| Silent playtest: one new player, 5 minutes, no help, note only where they hesitate (lesson 3) | **Useful:** no chat can do this; the owner or a pupil can. |
+| Trailer opens on play, no logo first, 15 s; title readable at 231 x 87 (lesson 14) | **Useful** for trailer v2. |
+| Free sounds: jsfxr (sfxr.me), Freesound (choose CC0), Sonniss GDC packs; ambientCG surfaces (CC0) | **Maybe later.** Check each sound's own licence first. |
+| godotshaders.com, gdquest-demos/godot-shaders | **Maybe later, for ideas.** Licence differs per shader; planets stay on planet.gdshader. |
+| Steam pages, GodotSteam | **Not now:** Steam charges a fee to list a game. |
+
+Already covered here: Godot MCP, Agent Skills, Claude Code Game Studios, butler, TRELLIS, Hunyuan3D, Mixamo, Poly Haven, Quaternius.
+
 ## How to add to this file (when the owner posts a list)
 
 Screen every item first; don't paste whole lists in.
@@ -319,6 +334,7 @@ Screen every item first; don't paste whole lists in.
 
 ## Checked, not for us
 
+- 29 Dec 2026 (from the AI Game Dev 2027 course): Phaser, three.js, Unity and Bevy tools (other engines); Aseprite, LibreSprite, LDtk, Tiled, ComfyUI (flat pixel art or a graphics card); godot-ci (our own Actions build does this).
 - 25 Dec 2026, from the 35-repo list: vibe-kanban (being shut down); paperclip, multica, claude-squad, oh-my-claudecode, ruflo, Archon, BMAD-METHOD, spec-kit, claude-task-master, beads, claude-mem, ralph-claude-code (run or steer many agents, or keep their own plans and memory: we have a coordinator, `STATUS.md` and this file, and a second system would drift from them); agency-agents, wshobson/agents, awesome-claude-code-subagents, claude-code-templates (big collections; the first two have small Godot guides at beginner level); anthropics/skills, claude-plugins-official (already offered inside Claude); context7, firecrawl, browser-use, n8n, repomix, playwright-mcp, gstack, happy, ntfy (we already have an equivalent, or they need an account, or they solve a problem we do not have).
 - 21 Dec 2026: Codex CLI, Bevy, Phaser, PixiJS, Three.js, React Three Fiber, Drei, Babylon.js, Rapier, Matter.js, Colyseus, Zustand, Howler.js (other engines or web-only); prisma-render (no licence, offline renderer).
 - 21 Dec 2026: OpenAI "The next generation of game development" (GPT-Ada, Voyager early access): invite-only for selected partner companies, used through OpenAI's paid API or Codex; demos were Unreal games. Not available to us, paid, and nothing for Godot. openai.com is also blocked from the cloud chats; checked through news reports (Digital Trends, iClarified, Wccftech).
