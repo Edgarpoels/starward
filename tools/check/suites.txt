@@ -38,3 +38,4 @@ onward --fixed-fps 30 res://tests/test_onward.tscn -- --boardtest
 flagship --fixed-fps 30 res://tests/test_flagship.tscn -- --boardtest
 boarddrive --fixed-fps 60 res://tests/test_board_drive.tscn -- --boardtest
 boarddrive2 --fixed-fps 60 res://tests/test_board_drive.tscn -- --boardtest --part2
+shaderlimits --script tests/test_shader_limits.gd

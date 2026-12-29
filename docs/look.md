@@ -12,7 +12,9 @@ Render it, look at the picture, tick the list, fix what fails, render again. Do 
 8. **True.** The science is right (Mars by day has a dusty sky, not stars).
 9. **Light enough.** Compare the time for a frame before and after on the same view; aim for under 15% more. New pictures under 1 MB for each place.
 
-## Scanned ground (`_scan_look` in `RoverSurface`, `scan_ground` in `ground.gdshader`)
+## Scanned ground (`_scan_look` in `RoverSurface`, `scan_ground` in `ground.gdshaderinc`)
+
+**At most 8 pictures of our own in one shader** (phones; `test_shader_limits`). More came out black on the owner's tablet. `tools/check/live_check.sh` now has a phone's limit too.
 - `LOOKS` has one look for each kind of world (desert, rock, carbon, ice_shell, geyser, volcanic, hazy), here and round other stars. Worlds with grass and
   forest keep their old ground. The world's own painting gives the colour, the scans give the detail, so three packs serve them all.
 - `GREY` takes a borrowed painting's colour out: only Europa has Europa's rust. Canyon layers (`strata`) are drawn from the height, so they stay sharp.

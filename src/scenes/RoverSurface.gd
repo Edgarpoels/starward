@@ -608,6 +608,26 @@ func _draw_ground(ci: CanvasItem) -> void:
 				continue
 		ci.draw_mesh(mesh, atlas, at)
 
+# the ground pictures as one stack, in the order ground.gdshaderinc names them: a phone's shader has room for eight pictures, not twenty
+const GROUND := ["beach", "scree", "volcanic", "salt_flat", "seabed", "deep_water", "shallow_water", "river"]
+static var ground_stack: Texture2DArray
+
+static func _stack() -> Texture2DArray:
+	if ground_stack == null:
+		var ims: Array[Image] = []
+		for id in GROUND:
+			var im: Image = (load(Terrain.texture_path(id)) as Texture2D).get_image()
+			if im.is_compressed():
+				im.decompress()
+			im.convert(Image.FORMAT_RGB8)
+			if im.get_size() != Vector2i(512, 512):
+				im.resize(512, 512)
+			im.generate_mipmaps()
+			ims.append(im)
+		ground_stack = Texture2DArray.new()
+		ground_stack.create_from_images(ims)
+	return ground_stack
+
 func _ground_layers() -> void:
 	# real ground textures (beach, scree, lava rock, salt, marsh, forest floor, seabed and
 	# water) blended over the world's painting by the weights Terrain.ground_layers gives
@@ -615,7 +635,7 @@ func _ground_layers() -> void:
 	var n := int(grid["n"])
 	var L: Dictionary = gl["layers"]
 	var maps := []
-	for ids in [["beach", "scree", "volcanic", "salt_flat"], ["biome", "", "seabed", ""], ["shallow_water", "river", "", ""]]:
+	for ids in [["beach", "scree", "volcanic", "salt_flat"], ["biome", "shallow_water", "seabed", "river"]]:
 		var im := Image.create(n + 1, n + 1, false, Image.FORMAT_RGBA8)
 		for j in n + 1:
 			for i in n + 1:
@@ -629,12 +649,8 @@ func _ground_layers() -> void:
 	ground_mat.shader = load("res://src/render/ground.gdshader")
 	ground_mat.set_shader_parameter("w_land", maps[0])
 	ground_mat.set_shader_parameter("w_life", maps[1])
-	ground_mat.set_shader_parameter("w_water", maps[2])
 	if String(gl["biome_tex"]) != "":
 		ground_mat.set_shader_parameter("t_biome", load(Terrain.texture_path(String(gl["biome_tex"]))))
-	for pair in [["t_beach", "beach"], ["t_scree", "scree"], ["t_volcanic", "volcanic"], ["t_salt", "salt_flat"],
-			["t_seabed", "seabed"], ["t_deep", "deep_water"], ["t_shallow", "shallow_water"], ["t_river", "river"]]:
-		ground_mat.set_shader_parameter(pair[0], load(Terrain.texture_path(pair[1])))
 	ground_mat.set_shader_parameter("wn", float(n))
 	ground_mat.set_shader_parameter("reps", W / Terrain.TEX_M)
 	var bio: Dictionary = grid.get("biome", {})
@@ -655,6 +671,8 @@ func _ground_layers() -> void:
 		ground_mat.set_shader_parameter("cald", Vector2(grid["caldera"]) / W)
 		ground_mat.set_shader_parameter("cald_r", 4.0 * float(grid["tile"]) / W)
 	_scan_look()
+	if not scan or bool(gl["water"]):              # (dry scanned ground has no use for it)
+		ground_mat.set_shader_parameter("t_ground", _stack())
 	sky_layer = Layer.new()
 	sky_layer.fn = _draw_sky
 	ground_layer = Layer.new()
@@ -713,7 +731,7 @@ func _scan_look() -> void:
 	if not scan:
 		return
 	rock_tex = load("res://assets/surface/scan/rocks.png")
-	ground_mat.set_shader_parameter("scan_on", 1.0)
+	ground_mat.shader = load("res://src/render/ground_scan.gdshader")      # (its own shader: phones allow 16 pictures in one)
 	ground_mat.set_shader_parameter("t_scan", load("res://assets/surface/scan/%s.png" % look["pack"]))
 	ground_mat.set_shader_parameter("w_form", ImageTexture.create_from_image(_form_map()))
 	var fn := FastNoiseLite.new()
@@ -731,13 +749,14 @@ func _scan_look() -> void:
 	var cls := String(grid["info"]["cls"])
 	ground_mat.set_shader_parameter("ripples", 1.0 if cls == "dunes" else float(look["ripples"]))
 	if cls == "canyon":                               # its walls show their layers, youngest on top
-		var si := Image.create(Terrain.STRATA.size(), 1, false, Image.FORMAT_RGB8)
+		var bands := PackedVector3Array()
 		for k in Terrain.STRATA.size():
 			var own: bool = not String(grid["world"]) in ["desert", "hazy"]        # no red sandstone on the Moon or on ice
 			ground_mat.set_shader_parameter("strata_own", 1.0 if own else 0.0)
 			var grey: float = (Terrain.STRATA[k] as Color).get_luminance()
-			si.set_pixel(k, 0, Color(grey, grey, grey) if own else Terrain.STRATA[k])
-		ground_mat.set_shader_parameter("t_strata", ImageTexture.create_from_image(si))
+			var band: Color = Color(grey, grey, grey) if own else Terrain.STRATA[k]
+			bands.append(Vector3(band.r, band.g, band.b))
+		ground_mat.set_shader_parameter("bands", bands)
 		ground_mat.set_shader_parameter("strata", Vector3(Terrain.STRATA.size(), Terrain.LAYER_M, float(grid["pad"])))
 	elif cls == "volcano":
 		ground_mat.set_shader_parameter("ash", Vector2(float(grid["pad"]), 1.0))
