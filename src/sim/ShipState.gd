@@ -983,6 +983,70 @@ func can_build(r: Dictionary, artefacts: Array) -> bool:
 		return false
 	return true
 
+# --- making several at once (owner, 29 Dec: "make more than 1 at a time ... use all the refined material, give a warning if it can be used
+# in other things") -------------------------------------------------------------------------------------------------------
+
+## how many could be made one after another from what is in store. Ship parts and guns: one. {n, k: the need that runs out first}
+func how_many(r: Dictionary, artefacts: Array) -> Dictionary:
+	if not can_build(r, artefacts):
+		return {"n": 0, "k": ""}
+	var gives := String(r["gives"])
+	if not gives in ["goods", "missiles", "colony_kit", "repair"]:
+		return {"n": 1, "k": ""}
+	var out := {"n": 99, "k": ""}
+	for k in r["needs"]:
+		if String(k).begins_with("artefact:"):
+			return {"n": 1, "k": ""}
+		var n := int(floorf(have_need(String(k)) / float(r["needs"][k]) + 0.0001))
+		if n < int(out["n"]):
+			out = {"n": n, "k": String(k)}
+	if gives == "repair":                              # no more patches than there is damage
+		var patches := maxi(1, ceili((100.0 - hull) / 40.0 - 0.001))
+		if patches < int(out["n"]):
+			out = {"n": patches, "k": ""}
+	return out
+
+## makes up to n of them; returns how many, and what quality they came out: {n, q: {quality: how many}}
+func build_many(r: Dictionary, artefacts: Array, n: int) -> Dictionary:
+	var out := {"n": 0, "q": {}}
+	for i in mini(n, int(how_many(r, artefacts)["n"])):
+		if not build(r, artefacts):
+			break
+		out["n"] += 1
+		if String(r["gives"]) == "goods":
+			var q := int(last_made["q"])
+			out["q"][q] = int(out["q"].get(q, 0)) + 1
+	return out
+
+## everything the workshop can make: ship parts, guns, goods
+func all_recipes() -> Array:
+	return craft_data()["build"] + gun_recipes() + craft_data()["goods"]
+
+## the other things a recipe's materials are good for
+func other_uses(r: Dictionary) -> Array:
+	var out := []
+	for o in all_recipes():
+		if o["id"] == r["id"] or o["gives"] in modules or o["gives"] in gun_rack:
+			continue
+		for k in r["needs"]:
+			if o["needs"].has(k):
+				out.append(o)
+				break
+	return out
+
+## what could be made now, and no longer could after making n of r
+func used_up_for(r: Dictionary, n: int, artefacts: Array) -> Array:
+	var out := []
+	for o in other_uses(r):
+		var g := String(o["gives"])
+		if not can_build(o, artefacts) or (module_table.has(g) and lock_reason(g) != ""):
+			continue
+		for k in r["needs"]:
+			if o["needs"].has(k) and have_need(String(k)) - n * float(r["needs"][k]) < float(o["needs"][k]) - 0.0001:
+				out.append(o)
+				break
+	return out
+
 func build(r: Dictionary, artefacts: Array) -> bool:
 	if not can_build(r, artefacts):
 		return false
