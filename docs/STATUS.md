@@ -9,8 +9,8 @@ Older plans and notes in `docs/` are history; where they disagree with this page
 - Starward is a space STEM game by DNEP Education, made in Godot 4.3. It plays in the browser:
   <https://edgarpoels.github.io/starward/>
 - Work branch: `claude/drive-and-distance`. It holds everything. `master` is the live site.
-- Live now: master `eaccfda` = this branch at `d3a5ece` (29 December: boardings walked by hand). Checked live: the opening up to the starport walk, and that the new boarding is in the published file; a boarding itself was not played on the live page. To go back: `aae9df8` (phone fixes for the last battle), `95293db`, before that `0a0a5e3` (the PC chat's fights; it reports that one is on dnep.co.uk too, so that copy is one version behind).
-- **Not published yet (29 December, afternoon):**
+- Live now: master `5139832` = this branch at `f407d6a` (29 December, 12:35: ground on phones, workshop batches). Checked live with a phone's limit: Io's ground, the opening up to the starport walk. To go back: `eaccfda` (boardings by hand; black ground on phones), `aae9df8` (phone fixes for the last battle), `95293db`, before that `0a0a5e3` (the PC chat's fights; it reports that one is on dnep.co.uk too, so that copy is one version behind).
+- **Live since 29 December, 12:35:**
   - **Black ground on phones and tablets, every rocky and icy world** (owner's tablet, Io). The scanned ground of 28 December read 16 pictures in one shader, 19 with
     the engine's; phones stop at 16 and drew nothing. Now two shaders (`ground.gdshader`, `ground_scan.gdshader`, shared code in `ground.gdshaderinc`) and the
     ground pictures in one stack: 4 and 6. Never more than 8 of our own: the engine keeps the rest. `test_shader_limits`; `live_check.sh` now has a phone's limit
