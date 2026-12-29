@@ -243,9 +243,9 @@ func _ready() -> void:
 	tp.on_scene(stage, "RuinExplore")
 	var keys: Array = tp.buttons.map(func(b): return b["key"])
 	check("Ruin: no X and no G on the pad", not KEY_X in keys and not KEY_G in keys and tp.stick_mode == "", str(keys))
-	# boarding: no arrows, so the camera never pans by surprise
+	# boarding: the stick walks one person (BoardDrive); it sends no arrow keys
 	tp.on_scene(stage, "CloseCombat")
-	check("Boarding: no stick", tp.stick_mode == "")
+	check("Boarding: the stick walks, and sends no arrows", tp.stick_mode == "analog" and tp.buttons.any(func(b): return b["key"] == KEY_TAB))
 
 	# an overlay with its own layout wins while it is shown
 	var ov := Control.new()

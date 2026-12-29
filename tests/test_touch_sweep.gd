@@ -344,7 +344,7 @@ func _ready() -> void:
 			var before := str(cc.crew[0])
 			var spot := Vector2(-1, -1)
 			for y in range(120, 240, 12):
-				for x in range(140, 520, 16):
+				for x in range(300, 520, 16):
 					var st: Array = cc.v3.screen_to_tile(Vector2(x, y))
 					if int(st[0]) >= 0 and spot.x < 0 and TouchPad._button_at(Vector2(x, y)) < 0:
 						spot = Vector2(x, y)

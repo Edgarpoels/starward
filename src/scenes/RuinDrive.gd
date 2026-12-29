@@ -78,13 +78,36 @@ func want() -> Vector2:
 		v = Vector2(float(Input.is_key_pressed(KEY_RIGHT)) - float(Input.is_key_pressed(KEY_LEFT)), float(Input.is_key_pressed(KEY_DOWN)) - float(Input.is_key_pressed(KEY_UP))).limit_length(1.0)
 	if v != Vector2.ZERO:
 		hold = false
-		return v.rotated(-deg_to_rad(rx.yaw))           # up the screen is away from the camera
+		return v.rotated(-deg_to_rad(_yaw()))           # up the screen is away from the camera
 	if hold and not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and not rx.has_meta("test_hold"):
 		hold = false
 	if hold and hold_t > 0.25 and not me().is_empty():
-		var to: Vector2 = rx.floor_at(rx.pointer_at()) - Vector2(me()["pos"])
+		var to: Vector2 = _pointer_floor() - Vector2(me()["pos"])
 		return to.normalized() * clampf(to.length() / 3.0, 0.35, 1.0) if to.length() > 0.35 else Vector2.ZERO
 	return Vector2.ZERO
+
+## what a boarding does its own way (BoardDrive.gd builds on this file): the view, who is in the way, what opens
+func _yaw() -> float:
+	return rx.yaw
+
+func _pointer_floor() -> Vector2:
+	return rx.floor_at(rx.pointer_at())
+
+## where the enemies on their feet stand: nobody walks through them
+func _bodies() -> Array:
+	var out: Array = []
+	for f in rx.foes:
+		if float((f["m"] as Dictionary)["hp"]) > 0.0 and not bool((f["m"] as Dictionary).get("yield", false)):      # (someone who gave up lets you by)
+			out.append(Vector2(f["pos"]))
+	return out
+
+## something round on this tile to walk round: its middle, or INF
+func _post_on(tl: Vector2i) -> Vector2:
+	return Vector2(tl) + rx.TERM_AT / Locomotion.TILE_M if rx.terminal_on(tl) else Vector2.INF
+
+## pushing from tile a at tile b, square on or slanting: do they get through this frame?
+func _through(a: Vector2i, b: Vector2i, _square: bool) -> bool:
+	return open(a, b)
 
 func open(a: Vector2i, b: Vector2i) -> bool:
 	if not (rx.L["adj"].get(a, []) as Array).has(b):
@@ -125,11 +148,10 @@ func step(delta: float) -> bool:
 ## move by d tiles, stopping short of walls and sliding along them
 func slide(u: Dictionary, d: Vector2) -> bool:
 	var was := Vector2i(u["tile"])
-	for f in rx.foes:                                   # not through somebody
-		if float((f["m"] as Dictionary)["hp"]) > 0.0:
-			var to: Vector2 = Vector2(f["pos"]) - Vector2(u["pos"])
-			if to.length() < 0.55 and d.dot(to) > 0.0:
-				d -= to.normalized() * d.dot(to.normalized())
+	for b0 in _bodies():                                # not through somebody
+		var to: Vector2 = Vector2(b0) - Vector2(u["pos"])
+		if to.length() < 0.55 and d.dot(to) > 0.0:
+			d -= to.normalized() * d.dot(to.normalized())
 	var pos := Vector2(u["pos"])
 	var moved := d.length()
 	for ax in ([0, 1] if absf(d.x) >= absf(d.y) else [1, 0]):
@@ -145,7 +167,7 @@ func slide(u: Dictionary, d: Vector2) -> bool:
 		var room: float = (pos[ax] - c[ax]) * dir[ax]       # how far towards that side already
 		var next: float = room + absf(go)
 		if next > WALL_GAP and room <= 0.5:
-			var clear := open(c, n)
+			var clear := _through(c, n, absf(go) > absf(d[side]))
 			if clear:                                        # line up with the opening before going through
 				var lim := DOOR_LIM if door(c, n) else _limits(n, side)
 				var fit := clampf(off, lim.x, lim.y)
@@ -181,8 +203,8 @@ func slide(u: Dictionary, d: Vector2) -> bool:
 			var sd := 1 if dv.x != 0 else 0
 			var o2: float = pos[sd] - t[sd]
 			pos[sd] = t[sd] + clampf(o2, DOOR_LIM.x, DOOR_LIM.y)
-	var tm: Vector2 = Vector2(t) + rx.TERM_AT / Locomotion.TILE_M              # round the terminal, not through it
-	if rx.terminal_on(t) and pos.distance_to(tm) < 0.3:
+	var tm := _post_on(t)                                                       # round the terminal, not through it
+	if pos.distance_to(tm) < 0.3:
 		pos = tm + (pos - tm).normalized() * 0.3 if pos.distance_to(tm) > 0.01 else Vector2(t)
 	u["pos"] = pos
 	u["tile"] = t

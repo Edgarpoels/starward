@@ -16,6 +16,8 @@ const PHRASES := [
 	["press B to board", "press BOARD"], [": press B", ": press BOARD"], ["so try every key", "so try every button"],
 	["F: shields", "Shields"], ["R: power to", "Power to"], ["  (Tab / i / Esc to close)", "  (SHIP closes)"],
 	# boarding
+	["You walk one person: the arrow keys, or hold the left mouse button where you want to go. Tab or 1-8 changes person.", "You walk one person with the stick (left thumb). NEXT changes person."], ["TO ME (M)", "TO ME"],
+	["arrows, or hold the left button on the deck: walk · Tab or 1-8: change person · drag: pick a squad · right-click: send, attack", "stick: walk · NEXT: change person · tap a person, then a spot: send · pinch: zoom"],
 	["Click a crew member (or press 1–5), then a room. Mouse wheel or Z zooms in. Space pauses.", "Tap a crew member, then a room. Pinch to zoom. PAUSE stops the clock."],
 	[" T: line / wedge. Q / E turn the view. Space pauses.", " TURN turns the view, pinch zooms. PAUSE stops the clock."],
 	["Orders: H to the medbay · A all repel boarders · B board · X recall · G stance · K finisher cam.", "Orders are the buttons along the bottom."],
