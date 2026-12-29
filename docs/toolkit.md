@@ -313,7 +313,7 @@ The post asks for one per block. Screened from each README and licence only; not
 
 | Idea | Verdict |
 |---|---|
-| A "less shaking and flashing" switch (lesson 12) | **Useful: we do not have one.** The camera shakes in space fights, boardings, ruins and quakes, with no way to turn it down. Offered to the owner 29 Dec, not built. |
+| A "less shaking and flashing" switch (lesson 12) | **Useful: we do not have one.** The camera shakes in space fights, boardings, ruins and quakes, with no way to turn it down. Owner, 29 Dec: "not yet". Do not build it until they ask. |
 | Silent playtest: one new player, 5 minutes, no help, note only where they hesitate (lesson 3) | **Useful:** no chat can do this; the owner or a pupil can. |
 | Trailer opens on play, no logo first, 15 s; title readable at 231 x 87 (lesson 14) | **Useful** for trailer v2. |
 | Free sounds: jsfxr (sfxr.me), Freesound (choose CC0), Sonniss GDC packs; ambientCG surfaces (CC0) | **Maybe later.** Check each sound's own licence first. |
