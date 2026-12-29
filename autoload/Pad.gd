@@ -143,6 +143,9 @@ func hint_text() -> String:
 	var m := _menu()
 	if m != null:
 		return String(m.call("pad_hint")) if m.has_method("pad_hint") else MENU_HINT
+	var sc := _scene()
+	if sc != null and sc.has_method("pad_hint") and String(sc.call("pad_hint")) != "":
+		return sc.call("pad_hint")
 	return HINTS.get(scene_now, "")
 
 var note_line := ""

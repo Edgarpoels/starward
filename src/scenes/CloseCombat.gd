@@ -132,6 +132,8 @@ var cam_event := {}
 var cam_event_t := -10.0
 var help_t := 0.0               # when the controls line was last shown
 const SQUAD_MAX := 8
+const BoardDrive = preload("res://src/scenes/BoardDrive.gd")
+var drive                       # walking one of ours by hand (one-ship boardings only; null otherwise)
 var door_busy := {}             # ship -> {door: the crew member crossing it}
 var one_ship := -1             # Boarding.start: the fight is inside this one ship only (1 theirs, 0 ours), shown under fog
 var tube_walk := false          # 3D view: crossings go on foot through the boarding tube (airlock to airlock)
@@ -285,6 +287,8 @@ func _ready() -> void:
 				v3.focus_room = a.substr(8)
 	if one_ship >= 0:
 		_enter_ship(one_ship)
+		if v3:
+			drive = BoardDrive.new(self)
 	elif boarding:
 		# the pods carry the best fighters across; on a dead ship they go for the reactor
 		var tgt := "REACTOR" if enc.dead else "WEAPONS"
@@ -315,7 +319,8 @@ func _brief(force: bool = false) -> void:
 	var lines: Array = [
 		"Objective: %s." % String(ob[0]).to_lower().capitalize(),
 		"Their crew: %d %s aboard the %s. They give up when their morale breaks." % [_alive(1), race if race != "" else "crew", c["name"]],
-		"Drag a box round your crew to make a squad; right-click to move or attack. H holds, R retreats, T changes formation.",
+		"You walk one person: the arrow keys, or hold the left mouse button where you want to go. Tab or 1-8 changes person. The others %s." % ("come along and fight for themselves" if one_ship == 1 else "keep their posts and answer the alarm; TO ME (M) calls them"),
+		"Orders still work: drag a box round your crew to make a squad; right-click to move or attack. H holds, R retreats, T changes formation.",
 		"Cover (consoles, door frames) makes people harder to hit. From the side or behind you hit more often. One defender can hold a doorway.",
 		"Space pauses; orders still work while paused.",
 	]
@@ -368,6 +373,8 @@ func _begin() -> void:
 		briefing.queue_free()
 		briefing = null
 	paused = false
+	if drive:
+		drive.start()
 	_build_keys()
 
 func _load_sprites() -> void:
@@ -579,6 +586,8 @@ func _make_deck(key: String, side: int) -> Dictionary:
 ## Support: a compass in the corner showing which way the frame numbers rise on screen (bow to stern),
 ## so a code like 1-26-2 can be walked to; it turns with the camera
 func _frame_arrow(font: Font) -> void:
+	if drive and drive.leading:
+		return                                      # the small map is there, with the way on it
 	if one_ship < 0 or lay[one_ship].get("kind", "") != "ship" or Downed.tier() != "support":
 		return
 	var L: Dictionary = lay[one_ship]
@@ -602,8 +611,8 @@ func _frame_arrow(font: Font) -> void:
 ## first to reach it this frame cuts, the rest wait behind
 var _cutting := {}
 func _may_cut(key: String) -> bool:
-	var f := Engine.get_process_frames()
-	if int(_cutting.get(key, -1)) == f:
+	var f := t                                      # (the fight's own clock, not the pictures drawn)
+	if float(_cutting.get(key, -1.0)) == f:
 		return false
 	_cutting[key] = f
 	Sound.play_gap("zz_cutting", 0.55, -7.0)        # the cutter's rasp, steady while anyone cuts
@@ -994,8 +1003,9 @@ func _build_keys() -> void:
 		# the boarding RTS: no ship guns here (space fights are decided in space)
 		keys_box = UI.row([
 			_key("ALL", false, select_all, 34, not fin),
-			_key("HOLD", false, func(): order_hold(_squad()), 44, not fin and not _squad().is_empty()),
-			_key("RETREAT", false, func(): order_retreat(_squad()), 58, not fin and not _squad().is_empty()),
+			_key("TO ME", false, drive.gather, 46, not fin) if drive else null,
+			_key("HOLD", false, func(): order_hold(_told(false)), 44, not fin and not _squad().is_empty()),
+			_key("RETREAT", false, func(): order_retreat(_told(true)), 58, not fin and not _squad().is_empty()),
 			# touch: inside one ship there is nothing to board, so the picked crew member's DODGE and STANCE are here
 			_key("DODGE", false, func(): dodge(sel), 50, not fin and sel >= 0) if one_ship >= 0 else _key("BOARD", false, _board, 50, not fin),
 			_key("STANCE", false, func(): _cycle_stance(sel), 54, not fin and sel >= 0) if one_ship >= 0 else _key("PAUSED" if paused else "PAUSE", paused, _toggle_pause, 52, not fin),
@@ -1088,6 +1098,9 @@ func _power(sy: String, d: int) -> void:
 	_build_keys()
 
 func _select(i: int) -> void:
+	if drive:
+		drive.pick(i)                                   # always somebody in your hands: a second tap does not let go
+		return
 	sel = -1 if sel == i else i
 	squad = [] if sel < 0 else [sel]
 	_build_keys()
@@ -1097,8 +1110,17 @@ func is_selected(i: int) -> bool:
 
 # --- controller: left stick moves a cursor, A picks, B orders (docs/boarding-ruins-plan.md §1) ---
 func _pad(delta: float) -> void:
-	var lx := Input.get_joy_axis(0, JOY_AXIS_LEFT_X)
-	var ly := Input.get_joy_axis(0, JOY_AXIS_LEFT_Y)
+	if drive and not paused:
+		pad_used = false                               # no order pointer while you walk (View brings it)
+		if Pad.on() and Pad._menu() == null:
+			drive.look(delta)
+		return
+	if drive and (not Pad.on() or Pad._menu() != null):
+		return
+	if drive:
+		pad_used = true
+	var lx: float = Pad.axis(JOY_AXIS_LEFT_X)
+	var ly: float = Pad.axis(JOY_AXIS_LEFT_Y)
 	var mv := Vector2(lx, ly)
 	if mv.length() > 0.2:
 		pad_used = true
@@ -1387,6 +1409,14 @@ func _squad() -> Array:
 		out.append(sel)
 	return out
 
+## who an order without a place is for. Walking one person by hand, HOLD is for the others and RETREAT for everyone
+func _told(and_me: bool) -> Array:
+	return drive.others(and_me) if drive and drive.leading and _squad().size() == 1 else _squad()
+
+## picked, and the player means to say what they do (not only picked for them at the start)
+func _spoken_for(i: int) -> bool:
+	return is_selected(i) and not (drive and drive.fresh)
+
 func _set_squad(list: Array) -> void:
 	squad = list
 	sel = list[0] if not list.is_empty() else -1
@@ -1452,7 +1482,19 @@ func _toggle_pause() -> void:
 	_build_keys()
 
 func _input(event: InputEvent) -> void:
-	if v3 and event is InputEventJoypadButton and event.pressed and done == "" and Pad._menu() == null:
+	if drive and done == "" and puzzle == null and Pad._menu() == null:
+		if event is InputEventJoypadButton:
+			pad_used = pad_used or paused
+			drive.button(Pad.code(event), event.pressed)
+			get_viewport().set_input_as_handled()
+			return
+		if event is InputEventJoypadMotion and event.axis in [JOY_AXIS_TRIGGER_LEFT, JOY_AXIS_TRIGGER_RIGHT]:
+			var tb: int = Pad.LT if event.axis == JOY_AXIS_TRIGGER_LEFT else Pad.RT
+			if (event.axis_value > 0.5) != bool(drive.swallowed.get(tb, false)):
+				drive.button(tb, event.axis_value > 0.5)
+			get_viewport().set_input_as_handled()
+			return
+	elif v3 and drive == null and event is InputEventJoypadButton and event.pressed and done == "" and Pad._menu() == null:
 		_pad_button(event.button_index)
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
@@ -1476,6 +1518,13 @@ func _input(event: InputEvent) -> void:
 			cam_hold = rt + 6.0
 		elif event.keycode == KEY_O and v3:
 			toggle_overview()
+		elif drive and event.keycode == KEY_TAB and done == "":
+			drive.switch(1)
+			get_viewport().set_input_as_handled()
+		elif drive and event.keycode == KEY_M and done == "":
+			drive.gather()                              # M: everyone to me
+		elif drive and event.keycode in [KEY_LEFT, KEY_RIGHT, KEY_UP, KEY_DOWN]:
+			pass                                       # the arrow keys walk (BoardDrive)
 		elif v3 and event.keycode in [KEY_LEFT, KEY_RIGHT, KEY_UP, KEY_DOWN]:
 			var dv: Vector2 = {KEY_LEFT: Vector2(40, 0), KEY_RIGHT: Vector2(-40, 0), KEY_UP: Vector2(0, 40), KEY_DOWN: Vector2(0, -40)}[event.keycode]
 			v3.pan_by(dv)
@@ -1490,11 +1539,11 @@ func _input(event: InputEvent) -> void:
 		elif event.keycode == KEY_H and done == "" and event.shift_pressed:
 			_order_medbay()
 		elif event.keycode == KEY_H and done == "" and v3:
-			order_hold(_squad())
+			order_hold(_told(false))
 		elif event.keycode == KEY_H and done == "":
 			_order_medbay()
 		elif event.keycode == KEY_R and done == "" and v3:
-			order_retreat(_squad())
+			order_retreat(_told(true))
 		elif event.keycode == KEY_A and done == "":
 			_order_repel()
 		elif event.keycode == KEY_B and done == "":
@@ -1513,7 +1562,7 @@ func _input(event: InputEvent) -> void:
 			save_squad(event.keycode - KEY_1)
 		elif v3 and event.keycode >= KEY_1 and event.keycode <= KEY_3 and saved_squads.has(event.keycode - KEY_1) and not event.shift_pressed:
 			recall_squad(event.keycode - KEY_1)
-		elif event.keycode >= KEY_1 and event.keycode <= KEY_5:
+		elif event.keycode >= KEY_1 and event.keycode <= KEY_8:
 			var n: int = event.keycode - KEY_1
 			var mine := _my_crew()
 			if n < mine.size():
@@ -1524,6 +1573,8 @@ func _input(event: InputEvent) -> void:
 					else:
 						sq.append(mine[n])
 					_set_squad(sq)
+				elif drive:
+					drive.pick(mine[n])
 				else:
 					_select(mine[n])
 
@@ -1621,6 +1672,8 @@ func _gui_3d(event: InputEvent) -> void:
 			if BATTLE.has_point(p):
 				box_from = p
 				box_to = p
+				if drive:
+					drive.hold_t = 0.0
 			return
 		if box_from.x < 0.0:
 			return
@@ -1749,7 +1802,7 @@ func _auto_repair() -> void:
 		var bd := INF
 		for i in _my_crew():
 			var m: Dictionary = crew[i]
-			if float(m["hp"]) < 40.0 or int(m["ship"]) != 0 or float(m["move"]) > 0.0 or float(m["fly"]) > 0.0 or is_selected(i) or int(m.get("focus", -1)) >= 0 or bool(m.get("hold", false)):
+			if float(m["hp"]) < 40.0 or int(m["ship"]) != 0 or float(m["move"]) > 0.0 or float(m["fly"]) > 0.0 or _spoken_for(i) or drive and drive.called and drive.comes(i) or int(m.get("focus", -1)) >= 0 or bool(m.get("hold", false)):
 				continue
 			if String(m["act"]) in ["fight", "grapple", "close_in", "fix", "fire", "held"] or String(m["room"]) == "BRIDGE":
 				continue
@@ -1916,8 +1969,11 @@ func order_hold(units: Array) -> void:
 
 ## RETREAT: off their ship back to our airlock, or on our own ship back to the medbay; nobody chases
 func order_retreat(units: Array) -> void:
+	if drive:
+		drive.leading = false
 	for i in units:
 		var m: Dictionary = crew[i]
+		m["apart"] = true
 		m["hold"] = false
 		m["focus"] = -1
 		m["queue"] = []
@@ -1934,6 +1990,8 @@ func order_retreat(units: Array) -> void:
 
 ## shift + right-click: a waypoint after the current move (each one shown with a marker)
 func queue_move(units: Array, side: int, tile: Vector2i) -> void:
+	if drive:
+		drive.ordered(units)
 	var L: Dictionary = lay[side]
 	var rn: String = L["walk"].get(tile, "")
 	if rn == "" or rn == "HALL" or not sides[side]["rooms"].has(rn):
@@ -2028,6 +2086,8 @@ func _formation_move(units: Array, side: int, tile: Vector2i) -> void:
 	for j in crew.size():
 		if not units.has(j) and float(crew[j]["hp"]) > 0.0 and int(crew[j]["ship"]) == side and float(crew[j]["move"]) <= 0.0:
 			taken[crew[j]["tile"]] = true
+	if drive:
+		drive.ordered(units)
 	for k in n:
 		var i: int = units[k]
 		var best: Vector2i = L["console"][rn]
@@ -2623,6 +2683,90 @@ func _side_step(side: int, delta: float) -> void:
 						_say("Fire spreads through the wall into %s%s!" % ["your " if side == 0 else "their ", nb])
 		r["o2"] = clampf(o2, 0.0, 100.0)
 
+## how fast they are on their feet: air, kit, build and what they carry
+func _pace_k(m: Dictionary) -> float:
+	var k := 1.0
+	if float(sides[m["ship"]]["rooms"].get(m["room"], {"o2": 100.0})["o2"]) < 30.0:
+		k *= 0.7                                    # short of breath
+	k *= Gear.speed_k(m) if m.has("st") else 1.0
+	if minds:
+		k *= Mind.pace(m)                           # nobody walks in step
+	if m.has("crate"):
+		k *= 0.7                                    # carrying a crate
+	if String(m["race"]) == "sylvari":
+		k *= 1.25                                   # Sylvari: light and quick on their feet
+	return k
+
+## the way from tile a to b is shut for them (sealed, locked, a crawlway): they work at it for this frame. False: through they go
+func _gate(m: Dictionary, a: Vector2i, b: Vector2i, delta: float) -> bool:
+	# a sealed door stops anyone coming in until it is cut open
+	var into: String = lay[m["ship"]]["walk"].get(b, "")
+	var here_rn: String = lay[m["ship"]]["walk"].get(a, "")
+	var rd: Dictionary = sides[m["ship"]]["rooms"].get(into, {})
+	if into != here_rn and float(rd.get("seal", 0.0)) > 0.0:
+		if m["st"]["cuts"]:
+			rd["seal"] = maxf(0.0, float(rd["seal"]) - delta * 2.0)
+			_hint("cut%s" % into, "%s is cutting through the sealed door of %s." % [m["name"], into])
+		return true
+	var ck := ShipLayout.dkey(a, b)
+	if lay[m["ship"]].get("crawl", {}).has(ck) and String(m.get("crawl_done", "")) != ck:
+		m["crawl_done"] = ck                     # the crawlway: CRAWL_S on hands and knees, then through
+		m["crawl"] = CRAWL_S
+		Sound.play_gap("zz_crawl", 1.0, -6.0)
+		if int(m["team"]) != int(m["ship"]):
+			_hint("crawl" + ck, "%s squeezes through the maintenance crawlway into %s: %d s on hands and knees." % [m["name"],
+				_where(int(m["ship"]), String(lay[m["ship"]]["crawl"][ck]), String(lay[m["ship"]]["crawl"][ck])), int(CRAWL_S)])
+		return true
+	if _locked_for(m, a, b, delta):
+		return true
+	var hk: int = int(lay[m["ship"]].get("hatch_of", {}).get(ShipLayout.dkey(a, b), -1))
+	if hk >= 0 and float(sides[m["ship"]]["hatch"][hk]) > 0.0 and int(m["team"]) != int(m["ship"]):
+		# a sealed bulkhead: its own crew cycle it and it seals behind them; boarders have to cut it
+		var own := false
+		var hr := 2.0 if bool(m["st"]["cuts"]) else 1.0
+		if _may_cut("hatch|%d|%d" % [int(m["ship"]), hk]):
+			m["cutting"] = true
+			sides[m["ship"]]["hatch"][hk] = maxf(0.0, float(sides[m["ship"]]["hatch"][hk]) - delta * hr)
+		if not own and not (sides[m["ship"]]["hatch_heard"] as Dictionary).has(hk):
+			sides[m["ship"]]["hatch_heard"][hk] = true
+			var hst: float = HATCH * float(lay[m["ship"]]["hatches"][hk].get("strength", 1.0))
+			_say("%s cuts at the sealed bulkhead at frame %d: %d ÷ %d a second = %d s." % [m["name"], int(lay[m["ship"]]["hatches"][hk]["frame"]), int(hst), int(hr), int(hst / hr)])
+		if float(sides[m["ship"]]["hatch"][hk]) <= 0.0:
+			_say("The bulkhead at frame %d is open." % int(lay[m["ship"]]["hatches"][hk]["frame"]))
+		return true
+	if into != here_rn and float(rd.get("heavy", 0.0)) > 0.0 and int(m["team"]) != int(m["ship"]):
+		var rate := 2.0 if bool(m["st"]["cuts"]) else 1.0
+		if _may_cut("heavy|%d|%s" % [int(m["ship"]), into]):
+			m["cutting"] = true
+			rd["heavy"] = maxf(0.0, float(rd["heavy"]) - delta * rate)
+		if not bool(rd.get("heard", false)):
+			rd["heard"] = true
+			_say("%s starts cutting the heavy door of %s: %d ÷ %d a second = %d s, and they can hear it." % [m["name"], _where(int(m["ship"]), into, into),
+				int(HEAVY_DOOR), int(rate), int(HEAVY_DOOR / rate)])
+			_alarm(int(m["ship"]), into)
+		if float(rd["heavy"]) <= 0.0:
+			_say("The heavy door of %s is cut open." % _where(int(m["ship"]), into, into))
+		return true
+	return false
+
+## the same question without touching anything
+func gate_shut(m: Dictionary, a: Vector2i, b: Vector2i) -> bool:
+	var side := int(m["ship"])
+	var L: Dictionary = lay[side]
+	var into := String(L["walk"].get(b, ""))
+	var inside := into != String(L["walk"].get(a, ""))
+	var rd: Dictionary = sides[side]["rooms"].get(into, {})
+	var dk := ShipLayout.dkey(a, b)
+	if inside and float(rd.get("seal", 0.0)) > 0.0 or L.get("crawl", {}).has(dk) and String(m.get("crawl_done", "")) != dk:
+		return true
+	if int(m["team"]) == side:
+		return false                                    # our own ship's locks and bulkheads know us
+	var lk: Dictionary = L.get("locks", {}).get(dk, {})
+	if not lk.is_empty() and into == String(lk["room"]) and not bool(sides[side]["locks"][dk]["open"]):
+		return true
+	var hk := int(L.get("hatch_of", {}).get(dk, -1))
+	return hk >= 0 and float(sides[side]["hatch"][hk]) > 0.0 or inside and float(rd.get("heavy", 0.0)) > 0.0
+
 func _walk(m: Dictionary, delta: float) -> void:
 	m["cutting"] = false
 	if float(m.get("cut", 0.0)) > 0.0:                # still cutting in through the hull: nobody leaves yet
@@ -2634,16 +2778,7 @@ func _walk(m: Dictionary, delta: float) -> void:
 		Locomotion.stop(m)
 		return
 	# walk 1.4 m/s or run 3.5 m/s (ordered, or under fire), ramped up and down, turning before going (Locomotion)
-	var top := Locomotion.top_ms(m)
-	if float(sides[m["ship"]]["rooms"].get(m["room"], {"o2": 100.0})["o2"]) < 30.0:
-		top *= 0.7                                  # short of breath
-	top *= Gear.speed_k(m) if m.has("st") else 1.0
-	if minds:
-		top *= Mind.pace(m)                         # nobody walks in step
-	if m.has("crate"):
-		top *= 0.7                                  # carrying a crate
-	if String(m["race"]) == "sylvari":
-		top *= 1.25                                 # Sylvari: light and quick on their feet
+	var top := Locomotion.top_ms(m) * _pace_k(m)
 	var path: Array = m["path"]
 	while not path.is_empty() and Vector2(path[0]).distance_to(Vector2(m["pos"])) < 0.001:
 		m["tile"] = path[0]                         # already standing on the next waypoint
@@ -2655,53 +2790,7 @@ func _walk(m: Dictionary, delta: float) -> void:
 	if not path.is_empty():
 		step = Locomotion.advance(m, delta, top, Vector2(path[0]) - Vector2(m["pos"]), Locomotion.path_left_m(m["pos"], path)) / Locomotion.TILE_M
 	while step > 0.0 and not path.is_empty():
-		# a sealed door stops anyone coming in until it is cut open
-		var into: String = lay[m["ship"]]["walk"].get(Vector2i(path[0]), "")
-		var here_rn: String = lay[m["ship"]]["walk"].get(Vector2i(m["tile"]), "")
-		var rd: Dictionary = sides[m["ship"]]["rooms"].get(into, {})
-		if into != here_rn and float(rd.get("seal", 0.0)) > 0.0:
-			if m["st"]["cuts"]:
-				rd["seal"] = maxf(0.0, float(rd["seal"]) - delta * 2.0)
-				_hint("cut%s" % into, "%s is cutting through the sealed door of %s." % [m["name"], into])
-			break
-		var ck := ShipLayout.dkey(Vector2i(m["tile"]), Vector2i(path[0]))
-		if lay[m["ship"]].get("crawl", {}).has(ck) and String(m.get("crawl_done", "")) != ck:
-			m["crawl_done"] = ck                     # the crawlway: CRAWL_S on hands and knees, then through
-			m["crawl"] = CRAWL_S
-			Sound.play_gap("zz_crawl", 1.0, -6.0)
-			if int(m["team"]) != int(m["ship"]):
-				_hint("crawl" + ck, "%s squeezes through the maintenance crawlway into %s: %d s on hands and knees." % [m["name"],
-					_where(int(m["ship"]), String(lay[m["ship"]]["crawl"][ck]), String(lay[m["ship"]]["crawl"][ck])), int(CRAWL_S)])
-			break
-		if _locked_for(m, Vector2i(m["tile"]), Vector2i(path[0]), delta):
-			break
-		var hk: int = int(lay[m["ship"]].get("hatch_of", {}).get(ShipLayout.dkey(Vector2i(m["tile"]), Vector2i(path[0])), -1))
-		if hk >= 0 and float(sides[m["ship"]]["hatch"][hk]) > 0.0 and int(m["team"]) != int(m["ship"]):
-			# a sealed bulkhead: its own crew cycle it and it seals behind them; boarders have to cut it
-			var own := false
-			var hr := 2.0 if bool(m["st"]["cuts"]) else 1.0
-			if _may_cut("hatch|%d|%d" % [int(m["ship"]), hk]):
-				m["cutting"] = true
-				sides[m["ship"]]["hatch"][hk] = maxf(0.0, float(sides[m["ship"]]["hatch"][hk]) - delta * hr)
-			if not own and not (sides[m["ship"]]["hatch_heard"] as Dictionary).has(hk):
-				sides[m["ship"]]["hatch_heard"][hk] = true
-				var hst: float = HATCH * float(lay[m["ship"]]["hatches"][hk].get("strength", 1.0))
-				_say("%s cuts at the sealed bulkhead at frame %d: %d ÷ %d a second = %d s." % [m["name"], int(lay[m["ship"]]["hatches"][hk]["frame"]), int(hst), int(hr), int(hst / hr)])
-			if float(sides[m["ship"]]["hatch"][hk]) <= 0.0:
-				_say("The bulkhead at frame %d is open." % int(lay[m["ship"]]["hatches"][hk]["frame"]))
-			break
-		if into != here_rn and float(rd.get("heavy", 0.0)) > 0.0 and int(m["team"]) != int(m["ship"]):
-			var rate := 2.0 if bool(m["st"]["cuts"]) else 1.0
-			if _may_cut("heavy|%d|%s" % [int(m["ship"]), into]):
-				m["cutting"] = true
-				rd["heavy"] = maxf(0.0, float(rd["heavy"]) - delta * rate)
-			if not bool(rd.get("heard", false)):
-				rd["heard"] = true
-				_say("%s starts cutting the heavy door of %s: %d ÷ %d a second = %d s, and they can hear it." % [m["name"], _where(int(m["ship"]), into, into),
-					int(HEAVY_DOOR), int(rate), int(HEAVY_DOOR / rate)])
-				_alarm(int(m["ship"]), into)
-			if float(rd["heavy"]) <= 0.0:
-				_say("The heavy door of %s is cut open." % _where(int(m["ship"]), into, into))
+		if _gate(m, Vector2i(m["tile"]), Vector2i(path[0]), delta):
 			break
 		var nx := Vector2(path[0])
 		var d: Vector2 = nx - m["pos"]
@@ -2732,6 +2821,10 @@ func _walk(m: Dictionary, delta: float) -> void:
 		m["move"] = 0.0
 
 func _crew_step(delta: float) -> void:
+	if drive:
+		drive.step(delta)
+		drive.follow(delta, drive.threat())
+		drive.find_way(delta)
 	for sd in sides:
 		for rn in sd["rooms"]:
 			var rr: Dictionary = sd["rooms"][rn]
@@ -2755,6 +2848,12 @@ func _crew_step(delta: float) -> void:
 		m["act"] = ""
 		m["in_cover"] = false
 		m["flank"] = false
+		if drive and drive.pushing and i == sel:         # walked by hand this frame (BoardDrive moved them)
+			Gear.tick(m, delta)
+			m["hit_t"] = maxf(0.0, float(m["hit_t"]) - delta)
+			if _zone(m) != "HALL":
+				_hazards(m, sides[m["ship"]]["rooms"][m["room"]], delta)
+			continue
 		if float(m["move"]) > 0.0:
 			if float(m["fly"]) > 0.0:
 				m["fly"] = float(m["fly"]) - delta
@@ -2801,7 +2900,7 @@ func _crew_step(delta: float) -> void:
 			_say("%s uses a medkit (+40)." % m["name"])
 		# badly hurt with no medkit left: fall back to the medbay by themselves (not when told to guard)
 		if m["team"] == 0 and float(m["hp"]) < 20.0 and m["stance"] != "guard" and int(m["ship"]) == 0 and m["room"] != "MEDBAY" \
-				and not bool(m.get("fell_back", false)) and int(sides[0]["rooms"]["MEDBAY"]["hp"]) > 0:
+				and not bool(m.get("fell_back", false)) and not (drive and drive.led(i)) and int(sides[0]["rooms"]["MEDBAY"]["hp"]) > 0:
 			m["fell_back"] = true
 			_move(i, 0, "MEDBAY")
 			_say("%s is badly hurt and falls back to the medbay." % m["name"])
@@ -2859,15 +2958,19 @@ func _crew_step(delta: float) -> void:
 			m["act"] = "sabotage"                   # boarders smash what they can reach
 		if minds and foes.is_empty() and held <= 0.0:
 			_off_duty(i, m, delta)
-		if float(r["fire"]) > 0.0:
-			m["hp"] = float(m["hp"]) - 4.0 * float(r["fire"]) * delta
-		if float(r["o2"]) < 15.0 and float(m["air"]) > 0.0:
-			m["air"] = float(m["air"]) - delta              # the suit's own air
-			_hint("suit", "%s's suit is feeding them air (%d s left)." % [m["name"], int(m["air"])])
-		elif float(r["o2"]) < 15.0 and not m["race"] in ["aethel", "oort"]:      # Oort live in their suits
-			m["hp"] = float(m["hp"]) - 7.0 * delta
-			if m["hp"] <= 0.0:
-				_say("%s ran out of air%s." % [m["name"], " (rescued later)" if m["team"] == 0 else ""])
+		_hazards(m, r, delta)
+
+## fire burns, and bad air chokes whoever has no suit air left
+func _hazards(m: Dictionary, r: Dictionary, delta: float) -> void:
+	if float(r["fire"]) > 0.0:
+		m["hp"] = float(m["hp"]) - 4.0 * float(r["fire"]) * delta
+	if float(r["o2"]) < 15.0 and float(m["air"]) > 0.0:
+		m["air"] = float(m["air"]) - delta              # the suit's own air
+		_hint("suit", "%s's suit is feeding them air (%d s left)." % [m["name"], int(m["air"])])
+	elif float(r["o2"]) < 15.0 and not m["race"] in ["aethel", "oort"]:      # Oort live in their suits
+		m["hp"] = float(m["hp"]) - 7.0 * delta
+		if m["hp"] <= 0.0:
+			_say("%s ran out of air%s." % [m["name"], " (rescued later)" if m["team"] == 0 else ""])
 
 ## one second of close fighting between m and the foe f (scaled by delta)
 func _fight(m: Dictionary, f: Dictionary, foes: Array, r: Dictionary, delta: float) -> void:
@@ -2887,7 +2990,7 @@ func _fight(m: Dictionary, f: Dictionary, foes: Array, r: Dictionary, delta: flo
 	m["foe_at"] = f["pos"]
 	m["foe_i"] = crew.find(f)
 	# hand-to-hand needs reach: close in first (the fighter steps towards the foe in the room)
-	if not use_gun and dist > 1.15 + float(st.get("reach", 0.0)) and bool(m.get("hold", false)):
+	if not use_gun and dist > 1.15 + float(st.get("reach", 0.0)) and (bool(m.get("hold", false)) or drive and drive.hands_t < 1.5 and is_same(m, drive.me())):
 		m["act"] = "held_ground"                   # HOLD: wait for them to come into reach
 		return
 	if not use_gun and dist > 1.15 + float(st.get("reach", 0.0)):
@@ -3140,6 +3243,8 @@ func dodge(i: int) -> void:
 			var d: Vector2 = Vector2(m["pos"]) - Vector2(o["pos"])
 			away = Vector2(-d.y, d.x).normalized() if d.length() > 0.01 else away
 			break
+	if drive and drive.led(i) and drive.want() != Vector2.ZERO:
+		away = drive.want().normalized()                # the way you push
 	m["dodge_t"] = Strikes.DODGE_S
 	m["pos"] = _clamp_room(int(m["ship"]), _zone(m), Vector2(m["pos"]) + away * Strikes.DODGE_M / Locomotion.TILE_M)
 	Tactics.push_ev(m, {"ev": "roll"})
@@ -3659,6 +3764,8 @@ func _tactics(i: int, m: Dictionary, f: Dictionary, foes: Array, delta: float) -
 		return true
 	if fresh:
 		_speak(m, "notice")
+	if drive and drive.led(i):
+		return false                                       # where they stand is up to you
 	if m.has("step_to"):
 		return _sidestep(m, delta)
 	if float(m["think_t"]) > 0.0 or float(m["commit_t"]) > 0.0 or Strikes.busy(m) or bool(m.get("hold", false)) or String(m["stance"]) == "grapple" \
@@ -3758,6 +3865,13 @@ func _met(i: int, m: Dictionary, delta: float) -> bool:
 	if Vector2(f["pos"]).distance_to(Vector2(m["pos"])) > reach and not _shot_at(m):
 		return false                                       # out of reach and nobody is shooting: carry on
 	Locomotion.stop(m)
+	if drive and drive.leading and drive.comes(i) and _zone(m) != "HALL":      # they only came along with you: free to fight here as they think best
+		m["room"] = _zone(m)
+		m["to_room"] = m["room"]
+		m["dest"] = m["tile"]
+		m["path"] = []
+		m["move"] = 0.0
+		m["entered_t"] = t
 	if not _tactics(i, m, f, foes, delta):
 		_fight(m, f, foes, sides[int(m["ship"])]["rooms"][m["room"]], delta)
 	return true
@@ -3789,7 +3903,7 @@ func _off_duty(i: int, m: Dictionary, delta: float) -> void:
 	m["think_t"] = lerpf(Mind.THINK_S[0], Mind.THINK_S[1], rng.randf())
 	if bool(m.get("hold", false)) or String(m["stance"]) != "attack" or m.has("crate") or bool(m.get("prisoner", false)):
 		return
-	if int(m["team"]) == 0 and (is_selected(i) or float(m.get("quiet_t", 0.0)) < 2.0 or t - float(m.get("order_t", -99.0)) < 3.0 or _keeps(m)):
+	if int(m["team"]) == 0 and (_spoken_for(i) or float(m.get("quiet_t", 0.0)) < 2.0 or t - float(m.get("order_t", -99.0)) < 3.0 or _keeps(m)):
 		return                                             # the player's people first do what the player says
 	if bool(m.get("captain", false)) and int(m["team"]) == 1 and side == 1:
 		return                                             # their captain holds the bridge
@@ -3896,7 +4010,7 @@ func _our_ai() -> void:
 			continue
 		if float(m["move"]) > 0.0 or not (m.get("contact", []) as Array).is_empty():
 			going += 1
-		elif float(m["hp"]) >= 40.0 and not bool(m.get("hold", false)) and String(m["stance"]) == "attack" and not is_selected(i) and not _keeps(m) \
+		elif float(m["hp"]) >= 40.0 and not bool(m.get("hold", false)) and String(m["stance"]) == "attack" and not _spoken_for(i) and not (drive and drive.called and drive.comes(i)) and not _keeps(m) \
 				and float(m.get("quiet_t", 0.0)) > 2.0 and t - float(m.get("order_t", -99.0)) > 8.0 and not String(m["act"]) in ["fix", "fire", "heal"]:
 			free.append(i)
 	free.sort_custom(func(a, b): return _near_any(crew[a], there) - 4.0 * float(Mind.of(crew[a])["bold"]) < _near_any(crew[b], there) - 4.0 * float(Mind.of(crew[b])["bold"]))
@@ -4174,7 +4288,7 @@ func _draw_overlay3d(font: Font) -> void:
 			continue
 		var sd: int = m["ship"]
 		var feet: Vector2 = v3.world_to_screen(sd, v3.w3(sd, Vector2(m["pos"])))
-		if not (m.get("path", []) as Array).is_empty():
+		if not (m.get("path", []) as Array).is_empty() and not (drive and drive.leading and drive.comes(i)):      # (those coming along with you need no line)
 			# the route they will walk, through the doors (a straight line would cut across walls)
 			var to: Vector2 = v3.world_to_screen(sd, v3.w3(sd, Vector2(m["dest"])))
 			var pts := PackedVector2Array([feet])
@@ -4443,6 +4557,8 @@ func _draw_overlay3d(font: Font) -> void:
 			cv.draw_rect(wr, Color(0.3, 0.02, 0.02, 0.85))
 			cv.draw_string(font, wr.position + Vector2(2, 6.5), warn, HORIZONTAL_ALIGNMENT_LEFT, -1, 6, Color(1.0, 0.75, 0.5))
 			plates.append(wr)
+	if drive:
+		drive.draw_over(cv, font)
 	if pad_used:
 		cv.draw_arc(pad_cursor, 5.0, 0, TAU, 16, Color(1, 1, 1, 0.9), 1.5, true)
 		cv.draw_line(pad_cursor + Vector2(-8, 0), pad_cursor + Vector2(8, 0), Color(1, 1, 1, 0.7), 1.0)
@@ -4509,14 +4625,18 @@ func _draw_hud3d(font: Font) -> void:
 	cv.draw_string(font, orr.position + Vector2(6, 26), String(ob[2]), HORIZONTAL_ALIGNMENT_LEFT, -1, 6, UI.CREAM)
 	# the controls line shows for the first seconds (and after T), then fades so it never sits on the plates
 	var ha := 1.0 - smoothstep(6.0, 7.0, rt - help_t)
-	if ha > 0.01:
+	if ha > 0.01 and not (drive and Pad.on()):          # (a controller has its own line at the foot of the screen)
 		var help := "drag: pick squad · right-click: move / attack · T: %s · O: overview · Q/E: turn · wheel: zoom" % formation
+		if drive:
+			help = "arrows, or hold the left button on the deck: walk · Tab or 1-8: change person · drag: pick a squad · right-click: send, attack"
 		help = UI.words(help)
 		var hw := font.get_string_size(help, HORIZONTAL_ALIGNMENT_LEFT, -1, 6).x
 		cv.draw_rect(Rect2(320 - hw * 0.5 - 3, BATTLE.end.y - 12, hw + 6, 9), Color(0.02, 0.03, 0.05, 0.75 * ha))
 		cv.draw_string(font, Vector2(320 - hw * 0.5, BATTLE.end.y - 5), help, HORIZONTAL_ALIGNMENT_LEFT, -1, 6, Color(UI.PALE, 0.9 * ha))
 	if paused:
 		var pt := "❚❚ PAUSED — give orders"
+		if drive and Pad.on():
+			pt += "   (stick, A pick, B send, View: go on)"
 		var pw := font.get_string_size(pt, HORIZONTAL_ALIGNMENT_LEFT, -1, 9).x + 12
 		cv.draw_rect(Rect2(320 - pw * 0.5, BATTLE.position.y + 12, pw, 13), Color(0.02, 0.03, 0.05, 0.85))
 		cv.draw_string(font, Vector2(320 - pw * 0.5 + 6, BATTLE.position.y + 22), pt, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, UI.GOLD)
@@ -4529,6 +4649,8 @@ func _draw_hud3d(font: Font) -> void:
 		cv.draw_string(font, Vector2(312, ly), _fit(font, String(l), 320.0, 6), HORIZONTAL_ALIGNMENT_LEFT, -1, 6, UI.CREAM)
 		ly += 13.0
 	UI.strip().draw(cv.get_canvas_item(), Rect2(0, 284, 640, 50))
+	if drive:
+		drive.draw_mini(cv, font)
 
 func _bar(r: Rect2, f: float, col: Color) -> void:
 	cv.draw_rect(r, Color(0, 0, 0, 0.7))

@@ -9,8 +9,19 @@ Older plans and notes in `docs/` are history; where they disagree with this page
 - Starward is a space STEM game by DNEP Education, made in Godot 4.3. It plays in the browser:
   <https://edgarpoels.github.io/starward/>
 - Work branch: `claude/drive-and-distance`. It holds everything. `master` is the live site.
-- Live now: master `95293db` (pull request 2) = this branch at `3466bcf` (28 December, evening). Checked live: opening, Mars drive, last battle. To go back: `0a0a5e3` (the PC chat's fights; it reports that one is on dnep.co.uk too, so that copy is one version behind).
-- **On this branch, not live:** two phone fixes in fights: the enemy's card sits clear of PAUSE and SHIP (`foe_card_x`), and the prompt said "press BOARDOARD" (`touch_words.gd`).
+- Live now: master `aae9df8` = this branch at `027a131` (28 December, late evening: the phone fixes for the last battle). Checked live: the opening up to the starport walk. To go back: `95293db`, before that `0a0a5e3` (the PC chat's fights; it reports that one is on dnep.co.uk too, so that copy is one version behind).
+- **Not published yet: boardings walked by hand** (owner, 28 December: "bring ruins style to boarding"), built on this branch after `027a131`:
+  - `src/scenes/BoardDrive.gd` extends the ruins' `RuinDrive.gd` (same walking and sliding along walls). One person is walked with the left stick,
+    the arrow keys, the touch stick, or the left button resting on the deck. LB / RB, Tab, NEXT or 1 to 8 change person.
+  - Attacking, the others follow and fight for themselves. Defending, they keep their posts until TO ME (M). HOLD is for the others. Several people sent somewhere stay there.
+  - Controller: A attack / help / call everyone, X dodge, Y or RT attack, LT flash, View stops the clock (the stick then moves the order pointer), Start menu.
+  - `CloseCombat._gate` is the one place for shut doors (cutting, cards, puzzles, crawlways), used by walking a path and by hand.
+  - `CombatView3D._look`: the dark cover of an unseen room no longer hides whoever walks beside it.
+  - Measured with `tests/probe_board_drive.tscn` (Core, no picture): walked by hand 6 of 6 ships taken with 5 to 8 of 8 standing; everyone sent to the bridge as a block 3 of 6, three times wiped out.
+  - Someone who gave up no longer blocks a corridor (here and in the ruins, `_bodies`).
+  - Tests: `test_board_drive` (suites `boarddrive`, `boarddrive2`). Clip: `tests/demo_board_drive.tscn` (`--touch --touchlook` for the phone look).
+  - Still only in one-ship boardings (all the game's own boardings are). Never tried: a real controller, a real phone.
+- **Live too (`aae9df8`):** two phone fixes in fights: the enemy's card sits clear of PAUSE and SHIP (`foe_card_x`), and the prompt said "press BOARDOARD" (`touch_words.gd`).
   `claude/continue-build` is older than the live game: start from `claude/drive-and-distance`.
 - **Live since the evening of 28 December (pull request 2):** the scanned ground of `claude/mars-look`, hands that open and close,
   the stronger flagship, and the boarding prompt moved clear of the two ship cards (`banner_rect`).
@@ -114,7 +125,7 @@ git fetch origin && git checkout claude/drive-and-distance
 tools/dev/setup.sh                                                  # Godot if missing, then import (about a minute)
 nohup tools/dev/suites.sh > /tmp/starward/suites.out 2>&1 &         # every suite, about 2.5 to 5 minutes
 ```
-That is the quick set. Before a publish, run `tools/check/run_suites.sh` instead: 35 suites, about 9 minutes, with the
+That is the quick set. Before a publish, run `tools/check/run_suites.sh` instead: 40 suites, about 9 minutes, with the
 tutorial on all three tiers and a whole career on autopilot.
 
 Good = 28 lines, each `fails=0 script-errors=0` (smoke prints no RESULT). Last full run, 23 December: all passed.
@@ -152,7 +163,7 @@ The Android app and the PC version are built only on the owner's PC.
 | Flying in Sol, system map in the corner, star map | `SpaceFlight`, `WhereTo`, `MiniMap`, `StarMap` | `test_flight`, `run_tests` |
 | How people walk and run | `Fighter3D` (`stride_scale`, `_stride`) | `test_fighter3d`, `test_station_ring` |
 | Space fights with twin engines and a gun voice for each race | `Encounter`, `TwinEngine`, `Sound` | `test_fight_flow`, `test_specials`, `test_fight_sound` |
-| Boarding | `CloseCombat`, `CombatView3D`, `ShipLayout` | `test_boarding`, `test_ship_layout` |
+| Boarding | `CloseCombat`, `BoardDrive`, `CombatView3D`, `ShipLayout` | `test_boarding`, `test_board_drive`, `test_ship_layout` |
 | Fighters' minds: crew, enemies, enemy pilots, the escort | `src/sim/Mind.gd`, `data/minds.json`; `docs/fighter-minds.md` | `test_minds` |
 | Flight across the star map, warp-away after a fight, hull mended with mined metal | `StarMap`, `Encounter`, `src/sim/FieldRepair.gd` | `test_minds` |
 | Orbit, analysis, landing map, Ganymede Outpost | `OrbitalScan` | `run_tests` |
