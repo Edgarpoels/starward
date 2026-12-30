@@ -255,6 +255,8 @@ func planets(id: String) -> Array:
 		var w: String = "garden" if life else choices[rng.randi() % choices.size()]
 		if w == "garden" and not life:
 			w = "desert"
+		if s.has("ruin") and k == 0 and not bool(WORLDS[w].get("land", true)):
+			w = "desert"                              # a ruin you are sent to is on a world you can land on
 		var wd: Dictionary = WORLDS[w]
 		var radius := rng.randf_range(wd["r"][0], wd["r"][1])
 		var density := rng.randf_range(wd["rho"][0], wd["rho"][1])

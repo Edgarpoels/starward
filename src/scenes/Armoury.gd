@@ -27,6 +27,7 @@ const BRASS := Color("#c9a24a")
 const SCREEN := Color("#0b1820")
 const STAND := Rect2(170, 34, 140, 206)      # the figure's stand
 
+var field = null                 # RuinExplore or CloseCombat: opened there (no shop, their health shown)
 var who := 0
 var slot := "gun"
 var tab := "locker"
@@ -98,6 +99,8 @@ func _ready() -> void:
 	if "--armourydemo" in OS.get_cmdline_user_args():
 		_seed_demo()
 	GameState.ship.arm_crew()
+	if field and not GameState.ship.locker.is_empty():        # what was found last is looked at first
+		slot = String(Gear.item(String(GameState.ship.locker[-1]))["slot"])
 	vp = SubViewport.new()
 	vp.size = Vector2i(STAND.size * 3.0)
 	vp.own_world_3d = true
@@ -135,6 +138,8 @@ func _ready() -> void:
 	_build()
 
 func people() -> Array:
+	if field:
+		return field.drive.wearers()
 	var s = GameState.ship
 	return ([s.cap] if not s.cap.is_empty() else []) + s.crew
 
@@ -179,7 +184,7 @@ func _build() -> void:
 	ui.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(ui)
 	var s = GameState.ship
-	_put(UI.button("Back to Personnel", func(): closed.emit(), 110), Vector2(522, 3), 8)
+	_put(UI.button("Back to the fight" if field and field.drive.fight() else ("Back" if field else "Back to Personnel"), func(): closed.emit(), 110), Vector2(522, 3), 8)
 	# the crew
 	var sc := ScrollContainer.new()
 	sc.position = Vector2(6, 34)
@@ -202,7 +207,7 @@ func _build() -> void:
 		var at := Vector2(112 if k < 3 else 314, 38 + (k % 3) * 66)
 		ui.add_child(_slot(sl, String(SLOTS[k][1]), String(p["gear"].get(sl, "")), at))
 	# the list
-	for tb in [["locker", "LOCKER (%d)" % s.locker.size()], ["shop", "SHOP"]]:
+	for tb in [["locker", "LOCKER (%d)" % s.locker.size()], ["shop", "SHOP"]].slice(0, 1 if field else 2):
 		var id: String = tb[0]
 		var b := UI.button(tb[1], func():
 			tab = id
@@ -223,7 +228,7 @@ func _build() -> void:
 	for r in rows:
 		lv.add_child(_row(r))
 	if rows.is_empty():
-		var e := UI.label("Nothing for this slot in the locker yet. Finds come from boarding, ruins and their guards; or look in the SHOP." if tab == "locker" else "The shop has nothing for this slot.", UI.PALE, 8)
+		var e := UI.label("Nothing for this slot in the locker yet. Finds come from boarding, ruins and their guards; or look in the SHOP." if tab == "locker" and not field else "Nothing for this slot in the locker yet. Caches and enemies carry gear." if tab == "locker" else "The shop has nothing for this slot.", UI.PALE, 8)
 		e.custom_minimum_size = Vector2(240, 0)
 		e.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		lv.add_child(e)
@@ -427,10 +432,11 @@ func _detail() -> void:
 			s.equip_loot(p, k)
 			pick = {}
 			_build(), 110), Vector2(376, 306), 8)
-		_put(UI.button("Sell %s" % TelemetryExplain.mu(s.loot_value(id)), func():
-			s.sell_loot(k)
-			pick = {}
-			_build(), 100), Vector2(490, 306), 8)
+		if not field:
+			_put(UI.button("Sell %s" % TelemetryExplain.mu(s.loot_value(id)), func():
+				s.sell_loot(k)
+				pick = {}
+				_build(), 100), Vector2(490, 306), 8)
 	else:
 		var lock: String = s.gear_lock_reason(id)
 		var b := UI.button("Buy %s" % TelemetryExplain.mu(Gear.price(id)) if lock == "" else lock, func():
@@ -454,8 +460,8 @@ func _lines(ls: Array, y: float) -> void:
 	l.position = Vector2(380, y - 2)
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	l.custom_minimum_size = Vector2(246, 0)
-	l.size = Vector2(246, 74)
 	ui.add_child(l)
+	l.size = Vector2(246, 74)
 
 func _process(delta: float) -> void:
 	t += delta
@@ -479,8 +485,11 @@ func _draw() -> void:
 	draw_rect(Rect2(0, 0, W, H), Color("#1a2116"))
 	draw_rect(Rect2(0, 0, W, 28), OLIVE)
 	draw_rect(Rect2(0, 27, W, 1), BRASS)
-	draw_string(font, Vector2(10, 18), "ARMOURY", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, UI.GOLD)
-	draw_string(font, Vector2(100, 18), "%s · %d in the locker" % [TelemetryExplain.mu(GameState.ship.credits), GameState.ship.locker.size()], HORIZONTAL_ALIGNMENT_LEFT, 300, 9, UI.CREAM)
+	draw_string(font, Vector2(10, 18), "GEAR AND STATS" if field else "ARMOURY", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, UI.GOLD)
+	if field:
+		draw_string(font, Vector2(150, 18), "%d in the locker · medkits: %d" % [GameState.ship.locker.size(), int(GameState.ship.kit.get("medkit", 0))], HORIZONTAL_ALIGNMENT_LEFT, 300, 9, UI.CREAM)
+	else:
+		draw_string(font, Vector2(100, 18), "%s · %d in the locker" % [TelemetryExplain.mu(GameState.ship.credits), GameState.ship.locker.size()], HORIZONTAL_ALIGNMENT_LEFT, 300, 9, UI.CREAM)
 	draw_rect(Rect2(106, 32, 266, 298), OLIVE_D)
 	draw_rect(Rect2(106, 32, 266, 298), Color(BRASS, 0.5), false, 1.0)
 	draw_rect(STAND, SCREEN.lightened(0.08))
@@ -501,6 +510,9 @@ func _draw() -> void:
 		["Blows", float(st0["melee"]) * float(st0["strength"]), float(st["melee"]) * float(st["strength"]), 60.0, "damage/s"],
 		["Armour", float(st0["armour"]), float(st["armour"]), 5.0, "÷ %.2f" % (1.0 + float(st["armour"]))],
 		["Speed", float(st0["slow"]), float(st["slow"]), 1.4, "×"]]
+	if field:
+		var h: Array = field.drive.health_of(p)
+		draw_string(font, Vector2(216, 256), "health %d of %d" % [roundi(h[0]), roundi(h[1])], HORIZONTAL_ALIGNMENT_RIGHT, 150, 8, UI.CREAM if float(h[0]) > 0.35 * float(h[1]) else UI.DANGER)
 	for i in rows.size():
 		var y := 268.0 + i * 15.0
 		var r: Array = rows[i]

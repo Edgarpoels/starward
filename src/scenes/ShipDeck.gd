@@ -142,9 +142,16 @@ func _orders() -> void:
 		var line := "%d.  %s" % [i + 1, q["do"][i]]
 		_text(line, Vector2(x, y), 372, 9)
 		y += _height(line, 372, 9) + 2.0
-	if String(q["where"]) != "":
-		var w := place_name(String(q["where"]))
-		var b := _key("SET COURSE FOR " + w.to_upper(), func(): set_course(String(q["where"])), Vector2(x, 244), 190)
+	if String(q["where"]) != "" or MQ.TELLS.has(String(q["id"])):
+		var goal := String(q["where"])
+		if not GameState.galaxy.bodies.has(goal):
+			var ld: Array = MQ.lead(st, GameState.galaxy.chart, GameState.ship.star, GameState.ship.skill("Navigation"))
+			goal = String(ld[0])
+			var way: Array = ld[1]
+			if way.size() > 1:
+				_text("%d jumps. The star map shows each one: next is %s." % [way.size(), place_name(String(way[0]))], Vector2(x + 198, 246), 176, 7)
+		var w := place_name(goal)
+		var b := _key("SET COURSE FOR " + w.to_upper(), func(): set_course(goal), Vector2(x, 244), 190)
 		b.name = "Course"
 	else:
 		_key("OPEN THE STAR MAP", func(): _leave_for("StarMap"), Vector2(x, 244), 150)

@@ -2827,6 +2827,7 @@ func _draw_scanner_panel(font: Font) -> void:
 	else:
 		draw_circle(c + lso.normalized() * rad, 2.0, UI.GOLD)
 	draw_circle(c, 1.5, UI.CREAM)
+	_draw_find_way(font, c, rad, sc)
 	near.sort_custom(func(a, bb): return rp.distance_to(a["pos"]) < rp.distance_to(bb["pos"]))
 	draw_string(font, Vector2(558, 54), "range %d m" % int(_scan_range()), HORIZONTAL_ALIGNMENT_LEFT, -1, 6, UI.PALE)
 	draw_string(font, Vector2(558, 64), "found %d" % near.size(), HORIZONTAL_ALIGNMENT_LEFT, -1, 6, UI.PALE)
@@ -2841,6 +2842,39 @@ func _draw_scanner_panel(font: Font) -> void:
 		y += 9.0
 	if near.is_empty():
 		draw_string(font, Vector2(496, y), "Tap SCAN to pulse" if TouchPad.active else "Press Q to pulse", HORIZONTAL_ALIGNMENT_LEFT, 136, 7, UI.PALE)
+
+## The way to the ruin (or the living colony), all the time until you are inside: a star on the scanner, and a gold
+## arrow by the TV with the distance (owner, 30 Dec: the sensors did not show where the ruin on Mars was).
+func find_way_text() -> String:
+	if find_kind == "" or launching != null or (find_kind == "life" and find_done):
+		return ""
+	var d := rp.distance_to(find_pos)
+	var what := "RUINS" if find_kind == "ruin" else "LIFE"
+	if d < 14.0:
+		return "" if find_done else "%s: %s" % [what, "tap ACTION" if TouchPad.active else "press E"]
+	return "%s  %d m" % [what, int(d)]
+
+func _draw_find_way(font: Font, c: Vector2, rad: float, sc: float) -> void:
+	var txt := find_way_text()
+	if txt == "":
+		return
+	var o := find_pos - rp
+	var so := Vector2(o.x - o.y, (o.x + o.y) * 0.5)
+	var at := c + so * sc * 0.7
+	if (at - c).length() > rad:
+		at = c + so.normalized() * rad
+	draw_circle(at, 3.2, Color(UI.GOLD, 0.35 + 0.25 * sin(t * 4.0)))
+	draw_circle(at, 1.8, UI.GOLD)
+	var from := P(rp, rz) + Vector2(0, -8)
+	var u := (PG(find_pos) - from).normalized()
+	var tip := from + u * 58.0
+	if o.length() >= 14.0:
+		var side := u.orthogonal() * 6.0
+		draw_colored_polygon(PackedVector2Array([tip + u * 2.0, tip - u * 13.0 + side * 1.35, tip - u * 9.0, tip - u * 13.0 - side * 1.35]), Color(UI.INK, 0.8))
+		draw_colored_polygon(PackedVector2Array([tip, tip - u * 11.0 + side, tip - u * 8.0, tip - u * 11.0 - side]), UI.GOLD)
+	var l := from + u * 76.0 + Vector2(-50, 3)
+	draw_string_outline(font, l, txt, HORIZONTAL_ALIGNMENT_CENTER, 100, 8, 4, Color(0, 0, 0, 0.8))
+	draw_string(font, l, txt, HORIZONTAL_ALIGNMENT_CENTER, 100, 8, UI.GOLD)
 
 func smoke_test() -> void:
 	var parts := _split_msg("Thornback defender — Defensive, keep 25 m away. Black and yellow stripes, then it shakes its thorns and snorts; inside 25 m it charges.")

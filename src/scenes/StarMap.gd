@@ -131,6 +131,7 @@ func _build() -> void:
 		_event_choice()
 		return
 	var here := _here()
+	_lead_row(here)
 	var target: Dictionary = chart.star(sel)
 	_line(target.get("name", "?"), UI.GOLD, 11)
 	var reg: Dictionary = chart.region_of(sel)
@@ -178,6 +179,50 @@ func _build() -> void:
 	add_child(keys)
 	queue_redraw()
 
+const MQ = preload("res://src/sim/MainQuest.gd")
+var lead_to := ""              # where the Director's order leads
+var lead_way: Array = []       # the stars on the way there, the next one first
+
+## the standing order, first thing on the panel: where it leads and the very next jump
+func _lead_row(here: String) -> void:
+	var st = GameState.story
+	var ld: Array = MQ.lead(st, chart, here, GameState.ship.skill("Navigation"))
+	lead_to = String(ld[0])
+	lead_way = ld[1]
+	if lead_to == "" or here == "sol" and lead_to == "sol":
+		return
+	var q: Dictionary = MQ.now(st)
+	if lead_way.is_empty():
+		_line("★ ORDER: %s. %s" % [q["title"], "It is here, at %s." % chart.star(here)["name"] if lead_to == here else "No known way to %s yet." % chart.star(lead_to)["name"]], UI.GOLD, 7)
+		return
+	var nx := String(lead_way[0])
+	var hole := String(chart.star(nx)["region"]) != String(chart.star(here)["region"])
+	var b := UI.button("★ ORDER: %s%s" % ["wormhole to " if hole else "next jump, ", chart.star(nx)["name"]], func():
+		sel = here if hole else nx                     # (a wormhole is entered from the list of the star you are at)
+		region = chart.star(here)["region"]
+		_build(), 172)
+	b.name = "Lead"
+	b.add_theme_font_size_override("font_size", 7)
+	side.add_child(b)
+	if lead_way.size() > 1:
+		_line("%s: %d jumps from here." % [chart.star(lead_to)["name"], lead_way.size()], UI.PALE, 7)
+
+## people live here: ask, and a ship comes out to talk (owner, 30 Dec: an order must never wait for luck)
+func _call_row(here: String, owner: String) -> void:
+	if owner in ["terran", "sol", "pyre", ""]:
+		return
+	var who := String(CK.race(owner)["short"])
+	var cb := UI.button("CALL THE %s (1 day)" % who.to_upper(), func():
+		GameState.story.pass_days(1.0)
+		if _check_clock():
+			return
+		GameState.say("The %s answer. A ship comes out to meet you: press HAIL to talk." % who)
+		GameState.ctx = {"contact": "%s_trader" % owner, "contact_key": "call_%s@%d" % [here, int(GameState.story.day * 10.0)]}
+		GameState.goto("Encounter"), 172)
+	cb.name = "CallThem"
+	cb.add_theme_font_size_override("font_size", 8)
+	side.add_child(cb)
+
 func _at_star() -> void:
 	var s = GameState.ship
 	var st = GameState.story
@@ -201,6 +246,8 @@ func _at_star() -> void:
 	if s.hull < 99.5:
 		_mend_row()
 	var owner: String = star.get("owner", "terran")
+	if here != "sol":
+		_call_row(here, owner)
 	if here != "sol" and owner != "pyre" and s.fuel_t < s.fuel_cap_t() - 0.5:
 		var price := fuel_price(owner)
 		var want: float = fuel_to_buy(owner)
@@ -1051,6 +1098,9 @@ func _draw() -> void:
 			draw_string(font, p + Vector2(7, 6), "scanned", HORIZONTAL_ALIGNMENT_LEFT, -1, 6, UI.LOGO)
 		if id == sel:
 			draw_arc(p, 9.0, 0, TAU, 20, UI.GOLD, 1.5)
+		if id == lead_to or not lead_way.is_empty() and id == lead_way[0]:      # the order: a gold star over it
+			draw_string_outline(font, p + Vector2(-5, -10), "★", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, 4, Color(0, 0, 0, 0.9))
+			draw_string(font, p + Vector2(-5, -10), "★", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(UI.GOLD, 0.75 + 0.25 * sin(t * 4.0)))
 	if trip.is_empty() and sel != here and chart.star(sel).get("region", "") == region and chart.star(here).get("region", "") == region:
 		var a := _to_px(chart.pos(here))
 		var b := _to_px(chart.pos(sel))

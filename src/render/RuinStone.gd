@@ -208,6 +208,68 @@ static func place_corner_props(L: Dictionary) -> Array:
 				_block(L, rn, c)                     # it stands in the way: off the walking grid
 	return out
 
+## waist-high walls out in the bigger rooms (owner, 30 Dec: "with cover"): nobody walks through one, everybody sees
+## over it, and a shot from the far side stops in it. Kept off the doors and away from each other, so nothing is cut off.
+static func place_cover(L: Dictionary, parent: Node, deck: Node3D, style: String) -> Array:
+	var EnvKit = load("res://src/render/EnvKit.gd")
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(String(L.get("seed", "")) + "|cover")
+	var busy := busy_tiles(L)
+	var low := {}
+	var out: Array = []
+	var hall := String((L.get("hall", {}) as Dictionary).get("room", ""))
+	for rn in L["rooms"]:
+		var r: Rect2i = L["rooms"][rn]
+		if rn == "R1" or rn == hall or mini(r.size.x, r.size.y) < 4:
+			continue
+		var cells: Array = []
+		for y in range(r.position.y + 1, r.end.y - 1):
+			for x in range(r.position.x + 1, r.end.x - 1):
+				cells.append(Vector2i(x, y))
+		for k in range(cells.size() - 1, 0, -1):
+			var j := rng.randi_range(0, k)
+			var c0: Vector2i = cells[k]
+			cells[k] = cells[j]
+			cells[j] = c0
+		var most := clampi(r.size.x * r.size.y / 12, 1, 4)
+		for c in cells:
+			if most <= 0:
+				break
+			var ok: bool = L["walk"].has(c) and not busy.has(c) and not L.get("high", {}).has(c)
+			for dy in range(-1, 2):
+				for dx in range(-1, 2):
+					var n: Vector2i = c + Vector2i(dx, dy)
+					ok = ok and not low.has(n) and L["walk"].has(n) and String(L["walk"][n]) == String(rn)
+			for dr in L["doors"]:
+				ok = ok and Vector2(dr[0]).distance_to(Vector2(c)) > 1.5 and Vector2(dr[1]).distance_to(Vector2(c)) > 1.5
+			if not ok:
+				continue
+			most -= 1
+			low[c] = true
+			_block(L, rn, c)
+			var mi := MeshInstance3D.new()
+			var ms: Mesh = EnvKit.mesh(style, "wall") if style != "" else null
+			var at: Vector3 = deck.tile3(Vector2(c))
+			if ms != null:
+				var bb := ms.get_aabb()
+				mi.mesh = ms
+				mi.transform = Transform3D(Basis(Vector3.UP, PI * 0.5 * rng.randi_range(0, 1)) * Basis.from_scale(Vector3(0.94, 1.05 / bb.size.y, 2.0)), Vector3.ZERO)
+				mi.position = at - mi.transform.basis * Vector3(bb.get_center().x, bb.position.y, bb.get_center().z)
+			else:
+				var bm := BoxMesh.new()
+				bm.size = Vector3(1.85, 1.0, 0.8)
+				var mt := StandardMaterial3D.new()
+				mt.albedo_color = Color(0.42, 0.44, 0.5)
+				mt.roughness = 0.9
+				bm.material = mt
+				mi.mesh = bm
+				mi.position = at + Vector3(0, 0.5, 0)
+				mi.rotation.y = PI * 0.5 * rng.randi_range(0, 1)
+			parent.add_child(mi)
+			out.append({"tile": c, "node": mi})
+	L["low"] = low
+	return out
+
 static func _block(L: Dictionary, rn: String, c: Vector2i) -> void:
 	L["walk"].erase(c)
 	(L["tiles"][rn] as Array).erase(c)

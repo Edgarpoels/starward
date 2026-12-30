@@ -46,6 +46,8 @@ func _line_clear(L: Dictionary, a: Vector2i, b: Vector2i) -> bool:
 		if p == prev:
 			continue
 		if not L["walk"].has(p):
+			if (L.get("low", {}) as Dictionary).has(p):
+				continue                          # a waist-high wall: they see over it
 			return false
 		if not _step_ok(L, prev, p):
 			return false
