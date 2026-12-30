@@ -50,12 +50,36 @@ func set_auto_pause(on: bool) -> void:
 	cf.set_value("fight", "auto_pause", on)
 	cf.save("user://settings.cfg")
 
+# how fast the world runs while you fight by hand (owner, 30 Dec: "just a bit slower")
+const PACES := [["slow", 0.65], ["steady", 0.85], ["full", 1.0]]
+var fight_pace := 0.85
+
+func pace_name() -> String:
+	for p in PACES:
+		if is_equal_approx(float(p[1]), fight_pace):
+			return p[0]
+	return "steady"
+
+func next_pace() -> void:
+	var k := 0
+	for i in PACES.size():
+		if is_equal_approx(float(PACES[i][1]), fight_pace):
+			k = i
+	fight_pace = float(PACES[(k + 1) % PACES.size()][1])
+	if "--smoke" in OS.get_cmdline_user_args() or "--autoplay" in OS.get_cmdline_user_args():
+		return
+	var cf := ConfigFile.new()
+	cf.load("user://settings.cfg")
+	cf.set_value("fight", "pace", fight_pace)
+	cf.save("user://settings.cfg")
+
 func load_settings() -> void:
 	var cf := ConfigFile.new()
 	if cf.load("user://settings.cfg") == OK:
 		flight_mode = String(cf.get_value("controls", "flight", "free"))
 		finisher_cam = bool(cf.get_value("view", "finisher_cam", true))
 		auto_pause = bool(cf.get_value("fight", "auto_pause", false))
+		fight_pace = clampf(float(cf.get_value("fight", "pace", 0.85)), 0.5, 1.0)
 
 func set_flight_mode(m: String) -> void:
 	flight_mode = m

@@ -23,7 +23,26 @@ static func in_cover(L: Dictionary, tile: Vector2i) -> bool:
 		return false
 	if L["console"].get(rn, Vector2i(-99, -99)) == tile:
 		return true
-	return door_tile(L, tile)
+	return door_tile(L, tile) or beside_low(L, tile)
+
+## a waist-high wall (L["low"]) right next to this tile
+static func beside_low(L: Dictionary, tile: Vector2i) -> bool:
+	var low: Dictionary = L.get("low", {})
+	if not low.is_empty():
+		for dv in [Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN]:
+			if low.has(tile + dv):
+				return true
+	return false
+
+## ... and between them and whoever is at from
+static func low_between(L: Dictionary, tile: Vector2i, from: Vector2) -> bool:
+	var to := from - Vector2(tile)
+	if to.length() < 1.6:
+		return false
+	for dv in [Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN]:
+		if (L["low"] as Dictionary).has(tile + dv) and to.normalized().dot(Vector2(dv)) > 0.6:
+			return true
+	return false
 
 ## from the side or behind: the attacker is outside the 110° cone the target faces
 static func flanked(m: Dictionary, f: Dictionary) -> bool:
@@ -38,6 +57,8 @@ static func hit_mods(L: Dictionary, crew: Array, m: Dictionary, f: Dictionary, u
 	var mult := 1.0
 	var fl := flanked(m, f)
 	var cov := use_gun and in_cover(L, Vector2i(f["tile"])) and float(f.get("move", 0.0)) <= 0.0
+	if cov and beside_low(L, Vector2i(f["tile"])) and not door_tile(L, Vector2i(f["tile"])) and L["console"].get(String(L["walk"].get(Vector2i(f["tile"]), "")), Vector2i(-99, -99)) != Vector2i(f["tile"]):
+		cov = low_between(L, Vector2i(f["tile"]), Vector2(m["pos"]))      # a low wall covers from the far side only
 	if fl:
 		mult *= FLANK
 	elif cov:

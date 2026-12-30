@@ -174,6 +174,9 @@ func _ready() -> void:
 	archive_entries = JSON.parse_string(af.get_as_text())["entries"]
 	_load_state()
 	_build_3d()
+	if not "--nocover" in OS.get_cmdline_user_args():
+		stone_props.append_array(RuinStone.place_cover(L, vp, deck, _envkit_style()))      # waist-high walls to fight behind
+		_paint_fog()
 	_make_party()
 	_make_torches()
 	_make_foes()
@@ -188,7 +191,7 @@ func _ready() -> void:
 	slabs.setup(self)
 	_look()
 	_brief()
-	_say("%s RUINS. " % ("SOL GATE" if station else ("FOREBEAR" if kind == "forebear" else "FEDERATION")) + ("Left stick: walk. LB / RB: change person. Start: everything else." if Pad.on() else "Hold the mouse on the floor (or the arrow keys) to walk. 1 to 4: change person. M: map. Q / E: turn."))
+	_say("%s RUINS. " % ("SOL GATE" if station else ("FOREBEAR" if kind == "forebear" else "FEDERATION")) + ("Left stick: walk. Right stick: aim and shoot. X: roll. Y: strike. B: medkit. LB / RB: change person. Start: gear and the rest." if Pad.on() else "W A S D or the arrow keys walk. Hold the mouse button on an enemy to shoot. Shift: roll. R: strike. H: medkit. I: gear. Tab: change person."))
 
 # --- the diorama ---------------------------------------------------------------------------
 func _build_3d() -> void:
@@ -609,6 +612,9 @@ func _gui_input(event: InputEvent) -> void:
 				return
 			if hall and not _threat_seen() and hall.tap(event.position):      # in a fight a click is for the enemy or the floor
 				return
+			if event.button_index == MOUSE_BUTTON_LEFT and by_hand():      # in a fight the button (or a finger) aims and shoots
+				drive.arms.press()
+				return
 			for k in foes.size():
 				if float((foes[k]["m"] as Dictionary)["hp"]) > 0.0 and fog.now.has(Vector2i(foes[k]["tile"])) and Vector2i(foes[k]["tile"]) == tl:
 					attack(k)
@@ -618,6 +624,44 @@ func _gui_input(event: InputEvent) -> void:
 				drive.hold = event.button_index == MOUSE_BUTTON_LEFT      # kept down: they walk towards it
 				drive.hold_t = 0.0
 
+## somebody is in the player's hands and an enemy is in sight
+func by_hand() -> bool:
+	return briefed and _threat_seen() and (sel >= 0 or drive.leading) and RuinDrive.up(drive.me())
+
+## the locker was opened or a find was handed over: what everyone here wears and does now
+func gear_changed() -> void:
+	for p in party:
+		var src: Dictionary = p.get("src", {})
+		if src.is_empty() or not src.has("gear"):
+			continue
+		var m: Dictionary = p["m"]
+		var was := float(m["st"].get("hp", 0.0))
+		m["gear"] = (src["gear"] as Dictionary).duplicate()
+		m["st"] = Gear.stats(m["gear"], "terran" if m["race"] == "human" else String(m["race"]))
+		var more := float(m["st"].get("hp", 0.0)) - was
+		m["hp_max"] = float(m.get("hp_max", 100.0)) + more
+		if float(m["hp"]) > 0.0:
+			m["hp"] = clampf(float(m["hp"]) + more, 1.0, float(m["hp_max"]))
+
+var gear_box: Control
+## I, GEAR: what everyone wears, how good it is and what is in the locker; the ruin waits
+func open_gear() -> void:
+	if gear_box != null or not briefed or leaving:
+		return
+	var was := paused
+	paused = true
+	var a = load("res://src/scenes/Armoury.gd").new()
+	a.field = self
+	a.who = maxi(0, drive.wearers().find(drive.me().get("src", {})))
+	a.z_index = 60
+	a.closed.connect(func():
+		gear_box = null
+		a.queue_free()
+		paused = was
+		gear_changed())
+	gear_box = a
+	add_child(a)
+
 func _next_to_seen(tl: Vector2i) -> bool:
 	for dv in RuinGen.DIRS:
 		if fog.seen.has(tl + dv):
@@ -625,6 +669,11 @@ func _next_to_seen(tl: Vector2i) -> bool:
 	return false
 
 func _input(event: InputEvent) -> void:
+	if gear_box != null:
+		if event is InputEventKey and event.pressed and event.keycode in [KEY_ESCAPE, KEY_I]:
+			gear_box.closed.emit()
+			get_viewport().set_input_as_handled()
+		return
 	if event is InputEventJoypadButton and briefed and puzzle_box == null and not leaving and Pad._menu() == null:
 		if drive.button(Pad.code(event), event.pressed):
 			get_viewport().set_input_as_handled()
@@ -646,11 +695,17 @@ func _input(event: InputEvent) -> void:
 				_say("Auto-pause %s." % ("on: the ruin stops when an enemy is first seen or someone falls" if GameState.auto_pause else "off"))
 			KEY_M: map_open = not map_open
 			KEY_B: RuinSigns.open_on(self)
-			KEY_H: if hall and hall.box.visible: hall.hint()
-			KEY_D: disarm_nearest()
-			KEY_X: exit_ruin()
-			KEY_W: weld_nearest()
-			KEY_S: deploy_sentry()
+			KEY_H:                                        # W A S D walk (RuinDrive), so the tools moved: F, V, C
+				if hall and hall.box.visible:
+					hall.hint()
+				else:
+					drive.arms.heal()
+			KEY_F: drive.use()
+			KEY_V: weld_nearest()
+			KEY_C: deploy_sentry()
+			KEY_I: open_gear()
+			KEY_R: drive.strike()
+			KEY_SHIFT: dodge()
 			KEY_L: take_lift()
 			KEY_G: throw_at(screen_to_tile(get_viewport().get_mouse_position() - global_position))
 			KEY_Q: yaw_i -= 1
@@ -674,6 +729,9 @@ var shake := 0.0
 
 ## N: roll out of the line of whoever is winding up (the selected one, or everyone being aimed at)
 func dodge() -> void:
+	if drive.leading and not drive.me().is_empty() and RuinDrive.up(drive.me()):
+		drive.arms.roll()                             # the one in your hands really rolls, the way you push
+		return
 	for k in party.size():
 		if sel >= 0 and k != sel:
 			continue
@@ -703,7 +761,7 @@ func touch_controls() -> Dictionary:
 	var hist = main.get("history") if main and main != self else null
 	if briefing != null or map_open or (hist is CanvasItem and (hist as CanvasItem).visible):
 		return {}
-	return {"stick": "all", "top": [["TURN ↺", KEY_Q], ["TURN ↻", KEY_E], ["NEXT ▸", KEY_TAB]], "top_side": "left"}
+	return {"stick": "analog", "top": [["TURN ↺", KEY_Q], ["TURN ↻", KEY_E], ["NEXT ▸", KEY_TAB]] if not by_hand() else [["ROLL", KEY_N], ["STRIKE", KEY_R], ["NEXT ▸", KEY_TAB]], "top_side": "left"}
 
 func _say(text: String) -> void:
 	text = UI.words(text)
@@ -777,6 +835,7 @@ func _process(delta: float) -> void:
 	if threat and not seen_foe:
 		seen_foe = true
 		_auto_pause("enemy in sight")
+	delta *= drive.arms.pace(delta, threat)            # a fight runs a little slower while you fight it yourself
 	_slots()
 	if drive.step(delta):
 		moved = true
@@ -889,7 +948,7 @@ func _traps(delta: float) -> void:
 			for p in party:
 				if RuinGen.manhattan(p["tile"], tl) <= RuinRules.SPOT_TILES and fog.now.has(tl):
 					tr["spotted"] = true
-					_say("Trap spotted: %s. Press D to disarm it." % {"plate": "a pressure plate", "field": "an energy field (on 2 s, off 2 s)", "floor": "a weak floor"}[tr["kind"]])
+					_say("Trap spotted: %s. %s to disarm it." % [{"plate": "a pressure plate", "field": "an energy field (on 2 s, off 2 s)", "floor": "a weak floor"}[tr["kind"]], "Stand by it and press A" if Pad.on() else ("Stand by it and tap USE" if TouchPad.active else "Press F")])
 					break
 		for p in party:
 			if Vector2i(p["tile"]) == tl and Vector2(p["pos"]).distance_to(Vector2(tl)) < 0.3:
@@ -913,7 +972,7 @@ func _traps(delta: float) -> void:
 			_say("%s disarms the trap." % String((party[int(disarm["who"])]["m"] as Dictionary)["name"]))
 			disarm = {}
 
-## D: the nearest spotted trap within reach is disarmed (an engineer is quickest)
+## F (A on the controller): the nearest spotted trap within reach is disarmed (an engineer is quickest)
 func disarm_nearest() -> void:
 	var best := Vector2i(-99, -99)
 	var bd := 99
@@ -1100,7 +1159,7 @@ func _brief() -> void:
 		"Objective: reach the heart of the ruin (the deepest room), take what it holds, and get back to the entrance." if not station else "Objective: take the lifts down to the gate's core and free it from what holds it shut.",
 		"Known: the entrance. Scans suggest about %d rooms. Sensors: %s." % [L["rooms"].size(), "MOVEMENT deeper in (%s)" % ("guardian machines" if kind == "forebear" else "scavengers") if not foes.is_empty() else "nothing moving"],
 		"It is dark in there: the torches light the way, and the gold arrow points to the nearest place nobody has looked. Traps show within 2 squares.",
-				("Left stick walks, LB / RB change person, A uses what is there. Start: every command." if Pad.on() else "Hold on the floor (or use the arrow keys) to walk, 1 to 4 change person. EXIT brings everyone back."),
+				("Left stick walks, LB / RB change person, A uses what is there. Start: every command." if Pad.on() else "W A S D (or hold on the floor) walks. In a fight hold the button to aim and shoot, from behind the low walls. EXIT brings everyone back."),
 	]
 	if station:
 		lines = WarpStation.BRIEF + lines
@@ -1176,6 +1235,9 @@ func begin() -> void:
 	left_behind.clear()
 	if not keys.is_empty():
 		_look()
+	if not GameState.test_mode("--ruintest") and int(GameState.ship.kit.get("medkit", 0)) < 2:
+		GameState.ship.kit["medkit"] = 2                  # nobody goes in without: the rover carries two
+		_say("Two medkits packed from the rover.")
 	if sel < 0 and not GameState.test_mode("--ruintest") and not "--ruindemo" in OS.get_cmdline_user_args():
 		drive.pick(0)                                 # somebody is always in your hands
 
@@ -1278,7 +1340,7 @@ func _draw_tracker() -> void:
 		near = minf(near, float(track[k]["d"]))
 	overlay.draw_string(font, c + Vector2(-r, r + 9), "TRACKER" + ("  %d m" % int(near) if near < INF else ""), HORIZONTAL_ALIGNMENT_LEFT, -1, 6, Color(0.5, 1.0, 0.6))
 
-## W: weld the door nearest the leader (within 2 squares) shut, or cut a weld of ours open again
+## V: weld the door nearest the leader (within 2 squares) shut, or cut a weld of ours open again
 func weld_nearest() -> void:
 	var me: Vector2i = party[0]["tile"]
 	var best: Array = []
@@ -1474,7 +1536,7 @@ func _blast(tile: Vector2i) -> void:
 		debris.append({"node": mi, "v": Vector3(cos(an) * randf_range(2, 5), randf_range(3, 7), sin(an) * randf_range(2, 5)), "life": 1.5})
 	_say("BOOM — %d hostile%s hit%s." % [hit, "" if hit == 1 else "s", (" — and %d of ours (friendly fire!)" % friends) if friends > 0 else ""])
 
-## S: set a sentry gun down where the leader stands: it fires at hostiles it can see until its rounds run out
+## C: set a sentry gun down where the leader stands: it fires at hostiles it can see until its rounds run out
 func deploy_sentry() -> void:
 	if not sentry.is_empty():
 		_say("The sentry is already set up (%d rounds left)." % int(sentry["rounds"]))
@@ -1638,6 +1700,8 @@ func _extras() -> void:
 				var v := RuinRules.cache_value(r)
 				GameState.ship.credits += v
 				_say("%s cache: %s" % [String(RuinRules.RARITY[r][0]).capitalize(), "%d MU." % int(v) if r == 0 else "%d × %d = %d MU." % [int(RuinRules.CACHE_MU), int(RuinRules.RARITY[r][1]), int(v)]])
+				if hash("%s|kit|%d" % [save_key, k]) % 2 == 0:
+					_medkit(p)
 				# rare caches always hold a piece of gear, common ones about one time in three
 				if r > 0 or hash("%s|cache|%d" % [save_key, k]) % 3 == 0:
 					_found(mini(4, r + 1) if r > 0 else 0, k)
@@ -1646,6 +1710,12 @@ func _extras() -> void:
 	if lift_node:
 		lift_node.rotation.y += 0.02
 		lift_node.visible = not _guarded()
+
+## a medkit turns up (B or H uses one)
+func _medkit(at: Dictionary) -> void:
+	GameState.ship.kit["medkit"] = int(GameState.ship.kit.get("medkit", 0)) + 1
+	_say("Found a medkit: %d now." % int(GameState.ship.kit["medkit"]))
+	pops.append({"at": (at["spr"] as Node3D).position + Vector3(0, 2.0, 0), "text": "+1 medkit", "col": Color(0.5, 1.0, 0.6), "life": 1.6})
 
 ## a piece of gear turns up: into the ship's locker, with a card to show it
 func _found(least: int, salt: int) -> void:
@@ -1828,9 +1898,9 @@ var aiming_grenade := false
 func _touch_bar() -> void:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 1)
-	var cmds := [["PAUSE", toggle_pause], ["MAP", func(): map_open = not map_open], ["DISARM", disarm_nearest], ["WELD", weld_nearest],
+	var cmds := [["PAUSE", toggle_pause], ["MAP", func(): map_open = not map_open], ["USE", func(): drive.use()], ["WELD", weld_nearest],
 		["SENTRY", deploy_sentry], ["GRENADE", func(): aiming_grenade = true; _say("Tap where the grenade should land.")],
-		["DODGE", dodge], ["LIFT", take_lift], ["SIGNS", func(): RuinSigns.open_on(self)], ["NEXT", func(): drive.switch(1)], ["EXIT ⇧", exit_ruin]]
+		["ROLL", dodge], ["HEAL", func(): drive.arms.heal()], ["GEAR", open_gear], ["NEXT", func(): drive.switch(1)], ["EXIT ⇧", exit_ruin]]
 	for c in cmds:
 		var b: Button = UI.button(String(c[0]), c[1], 36)
 		b.add_theme_font_size_override("font_size", 6)
@@ -2460,6 +2530,8 @@ func _combat(delta: float) -> void:
 		Gear.tick(m, delta)
 		if float(m["hp"]) <= 0.0 or float(m["stun"]) > 0.0 or bool(m.get("fleeing", false)) or bool(m.get("yield", false)):
 			continue
+		if drive.arms.busy() and is_same(u, drive.me()):
+			continue                                      # aiming and shooting by hand (TwinStick)
 		if m["act"] in ["fight", "close_in"]:
 			m["act"] = ""
 		# the nearest enemy in sight
@@ -2506,7 +2578,7 @@ func _combat(delta: float) -> void:
 		m["gun_on"] = use_gun
 		if not use_gun and bd > reach:
 			# close in: foes always; our crew only if they are not walking somewhere on an order
-			if int(m["team"]) == 1 or (u["path"] as Array).is_empty() and not (_driven(u) and drive.hands_t < 4.0 and drive.leading):
+			if int(m["team"]) == 1 or (u["path"] as Array).is_empty() and not (_driven(u) and drive.leading and (drive.hands_t < 4.0 or String(st["gun"]) != "")):      # (with a gun they keep the cover you gave them)
 				u["repath"] = float(u["repath"]) - delta
 				if float(u["repath"]) <= 0.0:
 					u["repath"] = 0.5
@@ -2527,11 +2599,15 @@ func _combat(delta: float) -> void:
 		if float(mods["mult"]) <= 0.0:
 			continue                                      # waiting behind a comrade at a doorway
 		if use_gun:
-			if D20.gun_step(m, delta, ei):
+			var by_eye: bool = int(m["team"]) == 1 and drive.leading and is_same(best, drive.me())
+			if by_eye and "gun_t" in u["spr"]:
+				u["spr"].gun_t = 9.0                      # their shots at you are real ones (TwinStick), not tracers
+			if D20.gun_step(m, delta, ei) and not (by_eye and drive.arms.foe_shot(u, best)):
 				var a := D20.attack(m, e2, true, D20.gun_s(m), _dmg_k(m, true), sit, dice_rng)
 				_rolled(m, e2, best, a)
 				if bool(a["hit"]):
 					var dmg := float(a["dmg"]) * (1.0 + Gear.ab(st, true, "finish") if float(e2["hp"]) < 30.0 else 1.0)
+					dmg *= drive.arms.soft(best)
 					e2["hp"] = float(e2["hp"]) - dmg
 					Gear.on_hit(m, e2, dmg, true)
 					for sp in Gear.splash(m, e2, fighters):
@@ -2557,6 +2633,7 @@ func _combat(delta: float) -> void:
 							Tactics.push_ev(e2, {"ev": "block", "from": fighters.find(m)})
 							continue
 						var hit := float(a2["dmg"]) * float(ev["mult"]) * (1.0 + Gear.ab(st, false, "finish") if float(e2["hp"]) < 30.0 else 1.0)
+						hit *= drive.arms.soft(best)
 						e2["hp"] = float(e2["hp"]) - hit
 						Gear.on_hit(m, e2, hit, false)
 						Tactics.push_ev(e2, {"ev": "hurt", "dmg": hit, "from": fighters.find(m), "mult": ev["mult"], "stagger": ev["stagger"]})
@@ -2575,17 +2652,7 @@ func _combat(delta: float) -> void:
 					"recover":
 						Tactics.push_ev(m, {"ev": "open"})
 		if float(e2["hp"]) <= 0.0 and hp_before > 0.0:
-			e2["hp"] = 0.0
-			if int(e2["team"]) == 1:
-				_say("%s is down." % e2["name"])
-			if int(e2["team"]) == 1:
-				foes_beaten += 1
-				var fk := foes.find(best)
-				if bool((L["foes"][int(best.get("i", 0))] as Dictionary).get("elite", false)):
-					_found(2, 500 + fk)            # their leader carries something good
-				elif hash("%s|drop|%d" % [save_key, fk]) % 3 == 0:
-					_found(0, 600 + fk)
-				_save_state()
+			_felled(best)
 	# damage numbers every half second
 	if int(t * 2.0) != int((t - delta) * 2.0):
 		for ei2 in dmg_acc:
@@ -2624,6 +2691,24 @@ func _combat(delta: float) -> void:
 	if up == 0 and not leaving:
 		_say("The whole party is down. The rover crew drag them out.")
 		_leave()
+
+## somebody's health is gone: theirs drop what they carry
+func _felled(v: Dictionary) -> void:
+	var m: Dictionary = v["m"]
+	m["hp"] = 0.0
+	if int(m["team"]) != 1:
+		return
+	_say("%s is down." % m["name"])
+	foes_beaten += 1
+	var fk := foes.find(v)
+	var h := hash("%s|drop|%d" % [save_key, fk]) % 3
+	if bool((L["foes"][int(v.get("i", 0))] as Dictionary).get("elite", false)):
+		_found(2, 500 + fk)            # their leader carries something good
+	elif h == 0:
+		_found(0, 600 + fk)
+	if h == 1:
+		_medkit(v)
+	_save_state()
 
 var door_busy := {}
 
@@ -2966,7 +3051,7 @@ func _draw() -> void:
 	draw_string(font, Vector2(6, 13), title, HORIZONTAL_ALIGNMENT_LEFT, -1, 8, UI.GOLD)
 	var share: float = fog.explored_share(L)
 	draw_string(font, Vector2(14 + font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, 8).x, 13), "%d%% seen" % int(share * 100.0), HORIZONTAL_ALIGNMENT_LEFT, -1, 7, UI.CREAM)
-	var kit := "grenades %d" % grenades_left + ("  ·  sentry %d rounds" % int(sentry["rounds"]) if not sentry.is_empty() else "")
+	var kit := "medkits %d  ·  grenades %d" % [int(GameState.ship.kit.get("medkit", 0)), grenades_left] + ("  ·  sentry %d rounds" % int(sentry["rounds"]) if not sentry.is_empty() else "")
 	# (the commands are buttons along this bar now: M D W S G N L, 0 for the squad, 1–8 to drive one)
 	var ly := VIEW.end.y + 10.0
 	draw_rect(Rect2(0, VIEW.end.y, 640, 360 - VIEW.end.y), Color(UI.INK, 0.95))
@@ -2995,6 +3080,9 @@ func _draw() -> void:
 			draw_string(font, Vector2(px + 156, py + 7), "air %d s" % int(m["air"]), HORIZONTAL_ALIGNMENT_LEFT, -1, 6, UI.PALE)
 		elif float(m["dose"]) > 0.0:
 			draw_string(font, Vector2(px + 114, py + 7), "dose %d mSv" % int(m["dose"]), HORIZONTAL_ALIGNMENT_LEFT, -1, 6, UI.DANGER if float(m["dose"]) > RuinRules.DOSE_LIMIT else UI.PALE)
+		else:                                       # what they are doing just now
+			var dw := drive.arms.doing(p) as Array
+			draw_string(font, Vector2(px + 114, py + 7), String(dw[0]).to_lower(), HORIZONTAL_ALIGNMENT_LEFT, 104, 6, dw[1])
 		py += minf(10.0, 72.0 / maxf(1.0, float(party.size())))      # up to 8 rows in the strip
 
 func _on_overlay_draw() -> void:

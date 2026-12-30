@@ -10,6 +10,17 @@ Older plans and notes in `docs/` are history; where they disagree with this page
   <https://edgarpoels.github.io/starward/>
 - Work branch: `claude/drive-and-distance`. It holds everything. `master` is the live site.
 - Live now: master `5139832` = this branch at `f407d6a` (29 December, 12:35: ground on phones, workshop batches). Checked live with a phone's limit: Io's ground, the opening up to the starport walk. To go back: `eaccfda` (boardings by hand; black ground on phones), `aae9df8` (phone fixes for the last battle), `95293db`, before that `0a0a5e3` (the PC chat's fights; it reports that one is on dnep.co.uk too, so that copy is one version behind).
+- **Built on `claude/captains-deck`, NOT live yet (30 December, evening; needs the owner's yes):**
+  - **Fights by hand** (`TwinStick.gd`, held as `drive.arms` by `RuinDrive` and `BoardDrive`): left stick walks, right stick aims and shoots (RT holds fire),
+    X rolls, Y strikes, B uses a medkit, Start has gear and stats. Keys: W A S D, mouse, Shift, R, H, I. Touch: stick, finger on the enemy, ROLL, STRIKE, HEAL, GEAR.
+    Moved keys: weld V, sentry C, use and disarm F, exit X.
+  - Low walls in ruin rooms (`RuinStone.place_cover`, `L["low"]`): seen and shot over, but not walked through. Enemies show an aim line 0.75 s before a shot;
+    shots are bolts you can step out of. A word over each head says what that person is doing.
+  - Pace: 0.85 of full (`GameState.PACES`, Start menu, "Fight speed").
+  - Medkits: at least 2 on going in, more from caches and enemies. A find can be put on at once (Y on its card) or in the gear screen (`Armoury.field`).
+  - **Landing**: a world you cannot land on says why (`test_no_landing`). **Main quest**: the Mars ruin shows on the sensors, and three places it could
+    get stuck are fixed (`test_main_quest` plays all of it).
+  - `tests/demo_twin_stick.tscn` plays by itself: `--probe=N` counts how fights end. Near Sol nobody falls; 10 light years out it is still hard.
 - **Live since 30 December, 13:18 (master `2476d1f`, built on `claude/captains-deck`; DNEP pull request 402):**
   - **Bridge and captain's quarters** (`ShipDeck.gd`; B, Start in space, or BRIDGE in the top strip): orders, messages, hails, calling a port, supplies, journal.
     The scene behind waits. Select in space is now the star map. `FoundCard.gd` shows a find as a painting (the Mars computer).

@@ -61,7 +61,10 @@ func _ready() -> void:
 	rx.briefing = null
 	fake.free()
 	var W = load("res://src/scenes/touch_words.gd")
-	check("touch: the ruin hints name the phone's buttons (the shared word list)", W.of("Press D to disarm it.").contains("DISARM") and not W.of("Press D to disarm it.").contains("Press D"))
+	var keys_said := "W A S D or the arrow keys walk. Hold the mouse button on an enemy to shoot. Shift: roll. R: strike. H: medkit. I: gear. Tab: change person."
+	check("the ruin really says those words", FileAccess.get_file_as_string("res://src/scenes/RuinExplore.gd").contains(keys_said))
+	var said: String = W.of(keys_said)
+	check("touch: the ruin hints name the phone's buttons (the shared word list)", said.contains("ROLL") and said.contains("HEAL") and not said.contains("W A S D") and not said.contains("Shift"), said)
 	var L: Dictionary = rx.L
 	var p0: Dictionary = rx.party[0]
 	# a trap nobody has spotted goes off when walked on

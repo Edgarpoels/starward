@@ -4,7 +4,7 @@ extends RefCounted
 ##   - the left stick, the arrow keys, or a finger or mouse button held on the floor walk one person any way you point:
 ##     a gentle push walks, a full push runs; along a wall they slide, at a doorway they line up with it
 ##   - LB / RB (or 1–4) change who that is; the others follow by themselves and fight for themselves
-##   - A does the sensible thing here (lift, trap, carving, statue, way out), Y attacks, X dodges, LT throws a grenade
+##   - A does the sensible thing here (lift, trap, carving, statue, way out); fighting by hand is TwinStick.gd
 ##   - a gold arrow at their feet and the small map point to the nearest place nobody has looked at yet
 ## Everything is in tiles (2 m) unless it says metres.
 
@@ -13,6 +13,8 @@ const Locomotion = preload("res://src/sim/Locomotion.gd")
 const LightHall = preload("res://src/sim/LightHall.gd")
 const RuinSigns = preload("res://src/scenes/RuinSigns.gd")
 const UI = preload("res://src/scenes/ui_kit.gd")
+const TwinStick = preload("res://src/scenes/TwinStick.gd")
+const Tactics = preload("res://src/sim/Tactics.gd")
 
 const WALL_GAP := 0.28            # how far off the middle of a tile you can stand when the next one is shut
 const FOLLOW := 2.4               # the others come along when you are further off than this
@@ -33,8 +35,119 @@ var turned := false               # the right stick is over: one push is one qua
 var menu: Control
 var menu_paused := false
 
+var tags := false                 # the place writes STUN and GLUED over heads itself
+var arms                          # TwinStick: aiming, shooting, rolling, medkits
+var aimed := false                # the right stick was aiming: it has to come back before it turns the view
+
 func _init(r) -> void:
 	rx = r
+	arms = TwinStick.new(self)
+
+# --- what TwinStick asks of the place (BoardDrive answers for a boarding) ----------------------------------------
+func able(u: Dictionary) -> bool:
+	return up(u) and float(u["m"].get("stun", 0.0)) <= 0.0
+
+func mm(u: Dictionary) -> Dictionary:
+	return u["m"]
+
+func at(u: Dictionary) -> Vector2:
+	return u["pos"]
+
+func figure(u: Dictionary):
+	return u.get("spr", null)
+
+func carry(u: Dictionary, by: Vector2) -> bool:
+	u["path"] = []
+	u["driven"] = true
+	return slide(u, by)
+
+func fight() -> bool:
+	return rx._threat_seen()
+
+func enemies() -> Array:
+	return rx.foes.filter(func(f): return float(f["m"]["hp"]) > 0.0 and not bool(f["m"].get("yield", false)) and not bool(f.get("fled", false)))
+
+func friends() -> Array:
+	return rx.party.filter(func(p): return up(p))
+
+func everyone_of_ours() -> Array:
+	return rx.party
+
+func in_view(u: Dictionary) -> bool:
+	return int(u["m"]["team"]) == 0 or rx.fog.now.has(Vector2i(u["tile"]))
+
+func nearest_foe() -> Dictionary:
+	var k := foe_near()
+	return rx.foes[k] if k >= 0 else {}
+
+func low(tl: Vector2i) -> bool:
+	return (rx.L.get("low", {}) as Dictionary).has(tl)
+
+func cover_tile(tl: Vector2i) -> bool:
+	return Tactics.in_cover(rx.L, tl)
+
+func flies(a: Vector2i, b: Vector2i) -> bool:
+	return rx.L["walk"].has(b) and (String(rx.L["walk"].get(a, "")) == String(rx.L["walk"][b]) or (rx.L["adj"].get(a, []) as Array).has(b))
+
+func clear_to(u: Dictionary, v: Dictionary) -> bool:
+	return rx.fog._line_clear(rx.L, u["tile"], v["tile"])
+
+func no_gun(_m: Dictionary) -> bool:
+	return false
+
+func mods(m: Dictionary, f: Dictionary, gun: bool) -> Dictionary:
+	return Tactics.hit_mods(rx.L, rx.fighters, m, f, gun)
+
+func after_hit(_m: Dictionary, _f: Dictionary, _dmg: float, _gun: bool) -> void:
+	pass
+
+func wall_hit(_m: Dictionary, _every: float) -> void:
+	pass
+
+func pop(u: Dictionary, text: String, col: Color) -> void:
+	if not u.is_empty():
+		rx.pops.append({"at": (u["spr"] as Node3D).position + Vector3(0, 2.4, 0), "text": text, "col": col, "life": 0.9})
+
+func shake(k: float) -> void:
+	rx.shake = maxf(rx.shake, k)
+
+func fell(v: Dictionary) -> void:
+	rx._felled(v)
+
+func foe_of(m: Dictionary) -> Dictionary:
+	var fi := int(m.get("foe_i", -1))
+	if fi < 0 or fi >= rx.fighters.size():
+		return {}
+	for u in rx.party + rx.foes:
+		if is_same(u["m"], rx.fighters[fi]) and float(u["m"]["hp"]) > 0.0:
+			return u
+	return {}
+
+func px(p: Vector2, h: float) -> Vector2:
+	return _at(p, h)
+
+func hud_at() -> Vector2:
+	return Vector2(222, rx.VIEW.end.y - 40.0)
+
+func mends_itself() -> bool:
+	return leading and not GameState.test_mode("--ruintest")
+
+## whose gear the gear screen shows here
+func wearers() -> Array:
+	return rx.party.map(func(p): return p.get("src", {})).filter(func(s): return not s.is_empty())
+
+func health_of(src: Dictionary) -> Array:
+	for p in rx.party:
+		if is_same(p.get("src", {}), src):
+			return [maxf(0.0, float(p["m"]["hp"])), float(p["m"].get("hp_max", 100.0))]
+	return [100.0, 100.0]
+
+## Y: a find on its card goes to whoever it suits; else a blow with the hand weapon
+func strike() -> void:
+	for n in rx.get_children():
+		if n.has_meta("lootcard") and (n as Control).visible and n.give_first():
+			return
+	arms.strike()
 
 ## who is being driven
 func me() -> Dictionary:
@@ -75,7 +188,9 @@ func pick(k: int) -> void:
 func want() -> Vector2:
 	var v: Vector2 = Pad.stick()
 	if v == Vector2.ZERO:
-		v = Vector2(float(Input.is_key_pressed(KEY_RIGHT)) - float(Input.is_key_pressed(KEY_LEFT)), float(Input.is_key_pressed(KEY_DOWN)) - float(Input.is_key_pressed(KEY_UP))).limit_length(1.0)
+		v = TouchPad.stick_vector()
+	if v == Vector2.ZERO:
+		v = Vector2(_key(KEY_RIGHT, KEY_D) - _key(KEY_LEFT, KEY_A), _key(KEY_DOWN, KEY_S) - _key(KEY_UP, KEY_W)).limit_length(1.0)
 	if v != Vector2.ZERO:
 		hold = false
 		return v.rotated(-deg_to_rad(_yaw()))           # up the screen is away from the camera
@@ -85,6 +200,9 @@ func want() -> Vector2:
 		var to: Vector2 = _pointer_floor() - Vector2(me()["pos"])
 		return to.normalized() * clampf(to.length() / 3.0, 0.35, 1.0) if to.length() > 0.35 else Vector2.ZERO
 	return Vector2.ZERO
+
+static func _key(a: Key, b: Key) -> float:
+	return 1.0 if Input.is_key_pressed(a) or Input.is_key_pressed(b) else 0.0
 
 ## what a boarding does its own way (BoardDrive.gd builds on this file): the view, who is in the way, what opens
 func _yaw() -> float:
@@ -124,6 +242,18 @@ func step(delta: float) -> bool:
 		p["driven"] = false
 	if u.is_empty():
 		return false
+	if leading and not up(u) and rx.party.any(func(p): return up(p)):      # the one you walked is down: the next one takes over
+		switch(1)
+		u = me()
+		rx._say("%s takes over." % u["m"]["name"])
+	var rolled: bool = arms.step(delta)
+	if arms.roll_left > 0.0:
+		pushing = true
+		hands_t = 0.0
+		return rolled
+	if arms.busy():
+		u["path"] = []
+		hands_t = 0.0
 	var v := want()
 	if v == Vector2.ZERO or not up(u) or float(u["m"]["stun"]) > 0.0 or rx.recalling and v.length() < 0.3:
 		return false
@@ -142,8 +272,19 @@ func step(delta: float) -> bool:
 	var top := lerpf(0.7, Locomotion.WALK_MS, clampf(v.length() / RUN_PUSH, 0.0, 1.0)) if not bool(m["run"]) else Locomotion.RUN_MS
 	if rx.L["hazards"].get(rx.L["walk"].get(u["tile"], ""), "") == "flood":
 		top *= rx.RuinRules.FLOOD_SLOW
-	var d := Locomotion.advance(m, delta, top, v, 99.0) / Locomotion.TILE_M
-	return slide(u, v.normalized() * d)
+	var d := advance(m, delta, top, v)
+	return slide(u, v.normalized() * d) or rolled
+
+## a step in tiles. Aiming by hand they face where they aim and walk any way
+func advance(m: Dictionary, delta: float, top: float, v: Vector2) -> float:
+	if not arms.busy():
+		m.erase("walk_face")
+		return Locomotion.advance(m, delta * arms.quick(), top, v, 99.0) / Locomotion.TILE_M
+	m["face"] = m.get("walk_face", v.normalized())
+	var d := Locomotion.advance(m, delta * arms.quick(), top, v, 99.0) / Locomotion.TILE_M
+	m["walk_face"] = m["face"]
+	m["face"] = arms.aim
+	return d
 
 ## move by d tiles, stopping short of walls and sliding along them
 func slide(u: Dictionary, d: Vector2) -> bool:
@@ -336,7 +477,8 @@ func button(b: int, down: bool) -> bool:
 	match b:
 		JOY_BUTTON_A: use()
 		JOY_BUTTON_X: rx.dodge()
-		JOY_BUTTON_Y, Pad.RT: attack_near()
+		JOY_BUTTON_Y: strike()
+		Pad.RT: arms.hands = minf(arms.hands, 5.0)           # held: TwinStick reads it
 		JOY_BUTTON_LEFT_SHOULDER: switch(-1)
 		JOY_BUTTON_RIGHT_SHOULDER: switch(1)
 		Pad.LT: grenade_near()
@@ -347,6 +489,8 @@ func button(b: int, down: bool) -> bool:
 				rx.map_open = false
 			elif rx.paused:
 				rx.toggle_pause()
+			else:
+				arms.heal()
 		JOY_BUTTON_LEFT_STICK: rx.zoom_to = 2.6 if rx.zoom_to < 2.0 else 1.6
 		JOY_BUTTON_RIGHT_STICK, JOY_BUTTON_DPAD_RIGHT: rx.yaw_i += 1
 		JOY_BUTTON_DPAD_LEFT: rx.yaw_i -= 1
@@ -360,6 +504,8 @@ func look(delta: float) -> void:
 	if not Pad.on() or rx.in_hall():
 		return
 	var v := Vector2(Pad.axis(JOY_AXIS_RIGHT_X), Pad.axis(JOY_AXIS_RIGHT_Y))
+	if not may_turn(v):
+		return
 	if absf(v.x) > 0.6 and absf(v.x) > absf(v.y):
 		if not turned:
 			turned = true
@@ -368,6 +514,14 @@ func look(delta: float) -> void:
 		turned = false
 		if absf(v.y) > 0.35:
 			rx.zoom_to = clampf(rx.zoom_to * (1.0 - v.y * delta * 1.2), 0.8, 3.0)
+
+## in a fight the right stick aims; afterwards it has to come back to the middle before it turns the view again
+func may_turn(v: Vector2) -> bool:
+	if fight() or arms.busy():
+		aimed = true
+	elif v.length() < 0.3:
+		aimed = false
+	return not aimed
 
 ## A: what there is to do where they stand. Returns what it was (the words on screen use the same list).
 func use() -> void:
@@ -459,7 +613,8 @@ func open_menu() -> void:
 	g.columns = 3
 	for c in [["Go on", null], ["Map", func(): rx.map_open = true], ["Carvings and signs", func(): RuinSigns.open_on(rx)],
 			["Disarm a trap", rx.disarm_nearest], ["Weld the door", rx.weld_nearest], ["Set the sentry gun", rx.deploy_sentry],
-			["Take the lift", rx.take_lift], ["Everyone to me", gather], ["Leave the ruin", rx.exit_ruin]]:
+			["Take the lift", rx.take_lift], ["Everyone to me", gather], ["Gear and stats", rx.open_gear], ["Use a medkit", arms.heal],
+			["Fight speed: %s" % GameState.pace_name(), GameState.next_pace], ["Leave the ruin", rx.exit_ruin]]:
 		var cb = c[1]
 		g.add_child(UI.button(String(c[0]), func():
 			close_menu()
@@ -467,8 +622,8 @@ func open_menu() -> void:
 				(cb as Callable).call(), 128))
 	v.add_child(g)
 	if Pad.on():
-		for l in ["Left stick: walk any way, push further to run.   Right stick: turn the view, zoom.   LB / RB: change person.",
-				"A: use what is here.   Y or RT: attack.   X: dodge.   LT: grenade.   View: map.   D-pad up: weld.   D-pad down: sentry gun."]:
+		for l in ["Left stick: walk, push further to run.   Right stick: aim and shoot; with no enemy about it turns the view.   LB / RB: change person.",
+				"A: use what is here.   RT: shoot.   Y: strike.   X: roll.   B: medkit.   LT: grenade.   View: map.   D-pad: turn the view, weld, sentry gun."]:
 			var lb := UI.label(l, UI.CREAM, 8)
 			lb.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			lb.custom_minimum_size = Vector2(400, 0)
@@ -530,8 +685,9 @@ func draw_over(cv: Control, font: Font) -> void:
 		var w := font.get_string_size(nm, HORIZONTAL_ALIGNMENT_LEFT, -1, 8).x
 		cv.draw_string_outline(font, hp + Vector2(-w * 0.5, 0), nm, HORIZONTAL_ALIGNMENT_LEFT, -1, 8, 4, Color(0, 0, 0, 0.8))
 		cv.draw_string(font, hp + Vector2(-w * 0.5, 0), nm, HORIZONTAL_ALIGNMENT_LEFT, -1, 8, UI.GOLD)
+	arms.draw(cv, font)
 	var h := here()
-	if Pad.on() and not h.is_empty() and rx.puzzle_box == null and menu == null:
+	if Pad.on() and not h.is_empty() and h["what"] != "attack" and rx.puzzle_box == null and menu == null:
 		var tx := "A: " + String(h["text"])
 		var tw := font.get_string_size(tx, HORIZONTAL_ALIGNMENT_LEFT, -1, 9).x
 		var tp := Vector2(320.0 - tw * 0.5, rx.VIEW.end.y - 10.0)
