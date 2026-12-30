@@ -10,7 +10,7 @@ Older plans and notes in `docs/` are history; where they disagree with this page
   <https://edgarpoels.github.io/starward/>
 - Work branch: `claude/drive-and-distance`. It holds everything. `master` is the live site.
 - Live now: master `5139832` = this branch at `f407d6a` (29 December, 12:35: ground on phones, workshop batches). Checked live with a phone's limit: Io's ground, the opening up to the starport walk. To go back: `eaccfda` (boardings by hand; black ground on phones), `aae9df8` (phone fixes for the last battle), `95293db`, before that `0a0a5e3` (the PC chat's fights; it reports that one is on dnep.co.uk too, so that copy is one version behind).
-- **Built 30 December on `claude/captains-deck` (from `c08732b`), NOT live yet, waits for the owner's word:**
+- **Live since 30 December, 13:18 (master `2476d1f`, built on `claude/captains-deck`; DNEP pull request 402):**
   - **Bridge and captain's quarters** (`ShipDeck.gd`; B, Start in space, or BRIDGE in the top strip): orders, messages, hails, calling a port, supplies, journal.
     The scene behind waits. Select in space is now the star map. `FoundCard.gd` shows a find as a painting (the Mars computer).
   - **Main quest** (`MainQuest.gd`, `main_quest.json`): ten orders from Director Hale, in any order of play. First: the old computer in the Mars ruin (flag `mars_computer`).
