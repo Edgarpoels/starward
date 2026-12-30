@@ -3,7 +3,7 @@
  "steps": [
   {"id": "mars_computer", "title": "The old computer on Mars", "where": "mars",
    "say": "Captain, stars are flaring that should not flare, and nobody knows why. Two centuries ago the Federation kept records on Mars, before the peoples split. The colony is buried, but a computer in there may still work. It is our best lead, and it is close.",
-   "do": ["Fly to Mars and go into orbit.", "Land anywhere: the rover's sensors point to the ruin.", "Drive there, survey it, then go inside.", "Find an archive terminal and read it."],
+   "do": ["Fly to Mars and go into orbit.", "Press MAP: a gold ring marks the ruin. Press LAND.", "Follow the gold arrow, survey the ruin (E), then go inside.", "Find an archive terminal and read it."],
    "found": "You found it. The old computer lists the peoples who were our neighbours before the split. The nearest are the Krellid, at Wolf 359, under eight light years away. Someone there may remember."},
   {"id": "neighbours", "title": "Meet the neighbours", "where": "wolf359",
    "say": "The Mars computer says the Krellid held Wolf 359. No one from Earth has spoken to them for two hundred years. Go and say hello. Be patient with the language: numbers mean the same to everyone.",
