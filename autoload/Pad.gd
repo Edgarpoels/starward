@@ -121,10 +121,10 @@ func _padtest() -> void:
 
 const HINTS := {
 	"Encounter": "Stick: turn · A thrust · B or RT fire · Y gun 2 · LB missile · RB shields · X brake · LT warp · Start pause · Select board",
-	"SpaceFlight": "Stick: fly · A thrust · X brake · Y orbit or dock · Start star map · D-pad then A: the buttons",
-	"RoverSurface": "Stick: drive · A jets · Y action · LB scan · RB fire · LT field guide · D-pad then A: the buttons",
-	"StarportDeck": "Stick: walk, push further to run · Y go in at a lit door · B back",
-	"OrbitalScan": "Stick: turn, steer · A burn",
+	"SpaceFlight": "Stick: fly · A thrust · X brake · Y orbit or dock · Start bridge · Select star map · D-pad then A: the buttons",
+	"RoverSurface": "Stick: drive · A jets · Y action · LB scan · RB fire · LT field guide · Start bridge · D-pad then A: the buttons",
+	"StarportDeck": "Stick: walk, push further to run · Y go in at a lit door · Start or Select: all stations · B back",
+	"OrbitalScan": "Stick: turn, steer · A burn · Start bridge",
 	"RuinExplore": "Stick: walk, run · A use · LB/RB change person · X dodge · Y attack · LT grenade · R-stick view · Start menu",
 	"WarpCore": "Stick: walk · LB/RB change person · A tune the nearest coil · D-pad then A: the buttons",
 }
@@ -249,6 +249,8 @@ var aim: Control = null                # the button the pointer was stepped onto
 ## Buttons a screen wants for itself while you fly (owner, 28 Dec: "the button for thrust does not work"), as
 ## {button: key}. A worn right stick used to bring the pointer up, and then A clicked instead of flying the ship.
 var pressed_as := {}
+var went_as := {}              # what each button was when it went down: it comes up as the same key
+const SPACE := ["SpaceFlight", "StarMap", "OrbitalScan", "RoverSurface"]
 func _own_keys() -> Dictionary:
 	if _menu() != null:
 		return {}
@@ -373,7 +375,14 @@ func _input(event: InputEvent) -> void:
 			if not event.pressed:
 				a_clicked = false
 		elif BUTTON_KEYS.has(b):
-			_hold(BUTTON_KEYS[b], event.pressed)
+			var k: int = BUTTON_KEYS[b]
+			if b == JOY_BUTTON_START and scene_now in SPACE:
+				k = KEY_B                           # out in space Start is the bridge and the captain's quarters (owner, 30 Dec)
+			elif b == JOY_BUTTON_BACK and scene_now == "SpaceFlight":
+				k = KEY_M                           # and Select the star map
+			if event.pressed:
+				went_as[b] = k
+			_hold(int(went_as.get(b, k)), event.pressed)
 		get_viewport().set_input_as_handled()
 	elif event is InputEventJoypadMotion:
 		var v: float = event.axis_value

@@ -2270,6 +2270,10 @@ func _finish_mine() -> void:
 			_msg("Pumped %.1f t of %s%s. The Spaceport refines it into fuel." % [got, grid["liquid"]["name"], pur])
 		else:
 			_msg("Mined %.1f t of %s (%s)%s. The TV is heavier now." % [got, md["name"], md["formula"], pur])
+		var erng := RandomNumberGenerator.new()
+		erng.randomize()
+		var els: Dictionary = s.trace_elements(String(d["id"]), got, erng)
+		_msg("Elements in the rock dust, for the LAB: %s." % ", ".join(els.keys().map(func(k): return "%s %d kg" % [String(s.element(k)["name"]).to_lower(), roundi(float(els[k]) * 1000.0)])))
 		GameState.story.note("mined_" + String(d["id"]), got)
 		if d.get("placer", false): GameState.story.note("mined_placer", got)
 		if d.get("evaporite", false): GameState.story.note("mined_evaporite", got)

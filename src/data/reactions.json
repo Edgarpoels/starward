@@ -1,0 +1,513 @@
+{
+ "_notes": "The chemistry behind the refinery, the workshop and the LAB. left/right: [how many, formula]; every equation is balanced (tests). 'split' is what the LAB does to an ore. 'trace': the elements that come up with each ore, by weight of chance.",
+ "refine": {
+  "iron_oxide": {
+   "kind": "Electrolysis of the melt",
+   "eq": "2Fe₂O₃ → 4Fe + 3O₂",
+   "left": [
+    [
+     2,
+     {
+      "Fe": 2,
+      "O": 3
+     }
+    ]
+   ],
+   "right": [
+    [
+     4,
+     {
+      "Fe": 1
+     }
+    ],
+    [
+     3,
+     {
+      "O": 2
+     }
+    ]
+   ],
+   "note": "A big electric current pulls the oxygen off the melted ore. The iron is left behind. Losing oxygen is called reduction."
+  },
+  "ilmenite": {
+   "kind": "Electrolysis of the melt",
+   "eq": "2FeTiO₃ → 2Fe + 2Ti + 3O₂",
+   "left": [
+    [
+     2,
+     {
+      "Fe": 1,
+      "Ti": 1,
+      "O": 3
+     }
+    ]
+   ],
+   "right": [
+    [
+     2,
+     {
+      "Fe": 1
+     }
+    ],
+    [
+     2,
+     {
+      "Ti": 1
+     }
+    ],
+    [
+     3,
+     {
+      "O": 2
+     }
+    ]
+   ],
+   "note": "One ore, two metals and oxygen to breathe. Both metals are reduced: they lose their oxygen."
+  },
+  "nickel_iron": {
+   "kind": "Melting and mixing",
+   "eq": "",
+   "note": "No new substance: the metal melts, and a little carbon slips between the iron atoms. The mixture is an alloy, steel. The carbon stops the layers sliding, so it is harder than iron."
+  },
+  "olivine": {
+   "kind": "Electrolysis of the melt",
+   "eq": "Mg₂SiO₄ → 2Mg + Si + 2O₂",
+   "left": [
+    [
+     1,
+     {
+      "Mg": 2,
+      "Si": 1,
+      "O": 4
+     }
+    ]
+   ],
+   "right": [
+    [
+     2,
+     {
+      "Mg": 1
+     }
+    ],
+    [
+     1,
+     {
+      "Si": 1
+     }
+    ],
+    [
+     2,
+     {
+      "O": 2
+     }
+    ]
+   ],
+   "note": "The most common rock in a planet's mantle, taken apart into magnesium, silicon and oxygen."
+  },
+  "sulfate_salts": {
+   "kind": "Decomposition",
+   "eq": "MgSO₄ → Mg + S + 2O₂",
+   "left": [
+    [
+     1,
+     {
+      "Mg": 1,
+      "S": 1,
+      "O": 4
+     }
+    ]
+   ],
+   "right": [
+    [
+     1,
+     {
+      "Mg": 1
+     }
+    ],
+    [
+     1,
+     {
+      "S": 1
+     }
+    ],
+    [
+     2,
+     {
+      "O": 2
+     }
+    ]
+   ],
+   "note": "One substance breaks into several: a decomposition. (Here the steps in between are left out.)"
+  },
+  "rare_earths": {
+   "kind": "Reduction",
+   "eq": "4NdPO₄ → 4Nd + P₄O₁₀ + 3O₂",
+   "left": [
+    [
+     4,
+     {
+      "Nd": 1,
+      "P": 1,
+      "O": 4
+     }
+    ]
+   ],
+   "right": [
+    [
+     4,
+     {
+      "Nd": 1
+     }
+    ],
+    [
+     1,
+     {
+      "P": 4,
+      "O": 10
+     }
+    ],
+    [
+     3,
+     {
+      "O": 2
+     }
+    ]
+   ],
+   "note": "The phosphate is stripped off and the neodymium is left. (Real plants do it in many steps.)"
+  },
+  "sulfur": {
+   "kind": "Oxidation, then acid",
+   "eq": "2S + 3O₂ + 2H₂O → 2H₂SO₄",
+   "left": [
+    [
+     2,
+     {
+      "S": 1
+     }
+    ],
+    [
+     3,
+     {
+      "O": 2
+     }
+    ],
+    [
+     2,
+     {
+      "H": 2,
+      "O": 1
+     }
+    ]
+   ],
+   "right": [
+    [
+     2,
+     {
+      "H": 2,
+      "S": 1,
+      "O": 4
+     }
+    ]
+   ],
+   "note": "Sulfur burns, takes up more oxygen, then joins with water. This is why the acid weighs more than the sulfur."
+  },
+  "diamond": {
+   "kind": "Cutting",
+   "eq": "",
+   "note": "A physical change: still carbon, only a new shape. Every atom holds four others, which is why it is so hard."
+  },
+  "basalt": {
+   "kind": "Melting and fast cooling",
+   "eq": "",
+   "note": "A physical change: the atoms are the same, but they cool too fast to line up as crystals. Frozen in a jumble, they are glass."
+  },
+  "platinum": {
+   "kind": "Cleaning",
+   "eq": "",
+   "note": "No reaction: platinum hardly reacts with anything. As a catalyst it speeds other reactions up and is not used up."
+  },
+  "hydrocarbons": {
+   "kind": "Combustion, in the engine",
+   "eq": "CH₄ + 2O₂ → CO₂ + 2H₂O",
+   "left": [
+    [
+     1,
+     {
+      "C": 1,
+      "H": 4
+     }
+    ],
+    [
+     2,
+     {
+      "O": 2
+     }
+    ]
+   ],
+   "right": [
+    [
+     1,
+     {
+      "C": 1,
+      "O": 2
+     }
+    ],
+    [
+     2,
+     {
+      "H": 2,
+      "O": 1
+     }
+    ]
+   ],
+   "note": "Cleaning the slush is a physical change. The chemistry comes later, when methane burns and gives out heat."
+  },
+  "water_ice": {
+   "kind": "Electrolysis",
+   "eq": "2H₂O → 2H₂ + O₂",
+   "left": [
+    [
+     2,
+     {
+      "H": 2,
+      "O": 1
+     }
+    ]
+   ],
+   "right": [
+    [
+     2,
+     {
+      "H": 2
+     }
+    ],
+    [
+     1,
+     {
+      "O": 2
+     }
+    ]
+   ],
+   "note": "Electricity splits water. In the engine it runs backwards: hydrogen burns and makes water again."
+  }
+ },
+ "split": {
+  "water_ice": {
+   "kind": "Electrolysis",
+   "eq": "2H₂O → 2H₂ + O₂",
+   "left": [
+    [
+     2,
+     {
+      "H": 2,
+      "O": 1
+     }
+    ]
+   ],
+   "right": [
+    [
+     2,
+     {
+      "H": 2
+     }
+    ],
+    [
+     1,
+     {
+      "O": 2
+     }
+    ]
+   ],
+   "note": "Electricity splits water. In the engine it runs backwards: hydrogen burns and makes water again."
+  },
+  "ammonia_ice": {
+   "kind": "Decomposition",
+   "eq": "2NH₃ → N₂ + 3H₂",
+   "left": [
+    [
+     2,
+     {
+      "N": 1,
+      "H": 3
+     }
+    ]
+   ],
+   "right": [
+    [
+     1,
+     {
+      "N": 2
+     }
+    ],
+    [
+     3,
+     {
+      "H": 2
+     }
+    ]
+   ],
+   "note": "The Haber process running backwards: ammonia comes apart into the two gases it is made from."
+  },
+  "hydrocarbons": {
+   "kind": "Cracking",
+   "eq": "CH₄ → C + 2H₂",
+   "left": [
+    [
+     1,
+     {
+      "C": 1,
+      "H": 4
+     }
+    ]
+   ],
+   "right": [
+    [
+     1,
+     {
+      "C": 1
+     }
+    ],
+    [
+     2,
+     {
+      "H": 2
+     }
+    ]
+   ],
+   "note": "Heated without air, methane cannot burn. It comes apart instead."
+  },
+  "nitrogen_ice": {
+   "kind": "Boiling",
+   "eq": "",
+   "note": "A physical change: frozen N₂ becomes N₂ gas. The pairs of atoms stay together, held by a triple bond."
+  },
+  "sulfur": {
+   "kind": "Melting",
+   "eq": "",
+   "note": "A physical change: sulfur is already an element. Melting it leaves the dirt behind."
+  },
+  "basalt": {
+   "kind": "Melting and electrolysis",
+   "eq": "",
+   "note": "A mixture of minerals. Melted, a current pulls its silicon, iron and magnesium away from the oxygen."
+  },
+  "diamond": {
+   "kind": "Crushing",
+   "eq": "",
+   "note": "Still carbon. Diamond and soot are the same element with its atoms joined in different ways: allotropes."
+  }
+ },
+ "trace": {
+  "water_ice": {
+   "H": 4,
+   "O": 3,
+   "N": 2,
+   "C": 2
+  },
+  "ilmenite": {
+   "O": 4,
+   "Ti": 2,
+   "Mg": 2,
+   "Si": 2
+  },
+  "olivine": {
+   "Si": 4,
+   "O": 3,
+   "Mg": 3,
+   "Fe": 2
+  },
+  "iron_oxide": {
+   "O": 4,
+   "Si": 2,
+   "S": 2,
+   "Ti": 1
+  },
+  "nickel_iron": {
+   "C": 4,
+   "S": 3,
+   "Fe": 2,
+   "Pt": 1
+  },
+  "platinum": {
+   "Fe": 3,
+   "S": 3,
+   "C": 1
+  },
+  "sulfur": {
+   "S": 3,
+   "O": 3,
+   "Si": 2,
+   "Fe": 1
+  },
+  "hydrocarbons": {
+   "C": 4,
+   "H": 4,
+   "N": 3
+  },
+  "ammonia_ice": {
+   "N": 4,
+   "H": 4,
+   "C": 2
+  },
+  "sulfate_salts": {
+   "S": 4,
+   "O": 3,
+   "Mg": 3,
+   "H": 1
+  },
+  "nitrogen_ice": {
+   "N": 4,
+   "C": 3,
+   "O": 2
+  },
+  "basalt": {
+   "Si": 4,
+   "O": 3,
+   "Mg": 2,
+   "Ti": 2,
+   "Fe": 2
+  },
+  "diamond": {
+   "C": 4,
+   "N": 3
+  },
+  "rare_earths": {
+   "O": 3,
+   "Si": 3,
+   "Nd": 1
+  },
+  "_": {
+   "O": 3,
+   "Si": 3,
+   "Fe": 2,
+   "Mg": 2,
+   "C": 1
+  },
+  "opal": {
+   "Si": 4,
+   "O": 4,
+   "H": 3
+  },
+  "graphite": {
+   "C": 4,
+   "S": 2,
+   "Si": 2
+  },
+  "natron": {
+   "C": 4,
+   "O": 4,
+   "H": 3
+  },
+  "tholins": {
+   "C": 4,
+   "N": 4,
+   "H": 4
+  },
+  "rift_crystal": {
+   "Pt": 2,
+   "Nd": 2,
+   "Si": 3,
+   "O": 2
+  }
+ }
+}

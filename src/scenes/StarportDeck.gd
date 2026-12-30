@@ -52,6 +52,7 @@ var last_step_d := 0.0
 var demo_i := 0
 var demo_t := 0.0
 var demo_open := false
+var stations: Control = null      # the short way: every station with its picture (src/scenes/PortMenu.gd)
 
 func _ready() -> void:
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
@@ -77,7 +78,20 @@ func _ready() -> void:
 	panel_box.add_theme_constant_override("separation", 4)
 	panel_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(panel_box)
+	room = TextureRect.new()                       # the room itself, painted, behind its panel
+	room.size = Vector2(640, 334)
+	room.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	room.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	room.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	room.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	room.visible = false
+	add_child(room)
 	add_child(panel)
+	panel.visibility_changed.connect(_show_room)
+	var sb := UI.slim("STATIONS (P)", open_stations, 104, true, 8.0)
+	sb.name = "Stations"
+	sb.position = Vector2(268, 312)
+	add_child(sb)
 	GameState.ship.location = "earth"
 	var new_guns: Array = GameState.ship.study_guns()
 	GameState.save_game(1)
@@ -106,12 +120,48 @@ func _new_blueprints(ids: Array) -> void:
 ## touch: tap the floor or a door to walk (taps reach _unhandled_input as mouse clicks);
 ## the pad shows only one BACK button
 func touch_controls() -> Dictionary:
-	return {"context": [["BACK", KEY_ESCAPE]]}
+	return {"context": [["BACK", KEY_ESCAPE]]} if stations == null else {}
+
+var room: TextureRect
+func _show_room() -> void:
+	get_node("Stations").visible = open_door == ""
+	var p := "res://assets/bridge/port_%s.jpg" % open_door
+	room.visible = panel.visible and open_door != "" and ResourceLoader.exists(p)
+	if room.visible:
+		room.texture = load(p)
+
+## pause, Start or Select: go straight to any station
+func open_stations() -> void:
+	if stations != null or open_door != "" or hangar != null:
+		return
+	stations = preload("res://src/scenes/PortMenu.gd").new()
+	stations.left.connect(_shut_stations)
+	stations.picked.connect(func(id: String):
+		_shut_stations()
+		go_to(id))
+	add_child(stations)
+
+func _shut_stations() -> void:
+	if stations != null:
+		stations.queue_free()
+		stations = null
+
+const DEPOT_TABS := ["hold", "workshop", "lab", "market"]
+const BY_DOOR := {"hold": "trade", "workshop": "trade", "lab": "trade", "market": "trade", "armoury": "crew", "recruit": "crew"}
+func go_to(id: String) -> void:
+	ring.stand_at(String(BY_DOOR.get(id, id)))
+	px = ring.px
+	if id in DEPOT_TABS:
+		_open("trade")
+		depot.tab = id
+		depot._build()
+	else:
+		_open(id)
 
 var door_push_t := 0.0
 func _process(delta: float) -> void:
 	t += delta
-	if open_door == "" and hangar == null:
+	if open_door == "" and hangar == null and stations == null:
 		var dir := 0.0
 		if Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT):
 			dir -= 1.0
@@ -204,7 +254,14 @@ func _gui_input(event: InputEvent) -> void:
 		_unhandled_input(event)
 
 func _unhandled_input(event: InputEvent) -> void:
+	if stations != null:
+		if event is InputEventKey and event.pressed and not event.echo and event.keycode in [KEY_ESCAPE, KEY_P, KEY_M, KEY_V, KEY_TAB]:
+			_shut_stations()
+		return
 	if open_door != "" or hangar != null:
+		return
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode in [KEY_P, KEY_M, KEY_V, KEY_TAB]:      # M is Start, V is Select
+		open_stations()
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
 		if event.keycode == KEY_UP and Pad.stick() != Vector2.ZERO:
@@ -375,7 +432,7 @@ func _draw() -> void:
 func _finish_draw(font: Font) -> void:
 	UI.strip().draw(get_canvas_item(), Rect2(0, 304, 640, 30))
 	var touch: bool = TouchPad.active
-	var help := "Tap the floor to walk  ·  tap a door to go in" if touch else "A/D to walk round the ring (Shift to run)  ·  E at a door  ·  or tap the floor or a door"
+	var help := "Tap the floor to walk  ·  tap a door to go in" if touch else "A/D: walk (Shift: run)  ·  E: go in at a door"
 	draw_string(font, Vector2(14, 323), help, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, UI.PALE)
 	if ring and open_door == "":
 		for o in ring.officers:
@@ -393,6 +450,7 @@ func _close() -> void:
 	open_door = ""
 	panel.visible = false
 	_free_depot()
+	_show_room()
 
 func _free_depot() -> void:
 	if depot != null:
@@ -420,6 +478,7 @@ func _open(id: String) -> void:
 		"airlock": _airlock()
 		"quarters": _quarters()
 	panel.visible = not id in ["trade", "foundry", "recruit", "armoury"]
+	_show_room()
 	GameState.notify()
 
 func _refresh() -> void:
