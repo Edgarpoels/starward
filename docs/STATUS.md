@@ -19,7 +19,7 @@ Older plans and notes in `docs/` are history; where they disagree with this page
   - **Traffic** (`Traffic.gd`): who is about in Sol is drawn afresh for every trip and career (`story.luck`). The tutorial's contact is unchanged.
   - **Chemistry** (`reactions.json`, `Reactions.gd`, `ReactArt.gd`): atoms on the move in the refinery, workshop and LAB; every dig adds three elements.
   - **Starport**: station list (`PortMenu.gd`; P, Tab, Start, Select), brass doors, fixed signs, benches, dark hull, shadows (not on touch), painted rooms behind panels.
-  - Pictures in `assets/bridge` are our own (Gemini, 30 December; `tools/env/place_art.py`). One more is ordered: `port_armoury`.
+  - Pictures in `assets/bridge` are our own (Gemini, 30 December; `tools/env/place_art.py`).
   - Tests: `test_captains_deck` (`--shots=<folder>` saves every page). All 42 suites pass. Next: `docs/fight-feel.md`.
 - **Live since 29 December, 12:35:**
   - **Black ground on phones and tablets, every rocky and icy world** (owner's tablet, Io). The scanned ground of 28 December read 16 pictures in one shader, 19 with
