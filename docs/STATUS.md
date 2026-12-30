@@ -20,6 +20,7 @@ Older plans and notes in `docs/` are history; where they disagree with this page
   - Medkits: at least 2 on going in, more from caches and enemies. A find can be put on at once (Y on its card) or in the gear screen (`Armoury.field`).
   - **Landing**: a world you cannot land on says why (`test_no_landing`). **Main quest**: the Mars ruin shows on the sensors, and three places it could
     get stuck are fixed (`test_main_quest` plays all of it).
+  - All 46 suites pass. Run them with the plain Godot program, not the console one: writing the log through the console makes some ten times slower.
   - `tests/demo_twin_stick.tscn` plays by itself: `--probe=N` counts how fights end. Near Sol nobody falls; 10 light years out it is still hard.
 - **Live since 30 December, 13:18 (master `2476d1f`, built on `claude/captains-deck`; DNEP pull request 402):**
   - **Bridge and captain's quarters** (`ShipDeck.gd`; B, Start in space, or BRIDGE in the top strip): orders, messages, hails, calling a port, supplies, journal.
@@ -31,7 +32,7 @@ Older plans and notes in `docs/` are history; where they disagree with this page
   - **Chemistry** (`reactions.json`, `Reactions.gd`, `ReactArt.gd`): atoms on the move in the refinery, workshop and LAB; every dig adds three elements.
   - **Starport**: station list (`PortMenu.gd`; P, Tab, Start, Select), brass doors, fixed signs, benches, dark hull, shadows (not on touch), painted rooms behind panels.
   - Pictures in `assets/bridge` are our own (Gemini, 30 December; `tools/env/place_art.py`).
-  - Tests: `test_captains_deck` (`--shots=<folder>` saves every page). All 42 suites pass. Next: `docs/fight-feel.md`.
+  - Tests: `test_captains_deck` (`--shots=<folder>` saves every page). All 42 suites passed. Next: `docs/fight-feel.md`.
 - **Live since 29 December, 12:35:**
   - **Black ground on phones and tablets, every rocky and icy world** (owner's tablet, Io). The scanned ground of 28 December read 16 pictures in one shader, 19 with
     the engine's; phones stop at 16 and drew nothing. Now two shaders (`ground.gdshader`, `ground_scan.gdshader`, shared code in `ground.gdshaderinc`) and the
