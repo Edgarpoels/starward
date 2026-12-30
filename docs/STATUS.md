@@ -10,7 +10,7 @@ Older plans and notes in `docs/` are history; where they disagree with this page
   <https://edgarpoels.github.io/starward/>
 - Work branch: `claude/drive-and-distance`. It holds everything. `master` is the live site.
 - Live now: master `5139832` = this branch at `f407d6a` (29 December, 12:35: ground on phones, workshop batches). Checked live with a phone's limit: Io's ground, the opening up to the starport walk. To go back: `eaccfda` (boardings by hand; black ground on phones), `aae9df8` (phone fixes for the last battle), `95293db`, before that `0a0a5e3` (the PC chat's fights; it reports that one is on dnep.co.uk too, so that copy is one version behind).
-- **Built on `claude/captains-deck`, NOT live yet (30 December, evening; needs the owner's yes):**
+- **On the GitHub game page since 30 December, late evening (built on `claude/captains-deck`). NOT on dnep.co.uk: the owner said "Just github":**
   - **Fights by hand** (`TwinStick.gd`, held as `drive.arms` by `RuinDrive` and `BoardDrive`): left stick walks, right stick aims and shoots (RT holds fire),
     X rolls, Y strikes, B uses a medkit, Start has gear and stats. Keys: W A S D, mouse, Shift, R, H, I. Touch: stick, finger on the enemy, ROLL, STRIKE, HEAL, GEAR.
     Moved keys: weld V, sentry C, use and disarm F, exit X.
