@@ -93,6 +93,8 @@ func _learn(base: float) -> void:
 	if i >= 0:
 		rate = s.learn_rate(s.crew[i].get("race", "terran"), "Communications")
 	var factor: float = (0.6 + 0.2 * s.skill("Communications")) * rate
+	if String(GameState.ctx.get("contact_key", "")).begins_with("call_"):
+		factor *= 2.0                         # they came because we called: time to go through a list of words
 	var cap: float = 0.09 * factor
 	var amount: float = minf(base * factor, cap - learned_here)
 	if amount <= 0.0:
