@@ -36,6 +36,8 @@ var current: Node
 var comms: PanelContainer
 var comms_btn: Button
 var history: Control
+var deck: Control               # the bridge and the captain's quarters (src/scenes/ShipDeck.gd)
+var deck_btn: Button
 
 func _ready() -> void:
 	theme = UI.make_theme()
@@ -76,8 +78,22 @@ func _ready() -> void:
 	comms_btn.custom_minimum_size = Vector2(64, 16)
 	comms_btn.size = Vector2(64, 16)
 	hud.add_child(comms_btn)
+	deck_btn = UI.button("BRIDGE (B)", func(): _toggle_deck(), 58)
+	deck_btn.add_theme_font_size_override("font_size", 8)
+	deck_btn.flat = true
+	deck_btn.add_theme_color_override("font_color", UI.GOLD)
+	deck_btn.add_theme_color_override("font_hover_color", UI.CREAM)
+	for st_name in ["normal", "hover", "pressed", "focus"]:
+		deck_btn.add_theme_stylebox_override(st_name, StyleBoxEmpty.new())
+	deck_btn.custom_minimum_size = Vector2(58, 16)
+	hud.add_child(deck_btn)
 	history = load("res://src/scenes/HistoryOverlay.gd").new()
 	add_child(history)
+	deck = load("res://src/scenes/ShipDeck.gd").new()
+	deck.main = self
+	add_child(deck)
+	deck.messages.connect(func(): comms.open(); _refresh_hud())
+	deck.visibility_changed.connect(_hold_scene)
 	comms = load("res://src/scenes/CommsPanel.gd").new()
 	add_child(comms)
 	GameState.history_requested.connect(func(id): comms.visible = false; history.play(id))
@@ -457,6 +473,25 @@ func _process(delta: float) -> void:
 		card.visible = false
 	if comms.visible and Input.is_key_pressed(KEY_ESCAPE):
 		comms.visible = false
+		deck_wait = 0.3
+	deck_wait = maxf(0.0, deck_wait - delta)
+	if deck.visible and not comms.visible and not card.visible and deck_wait <= 0.0 and Input.is_key_pressed(KEY_ESCAPE):
+		deck.close()
+
+var deck_wait := 0.0             # Esc shuts one thing at a time
+const NO_DECK := ["Title", "CrewCreate", "Intro", "Ending", "Encounter", "RuinExplore", "WarpCore"]
+func _toggle_deck() -> void:
+	if deck.visible:
+		deck.close()
+	elif current and not current.name in NO_DECK:
+		comms.visible = false
+		deck.open()
+
+## everything outside waits while you are on the bridge
+func _hold_scene() -> void:
+	if current and is_instance_valid(current):
+		current.process_mode = Node.PROCESS_MODE_DISABLED if deck.visible else Node.PROCESS_MODE_INHERIT
+	_refresh_hud()
 
 func _toggle_comms() -> void:
 	if comms.visible:
@@ -468,6 +503,8 @@ func _toggle_comms() -> void:
 func _unhandled_key_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_C and comms_btn.visible:
 		_toggle_comms()
+	elif event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_B and deck_btn.visible:
+		_toggle_deck()
 
 func _goto(scene_name: String) -> void:
 	Pad.scene_hint(scene_name)
@@ -475,6 +512,7 @@ func _goto(scene_name: String) -> void:
 	if current:
 		current.queue_free()
 	card.visible = false
+	deck.visible = false
 	var inst: Node = load(SCENES[scene_name]).instantiate()
 	if inst is Control:
 		inst.size = STAGE_RECT.size
@@ -505,10 +543,14 @@ func _refresh_hud() -> void:
 			_toast("Crew wages for %.1f days: %d MU%s" % [ct["days"], int(ct["paid"]), (". Back from the medbay: " + ", ".join(ct["healed"])) if not (ct["healed"] as Array).is_empty() else ""])
 	var where: String = "Earth Orbital Spaceport" if s.location == "earth" else str(GameState.galaxy.body(s.location).get("name", s.location))
 	comms_btn.visible = not (current and current.name in ["Title", "CrewCreate", "Intro"])
+	deck_btn.visible = current != null and not current.name in NO_DECK
 	if GameState.story:
 		var n: int = GameState.story.unread()
 		comms_btn.text = "COMMS (%d)" % n if n > 0 else "COMMS"
 	_fit_comms()
+	deck_btn.reset_size()
+	deck_btn.position = Vector2(comms_btn.position.x - deck_btn.size.x - 2.0, roundf((17.0 - deck_btn.size.y) * 0.5))
+	hud_label.size.x = (deck_btn.position.x if deck_btn.visible else comms_btn.position.x) - 16.0
 	if current and current.name in ["Title", "CrewCreate", "Intro"]:
 		hud_label.text = "PROJECT STARWARD"
 		return
@@ -519,7 +561,7 @@ func _refresh_hud() -> void:
 	var st = GameState.story
 	var clock := ""
 	if st:
-		clock = "   Day %d · wave at Sol in %d d" % [int(st.day), int(st.days_left())] if st.days_left() > 0.0 else "   Day %d · the Long Night" % int(st.day)
+		clock = "   Day %d · wave in %d d" % [int(st.day), int(st.days_left())] if st.days_left() > 0.0 else "   Day %d · the Long Night" % int(st.day)
 	if current and current.name == "Encounter":
 		hud_label.text = where              # in a fight only where you are: the ship's numbers are on her card (owner, 28 Dec)
 		return

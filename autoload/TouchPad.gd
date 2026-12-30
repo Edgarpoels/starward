@@ -203,6 +203,9 @@ func _find_layout() -> Array:
 	# a guide card waiting for Next pauses the game: no pad, or BACK covers Next (22 Dec audit)
 	if Guide.next_b != null and Guide.next_b.is_visible_in_tree():
 		return ["guide", {}]
+	for p in get_tree().get_nodes_in_group("whole_screen"):        # the bridge, a find, the station list: only their own buttons
+		if p.is_visible_in_tree():
+			return ["whole", {}]
 	if not dpad_on:
 		return ["no-dpad", {"context": [["BACK", KEY_ESCAPE]]}]
 	for p in get_tree().get_nodes_in_group("puzzle"):              # a door puzzle has the whole screen (PuzzlePanel)

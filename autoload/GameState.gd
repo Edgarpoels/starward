@@ -79,6 +79,7 @@ func new_game(p_seed: int = 1991) -> void:
 	ship = ShipStateScript.new()
 	galaxy = GalaxyScript.new(p_seed)
 	story = StoryScript.new()
+	story.luck = randi() if OS.get_cmdline_user_args().is_empty() and not testing else 1
 	ctx = {}
 
 func apply_difficulty(fresh: bool) -> void:
@@ -123,11 +124,12 @@ func basic_guns() -> bool:
 	return added
 
 const CargoPod = preload("res://src/sim/CargoPod.gd")
+const SupplyPod = preload("res://src/sim/SupplyPod.gd")
 func _process(delta: float) -> void:
-	var news := CargoPod.tick(ship, story, delta)
-	if news != "":
-		say(news)
-		notify()
+	for news in [CargoPod.tick(ship, story, delta), SupplyPod.tick(ship, story, delta)]:
+		if news != "":
+			say(news)
+			notify()
 
 func goto(scene_name: String) -> void:
 	goto_requested.emit(scene_name)

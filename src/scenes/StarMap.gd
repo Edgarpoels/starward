@@ -82,6 +82,11 @@ func _ready() -> void:
 	s.location = ""
 	GameState.story.set_crew(s.crew)
 	sel = s.star
+	var want := String(GameState.ctx.get("map_sel", ""))       # the bridge set a course
+	GameState.ctx.erase("map_sel")
+	if want != "" and not chart.star(want).is_empty():
+		sel = want
+		region = chart.star(want).get("region", region)
 	_build()
 	_check_clock()
 

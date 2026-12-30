@@ -38,6 +38,10 @@ var side: Control              # split list
 var book: VBoxContainer
 var panel: Control             # the flask's own buttons
 var heat_btn: Button
+const Reactions = preload("res://src/sim/Reactions.gd")
+const ReactArt = preload("res://src/render/ReactArt.gd")
+var shelf := "chem"            # the book is open at the substances ("chem") or the reactions ("react")
+var react_sel := ""            # the reaction being shown in the middle
 
 func _ready() -> void:
 	size = Vector2(640, 334)
@@ -73,6 +77,14 @@ func _ready() -> void:
 	sc.position = Vector2(448, 74)
 	sc.size = Vector2(184, 252)
 	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	var turn := UI.button("REACTIONS", func():
+		shelf = "react" if shelf == "chem" else "chem"
+		react_sel = ""
+		_reset({}), 66)
+	turn.name = "Turn"
+	turn.add_theme_font_size_override("font_size", 7)
+	turn.position = Vector2(564, 57)
+	add_child(turn)
 	book = VBoxContainer.new()
 	book.add_theme_constant_override("separation", 2)
 	sc.add_child(book)
@@ -84,6 +96,7 @@ func tier() -> String:
 
 func _reset(f: Dictionary) -> void:
 	flask = f.duplicate()
+	react_sel = ""
 	mode = "mix"
 	hint = ""
 	chem = {}
@@ -95,11 +108,24 @@ func add_atom(sym: String) -> void:
 	if mode == "done":
 		flask = {}
 		mode = "mix"
-	hint = ""
+	react_sel = ""
+	hint = where_from(sym) if GameState.ship.el_have(sym) < 0.0005 else ""
 	if int(flask.get(sym, 0)) < MAX_ATOMS and (flask.has(sym) or flask.size() < 4):
 		flask[sym] = int(flask.get(sym, 0)) + 1
 		Sound.play("click", -8.0)
 	_fill_panel()
+
+## an element you have none of: which ores bring it
+func where_from(sym: String) -> String:
+	var s = GameState.ship
+	var ores: Array = []
+	var cd: Dictionary = s.craft_data()
+	for id in cd["split"]:
+		if cd["split"][id]["parts"].has(sym): ores.append(id)
+	for id in cd["refine"]:
+		var made: String = cd["refine"][id]["to"]
+		if (cd["refine"][id].get("also", {}).has(sym) or made == String(s.element(sym).get("material", "-"))) and not id in ores: ores.append(id)
+	return "No %s yet. Mine %s: every load you dig also brings up a few elements." % [String(s.element(sym)["name"]).to_lower(), " or ".join(ores.slice(0, 3).map(func(o): return String(s.mineral_table[o]["name"]).to_lower()))]
 
 func _less(sym: String) -> void:
 	flask[sym] = int(flask[sym]) - 1
@@ -242,6 +268,8 @@ func _fill_panel() -> void:
 		c.queue_free()
 	heat_btn = null
 	var s = GameState.ship
+	if react_sel != "" and mode == "mix":
+		return
 	match mode:
 		"mix":
 			var i := 0
@@ -311,6 +339,21 @@ func _fill_book() -> void:
 	for c in book.get_children():
 		c.queue_free()
 	var s = GameState.ship
+	if shelf == "react":
+		for key in Reactions.keys():
+			var rc := Control.new()
+			rc.name = "React_" + String(key).replace(":", "_")
+			rc.custom_minimum_size = Vector2(174, 27)
+			rc.draw.connect(_draw_react.bind(rc, String(key)))
+			rc.add_to_group("pad_click")
+			rc.gui_input.connect(func(ev):
+				if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT and mode != "heat":
+					flask = {}
+					mode = "mix"
+					react_sel = String(key)
+					_fill_panel())
+			book.add_child(rc)
+		return
 	for ch in s.craft_data()["chem"]:
 		var c := Control.new()
 		c.name = "Book_" + String(ch["id"])
@@ -366,6 +409,32 @@ func _draw_page(c: Control, ch: Dictionary) -> void:
 		clue = "%s: %s" % [" ".join(ch["formula"].keys()), clue]
 	c.draw_multiline_string(font, Vector2(24, 9), clue, HORIZONTAL_ALIGNMENT_LEFT, 146, 6, 3, UI.PALE)
 
+func _draw_react(c: Control, key: String) -> void:
+	var font := get_theme_default_font()
+	var s = GameState.ship
+	var seen: bool = key in s.reacts
+	c.draw_rect(Rect2(Vector2.ZERO, c.size), Color("#1d2a24") if seen else Color("#12181a"))
+	c.draw_rect(Rect2(Vector2.ZERO, c.size), UI.GOLD if react_sel == key else Color("#7a5f24"), false, 1.0)
+	var r: Dictionary = Reactions.of(key)
+	var nm := String(s.mineral_table.get(key.get_slice(":", 1), {}).get("name", key))
+	c.draw_string(font, Vector2(5, 11), nm + ("  ✓" if seen else ""), HORIZONTAL_ALIGNMENT_LEFT, 90, 7, UI.GOLD if seen else UI.PALE)
+	c.draw_string(font, Vector2(90, 11), "in the furnace" if key.begins_with("refine") else "in the LAB", HORIZONTAL_ALIGNMENT_RIGHT, 80, 6, UI.PALE)
+	c.draw_string(font, Vector2(5, 22), String(r["eq"]), HORIZONTAL_ALIGNMENT_LEFT, 166, 7, UI.CREAM)
+
+## one reaction in the middle panel: its atoms on the move, the count on each side, and what kind it is
+func _show_react(font: Font) -> void:
+	var r: Dictionary = Reactions.of(react_sel)
+	var k := clampf(fmod(t, 5.0) / 3.0 - 0.2, 0.0, 1.0)
+	draw_rect(Rect2(262, 74, 176, 92), Color("#07141a"))
+	ReactArt.draw(self, font, Rect2(262, 74, 176, 92), r, k, t)
+	draw_string(font, Vector2(264, 180), String(r["kind"]), HORIZONTAL_ALIGNMENT_LEFT, 172, 9, UI.GOLD)
+	var a: Dictionary = Reactions.atoms(r["left"])
+	var y := 194.0
+	for sym in a:
+		draw_string(font, Vector2(264, y), "%s:  %d before  =  %d after" % [GameState.ship.element(sym).get("name", {"P": "Phosphorus"}.get(sym, sym)), a[sym], Reactions.atoms(r["right"])[sym]], HORIZONTAL_ALIGNMENT_LEFT, 172, 8, GREEN)
+		y += 11.0
+	draw_multiline_string(font, Vector2(264, y + 6.0), String(r["note"]), HORIZONTAL_ALIGNMENT_LEFT, 172, 8, 6, UI.CREAM)
+
 func _box(r: Rect2, title: String) -> void:
 	draw_rect(r, Color("#0b1820"))
 	draw_rect(r, Color("#7a5f24"), false, 1.0)
@@ -377,8 +446,11 @@ func _draw() -> void:
 	draw_rect(Rect2(6, 58, 248, 138), Color("#101a14"))
 	draw_rect(Rect2(6, 58, 248, 138), Color("#7a5f24"), false, 1.0)
 	_box(Rect2(6, 200, 248, 128), "TAKE APART: ore in the hold")
-	_box(Rect2(258, 58, 184, 270), "JOIN: write a formula" if mode == "mix" else ("HEAT: keep the needle in the green" if mode == "heat" else "DONE"))
-	_box(Rect2(446, 58, 188, 270), "BOOK OF SUBSTANCES  %d of %d" % [s.known.size(), s.craft_data()["chem"].size()])
+	_box(Rect2(258, 58, 184, 270), "WHAT THE ATOMS DO" if react_sel != "" else "JOIN: write a formula" if mode == "mix" else ("HEAT: keep the needle in the green" if mode == "heat" else "DONE"))
+	_box(Rect2(446, 58, 188, 270), "SUBSTANCES  %d of %d" % [s.known.size(), s.craft_data()["chem"].size()] if shelf == "chem" else "REACTIONS  %d of %d" % [Reactions.keys().filter(func(x): return x in s.reacts).size(), Reactions.keys().size()])
+	if react_sel != "":
+		_show_react(font)
+		return
 	var f: Dictionary = flask if mode == "mix" else chem["formula"]
 	var hit := match_formula(f)
 	_flask(Vector2(350, 134), f)

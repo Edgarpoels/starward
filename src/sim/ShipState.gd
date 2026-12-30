@@ -35,6 +35,8 @@ var logged: Array = []
 var materials: Dictionary = {}  # refined materials kept at the Spaceport workshop (tonnes)
 var dest := ""                  # where the captain said to go in this system ("" = just flying)
 var goods: Dictionary = {}      # things made in the workshop and the LAB: "id@quality" -> how many (0 Rough … 4 Masterwork)
+var supply: Dictionary = {}    # a supply pod on its way out to us (src/sim/SupplyPod.gd)
+var reacts: Array = []         # reactions seen at work: "refine:iron_oxide" ... (src/sim/Reactions.gd)
 var elements: Dictionary = {}  # the LAB's tanks: symbol -> tonnes (metals stay in `materials`)
 var known: Array = []          # substances worked out in the LAB
 var glut: Dictionary = {}      # what the market has had enough of: id -> [how many, day]
@@ -669,6 +671,7 @@ func refine_lot(i: int) -> Dictionary:
 	var p := refine_preview(cargo[i])
 	if p.is_empty():
 		return {}
+	var ore_id := String(cargo[i]["id"])
 	if p["to"] == "FUEL":
 		var room := fuel_cap_t() - fuel_t
 		if room <= 0.01:
@@ -680,6 +683,7 @@ func refine_lot(i: int) -> Dictionary:
 		materials[p["to"]] = snappedf(float(materials.get(p["to"], 0.0)) + float(p["t"]), 0.01)
 		for sym in p["also"]:                       # nothing is lost: the rest goes to the LAB's tanks
 			el_add(sym, float(p["also"][sym]))
+	saw_reaction("refine:" + ore_id)
 	var ore_t := float(cargo[i]["tonnes"])
 	cargo.remove_at(i)
 	gain("craft", 8.0 + 2.0 * ore_t)
@@ -843,6 +847,35 @@ static func _parts(p: Dictionary, pure: float) -> Dictionary:
 		out[sym] = snappedf(pure * float(p[sym]), 0.001)
 	return out
 
+## elements that come up with the ore (owner, 30 Dec: "always find a few when mining"): three with every load, more often
+## the ones this ore really holds and the ones the LAB is short of. Returns symbol -> tonnes, already in the tanks.
+const TRACE_SHARE := 0.05
+func trace_elements(ore: String, tonnes: float, rng: RandomNumberGenerator) -> Dictionary:
+	var table: Dictionary = load("res://src/sim/Reactions.gd").data()["trace"]
+	var w: Dictionary = (table.get(ore, table["_"]) as Dictionary).duplicate()
+	for sym in ["H", "C", "N", "O", "S", "Si"]:                 # and now and then something from the rock around it
+		if not w.has(sym): w[sym] = 0.5
+	for sym in w:
+		if el_have(sym) < 0.05: w[sym] = float(w[sym]) * 2.0
+	var got := {}
+	for k in 3:
+		var sum := 0.0
+		for sym in w: sum += float(w[sym])
+		var roll := rng.randf() * sum
+		for sym in w.keys():
+			roll -= float(w[sym])
+			if roll <= 0.0 or sym == w.keys()[-1]:
+				var t := maxf(0.03, tonnes * TRACE_SHARE * rng.randf_range(0.6, 1.4)) * (0.15 if sym in ["Pt", "Nd"] else 1.0)
+				got[sym] = snappedf(t, 0.001)
+				el_add(sym, float(got[sym]))
+				w.erase(sym)
+				break
+	return got
+
+func saw_reaction(key: String) -> void:
+	if not key in reacts:
+		reacts.append(key)
+
 func split_preview(lot: Dictionary) -> Dictionary:
 	var r: Dictionary = craft_data()["split"].get(lot["id"], {})
 	if r.is_empty():
@@ -858,6 +891,7 @@ func split_lot(i: int) -> Dictionary:
 		return {}
 	for sym in p["parts"]:
 		el_add(sym, float(p["parts"][sym]))
+	saw_reaction("split:" + String(cargo[i]["id"]))
 	var ore_t := float(cargo[i]["tonnes"])
 	cargo.remove_at(i)
 	gain("craft", 8.0 + 2.0 * ore_t)
@@ -1840,7 +1874,7 @@ func empty_posts() -> Array:
 # --- Save -------------------------------------------------------------------
 
 const SAVE_KEYS := ["credits", "fuel_t", "hull", "modules", "cargo", "crew", "location",
-		"logged", "active", "done", "loan", "trips", "missiles", "captain", "cap", "star", "survey", "materials", "goods", "elements", "known", "glut", "dest", "gun_finds", "gun_plans", "gun_rack", "kit", "locker", "outfit", "hull_id", "impound", "track_xp", "deeds", "licences", "colony_kits", "memorial", "crew_day", "pool", "pool_day", "landed", "pod"]
+		"logged", "active", "done", "loan", "trips", "missiles", "captain", "cap", "star", "survey", "materials", "goods", "elements", "known", "glut", "dest", "gun_finds", "gun_plans", "gun_rack", "kit", "locker", "outfit", "hull_id", "impound", "track_xp", "deeds", "licences", "colony_kits", "memorial", "crew_day", "pool", "pool_day", "landed", "pod", "supply", "reacts"]
 
 func to_dict() -> Dictionary:
 	var d := {}

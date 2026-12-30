@@ -2049,6 +2049,17 @@ func _ruin_clue() -> void:
 			if st.has_clue("forebears") and st.add_clue("array_fault"):
 				_say("★ New clue: an aiming dial on the ruin's wall, set 0.3° off its mark. The Kindling's aim has drifted!")
 
+## the first order of the main quest: the old computer under Mars names the peoples who lived nearest
+func _mars_computer() -> void:
+	var st = GameState.story
+	if world == "mars" and not st.flag("mars_computer"):
+		st.set_flag("mars_computer")
+		st.write_log("The old computer under Mars still works. It lists our neighbours from before the split: the Krellid at Wolf 359 are the nearest.")
+		GameState.say("★ The old computer wakes: a list of our nearest neighbours from before the split. The Krellid, at Wolf 359.")
+		if not GameState.testing and not GameState.test_mode("--boardtest") and not GameState.test_mode("--ruintest"):
+			load("res://src/scenes/FoundCard.gd").open(self, "res://assets/bridge/mars_computer.jpg", "The old computer wakes",
+				"A list, two hundred years old: every people of the old Federation and where they lived. The nearest are the Krellid, at Wolf 359, 7.9 light years from the Sun. The last line reads: \"Keep in touch.\"")
+
 ## a Federation archive terminal: an entry for the Captain's Log (in COMMS); in full only with the language
 func _read_terminal(id: String) -> void:
 	var tm: Dictionary = L["terminals"][id]
@@ -2058,6 +2069,7 @@ func _read_terminal(id: String) -> void:
 	var st = GameState.story
 	var e: Dictionary = RuinRules.archive_for(archive_entries, st.archives, int(tm["n"]) + absi(hash(world)) % 4)
 	if e.is_empty():
+		_mars_computer()
 		_say("The terminal holds nothing new.")
 		return
 	var races: Array = st.crew_races.duplicate()
@@ -2065,6 +2077,7 @@ func _read_terminal(id: String) -> void:
 		races.append(String((p["m"] as Dictionary)["race"]))
 	var full := RuinRules.can_read(e, races, st.lexicon)
 	st.archives[e["id"]] = "full" if full else "part"
+	_mars_computer()
 	var body: String = String(e["text"]) if full else String(e["short"]) + "  (Written in %s: a %s crew member, or half their words, would read it all.)" % [String(e["race"]).capitalize(), String(e["race"]).capitalize()]
 	st.send_mail("fed_" + String(e["id"]) + ("" if full else "_part"), "Federation archive", String(e["title"]), body)
 	_say("Federation archive: \"%s\" — %s (in COMMS)." % [e["title"], "read in full" if full else "only partly read"])

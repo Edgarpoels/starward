@@ -10,6 +10,17 @@ Older plans and notes in `docs/` are history; where they disagree with this page
   <https://edgarpoels.github.io/starward/>
 - Work branch: `claude/drive-and-distance`. It holds everything. `master` is the live site.
 - Live now: master `5139832` = this branch at `f407d6a` (29 December, 12:35: ground on phones, workshop batches). Checked live with a phone's limit: Io's ground, the opening up to the starport walk. To go back: `eaccfda` (boardings by hand; black ground on phones), `aae9df8` (phone fixes for the last battle), `95293db`, before that `0a0a5e3` (the PC chat's fights; it reports that one is on dnep.co.uk too, so that copy is one version behind).
+- **Built 30 December on `claude/captains-deck` (from `c08732b`), NOT live yet, waits for the owner's word:**
+  - **Bridge and captain's quarters** (`ShipDeck.gd`; B, Start in space, or BRIDGE in the top strip): orders, messages, hails, calling a port, supplies, journal.
+    The scene behind waits. Select in space is now the star map. `FoundCard.gd` shows a find as a painting (the Mars computer).
+  - **Main quest** (`MainQuest.gd`, `main_quest.json`): ten orders from Director Hale, in any order of play. First: the old computer in the Mars ruin (flag `mars_computer`).
+    Side jobs with a day above 0 come in as hails (`hail`, `answer_hail`; "declined" is a new state).
+  - **Supply pod** (`SupplyPod.gd`): fuel and missiles sent out, 3 times the port's price and 250 MU. Saved in `ship.supply`.
+  - **Traffic** (`Traffic.gd`): who is about in Sol is drawn afresh for every trip and career (`story.luck`). The tutorial's contact is unchanged.
+  - **Chemistry** (`reactions.json`, `Reactions.gd`, `ReactArt.gd`): atoms on the move in the refinery, workshop and LAB; every dig adds three elements.
+  - **Starport**: station list (`PortMenu.gd`; P, Tab, Start, Select), brass doors, fixed signs, benches, dark hull, shadows (not on touch), painted rooms behind panels.
+  - Pictures in `assets/bridge` are our own (Gemini, 30 December; `tools/env/place_art.py`). Three more are ordered: `port_lab`, `port_market`, `port_armoury`.
+  - Tests: `test_captains_deck` (`--shots=<folder>` saves every page). All 42 suites pass. Next: `docs/fight-feel.md`.
 - **Live since 29 December, 12:35:**
   - **Black ground on phones and tablets, every rocky and icy world** (owner's tablet, Io). The scanned ground of 28 December read 16 pictures in one shader, 19 with
     the engine's; phones stop at 16 and drew nothing. Now two shaders (`ground.gdshader`, `ground_scan.gdshader`, shared code in `ground.gdshaderinc`) and the

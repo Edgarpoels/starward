@@ -11,6 +11,7 @@ extends Control
 ## Earth: a PlanetShade sprite (planet.gdshader, as every planet) drawn behind the transparent 3D view,
 ## so it shows through the glass floor of the atrium.
 
+const UI = preload("res://src/scenes/ui_kit.gd")
 const EnvMaterials = preload("res://src/render/EnvMaterials.gd")
 const EnvKit = preload("res://src/render/EnvKit.gd")
 const F3 = preload("res://src/render/Fighter3D.gd")
@@ -39,6 +40,7 @@ var world: Node3D
 var cam: Camera3D
 var captain: Node3D
 var officers: Array = []    # {fig, ang, r, door}
+var signs: Array = []        # [node, its yaw on the wall]: they turn a little towards whoever is reading
 var door_fx := {}           # id -> {mat_frame, mat_floor, label, light}
 var ang := 0.0              # the captain's angle round the ring, radians (0 = +x, clockwise seen from above)
 var px := 0.0               # metres walked × PX_PER_M, signed: the tutorial watches it grow
@@ -107,7 +109,7 @@ func _environment() -> void:
 	env.background_mode = Environment.BG_CLEAR_COLOR
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color(0.9, 0.93, 1.0)     # bright and welcoming (owner, 22 Dec)
-	env.ambient_light_energy = 0.42
+	env.ambient_light_energy = 0.36
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	env.glow_enabled = true
 	env.glow_intensity = 0.55
@@ -118,8 +120,14 @@ func _environment() -> void:
 	# a cool, soft key from high over the atrium: no hard shadows, the lamps do the rest
 	var key := DirectionalLight3D.new()
 	key.light_color = Color(1.0, 0.96, 0.88)
-	key.light_energy = 0.42
-	key.rotation = Vector3(deg_to_rad(-70.0), deg_to_rad(30.0), 0.0)
+	key.light_energy = 0.42 if UI.on_touch() else 0.26      # (a light with shadows is added on top, and reads brighter)
+	key.rotation = Vector3(deg_to_rad(-58.0), deg_to_rad(38.0), 0.0)
+	if not UI.on_touch():                 # one sun with shadows: things stand on the floor (not on phones: too dear)
+		key.shadow_enabled = true
+		key.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
+		key.directional_shadow_max_distance = 34.0
+		key.shadow_opacity = 0.7
+		key.shadow_blur = 1.4
 	world.add_child(key)
 
 static func ring_xf(a: float, r: float, y: float = 0.0) -> Vector3:
@@ -196,6 +204,57 @@ func _glow(col: Color, e: float) -> StandardMaterial3D:
 	m.emission_energy_multiplier = e
 	return m
 
+func _brass() -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = Color(0.62, 0.47, 0.22)
+	m.metallic = 0.45
+	m.roughness = 0.45
+	m.emission_enabled = true
+	m.emission = Color(0.5, 0.36, 0.15)
+	m.emission_energy_multiplier = 0.16
+	return m
+
+func _slab(at: Vector3, dims: Vector3, yaw: float, m: Material) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = dims
+	mi.mesh = bm
+	mi.material_override = m
+	mi.position = at
+	mi.rotation.y = yaw
+	world.add_child(mi)
+	return mi
+
+## a name on an enamel plate in a brass frame, fixed to the building and leaning a little towards the walk
+func _sign(text: String, a: float, r: float, y: float, w: float, col: Color, size: int) -> Label3D:
+	var yaw := -a - PI * 0.5
+	var root := Node3D.new()
+	root.position = ring_xf(a, r, y)
+	root.rotation = Vector3(-0.42, yaw, 0.0)
+	world.add_child(root)
+	signs.append([root, yaw])
+	var plate := StandardMaterial3D.new()
+	plate.albedo_color = Color(0.07, 0.13, 0.11)
+	plate.roughness = 0.35
+	for part in [[Vector3(w + 0.1, 0.62, 0.05), _brass(), 0.0], [Vector3(w, 0.52, 0.06), plate, 0.02]]:
+		var mi := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = part[0]
+		mi.mesh = bm
+		mi.material_override = part[1]
+		mi.position.z = part[2]
+		root.add_child(mi)
+	var lb := Label3D.new()
+	lb.text = text
+	lb.font_size = size
+	lb.pixel_size = 0.0075
+	lb.width = w / 0.0075
+	lb.modulate = col
+	lb.outline_size = 0
+	lb.position.z = 0.06
+	root.add_child(lb)
+	return lb
+
 func _door(id: String) -> Dictionary:
 	for d in doors:
 		if String(d["id"]) == id:
@@ -219,11 +278,11 @@ func _build() -> void:
 	glass.roughness = 0.05
 	glass.metallic_specular = 0.9
 	world.add_child(annulus(0.0, R_IN, 0.0, TAU, -0.02, glass))
-	var rail := _glow(Color(0.45, 0.8, 1.0), 0.9)
+	var rail := _glow(Color(0.86, 0.72, 0.42), 0.35)
 	var rim := wall_arc(R_IN, 0.0, TAU, 0.9, trim_m)
 	world.add_child(rim)
 	world.add_child(_strip_arc(R_IN + 0.05, 0.0, TAU, 0.92, rail))
-	world.add_child(_strip_arc(R_OUT - 0.06, 0.0, TAU, 0.02, _glow(Color(0.35, 0.6, 0.85), 0.5)))
+	world.add_child(_strip_arc(R_OUT - 0.06, 0.0, TAU, 0.02, _brass()))
 	# the ring's outer wall, with a door gap at each wedge
 	var gaps: Array = []
 	for d in doors:
@@ -244,7 +303,7 @@ func _build() -> void:
 	# texture), open over each corridor so you see down into it, and a plated outer edge
 	var roof_m: Material = _mat("roof").duplicate()     # a copy: the kit's material is shared
 	if roof_m is StandardMaterial3D:
-		(roof_m as StandardMaterial3D).albedo_color = Color(0.4, 0.42, 0.47)     # well darker than the ring, so the walk, the doors and the crew stand out
+		(roof_m as StandardMaterial3D).albedo_color = Color(0.13, 0.15, 0.16)     # the hull outside: near black against space, so the lit ring is what you see
 		(roof_m as StandardMaterial3D).uv1_scale = Vector3.ONE * 0.6
 	var shop_m: Material = floor_m.duplicate()           # the shops: warm boards against the ring's pale plates
 	if shop_m is StandardMaterial3D:
@@ -293,8 +352,6 @@ func _furnish() -> void:
 		var p := PortProps.new()
 		p.at(0.0, -(R_OUT - R_IN - 0.42))
 		p.bench()
-		p.at(0.0, 0.0)
-		p.skylights()
 		var mi := _prop(p)
 		mi.position = ring_xf(a, R_OUT)
 		mi.rotation.y = PI * 0.5 - a
@@ -304,16 +361,7 @@ func _furnish() -> void:
 		for e in shop["walls"]:
 			var wa := a + float(e[1]) / R_SHOP
 			pictures.append([e[0], ring_xf(wa, R_SHOP - 0.06, 0.95), Vector3(-sin(wa), 0, cos(wa)), 1.95])
-		var lb := Label3D.new()
-		lb.text = String(shop["sign"])
-		lb.font_size = 40
-		lb.pixel_size = 0.0065
-		lb.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-		lb.modulate = shop["col"]
-		lb.outline_size = 10
-		lb.outline_modulate = Color(0.05, 0.05, 0.05, 0.9)
-		lb.position = Vector3(0, WALL_H + 0.25, PortProps.DEPTH - 0.1)
-		mi.add_child(lb)
+		_sign(String(shop["sign"]), a, R_SHOP - 0.12, WALL_H + 0.2, 2.6, shop["col"], 40)
 	for d in doors:
 		var da := deg_to_rad(float(d["ang"]))
 		for e in PortProps.LANDMARKS.get(String(d["id"]), []):
@@ -358,8 +406,8 @@ func _lamp(at: Vector3, col: Color, e: float, rng: float) -> OmniLight3D:
 	world.add_child(l)
 	var bulb := MeshInstance3D.new()
 	var sm := SphereMesh.new()
-	sm.radius = 0.07
-	sm.height = 0.14
+	sm.radius = 0.035            # a pin of light, no floating ball
+	sm.height = 0.07
 	bulb.mesh = sm
 	bulb.material_override = _glow(col, 3.0)
 	bulb.position = at
@@ -398,35 +446,20 @@ func _wedge(d: Dictionary, floor_m: Material, wall_m: Material) -> void:
 	var half := (DOOR_W * 0.5) / R_OUT
 	var fm := _glow(col, 0.4)
 	fm.albedo_color = col * 0.6
+	# brass posts and a beam, with a thin line of the station's own colour let into them
+	var brass := _brass()
+	var yaw := -da + PI * 0.5
 	for sgn in [-1.0, 1.0]:
-		var post := MeshInstance3D.new()
-		var bm := BoxMesh.new()
-		bm.size = Vector3(0.16, WALL_H + 0.1, 0.16)
-		post.mesh = bm
-		post.material_override = fm
-		post.position = ring_xf(da + sgn * half, R_OUT) + Vector3(0, (WALL_H + 0.1) * 0.5, 0)
-		world.add_child(post)
-	var lintel := MeshInstance3D.new()
-	var lm := BoxMesh.new()
-	lm.size = Vector3(DOOR_W + 0.16, 0.16, 0.16)
-	lintel.mesh = lm
-	lintel.material_override = fm
-	lintel.position = ring_xf(da, R_OUT * cos(half), WALL_H + 0.1)
-	lintel.rotation.y = -da + PI * 0.5
-	world.add_child(lintel)
+		var foot := ring_xf(da + sgn * half, R_OUT)
+		_slab(foot + Vector3(0, WALL_H * 0.5, 0), Vector3(0.2, WALL_H, 0.24), yaw, brass)
+		_slab(foot + Vector3(0, 0.12, 0), Vector3(0.3, 0.24, 0.34), yaw, brass)
+		_slab(ring_xf(da + sgn * (half - 0.11 / R_OUT), R_OUT - 0.07, WALL_H * 0.5), Vector3(0.03, WALL_H - 0.3, 0.05), yaw, fm)
+	_slab(ring_xf(da, R_OUT * cos(half), WALL_H + 0.06), Vector3(DOOR_W + 0.34, 0.2, 0.26), yaw, brass)
+	_slab(ring_xf(da, R_OUT * cos(half) - 0.12, WALL_H - 0.05), Vector3(DOOR_W - 0.2, 0.03, 0.05), yaw, fm)
 	var flm := _glow(col, 0.3)
 	flm.albedo_color = col * 0.5
-	world.add_child(annulus(R_OUT - 0.45, R_OUT + 0.25, da - half, da + half, 0.015, flm))
-	var lb := Label3D.new()
-	lb.text = String(d["name"])
-	lb.font_size = 44
-	lb.pixel_size = 0.008
-	lb.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	lb.modulate = col.lightened(0.35)
-	lb.outline_size = 12
-	lb.outline_modulate = Color(0.02, 0.02, 0.04, 0.95)
-	lb.position = ring_xf(da, R_OUT, WALL_H + 0.65)
-	world.add_child(lb)
+	world.add_child(annulus(R_OUT - 0.06, R_OUT + 0.06, da - half, da + half, 0.015, flm))
+	var lb := _sign(String(d["name"]), da, R_OUT * cos(half) - 0.1, WALL_H + 0.48, DOOR_W + 0.1, col.lightened(0.45), 46)
 	door_fx[String(d["id"])] = {"frame": fm, "floor": flm, "label": lb, "light": light, "col": col}
 	if String(d["id"]) == "quarters":
 		_memorial_wall(da, r_end)
@@ -438,7 +471,7 @@ func _wedge(d: Dictionary, floor_m: Material, wall_m: Material) -> void:
 		var jm := BoxMesh.new()
 		jm.size = Vector3(0.1, 2.1, 0.06)
 		jamb.mesh = jm
-		jamb.material_override = fm
+		jamb.material_override = brass
 		jamb.position = ring_xf(da + sgn * ihalf, r_end - 0.05, 1.05)
 		jamb.rotation.y = -(da + sgn * ihalf) - PI * 0.5
 		world.add_child(jamb)
@@ -446,7 +479,7 @@ func _wedge(d: Dictionary, floor_m: Material, wall_m: Material) -> void:
 	var hmesh := BoxMesh.new()
 	hmesh.size = Vector3(DOOR_W * 0.72 + 0.1, 0.1, 0.06)
 	head.mesh = hmesh
-	head.material_override = fm
+	head.material_override = brass
 	head.position = ring_xf(da, r_end - 0.05, 2.12)
 	head.rotation.y = -da - PI * 0.5
 	world.add_child(head)
@@ -704,6 +737,20 @@ static func _wrap(a: float) -> float:
 	return fposmod(a + PI, TAU) - PI
 
 ## tap or click: walk to that angle on the ring (and, at a door, to the door)
+## straight to a door, no walking (the station list)
+func stand_at(id: String) -> void:
+	if _door(id).is_empty():
+		return
+	ang = door_angle(id)
+	cam_ang = ang
+	rad = R_MID
+	target = INF
+	speed = 0.0
+	face_vec = Vector3.ZERO
+	intro_t = INTRO_S
+	_place_captain(0.0)
+	_place_cam(1.0)
+
 func walk_to(a: float) -> void:
 	target = fposmod(a, TAU)
 	_mark(ring_xf(target, rad, 0.05))
@@ -763,6 +810,10 @@ func pick(p: Vector2) -> Dictionary:
 # --- each frame ---------------------------------------------------------------------------------------
 
 func step(delta: float) -> void:
+	for e in signs:
+		var n: Node3D = e[0]
+		var to: Vector3 = cam.global_position - n.global_position
+		n.rotation.y = float(e[1]) + clampf(_wrap(atan2(to.x, to.z) - float(e[1])), -0.95, 0.95) * 0.75
 	t += delta
 	if marker:
 		marker_t = maxf(0.0, marker_t - delta)
