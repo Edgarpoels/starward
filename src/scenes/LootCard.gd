@@ -13,6 +13,7 @@ const SHOW_S := 9.0
 var ids: Array = []
 var t := 0.0
 var given := {}
+var scene                          # RuinExplore or CloseCombat, when it was found there
 
 static func show_on(on: Node, found: Array) -> void:
 	if found.is_empty() or not is_instance_valid(on):
@@ -26,6 +27,9 @@ static func show_on(on: Node, found: Array) -> void:
 	var c = load("res://src/scenes/LootCard.gd").new()
 	c.ids = found.duplicate()
 	c.set_meta("lootcard", true)
+	if "drive" in on:                                 # a ruin or a boarding: the controller keeps walking, Y hands it over
+		c.remove_from_group("pad_menu")
+		c.scene = on
 	c.z_index = 50
 	on.add_child(c)
 
@@ -46,7 +50,7 @@ func _build() -> void:
 	close.add_theme_font_size_override("font_size", 7)
 	v.add_child(close)
 	reset_size()
-	position = Vector2(8, 46)
+	position = Vector2(8, 46) if scene == null else Vector2(4, scene.VIEW.end.y - 4.0 - get_combined_minimum_size().y)      # (low on the left: clear of whoever you walk)
 
 func _row(id: String) -> Control:
 	var it: Dictionary = Gear.item(id)
@@ -74,17 +78,36 @@ func _row(id: String) -> Control:
 		var who: Array = s.best_for(id)
 		if not who.is_empty():
 			var first := String((who[0] as Dictionary).get("name", s.captain)).split(" ")[0]
-			var b := UI.button("Give to %s" % first, func():
-				var k: int = s.locker.find(id)
-				if k >= 0 and s.equip_loot(who[0], k):
-					given[id] = first
-					Sound.play("click")
-				_build(), 78)
+			var b := UI.button(("Y: give to %s" if scene and Pad.on() else "Give to %s") % first, func(): _give(id, who[0], first), 78)
 			b.add_theme_font_size_override("font_size", 7)
 			h.add_child(b)
 	return h
 
+func _give(id: String, who: Dictionary, first: String) -> void:
+	var k: int = GameState.ship.locker.find(id)
+	if k >= 0 and GameState.ship.equip_loot(who, k):
+		given[id] = first
+		Sound.play("click")
+		if scene:
+			scene.gear_changed()                          # worn from this moment, not from the next trip
+	_build()
+
+## Y on the controller, R on the keyboard: the newest find to whoever it suits. False: nothing to hand over.
+func give_first() -> bool:
+	for k in range(ids.size() - 1, -1, -1):
+		var id := String(ids[k])
+		var who: Array = GameState.ship.best_for(id) if not given.has(id) else []
+		if not who.is_empty():
+			_give(id, who[0], String((who[0] as Dictionary).get("name", GameState.ship.captain)).split(" ")[0])
+			t = maxf(t, SHOW_S - 2.0)
+			return true
+	return false
+
 func _process(delta: float) -> void:
+	if scene:
+		visible = not scene.drive.fight()                 # never over a fight: it waits until it is quiet
+		if not visible:
+			return
 	t += delta
 	if t > SHOW_S:
 		modulate.a = maxf(0.0, 1.0 - (t - SHOW_S) * 2.0)

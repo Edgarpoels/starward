@@ -39,3 +39,8 @@ flagship --fixed-fps 30 res://tests/test_flagship.tscn -- --boardtest
 boarddrive --fixed-fps 60 res://tests/test_board_drive.tscn -- --boardtest
 boarddrive2 --fixed-fps 60 res://tests/test_board_drive.tscn -- --boardtest --part2
 shaderlimits --script tests/test_shader_limits.gd
+captainsdeck --fixed-fps 30 res://tests/test_captains_deck.tscn
+nolanding --fixed-fps 30 res://tests/test_no_landing.tscn
+mainquest --fixed-fps 30 res://tests/test_main_quest.tscn
+twinruin --fixed-fps 60 res://tests/test_twin_stick.tscn -- --boardtest --ruin
+twinboard --fixed-fps 60 res://tests/test_twin_stick.tscn -- --boardtest --board

@@ -17,8 +17,103 @@ var doors := {}
 
 func _init(cc) -> void:
 	super(cc)
+	tags = true
 	for dr in rx.lay[rx.one_ship]["doors"]:
 		doors[ShipLayout.dkey(Vector2i(dr[0]), Vector2i(dr[1]))] = true
+
+# --- what TwinStick asks ------------------------------------------------------------------------------------------
+func able(u: Dictionary) -> bool:
+	for k in ["stun", "glue", "down", "pin", "cut", "crawl"]:
+		if float(u.get(k, 0.0)) > 0.0:
+			return false
+	return float(u["hp"]) > 0.0
+
+func mm(u: Dictionary) -> Dictionary:
+	return u
+
+func figure(u: Dictionary):
+	return rx.v3.crew_spr.get(rx.crew.find(u), null) if rx.v3 else null
+
+func carry(u: Dictionary, by: Vector2) -> bool:
+	return slide(u, by)
+
+func fight() -> bool:
+	return who() >= 0 and foe_near() >= 0
+
+func enemies() -> Array:
+	return rx.crew.filter(func(m): return int(m["team"]) == 1 and float(m["hp"]) > 0.0 and int(m["ship"]) == rx.one_ship and float(m["fly"]) <= 0.0 \
+		and not bool(m.get("yield", false)) and not bool(m.get("fled", false)) and not bool(m.get("prisoner", false)))
+
+func friends() -> Array:
+	return rx.crew.filter(func(m): return can(rx.crew.find(m)))
+
+func everyone_of_ours() -> Array:
+	return rx.crew.filter(func(m): return int(m["team"]) == 0 and int(m["ship"]) == rx.one_ship)
+
+func in_view(u: Dictionary) -> bool:
+	return int(u["team"]) == 0 or rx.shown(rx.crew.find(u))
+
+func nearest_foe() -> Dictionary:
+	var k := foe_near()
+	return rx.crew[k] if k >= 0 else {}
+
+func low(_tl: Vector2i) -> bool:
+	return false
+
+func cover_tile(tl: Vector2i) -> bool:
+	return Tactics.in_cover(rx.lay[rx.one_ship], tl)
+
+func flies(a: Vector2i, b: Vector2i) -> bool:
+	return rx._clear(rx.one_ship, Vector2(a), Vector2(b))
+
+func clear_to(u: Dictionary, v: Dictionary) -> bool:
+	return rx._clear(rx.one_ship, u["pos"], v["pos"])
+
+func no_gun(m: Dictionary) -> bool:            # an arc pistol with no air has nothing to carry the spark
+	return bool(m["st"].get("arc", false)) and float(rx.sides[int(m["ship"])]["rooms"].get(String(m["room"]), {}).get("o2", 100.0)) < 15.0
+
+func mods(m: Dictionary, f: Dictionary, gun: bool) -> Dictionary:
+	return rx.hit_mods(m, f, gun)
+
+func after_hit(m: Dictionary, f: Dictionary, dmg: float, gun: bool) -> void:
+	rx.after_hit(m, f, dmg, gun)
+
+func wall_hit(m: Dictionary, every: float) -> void:
+	rx.stray(m, every)
+
+func pop(u: Dictionary, text: String, col: Color) -> void:
+	if not u.is_empty() and not text.begins_with("-"):       # (the numbers come from what is lost: _damage_pops)
+		rx.pops.append({"i": rx.crew.find(u), "n": 0, "life": 0.9, "text": text, "col": col})
+
+func shake(k: float) -> void:
+	if rx.v3:
+		rx.v3.shake = maxf(rx.v3.shake, k)
+
+func fell(v: Dictionary) -> void:
+	rx.felled(v)
+
+func foe_of(m: Dictionary) -> Dictionary:
+	var fi := int(m.get("foe_i", -1))
+	return rx.crew[fi] if fi >= 0 and fi < rx.crew.size() and float(rx.crew[fi]["hp"]) > 0.0 else {}
+
+func hud_at() -> Vector2:
+	return Vector2(222, rx.BATTLE.end.y - 40.0)
+
+func mends_itself() -> bool:
+	return false                                 # (CloseCombat does that for everybody)
+
+func wearers() -> Array:
+	var out: Array = []
+	for i in rx.crew.size():
+		if int(rx.crew[i]["team"]) == 0 and not rx.source_of(i).is_empty():
+			out.append(rx.source_of(i))
+	return out
+
+func health_of(src: Dictionary) -> Array:
+	for i in rx.crew.size():
+		if int(rx.crew[i]["team"]) == 0 and is_same(rx.source_of(i), src):
+			return [maxf(0.0, float(rx.crew[i]["hp"])), float(rx.crew[i].get("hp_max", 100.0))]
+	return [100.0, 100.0]
 
 ## the fight begins: somebody is in your hands from the start
 func start() -> void:
@@ -121,10 +216,6 @@ func door(a: Vector2i, b: Vector2i) -> bool:
 	return doors.has(ShipLayout.dkey(a, b))
 
 func want() -> Vector2:
-	var v: Vector2 = TouchPad.stick_vector()
-	if v != Vector2.ZERO:
-		hold = false
-		return v.rotated(-deg_to_rad(_yaw()))
 	return super()
 
 ## the left button resting on the deck: they walk to it (moved at once, it is a box round the squad instead)
@@ -150,9 +241,19 @@ func step(delta: float) -> bool:
 		rx._say("%s takes over." % me()["name"])
 	if who() < 0 and (Pad.stick() != Vector2.ZERO or TouchPad.stick_vector() != Vector2.ZERO or hold or _keys()):
 		pick(lead())
+	var rolled: bool = arms.step(delta)
+	if who() >= 0 and (arms.roll_left > 0.0 or arms.busy()):
+		_take(me())
+		hands_t = 0.0
+		if arms.roll_left > 0.0:
+			pushing = true
+			_stand_in(me())
+			return rolled
 	var v := want()
 	if v == Vector2.ZERO or who() < 0:
-		return false
+		if arms.busy() and who() >= 0:
+			_stand_in(me())
+		return rolled
 	var m := me()
 	for k in ["stun", "glue", "down", "pin", "cut"]:
 		if float(m.get(k, 0.0)) > 0.0:
@@ -164,19 +265,8 @@ func step(delta: float) -> bool:
 	leading = true
 	fresh = false
 	hands_t = 0.0
-	if bool(m.get("hold", false)):
-		m["hold"] = false
-		m["stance"] = "attack"
-	m["path"] = []
-	m["queue"] = []
-	m["move"] = 0.0
-	m["focus"] = -1
-	m["xfer"] = false
-	m["strike"] = null
-	m["cutting"] = false
-	m["gun_on"] = false
-	m["order_t"] = rx.t
-	m.erase("step_to")
+	_take(m)
+	m["gun_on"] = arms.busy()
 	if float(m.get("crawl", 0.0)) > 0.0:
 		m["crawl"] = maxf(0.0, float(m["crawl"]) - delta)
 		Locomotion.stop(m)
@@ -188,20 +278,38 @@ func step(delta: float) -> bool:
 		m["pos"] = Vector2(m["tile"])
 	m["run"] = v.length() > RUN_PUSH
 	var top := lerpf(0.7, Locomotion.WALK_MS, clampf(v.length() / RUN_PUSH, 0.0, 1.0)) if not bool(m["run"]) else Locomotion.RUN_MS
-	var d := Locomotion.advance(m, delta, top * rx._pace_k(m), v, 99.0) / Locomotion.TILE_M
+	var d := advance(m, delta, top * rx._pace_k(m), v)
 	var on := slide(m, v.normalized() * d)
 	if bool(m["cutting"]) or float(m.get("crawl", 0.0)) > 0.0:
 		Locomotion.stop(m)
+	_stand_in(m)
+	return on or rolled
+
+## by hand from here on: whatever they were told or doing is off
+func _take(m: Dictionary) -> void:
+	if bool(m.get("hold", false)):
+		m["hold"] = false
+		m["stance"] = "attack"
+	m["path"] = []
+	m["queue"] = []
+	m["move"] = 0.0
+	m["focus"] = -1
+	m["xfer"] = false
+	m["strike"] = null
+	m["cutting"] = false
+	m["order_t"] = rx.t
+	m.erase("step_to")
+
+func _stand_in(m: Dictionary) -> void:
 	m["dest"] = m["tile"]
 	var rn: String = rx._room_near(rx.one_ship, m["tile"])
 	if rn != String(m["room"]):
 		m["room"] = rn
 		m["entered_t"] = rx.t
 	m["to_room"] = m["room"]
-	return on
 
 func _keys() -> bool:
-	for k in [KEY_LEFT, KEY_RIGHT, KEY_UP, KEY_DOWN]:
+	for k in [KEY_LEFT, KEY_RIGHT, KEY_UP, KEY_DOWN, KEY_W, KEY_A, KEY_S, KEY_D]:
 		if Input.is_key_pressed(k):
 			return true
 	return false
@@ -372,8 +480,10 @@ func button(b: int, down: bool) -> bool:
 		return true
 	match b:
 		JOY_BUTTON_A: use()
-		JOY_BUTTON_X: rx.dodge(rx.sel) if who() >= 0 else null
-		JOY_BUTTON_Y, Pad.RT: attack_near()
+		JOY_BUTTON_X: arms.roll()
+		JOY_BUTTON_Y: arms.strike()
+		Pad.RT: pass                                      # held: TwinStick reads it
+		JOY_BUTTON_B: arms.heal()
 		JOY_BUTTON_LEFT_SHOULDER: switch(-1)
 		JOY_BUTTON_RIGHT_SHOULDER: switch(1)
 		Pad.LT: rx._flash()
@@ -388,6 +498,8 @@ func button(b: int, down: bool) -> bool:
 
 func look(delta: float) -> void:
 	var v := Vector2(Pad.axis(JOY_AXIS_RIGHT_X), Pad.axis(JOY_AXIS_RIGHT_Y))
+	if not may_turn(v):
+		return
 	if absf(v.x) > 0.6 and absf(v.x) > absf(v.y):
 		if not turned:
 			turned = true
@@ -401,7 +513,7 @@ func look(delta: float) -> void:
 func pad_hint() -> String:
 	if rx.paused:
 		return "Clock stopped · Stick: pointer · A pick · B send or attack · X add · View: go on"
-	return "Stick: walk, run · A use · LB/RB change person · X dodge · Y attack · LT flash · View: stop, give orders · Start menu"
+	return "Stick: walk · R-stick or RT: aim, shoot · Y strike · X roll · B medkit · LT flash · LB/RB person · View: orders · Start: gear, menu"
 
 func here() -> Dictionary:
 	if who() < 0:
@@ -467,7 +579,8 @@ func open_menu() -> void:
 	g.columns = 3
 	for c in [["Go on", null], ["Everyone to me", gather], ["The others hold", stay],
 			["Attack the nearest", attack_near], ["Everyone fall back", func(): rx.order_retreat(others(true))], ["Change stance", func(): rx._cycle_stance(rx.sel)],
-			["Seal this room", rx._seal], ["Line or wedge", rx.toggle_formation], ["Turn the view", func(): rx.v3.turn(1)]]:
+			["Seal this room", rx._seal], ["Line or wedge", rx.toggle_formation], ["Turn the view", func(): rx.v3.turn(1)],
+			["Gear and stats", rx.open_gear], ["Use a medkit", arms.heal], ["Fight speed: %s" % GameState.pace_name(), GameState.next_pace]]:
 		var cb = c[1]
 		g.add_child(UI.button(String(c[0]), func():
 			close_menu()
@@ -475,8 +588,8 @@ func open_menu() -> void:
 				(cb as Callable).call(), 128))
 	v.add_child(g)
 	if Pad.on():
-		for l in ["Left stick: walk any way, push further to run.   Right stick: turn the view, zoom.   LB / RB: change person.",
-				"A: attack, help or call everyone.   Y or RT: attack.   X: dodge.   LT: flash.   View: stop the clock and point.   D-pad up: to me.   D-pad down: the others hold."]:
+		for l in ["Left stick: walk, push further to run.   Right stick: aim and shoot; with no enemy about it turns the view.   LB / RB: change person.",
+				"RT: shoot.   Y: strike.   X: roll.   B: medkit.   LT: flash.   A: help or call everyone.   View: stop the clock and point.   D-pad up: to me.   D-pad down: the others hold."]:
 			var lb := UI.label(l, UI.CREAM, 8)
 			lb.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			lb.custom_minimum_size = Vector2(400, 0)
@@ -513,8 +626,9 @@ func draw_over(cv, font: Font) -> void:
 		return
 	var at: Vector3 = (rx.v3.crew_spr[rx.sel] as Node3D).global_position
 	_ring(cv, at, 0.55, UI.GOLD, 2.0)
+	arms.draw(cv, font)
 	var h := here()
-	if Pad.on() and not h.is_empty() and not rx.paused:
+	if Pad.on() and not h.is_empty() and h["what"] != "attack" and not rx.paused:
 		var tx := "A: " + String(h["text"])
 		var tw := font.get_string_size(tx, HORIZONTAL_ALIGNMENT_LEFT, -1, 9).x
 		var tp := Vector2(320.0 - tw * 0.5, rx.BATTLE.end.y - 18.0)

@@ -263,7 +263,7 @@ func _ready() -> void:
 		_say("Click a crew member (or press 1–5), then a room. Mouse wheel or Z zooms in. Space pauses.")
 	else:
 		_say("Drag a box round your crew, right-click to move or attack. T: line / wedge. Q / E turn the view. Space pauses.")
-	_say("Orders: H to the medbay · A all repel boarders · B board · X recall · G stance · K finisher cam.")
+	_say(("Orders: M to me · J hold · L retreat · V seal the room · G stance · I gear · K finisher cam." if drive else "Orders: H to the medbay · A all repel boarders · B board · X recall · G stance · K finisher cam."))
 	if "--iso" in OS.get_cmdline_user_args():
 		iso = true
 	_setup_objective()
@@ -319,8 +319,8 @@ func _brief(force: bool = false) -> void:
 	var lines: Array = [
 		"Objective: %s." % String(ob[0]).to_lower().capitalize(),
 		"Their crew: %d %s aboard the %s. They give up when their morale breaks." % [_alive(1), race if race != "" else "crew", c["name"]],
-		"You walk one person: the arrow keys, or hold the left mouse button where you want to go. Tab or 1-8 changes person. The others %s." % ("come along and fight for themselves" if one_ship == 1 else "keep their posts and answer the alarm; TO ME (M) calls them"),
-		"Orders still work: drag a box round your crew to make a squad; right-click to move or attack. H holds, R retreats, T changes formation.",
+		("You walk one person with the left stick; the right stick aims and shoots. X rolls, Y strikes, B uses a medkit, LB / RB changes person. The others %s." if Pad.on() else "You walk one person: W A S D or the arrow keys. In a fight hold the mouse button to aim and shoot. Shift rolls, R strikes, H uses a medkit, Tab changes person. The others %s.") % ("come along and fight for themselves" if one_ship == 1 else "keep their posts and answer the alarm; TO ME (M) calls them"),
+		"Orders still work: drag a box round your crew to make a squad; right-click to move or attack. J holds, L retreats, T changes formation, I opens gear and stats.",
 		"Cover (consoles, door frames) makes people harder to hit. From the side or behind you hit more often. One defender can hold a doorway.",
 		"Space pauses; orders still work while paused.",
 	]
@@ -1007,8 +1007,8 @@ func _build_keys() -> void:
 			_key("HOLD", false, func(): order_hold(_told(false)), 44, not fin and not _squad().is_empty()),
 			_key("RETREAT", false, func(): order_retreat(_told(true)), 58, not fin and not _squad().is_empty()),
 			# touch: inside one ship there is nothing to board, so the picked crew member's DODGE and STANCE are here
-			_key("DODGE", false, func(): dodge(sel), 50, not fin and sel >= 0) if one_ship >= 0 else _key("BOARD", false, _board, 50, not fin),
-			_key("STANCE", false, func(): _cycle_stance(sel), 54, not fin and sel >= 0) if one_ship >= 0 else _key("PAUSED" if paused else "PAUSE", paused, _toggle_pause, 52, not fin),
+			_key("HEAL", false, func(): drive.arms.heal(), 44, not fin and drive != null) if one_ship >= 0 else _key("BOARD", false, _board, 50, not fin),
+			_key("GEAR", false, open_gear, 44, not fin) if one_ship >= 0 else _key("PAUSED" if paused else "PAUSE", paused, _toggle_pause, 52, not fin),
 			_key("PAUSED" if paused else "PAUSE", paused, _toggle_pause, 52, not fin) if one_ship >= 0 else null,
 			_key("VENT " + sel_room, sides[0]["rooms"][sel_room]["vent"], _vent, 70, not fin) if sel_room != "" else _key("TURN " + v3.view_name(), true, toggle_view, 50),
 			_key(formation.to_upper(), false, toggle_formation, 50, not fin),
@@ -1474,14 +1474,64 @@ func _gear_card() -> void:
 		"In zero g (engines out, no spin) every blow pushes BOTH fighters apart. Momentum is shared: a 30 kg·m/s punch moves a 45 kg Aethel at 0.67 m/s but a 140 kg Vaurak at only 0.21 m/s.",
 		"Every attack rolls a 20-sided dice and adds the fighter's bonus. Armour, a shield, cover and quick feet raise the number needed.",
 		"Guns inside a ship can hole the hull. The hull risk is the chance per second that a miss punches through an outer wall.",
-		"Keys: G changes the picked crew member's stance (Attack / Guard / Grapple). F throws a flash grenade into their room. D seals the doors of their room.",
+		"Keys: G changes the picked crew member's stance (Attack / Guard / Grapple). F throws a flash grenade into their room. V seals the doors of their room.",
 	])
+
+## whose record a fighter of ours is (the captain, or one of the crew): what they own is written there
+func source_of(i: int) -> Dictionary:
+	var src: Dictionary = crew[i].get("src", {})
+	return src if not src.is_empty() and src.has("gear") else {}
+
+## the locker was opened: what everyone here wears and does from now on
+func gear_changed() -> void:
+	for i in crew.size():
+		var src := source_of(i)
+		if int(crew[i]["team"]) != 0 or src.is_empty():
+			continue
+		var m: Dictionary = crew[i]
+		var air := float(m["air"])
+		var was := float(m["st"].get("hp", 0.0))
+		_set_gear(m, (src["gear"] as Dictionary).duplicate())
+		m["air"] = minf(air, float(m["air"]))
+		var more := float(m["st"].get("hp", 0.0)) - was
+		m["hp_max"] = float(m.get("hp_max", 100.0)) + more
+		if float(m["hp"]) > 0.0:
+			m["hp"] = clampf(float(m["hp"]) + more, 1.0, float(m["hp_max"]))
+	_build_keys()
+
+var gear_box: Control
+## I, GEAR: what everyone wears, how good it is and what is in the locker; the clock stops
+func open_gear() -> void:
+	if gear_box != null or drive == null or done != "" or drive.wearers().is_empty():
+		return
+	var was := paused
+	paused = true
+	var a = load("res://src/scenes/Armoury.gd").new()
+	a.field = self
+	if drive.who() >= 0:
+		a.who = maxi(0, drive.wearers().find(source_of(sel)))
+	a.z_index = 60
+	a.closed.connect(func():
+		gear_box = null
+		a.queue_free()
+		paused = was
+		gear_changed())
+	gear_box = a
+	add_child(a)
 
 func _toggle_pause() -> void:
 	paused = not paused
 	_build_keys()
 
 func _input(event: InputEvent) -> void:
+	if gear_box != null:
+		if event is InputEventKey and event.pressed and event.keycode in [KEY_ESCAPE, KEY_I]:
+			gear_box.closed.emit()
+			get_viewport().set_input_as_handled()
+		return
+	if drive and done == "" and puzzle == null and event is InputEventKey and event.pressed and not event.echo and _by_hand_key(event.keycode):
+		get_viewport().set_input_as_handled()
+		return
 	if drive and done == "" and puzzle == null and Pad._menu() == null:
 		if event is InputEventJoypadButton:
 			pad_used = pad_used or paused
@@ -1578,6 +1628,20 @@ func _input(event: InputEvent) -> void:
 				else:
 					_select(mine[n])
 
+## walking a boarding by hand W A S D are for walking, so these moved: R strike, H medkit, I gear, V seal, J hold, L fall back
+func _by_hand_key(k: int) -> bool:
+	match k:
+		KEY_W, KEY_A, KEY_S, KEY_D: pass
+		KEY_R: drive.arms.strike()
+		KEY_H: drive.arms.heal()
+		KEY_I: open_gear()
+		KEY_V: _seal()
+		KEY_J: order_hold(_told(false))
+		KEY_L: order_retreat(_told(true))
+		KEY_SHIFT, KEY_N: drive.arms.roll()
+		_: return false
+	return true
+
 func _gui_input(event: InputEvent) -> void:
 	if v3:
 		_gui_3d(event)
@@ -1669,6 +1733,9 @@ func _gui_3d(event: InputEvent) -> void:
 		return
 	if event.button_index == MOUSE_BUTTON_LEFT:
 		if event.pressed:
+			if BATTLE.has_point(p) and drive and not paused and (drive.leading or drive.fresh) and drive.fight():
+				drive.arms.press()                         # in a fight the button (or a finger) aims and shoots
+				return
 			if BATTLE.has_point(p):
 				box_from = p
 				box_to = p
@@ -2510,7 +2577,7 @@ func _process(delta: float) -> void:
 	if paused or done != "" or offer:
 		_redraw()
 		return
-	_sim(delta * PACE)
+	_sim(delta * PACE * (drive.arms.pace(delta, drive.fight()) if drive else 1.0))      # a little slower while you fight by hand
 	_redraw()
 
 ## one step of the fight itself, without the picture (the fight probe in tools/dev/ai runs this alone)
@@ -2848,7 +2915,9 @@ func _crew_step(delta: float) -> void:
 		m["act"] = ""
 		m["in_cover"] = false
 		m["flank"] = false
-		if drive and drive.pushing and i == sel:         # walked by hand this frame (BoardDrive moved them)
+		if drive and i == sel and drive.arms.busy():
+			drive.arms.pose(m)                           # (aiming and shooting by hand: TwinStick)
+		if drive and (drive.pushing or drive.arms.busy()) and i == sel:         # walked by hand this frame (BoardDrive moved them)
 			Gear.tick(m, delta)
 			m["hit_t"] = maxf(0.0, float(m["hit_t"]) - delta)
 			if _zone(m) != "HALL":
@@ -3029,7 +3098,10 @@ func _fight(m: Dictionary, f: Dictionary, foes: Array, r: Dictionary, delta: flo
 	if use_gun and bool(st["arc"]) and vacuum:
 		_hint("arc", "%s's arc pistol fizzles: with no air there is nothing to carry the spark." % m["name"])
 	elif use_gun:
-		if D20.gun_step(m, delta, int(m["foe_i"])):
+		var by_eye: bool = drive != null and int(m["team"]) == 1 and drive.leading and is_same(f, drive.me())
+		if by_eye and v3 and v3.crew_spr.has(crew.find(m)) and "gun_t" in v3.crew_spr[crew.find(m)]:
+			v3.crew_spr[crew.find(m)].gun_t = 9.0      # their shots at you are real ones (TwinStick), not tracers
+		if D20.gun_step(m, delta, int(m["foe_i"])) and not (by_eye and drive.arms.foe_shot(m, f)):
 			dmg = _shot(m, f, foes, r, D20.situation(m, f, true, hm, aim, Downed.tier()))
 		Tactics.melee_reset(m)
 		m["strike"] = null
@@ -3106,6 +3178,7 @@ func _swing(m: Dictionary, f: Dictionary, hm: Dictionary, delta: float) -> float
 					Tactics.push_ev(f, {"ev": "block", "from": mi})          # turned aside by armour, shield or footwork
 					continue
 				var dmg := float(a["dmg"]) * float(ev["mult"]) * (1.0 + Gear.ab(m["st"], false, "finish") if float(f["hp"]) < 30.0 else 1.0)
+				dmg *= drive.arms.soft(f) if drive else 1.0
 				landed += dmg
 				f["hp"] = float(f["hp"]) - dmg
 				Gear.on_hit(m, f, dmg, false)
@@ -3156,7 +3229,7 @@ func _shot(m: Dictionary, f: Dictionary, foes: Array, r: Dictionary, sit: Dictio
 				and rng.randf() < float(st["hull"]) * D20.gun_s(m) / maxf(0.05, 1.0 - D20.chance(a["bonus"], a["def"])):
 			_blow(int(m["ship"]), m["room"], "A stray %s round holed the hull!" % Gear.item(st["gun"]).get("name", "gun"))
 		return 0.0
-	var dmg := float(a["dmg"]) * (1.0 + Gear.ab(st, true, "finish") if float(f["hp"]) < 30.0 else 1.0)
+	var dmg: float = float(a["dmg"]) * (1.0 + Gear.ab(st, true, "finish") if float(f["hp"]) < 30.0 else 1.0) * (drive.arms.soft(f) if drive else 1.0)
 	f["hp"] = float(f["hp"]) - dmg
 	Gear.on_hit(m, f, dmg, true)
 	for sp in Gear.splash(m, f, foes):                     # a burst, or a chain to a second foe
@@ -3171,6 +3244,35 @@ func _shot(m: Dictionary, f: Dictionary, foes: Array, r: Dictionary, sit: Dictio
 	if bool(a["crit"]):
 		_say("%s lands a critical on %s (−%d)." % [m["name"], f["name"], roundi(dmg)])
 	return dmg
+
+## TwinStick: what else a hit by hand does (foam, stun batons, the arc's jump)
+func after_hit(m: Dictionary, f: Dictionary, dmg: float, gun: bool) -> void:
+	var st: Dictionary = m["st"]
+	if gun and float(st["glue"]) > 0.0 and not bool(D20.save(f, "ref", D20.SAVE_GLUE, rng)["ok"]):
+		f["glue"] = float(st["glue"])
+	if not gun and float(st["stun"]) > 0.0 and not bool(D20.save(f, "fort", D20.SAVE_STUN, rng)["ok"]):
+		f["stun"] = float(st["stun"]) * (0.75 if f["st"]["helmet"] else 1.0) * float(f["st"].get("stun_k", 1.0))
+	if gun and bool(st["arc"]):
+		for o in crew:
+			if not is_same(o, f) and int(o["team"]) == int(f["team"]) and float(o["hp"]) > 0.0 and int(o["ship"]) == int(f["ship"]) and Vector2(o["pos"]).distance_to(f["pos"]) < 2.0:
+				o["hp"] = float(o["hp"]) - dmg * 0.5
+				break
+
+## ... and what a round does that reaches the wall
+func stray(m: Dictionary, every: float) -> void:
+	var r: Dictionary = sides[int(m["ship"])]["rooms"].get(String(m["room"]), {})
+	if not r.is_empty() and float(m["st"]["hull"]) > 0.0 and _zone(m) == String(m["room"]) and _outer(int(m["ship"]), m["room"]) and not r["breach"] \
+			and rng.randf() < float(m["st"]["hull"]) * every:
+		_blow(int(m["ship"]), m["room"], "A stray %s round holed the hull!" % Gear.item(m["st"]["gun"]).get("name", "gun"))
+
+func felled(f: Dictionary) -> void:
+	booms.append({"p": _px(f["ship"], f["pos"]), "life": 0.4})
+	if int(f["team"]) != 1:
+		return
+	_say("%s is down." % f["name"])
+	if one_ship >= 0 and rng.randf() < 0.3:
+		GameState.ship.kit["medkit"] = int(GameState.ship.kit.get("medkit", 0)) + 1
+		_say("%s carried a medkit: %d now." % [f["name"], int(GameState.ship.kit["medkit"])])
 
 ## remember the roll for the DICE button at the end of the fight (Encounter)
 func _rolled(m: Dictionary, f: Dictionary, a: Dictionary) -> void:
@@ -4443,9 +4545,11 @@ func _draw_overlay3d(font: Font) -> void:
 		var pc: Color = (UI.DANGER if pm["team"] == 0 else Color(1.0, 0.95, 0.75))
 		var fs := (9 if big else 7) + (4 if v3.zoom > 2.0 else 0)
 		var pt := ph + Vector2(4, -6 - (1.0 - k) * 16.0)
-		pt = _free_spot(Rect2(pt + Vector2(0, -float(fs)), Vector2(font.get_string_size(("-%d" % int(pp["n"]) if int(pp["n"]) > 0 else "miss"), HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x, float(fs)))).position + Vector2(0, float(fs))
-		cv.draw_string_outline(font, pt, ("-%d" % int(pp["n"]) if int(pp["n"]) > 0 else "miss"), HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 3, Color(0, 0, 0, minf(1.0, k * 2.0)))
-		cv.draw_string(font, pt, ("-%d" % int(pp["n"]) if int(pp["n"]) > 0 else "miss"), HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(pc, minf(1.0, k * 2.0)))
+		var ptx: String = String(pp["text"]) if pp.has("text") else ("-%d" % int(pp["n"]) if int(pp["n"]) > 0 else "miss")
+		pc = pp.get("col", pc)
+		pt = _free_spot(Rect2(pt + Vector2(0, -float(fs)), Vector2(font.get_string_size(ptx, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x, float(fs)))).position + Vector2(0, float(fs))
+		cv.draw_string_outline(font, pt, ptx, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 3, Color(0, 0, 0, minf(1.0, k * 2.0)))
+		cv.draw_string(font, pt, ptx, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(pc, minf(1.0, k * 2.0)))
 	# swing arcs: a bright crescent in front of each blow (a heavy Vaurak blow is wide and orange)
 	for a3 in v3.arcs:
 		var c0: Vector2 = v3.world_to_screen(0, a3["at"])
@@ -4628,7 +4732,7 @@ func _draw_hud3d(font: Font) -> void:
 	if ha > 0.01 and not (drive and Pad.on()):          # (a controller has its own line at the foot of the screen)
 		var help := "drag: pick squad · right-click: move / attack · T: %s · O: overview · Q/E: turn · wheel: zoom" % formation
 		if drive:
-			help = "arrows, or hold the left button on the deck: walk · Tab or 1-8: change person · drag: pick a squad · right-click: send, attack"
+			help = "W A S D: walk · hold the button in a fight: shoot · Shift: roll · R: strike · H: medkit · Tab: change person · drag: pick a squad · right-click: send"
 		help = UI.words(help)
 		var hw := font.get_string_size(help, HORIZONTAL_ALIGNMENT_LEFT, -1, 6).x
 		cv.draw_rect(Rect2(320 - hw * 0.5 - 3, BATTLE.end.y - 12, hw + 6, 9), Color(0.02, 0.03, 0.05, 0.75 * ha))

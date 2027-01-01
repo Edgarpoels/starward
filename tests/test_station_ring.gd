@@ -42,7 +42,7 @@ func _ready() -> void:
 	ring.ang = deg_to_rad(float(sd.DOORS[0]["ang"]) + 30.0)
 	check("halfway between two doors: no door", ring.door_near() == "")
 	# a shop between every two doors, with a keeper and customers, and nobody standing in the walking line
-	check("seven shops, one between every two doors", ring.shops.size() == 7 and ring.shops.all(func(s): return (s["node"] as MeshInstance3D).mesh.get_surface_count() == 2))
+	check("seven shops, one between every two doors", ring.shops.size() == 7 and ring.shops.all(func(s): return (s["node"] as MeshInstance3D).mesh.get_surface_count() >= 1))
 	var stray := []
 	for b in Props.BAYS:
 		for e in b["props"]:

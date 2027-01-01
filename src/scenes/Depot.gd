@@ -15,6 +15,8 @@ const UI = preload("res://src/scenes/ui_kit.gd")
 const MA = preload("res://src/render/MineralArt.gd")
 const PlanetArt = preload("res://src/render/PlanetArt.gd")
 const Data = preload("res://src/sim/Data.gd")
+const Reactions = preload("res://src/sim/Reactions.gd")
+const ReactArt = preload("res://src/render/ReactArt.gd")
 const LabArt = preload("res://src/render/LabArt.gd")
 const ChemLab = preload("res://src/scenes/ChemLab.gd")
 
@@ -629,6 +631,18 @@ func _draw_refinery(font: Font) -> void:
 	_plate(font, Rect2(276, 198, 88, 12), "FURNACE  %d °C" % int(300.0 + heat * 1300.0 + flick * 100.0), Color(1, 0.75 + 0.25 * (1.0 - heat), 0.35))
 	_plate(font, Rect2(484, 198, 82, 12), "OUTPUT")
 	_xp_badge(font, Rect2(14, 62, 150, 39))
+	# what the atoms are doing, over the furnace: the lot in the fire, or the first one waiting
+	var rid := String(fx.get("id", ""))
+	if rid == "":
+		for lot in s.cargo:
+			if not s.refine_preview(lot).is_empty():
+				rid = String(lot["id"])
+				break
+	var react: Dictionary = Reactions.of("refine:" + rid)
+	if not react.is_empty():
+		var rr := Rect2(168, 61, 280, 52)
+		_screen(rr)
+		ReactArt.draw(self, font, rr, react, clampf((k - 0.2) / 0.6, 0.0, 1.0) if running else clampf(fmod(t, 5.0) / 3.0 - 0.2, 0.0, 1.0), t)
 	var ro := Rect2(452, 62, 176, 40)
 	_screen(ro)
 	draw_string(font, ro.position + Vector2(5, 10), "ASSAY", HORIZONTAL_ALIGNMENT_LEFT, -1, 6, GLOW)
@@ -651,7 +665,9 @@ func _draw_refinery(font: Font) -> void:
 		var b2 := 1.0 if not running else clampf((k - 0.55) / 0.2, 0.0, 1.0)
 		draw_string(font, Vector2(16, 231), l1, HORIZONTAL_ALIGNMENT_LEFT, -1, 8, Color(UI.CREAM, a2))
 		draw_string(font, Vector2(16 + font.get_string_size(l1, HORIZONTAL_ALIGNMENT_LEFT, -1, 8).x, 231), l2, HORIZONTAL_ALIGNMENT_LEFT, -1, 8, Color(OK, b2))
-		draw_string(font, Vector2(16, 247), String(fx["why"]), HORIZONTAL_ALIGNMENT_LEFT, 608, 7, Color(UI.PALE, b2))
+		draw_string(font, Vector2(16, 241), String(fx["why"]), HORIZONTAL_ALIGNMENT_LEFT, 608, 7, Color(UI.PALE, b2))
+		if not react.is_empty():
+			draw_string(font, Vector2(16, 251), "%s: %s" % [react["kind"], react["note"]], HORIZONTAL_ALIGNMENT_LEFT, 608, 6, Color(GLOW, b2))
 	else:
 		draw_string(font, Vector2(16, 233), "Choose a lot below. The hopper feeds the furnace; the ore's metal comes out by its mass fraction.", HORIZONTAL_ALIGNMENT_LEFT, 608, 8, UI.PALE)
 		draw_string(font, Vector2(16, 247), "pure ore = ore × grade      product = pure ore × mass fraction", HORIZONTAL_ALIGNMENT_LEFT, 608, 8, GLOW)
@@ -1091,6 +1107,23 @@ func _draw_workshop(font: Font) -> void:
 		draw_multiline_string(font, plate.position + Vector2(5, 20), String(r["text"]), HORIZONTAL_ALIGNMENT_LEFT, 164, 6, 3, UI.PALE)
 	# the parts laid out on the bench top (they drop in during a build)
 	var needs: Array = r["needs"].keys()
+	# the chemistry: how each material was made (one after the other), and what the bench itself does to the atoms
+	var makers: Array = []
+	for key in needs:
+		var mk: String = Reactions.maker(String(key), cd["refine"])
+		if mk != "" and String(Reactions.of(mk).get("eq", "")) != "":
+			makers.append([key, mk])
+	var chem_r := Rect2(456, 104, 172, 58)
+	if not makers.is_empty():
+		var mk: Array = makers[int(t / 5.0) % makers.size()]
+		_screen(chem_r)
+		draw_string(font, chem_r.position + Vector2(5, 8), "HOW THE %s WAS MADE" % String(cd["materials"].get(mk[0], mk[0])).to_upper(), HORIZONTAL_ALIGNMENT_LEFT, 162, 6, UI.GOLD)
+		ReactArt.draw(self, font, Rect2(chem_r.position + Vector2(0, 8), chem_r.size - Vector2(0, 8)), Reactions.of(mk[1]), clampf(fmod(t, 5.0) / 3.0 - 0.2, 0.0, 1.0), t)
+	var note_r := Rect2(366, 282, 262, 40)
+	draw_rect(note_r, Color(0.04, 0.06, 0.04, 0.82))
+	draw_rect(note_r, BRASS_D, false, 1.0)
+	draw_string(font, note_r.position + Vector2(5, 10), "ON THE BENCH", HORIZONTAL_ALIGNMENT_LEFT, 250, 7, UI.GOLD)
+	draw_multiline_string(font, note_r.position + Vector2(5, 19), Reactions.bench(r["needs"]), HORIZONTAL_ALIGNMENT_LEFT, 252, 7, 2, UI.CREAM)
 	var centre := Vector2(470, BENCH_Y - 12)
 	for j in needs.size():
 		var key: String = needs[j]

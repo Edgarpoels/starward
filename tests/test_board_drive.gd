@@ -453,7 +453,12 @@ func _fight() -> void:
 	check("the others fight for themselves", aboard().any(func(i): return i != cc.sel and String(cc.crew[i]["act"]) in ["fight", "close_in"]))
 	var near: int = d.foe_near()
 	await press(JOY_BUTTON_Y)
-	check("Y goes for the nearest enemy", near >= 0 and int(u.get("focus", -1)) == near, str(u.get("focus")))
+	await frames(2)
+	check("Y strikes (TwinStick)", d.arms.swing_cd > 0.0)
+	await frames(70)
+	near = d.foe_near()
+	await press(JOY_BUTTON_A)
+	check("A goes for the nearest enemy", near >= 0 and int(u.get("focus", -1)) == near, str(u.get("focus")))
 	u["dodge_t"] = 0.0
 	await press(JOY_BUTTON_X)
 	check("X dodges", float(u.get("dodge_t", 0.0)) > 0.0)

@@ -75,7 +75,7 @@ const LAYOUTS := {
 	# PAUSE, STANCE and the orders are already on its bar; only FLASH and SEAL are added, up the right edge
 	# long-press = right-click: move or attack with the squad you picked; pinch zooms, two fingers pan
 	# the stick walks one person (BoardDrive), NEXT is the next one
-	"CloseCombat": {"stick": "analog", "top": [["NEXT ▸", KEY_TAB], ["FLASH", KEY_F], ["SEAL", KEY_D]], "long_press": true},
+	"CloseCombat": {"stick": "analog", "top": [["NEXT ▸", KEY_TAB], ["ROLL", KEY_N], ["STRIKE", KEY_R], ["FLASH", KEY_F]], "long_press": true},
 	# these have their own buttons or drag controls
 	"OrbitalScan": {}, "Hangar": {}, "Recruit": {}, "Armoury": {}, "Depot": {}, "TalkPanel": {}, "LockPanel": {},
 	"Title": {}, "CrewCreate": {}, "Intro": {}, "StarMap": {}, "Ending": {},
@@ -203,6 +203,9 @@ func _find_layout() -> Array:
 	# a guide card waiting for Next pauses the game: no pad, or BACK covers Next (22 Dec audit)
 	if Guide.next_b != null and Guide.next_b.is_visible_in_tree():
 		return ["guide", {}]
+	for p in get_tree().get_nodes_in_group("whole_screen"):        # the bridge, a find, the station list: only their own buttons
+		if p.is_visible_in_tree():
+			return ["whole", {}]
 	if not dpad_on:
 		return ["no-dpad", {"context": [["BACK", KEY_ESCAPE]]}]
 	for p in get_tree().get_nodes_in_group("puzzle"):              # a door puzzle has the whole screen (PuzzlePanel)

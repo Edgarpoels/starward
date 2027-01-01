@@ -38,6 +38,8 @@ var artefacts: Array = []          # artefact ids found
 var bestiary: Array = []           # creature ids scanned
 var history_seen: Array = []       # history scene ids shown
 var ruins: Dictionary = {}         # world id -> what the party has done there {seen, locks, traps, keys, loot}
+var luck := 0                      # this career's own dice: who is about on each trip (src/sim/Traffic.gd)
+var journal: Array = []            # the captain's log: [{day, text, mine}]
 var archives: Dictionary = {}      # Federation archive entry id -> "full" or "part" (read without the language)
 
 func _init() -> void:
@@ -80,6 +82,7 @@ func add_clue(id: String) -> bool:
 		var bounty := 2000.0 * clues.size()
 		gs.ship.credits += bounty
 		gs.say("The Science Council pays a %d MU bounty for clue %d of 9." % [int(bounty), clues.size()])
+	write_log("Clue: %s. %s" % [clue(id).get("title", id), clue(id).get("text", "")])
 	var lead: String = qdata.get("clue_mail", {}).get(id, "")
 	if lead != "":
 		send_mail("clue_" + id, "Earth Science Council", "Clue: " + String(clue(id).get("title", id)), lead)
@@ -230,7 +233,7 @@ func path_progress() -> Dictionary:
 	}
 
 const SAVE_KEYS := ["difficulty", "day", "flags", "clues", "lexicon", "standing", "met", "flares_scanned", "samples", "ending",
-	"mail", "quests", "counts", "artefacts", "bestiary", "history_seen", "colonies", "ruins", "archives", "signs"]
+	"mail", "quests", "counts", "artefacts", "bestiary", "history_seen", "colonies", "ruins", "archives", "signs", "luck", "journal"]
 
 func to_dict() -> Dictionary:
 	var d := {}
@@ -243,6 +246,15 @@ func from_dict(d: Dictionary) -> void:
 		if d.has(k):
 			set(k, d[k])
 	signs = load("res://src/sim/SignBook.gd").fix(d.get("signs"))
+	luck = int(luck)
+	if not d.has("luck"):
+		luck = absi(hash(JSON.stringify(d.get("counts", {})) + str(d.get("day", 0))))      # a career from before: its own dice from now on
+
+const LOG_MAX := 120
+func write_log(text: String, mine := false) -> void:
+	journal.push_front({"day": int(day), "text": text, "mine": mine})
+	if journal.size() > LOG_MAX:
+		journal.resize(LOG_MAX)
 
 # --- comms: mail, side quests and what counts towards them --------------------
 
@@ -290,7 +302,8 @@ func comms_tick(ship) -> Array:
 			quests[q["id"]] = {"state": "active", "day": int(day)}
 			send_mail("quest_" + q["id"], q["from"], "Job: " + String(q["title"]), "%s\n\nReward: %d MU." % [q["text"], int(q["reward"])], q["id"])
 			if int(q["day"]) > 0:
-				said.append("New job offer: " + String(q["title"]))
+				quests[q["id"]]["hail"] = true          # it comes in as a hail: answered on the bridge, or left
+				said.append("Incoming hail: %s. Answer it on the BRIDGE." % String(q["from"]))
 	for id in quests:
 		if quests[id]["state"] != "active":
 			continue
@@ -307,5 +320,17 @@ func comms_tick(ship) -> Array:
 				ship.credits += float(q["reward"]) * float(d("reward"))
 				ship.xp_for(String(q.get("skill", "Science")), 40.0)
 			send_mail("paid_" + id, q["from"], "Paid: " + String(q["title"]), "Job done. %d MU has been paid into your account. Thank you, Captain." % int(float(q["reward"]) * float(d("reward"))))
+			write_log("Job done for %s: %s." % [q["from"], q["title"]])
 			said.append("Job done: %s (+%d MU)" % [q["title"], int(float(q["reward"]) * float(d("reward")))])
+	said.append_array(load("res://src/sim/MainQuest.gd").tick(self))
 	return said
+
+## hails not answered yet
+func hails() -> Array:
+	return quests.keys().filter(func(id): return bool(quests[id].get("hail", false)) and quests[id]["state"] == "active")
+
+func answer_hail(id: String, yes: bool) -> void:
+	quests[id].erase("hail")
+	if not yes:
+		quests[id]["state"] = "declined"
+	write_log(("Took the job from %s: %s." if yes else "Turned down %s: %s.") % [side_quest(id).get("from", ""), side_quest(id).get("title", id)])

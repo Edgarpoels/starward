@@ -11,6 +11,7 @@ const Terrain = preload("res://src/sim/Terrain.gd")
 const Sizes = preload("res://src/sim/Sizes.gd")
 const SurfaceLife = preload("res://src/scenes/SurfaceLife.gd")
 const Approach = preload("res://src/scenes/Approach.gd")   # space and parachute, before the lander game
+const NoLanding = preload("res://src/sim/NoLanding.gd")   # why some worlds are closed to the lander
 
 const MAP_W := 384
 const MAP_H := 192
@@ -124,7 +125,7 @@ func _console() -> void:
 		_key("SCAN", page == "scan", _scan_mode, 66),
 		_key("ANALYSE", page == "analyse", _analyse_mode, 76),
 		_key("MAP", page == "map", _map_mode, 56),
-		_key("LAND", page == "entry", _land_pressed, 60, bool(b["landable"])) if not Scoop.giant(b) else _key("SCOOP FUEL", false, _scoop, 86, Scoop.room(s) >= 0.1),
+		(_key("NO LANDING: WHY?", false, _why_no_landing, 122) if NoLanding.closed(b) else _key("LAND", page == "entry", _land_pressed, 60)) if not Scoop.giant(b) else _key("SCOOP FUEL", false, _scoop, 86, Scoop.room(s) >= 0.1),
 		_key("LOGGED ✓" if logged else "LOG SURVEY", false, func():
 			s.logged.append(b["id"])
 			s.xp_for("Science", 40.0)
@@ -220,6 +221,17 @@ func _refresh() -> void:
 		"map": _map_mode()
 		"entry": _entry_mode()
 
+## a world that cannot be landed on says why, and what there is to do instead
+var why_box: Control
+func _why_no_landing() -> void:
+	if is_instance_valid(why_box):
+		why_box.queue_free()
+	var c := NoLanding.card(b, String(GameState.story.difficulty))
+	why_box = _card(c["title"], c["lines"], [["BACK", func():
+		if is_instance_valid(why_box):
+			why_box.queue_free()
+		why_box = null]])
+
 ## the whole landing by hand on a world the computer already knows
 func _fly_down() -> void:
 	if site.x < 0.0 or Terrain.classify(b, site)["cls"] == "sea":
@@ -227,8 +239,33 @@ func _fly_down() -> void:
 		return
 	_entry_mode()
 
+## A world with a ruin shows the way from orbit (owner, 30 Dec: "the main sensor did not pick up where to land to find
+## the ruins on Mars"): SCAN says so, the MAP has a gold ring, and LAND goes there unless another place was chosen.
+var _ruin_at := Vector2(-1, -1)
+func ruin_site() -> Vector2:
+	if not b.has("ruin") or _ruin_at.x >= 0.0:
+		return _ruin_at
+	var r := RandomNumberGenerator.new()
+	r.seed = hash(String(b["id"]) + "|ruin site")
+	for k in 60:
+		var at := Vector2(r.randf_range(0.12, 0.88), r.randf_range(0.3, 0.7))
+		_ruin_at = at
+		if String(Terrain.classify(b, at)["cls"]) in ["plains", "dunes", "valley", "plateau"]:
+			break
+		if k > 30 and String(Terrain.classify(b, at)["cls"]) != "sea":
+			break
+	return _ruin_at
+
+func _ruin_name() -> String:
+	return "the lost colony" if String(b.get("ruin", "")) == "lost_colony" else "an old station" if String(b.get("ruin", "")) == "warp_station" else "a Forebear ruin"
+
 func _land_pressed() -> void:
-	if site.x < 0.0:
+	if site.x < 0.0 and b.has("ruin"):
+		site = ruin_site()
+		GameState.say("Landing by %s, at the gold ring on the MAP." % _ruin_name())
+	if NoLanding.closed(b):
+		_why_no_landing()
+	elif site.x < 0.0:
 		GameState.say("Choose a landing site on the MAP first.")
 		_map_mode()
 	elif Terrain.classify(b, site)["cls"] == "sea":
@@ -355,6 +392,8 @@ func _scan_mode() -> void:
 		"Sunlight %.2f × Earth's" % PE.stellar_flux(float(b.get("lum", 1.0)), float(b["orbit_au"])),
 		_difficulty_text(),
 	]
+	if b.has("ruin"):
+		lines.insert(1, "★ RUIN FOUND: %s. Press MAP, then LAND at the gold ring." % _ruin_name())
 	lines.append_array(_world_lines())
 	cloud_life = SurfaceLife.orbit_life(b)
 	if not cloud_life.is_empty():
@@ -486,6 +525,8 @@ func _relief_tex() -> ImageTexture:
 	return ImageTexture.create_from_image(img)
 
 func _difficulty_text() -> String:
+	if NoLanding.closed(b):
+		return "Closed to the lander"
 	var s = GameState.ship
 	var twr: float = _engine_n() / (s.total_mass_t() * 1000.0 * float(b["g_ms2"]))
 	var d := PE.landing_difficulty(float(b["g_ms2"]), float(b["pressure_bar"]), twr)
@@ -734,12 +775,14 @@ func _map_mode() -> void:
 	mode = "map"
 	page = "map"
 	_clear_ui()
+	if b.has("ruin") and site.x < 0.0:
+		site = ruin_site()                   # ready to LAND by the ruin; a click chooses somewhere else
 	if map_tex == null:
 		if heights.is_empty():
 			heights = GameState.galaxy.height_map(b["id"], MAP_W, MAP_H)
 		map_tex = _relief_tex()
 		liq_tex = _liquid_tex()
-	var tip := UI.label("Click to choose a landing site. Mountains hold more ore but are hard to land and drive on.", UI.PALE, 9)
+	var tip := UI.label("Click the map to look at a place. Nobody can land here: NO LANDING: WHY? tells you the reason." if NoLanding.closed(b) else "Click to choose a landing site. Mountains hold more ore but are hard to land and drive on.", UI.PALE, 9)
 	_place(tip, Vector2(96, 4))
 	_place(UI.label(_difficulty_text(), UI.GOLD, 9), Vector2(96, 14))
 	_console()
@@ -759,6 +802,10 @@ func _map_mode() -> void:
 		if show_flow and site.x < 0.0:
 			GameState.say("Choose a site first: FLOW traces where water from it would run.")
 		_map_mode(), 96), Vector2(8, 212))
+	if b.has("ruin"):
+		_place(_key("★ RUIN", site == ruin_site(), func():
+			site = ruin_site()
+			_map_mode(), 96), Vector2(8, 172))
 	if show_flow and site.x >= 0.0:
 		_trace_flow()
 	if Terrain.has_biomes(b):
@@ -1699,6 +1746,12 @@ func _draw() -> void:
 			if site.x >= 0.0 and assay_txt != "":
 				draw_rect(Rect2(MAP_RECT.position, Vector2(MAP_RECT.size.x, 12)), Color(0, 0, 0, 0.7))
 				draw_string(font, MAP_RECT.position + Vector2(4, 9), assay_txt, HORIZONTAL_ALIGNMENT_LEFT, MAP_RECT.size.x - 8, 7, UI.GOLD)
+			if b.has("ruin"):
+				var rq := MAP_RECT.position + ruin_site() * MAP_RECT.size
+				draw_circle(rq, 5.0, Color(UI.INK, 0.7))
+				draw_string_outline(font, rq + Vector2(-50, -14), "★ RUIN", HORIZONTAL_ALIGNMENT_CENTER, 100, 8, 4, Color(0, 0, 0, 0.85))
+				draw_string(font, rq + Vector2(-50, -14), "★ RUIN", HORIZONTAL_ALIGNMENT_CENTER, 100, 8, UI.GOLD)
+				draw_circle(rq, 3.0, UI.GOLD)
 			if site.x >= 0.0:
 				var p := MAP_RECT.position + site * MAP_RECT.size
 				draw_arc(p, 6 + sin(t * 5.0), 0, TAU, 24, UI.GOLD, 2.0, true)

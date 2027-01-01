@@ -21,9 +21,9 @@ const EVENT_NAMES := {
 
 ## the face on the video feed for each sender (assets/portraits); others get one by name
 const SENDER_FACE := {
-	"Spaceport Operations": "human_f_2", "Earth Science Council": "human_m_4", "Earth Agri-Combine": "human_x_1",
+	"Spaceport Operations": "human_f_2", "Earth Science Council": "res://assets/bridge/director.jpg", "Director Ines Hale": "res://assets/bridge/director.jpg", "Earth Agri-Combine": "human_x_1",
 	"Planetary Science Institute": "human_f_4", "Spaceport Fuel Office": "human_m_1", "Weather Office": "human_x_3",
-	"Colony Office": "human_f_0", "Royal Astronomical Society": "human_m_5", "Navigation Board": "human_x_5",
+	"Colony Office": "res://assets/bridge/hail_miner.jpg", "Royal Astronomical Society": "human_m_5", "Navigation Board": "human_x_5",
 	"Spaceport Shipyard": "human_m_0", "Union Archive Office": "human_x_4", "Interstellar Zoological Society": "sylvari_f_0", "Museum of the Spaceport": "aethel_x_0",
 }
 const FACES := ["human_f_1", "human_m_2", "human_x_0", "human_f_3", "human_m_3", "human_x_2", "human_f_5", "human_x_4"]
@@ -175,7 +175,7 @@ static func screen(ci: CanvasItem, r: Rect2, t := 0.0) -> void:
 func _face(sender: String) -> Texture2D:
 	var key: String = SENDER_FACE.get(sender, FACES[absi(hash(sender)) % FACES.size()])
 	if not _tex.has(key):
-		var p := "res://assets/portraits/%s.png" % key
+		var p := key if key.begins_with("res:") else "res://assets/portraits/%s.png" % key
 		_tex[key] = load(p) if ResourceLoader.exists(p) else null
 	return _tex[key]
 

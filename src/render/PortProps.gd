@@ -115,6 +115,16 @@ func skylights() -> void:
 
 ## a bench for the atrium rail, facing the glass and Earth
 func bench() -> void:
-	box(Vector3(0, 0.42, 0), Vector3(1.7, 0.07, 0.42), OLIVE)
+	# three boards to sit on, two to lean on, iron ends with a foot and an arm
+	var wood := Color(0.55, 0.33, 0.17)
+	for j in 3:
+		box(Vector3(0, 0.42, -0.15 + j * 0.15), Vector3(1.8, 0.045, 0.125), wood.lightened(0.05 * j))
+	for j in 2:
+		box(Vector3(0, 0.58 + j * 0.17, -0.27), Vector3(1.8, 0.12, 0.04), wood.lightened(0.04 * j))
+	var iron := Color(0.16, 0.19, 0.19)
 	for sg in [-1.0, 1.0]:
-		box(Vector3(0.7 * sg, 0, 0), Vector3(0.08, 0.42, 0.36), BRASS)
+		box(Vector3(0.78 * sg, 0, -0.18), Vector3(0.07, 0.42, 0.07), iron)
+		box(Vector3(0.78 * sg, 0, 0.17), Vector3(0.07, 0.42, 0.07), iron)
+		box(Vector3(0.78 * sg, 0.0, 0.0), Vector3(0.09, 0.04, 0.5), iron)
+		box(Vector3(0.78 * sg, 0.4, -0.26), Vector3(0.06, 0.45, 0.05), iron)
+		box(Vector3(0.84 * sg, 0.62, -0.03), Vector3(0.06, 0.05, 0.46), BRASS)
