@@ -322,6 +322,20 @@ The post asks for one per block. Screened from each README and licence only; not
 
 Already covered here: Godot MCP, Agent Skills, Claude Code Game Studios, butler, TRELLIS, Hunyuan3D, Mixamo, Poly Haven, Quaternius.
 
+### Eight parts for games made as web pages (owner's post, 1 Jan 2027)
+
+None is for Starward: Godot has its own version of each, and ZzFX is already listed above. **Useful for other web page games**, on that game's own site
+(no outside links on DNEP pages, so copy the file in). All free; licence and last update checked on GitHub on 1 January 2027, none of the code run.
+
+| Part | Link | For | Licence |
+|---|---|---|---|
+| ZzFX | https://github.com/KilledByAPixel/ZzFX | Small sound effects made by code: taps, coins, right and wrong. Smallest job, try first | MIT |
+| Anime.js | https://github.com/juliangarnier/anime | Scores, bars and cards that move | MIT |
+| nipplejs | https://github.com/yoannmoinet/nipplejs | A thumb stick on phones, only if somebody walks or drives | MIT |
+| vite-plugin-singlefile | https://github.com/richardtallent/vite-plugin-singlefile | A whole game in one file. Only for games built with Vite | MIT |
+| three.js, with Postprocessing and Camera Controls | https://github.com/mrdoob/three.js, https://github.com/pmndrs/postprocessing, https://github.com/yomotsu/camera-controls | A new 3D web game only; the glow is heavy on old phones | MIT, Zlib, MIT |
+| Rapier | https://github.com/dimforge/rapier | Real collisions in a new 3D web game | Apache-2.0 |
+
 ## How to add to this file (when the owner posts a list)
 
 Screen every item first; don't paste whole lists in.
@@ -334,6 +348,7 @@ Screen every item first; don't paste whole lists in.
 
 ## Checked, not for us
 
+- 1 Jan 2027 (from the "8 open-source game development powerhouses" post), for Starward: Three.js, Postprocessing, Rapier, Camera Controls, Anime.js, nipplejs, vite-plugin-singlefile (all for web pages; Godot does these jobs). See the table above for other games.
 - 29 Dec 2026 (from the AI Game Dev 2027 course): Phaser, three.js, Unity and Bevy tools (other engines); Aseprite, LibreSprite, LDtk, Tiled, ComfyUI (flat pixel art or a graphics card); godot-ci (our own Actions build does this).
 - 25 Dec 2026, from the 35-repo list: vibe-kanban (being shut down); paperclip, multica, claude-squad, oh-my-claudecode, ruflo, Archon, BMAD-METHOD, spec-kit, claude-task-master, beads, claude-mem, ralph-claude-code (run or steer many agents, or keep their own plans and memory: we have a coordinator, `STATUS.md` and this file, and a second system would drift from them); agency-agents, wshobson/agents, awesome-claude-code-subagents, claude-code-templates (big collections; the first two have small Godot guides at beginner level); anthropics/skills, claude-plugins-official (already offered inside Claude); context7, firecrawl, browser-use, n8n, repomix, playwright-mcp, gstack, happy, ntfy (we already have an equivalent, or they need an account, or they solve a problem we do not have).
 - 21 Dec 2026: Codex CLI, Bevy, Phaser, PixiJS, Three.js, React Three Fiber, Drei, Babylon.js, Rapier, Matter.js, Colyseus, Zustand, Howler.js (other engines or web-only); prisma-render (no licence, offline renderer).

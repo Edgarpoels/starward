@@ -319,7 +319,7 @@ func _brief(force: bool = false) -> void:
 	var lines: Array = [
 		"Objective: %s." % String(ob[0]).to_lower().capitalize(),
 		"Their crew: %d %s aboard the %s. They give up when their morale breaks." % [_alive(1), race if race != "" else "crew", c["name"]],
-		("You walk one person with the left stick; the right stick aims and shoots. X rolls, Y strikes, B uses a medkit, LB / RB changes person. The others %s." if Pad.on() else "You walk one person: W A S D or the arrow keys. In a fight hold the mouse button to aim and shoot. Shift rolls, R strikes, H uses a medkit, Tab changes person. The others %s.") % ("come along and fight for themselves" if one_ship == 1 else "keep their posts and answer the alarm; TO ME (M) calls them"),
+		("You walk one person with the left stick; the right stick aims, RB (R1) shoots, LB (L1) strikes. X rolls, B uses a medkit, Y opens the gear, LT / RT turn the view, D-pad left and right change person. The others %s." if Pad.on() else "You walk one person: W A S D or the arrow keys. In a fight hold the mouse button to aim and shoot. Shift rolls, R strikes, H uses a medkit, Tab changes person. The others %s.") % ("come along and fight for themselves" if one_ship == 1 else "keep their posts and answer the alarm; TO ME (M) calls them"),
 		"Orders still work: drag a box round your crew to make a squad; right-click to move or attack. J holds, L retreats, T changes formation, I opens gear and stats.",
 		"Cover (consoles, door frames) makes people harder to hit. From the side or behind you hit more often. One defender can hold a doorway.",
 		"Space pauses; orders still work while paused.",
@@ -1112,8 +1112,6 @@ func is_selected(i: int) -> bool:
 func _pad(delta: float) -> void:
 	if drive and not paused:
 		pad_used = false                               # no order pointer while you walk (View brings it)
-		if Pad.on() and Pad._menu() == null:
-			drive.look(delta)
 		return
 	if drive and (not Pad.on() or Pad._menu() != null):
 		return

@@ -59,6 +59,88 @@ func _ready() -> void:
 	print("RESULT %d/%d twin stick checks" % [n - bad, n])
 	get_tree().quit(1 if bad else 0)
 
+## The owner's buttons (1 Jan): the right stick only aims, RB shoots, LB strikes, LT and RT turn the view, Y is the gear.
+func camera(view: Callable) -> void:
+	if "--touchpic" in OS.get_cmdline_user_args():          # only the picture of the phone buttons (drawing is slow without a graphics card)
+		await touch(d.nearest_foe())
+		get_tree().quit()
+		return
+	d.arms.bolts.clear()
+	var y0: int = view.call()
+	var faced := true
+	var shots_n := 0
+	for v in [Vector2.RIGHT, Vector2.LEFT, Vector2.UP, Vector2.DOWN]:
+		stick(Vector2.ZERO, v)
+		for k in 20:
+			await frames(1)
+			shots_n = maxi(shots_n, d.arms.bolts.size())
+		faced = faced and Vector2(d.mm(d.me())["face"]).dot(v.rotated(-deg_to_rad(d._yaw()))) > 0.95
+	await press(JOY_BUTTON_RIGHT_STICK)
+	check("the right stick: you face where it points", faced)
+	check("... it leaves the view alone", view.call() == y0, "%s %s" % [y0, view.call()])
+	check("... and does not shoot by itself", shots_n == 0, str(shots_n))
+	hold(true)
+	await frames(20)
+	check("RB shoots, in sight of an enemy or not", d.arms.bolts.size() > 0)
+	hold(false)
+	await frames(20)
+	d.arms.bolts.clear()
+	await frames(20)
+	check("... and stops when you let go", d.arms.bolts.is_empty())
+	stick(Vector2.ZERO, Vector2.ZERO)
+	await pull(JOY_AXIS_TRIGGER_RIGHT)
+	var y1: int = view.call()
+	check("RT turns the view one step", absi(y1 - y0) in [1, 3], "%s %s" % [y0, y1])
+	await pull(JOY_AXIS_TRIGGER_LEFT)
+	check("LT turns it back", view.call() == y0)
+	await frames(70)
+	d.arms.bolts.clear()
+
+## a phone: SHOOT held turns the gun on the nearest by itself, slid off the button it goes where the thumb says
+func touch(foe: Dictionary) -> void:
+	var u: Dictionary = d.me()
+	Pad.fake = false
+	TouchPad.mode = "on"                              # (not set_mode: that would be kept in the settings)
+	TouchPad._apply_mode()
+	TouchPad.on_scene(d.rx, "RuinExplore" if d.rx.name == "RuinExplore" else "CloseCombat")
+	await frames(5)
+	var b: Array = TouchPad.buttons.filter(func(x): return x["label"] == "SHOOT")
+	check("a phone has SHOOT", b.size() == 1, str(TouchPad.buttons.map(func(x): return x["label"])))
+	var at: Vector2 = b[0]["centre"]
+	d.mm(u)["face"] = -(Vector2(d.at(foe)) - Vector2(d.at(u))).normalized()
+	d.arms.bolts.clear()
+	var hp := float(d.mm(foe)["hp"])
+	TouchPad._touch(3, at, true)
+	await frames(14 if "--touchpic" in OS.get_cmdline_user_args() else 60)
+	check("SHOOT held: aims at the nearest by itself, and hits", is_same(d.arms.locked, foe) and float(d.mm(foe)["hp"]) < hp, "%s %s" % [hp, d.mm(foe)["hp"]])
+	await shot("8_touch_" + ("ruin" if d.rx.name == "RuinExplore" else "board"))
+	TouchPad._drag(3, at + Vector2(0, -80))
+	await frames(10)
+	check("slid up off the button: aims up the screen", Vector2(d.arms.aim).dot(Vector2.UP.rotated(-deg_to_rad(d._yaw()))) > 0.95, str(d.arms.aim))
+	TouchPad._touch(3, at + Vector2(0, -80), false)
+	await frames(30)
+	d.arms.bolts.clear()
+	await frames(20)
+	check("let go: no more shots", d.arms.bolts.is_empty())
+	TouchPad.mode = "auto"
+	TouchPad._apply_mode()
+	Pad.fake = true
+	await frames(5)
+
+func hold(down: bool) -> void:
+	var ev := InputEventJoypadButton.new()
+	ev.button_index = JOY_BUTTON_RIGHT_SHOULDER
+	ev.pressed = down
+	Input.parse_input_event(ev)
+
+func pull(axis: int) -> void:
+	for v in [1.0, 0.0]:
+		var ev := InputEventJoypadMotion.new()
+		ev.axis = axis
+		ev.axis_value = v
+		Input.parse_input_event(ev)
+		await frames(3)
+
 func ruin() -> void:
 	GameState.ctx = {"ruin": {"world": "mars", "kind": "federation", "rooms": 12, "dist_ly": 0.0}, "ruin_return": {"scene": "RoverSurface", "world": "mars", "site": Vector2(0.4, 0.5)}}
 	rx = load("res://src/scenes/RuinExplore.tscn").instantiate()
@@ -107,17 +189,22 @@ func ruin() -> void:
 	d.leading = true
 	await frames(3)
 	check("over a low wall they see each other", d.fight())
+	await camera(func(): return rx.yaw_i)
 	# aim and shoot over the wall, standing right behind it
 	stick(Vector2.ZERO, pushed(Vector2(dv)))
+	hold(true)
 	var most := 0
 	for k in 90:
 		await frames(1)
 		most = maxi(most, d.arms.bolts.size())
-	check("the right stick shoots", most > 0, str(most))
+	check("aimed with the stick, RB shoots", most > 0, str(most))
 	check("... and hits over the wall from right behind it", float(fm["hp"]) < 400.0, str(fm["hp"]))
 	check("... facing where you aim", Vector2(u["m"]["face"]).dot(Vector2(dv)) > 0.95, str(u["m"]["face"]))
 	await shot("1_over_the_wall")
+	hold(false)
 	check("the word for it", String(d.arms.doing(u)[0]) == "IN COVER", str(d.arms.doing(u)))
+	await frames(70)
+	await touch(foe)
 	# walk sideways while aiming
 	var from := Vector2(u["pos"])
 	var side := Vector2(dv).orthogonal()
@@ -155,9 +242,9 @@ func ruin() -> void:
 	put.call(u, w + dv)
 	await frames(60)
 	var before := float(fm["hp"])
-	await press(JOY_BUTTON_Y)
+	await press(JOY_BUTTON_LEFT_SHOULDER)
 	await frames(20)
-	check("Y strikes whoever is in reach", float(fm["hp"]) < before, "%s %s" % [before, fm["hp"]])
+	check("LB strikes whoever is in reach", float(fm["hp"]) < before, "%s %s" % [before, fm["hp"]])
 	await shot("2_strike")
 	# medkits
 	u["m"]["hp"] = 40.0
@@ -191,10 +278,12 @@ func ruin() -> void:
 	fm["stun"] = 1.0e6
 	fm["hp"] = 1.0
 	stick(Vector2.ZERO, pushed(Vector2(foe["pos"]) - Vector2(u["pos"])))
+	hold(true)
 	for k in 240:
 		await frames(1)
 		if float(fm["hp"]) <= 0.0:
 			break
+	hold(false)
 	stick(Vector2.ZERO, Vector2.ZERO)
 	check("the last one falls", float(fm["hp"]) <= 0.0)
 	var id := "carbine_2"
@@ -214,9 +303,11 @@ func ruin() -> void:
 				worn = String(p["m"]["gear"]["armour"]) == id
 		check("Y on the card: worn from this moment", worn or not rx.party.any(func(p): return is_same(p["src"], who[0])), id)
 	await shot("4_find")
-	rx.open_gear()
+	for k in 6:                                         # (a find still on its card goes first)
+		if rx.gear_box == null:
+			await press(JOY_BUTTON_Y)
 	await frames(20)
-	check("the gear screen, and the ruin waits", rx.gear_box != null and rx.paused)
+	check("Y: the gear screen, and the ruin waits", rx.gear_box != null and rx.paused)
 	await shot("5_gear")
 	rx.gear_box.closed.emit()
 	await frames(3)
@@ -266,11 +357,17 @@ func boarding() -> void:
 	d.leading = true
 	await frames(6)
 	check("boarding: in sight", d.fight())
+	await camera(func(): return cc.v3.yaw_i)
 	stick(Vector2.ZERO, pushed(Vector2(foe["pos"]) - Vector2(u["pos"])))
+	hold(true)
 	await frames(100)
-	check("boarding: the right stick shoots and hits", float(foe["hp"]) < 300.0, str(foe["hp"]))
+	check("boarding: RB shoots and hits", float(foe["hp"]) < 300.0, str(foe["hp"]))
 	await shot("6_boarding")
+	hold(false)
 	stick(Vector2.ZERO, Vector2.ZERO)
+	foe["hp"] = 300.0
+	await frames(70)
+	await touch(foe)
 	u["hp"] = 50.0
 	GameState.ship.kit["medkit"] = 2
 	await press(JOY_BUTTON_B)
@@ -282,7 +379,7 @@ func boarding() -> void:
 	await frames(24)
 	stick(Vector2.ZERO, Vector2.ZERO)
 	check("boarding: a roll stays on the deck", cc.lay[1]["walk"].has(Vector2i(Vector2(u["pos"]).round())), "%s %s" % [p0, u["pos"]])
-	cc.open_gear()
+	await press(JOY_BUTTON_Y)
 	await frames(10)
 	check("boarding: the gear screen stops the clock", cc.gear_box != null and cc.paused)
 	await shot("7_boarding_gear")

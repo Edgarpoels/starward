@@ -242,10 +242,28 @@ func _ready() -> void:
 	# the ruin has no X (leave) and no G (throw at the finger)
 	tp.on_scene(stage, "RuinExplore")
 	var keys: Array = tp.buttons.map(func(b): return b["key"])
-	check("Ruin: no X and no G on the pad", not KEY_X in keys and not KEY_G in keys and tp.stick_mode == "", str(keys))
+	check("Ruin: no X and no G on the pad", not KEY_X in keys and not KEY_G in keys and tp.stick_mode == "analog", str(keys))
+	# SHOOT keeps the thumb that slides off it, and says which way it went
+	for nm in ["RuinExplore", "CloseCombat"]:
+		tp.on_scene(stage, nm)
+		var sb: Dictionary = tp.buttons.filter(func(b): return b["label"] == "SHOOT")[0]
+		_touch(5, sb["centre"], true)
+		await _frames()
+		check("%s: SHOOT held, no aim of its own" % nm, tp.held("shoot") and tp.aim_vector("shoot") == Vector2.ZERO)
+		_drag(5, sb["centre"] + Vector2(-70, 0))
+		await _frames()
+		check("%s: slid off to the left over the other buttons: still held, aiming left" % nm, tp.held("shoot") and tp.aim_vector("shoot").x < -0.99, str(tp.aim_vector("shoot")))
+		_touch(5, sb["centre"] + Vector2(-70, 0), false)
+		await _frames()
+		check("%s: let go" % nm, not tp.held("shoot"))
+		var none_over := true
+		for a in tp.buttons:
+			for b in tp.buttons:
+				none_over = none_over and (is_same(a, b) or Vector2(a["centre"]).distance_to(b["centre"]) >= float(a["r"]) + float(b["r"]) - 0.5)
+		check("%s: no button lies on another" % nm, none_over)
 	# boarding: the stick walks one person (BoardDrive); it sends no arrow keys
 	tp.on_scene(stage, "CloseCombat")
-	check("Boarding: the stick walks, and sends no arrows", tp.stick_mode == "analog" and tp.buttons.any(func(b): return b["key"] == KEY_TAB))
+	check("Boarding: the stick walks, and sends no arrows", tp.stick_mode == "analog" and tp.buttons.any(func(b): return b["label"] == "SHOOT"))
 
 	# an overlay with its own layout wins while it is shown
 	var ov := Control.new()

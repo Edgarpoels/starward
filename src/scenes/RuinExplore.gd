@@ -191,7 +191,7 @@ func _ready() -> void:
 	slabs.setup(self)
 	_look()
 	_brief()
-	_say("%s RUINS. " % ("SOL GATE" if station else ("FOREBEAR" if kind == "forebear" else "FEDERATION")) + ("Left stick: walk. Right stick: aim and shoot. X: roll. Y: strike. B: medkit. LB / RB: change person. Start: gear and the rest." if Pad.on() else "W A S D or the arrow keys walk. Hold the mouse button on an enemy to shoot. Shift: roll. R: strike. H: medkit. I: gear. Tab: change person."))
+	_say("%s RUINS. " % ("SOL GATE" if station else ("FOREBEAR" if kind == "forebear" else "FEDERATION")) + ("Left stick: walk. Right stick: aim. RB (R1): shoot. LB (L1): strike. X: roll. B: medkit. Y: gear. LT / RT: turn the view. D-pad: change person. Start: the rest." if Pad.on() else "W A S D or the arrow keys walk. Hold the mouse button on an enemy to shoot. Shift: roll. R: strike. H: medkit. I: gear. Tab: change person."))
 
 # --- the diorama ---------------------------------------------------------------------------
 func _build_3d() -> void:
@@ -761,7 +761,10 @@ func touch_controls() -> Dictionary:
 	var hist = main.get("history") if main and main != self else null
 	if briefing != null or map_open or (hist is CanvasItem and (hist as CanvasItem).visible):
 		return {}
-	return {"stick": "analog", "top": [["TURN ↺", KEY_Q], ["TURN ↻", KEY_E], ["NEXT ▸", KEY_TAB]] if not by_hand() else [["ROLL", KEY_N], ["STRIKE", KEY_R], ["NEXT ▸", KEY_TAB]], "top_side": "left"}
+	var lay: Dictionary = TouchPad.LAYOUTS["RuinExplore"]
+	if in_hall():                                  # the statues are tapped: nothing lies over them
+		return {"stick": "analog", "word": "WALK", "top": lay["top"], "top_side": "left"}
+	return lay
 
 func _say(text: String) -> void:
 	text = UI.words(text)
@@ -819,7 +822,6 @@ func _process(delta: float) -> void:
 		t += delta
 		return
 	t += delta
-	drive.look(delta)
 	if puzzle_box != null:                         # the ruin waits while a door puzzle is up: no air used, nobody hurt
 		if "--ruindemo" in OS.get_cmdline_user_args():
 			_demo(delta)
@@ -1159,7 +1161,7 @@ func _brief() -> void:
 		"Objective: reach the heart of the ruin (the deepest room), take what it holds, and get back to the entrance." if not station else "Objective: take the lifts down to the gate's core and free it from what holds it shut.",
 		"Known: the entrance. Scans suggest about %d rooms. Sensors: %s." % [L["rooms"].size(), "MOVEMENT deeper in (%s)" % ("guardian machines" if kind == "forebear" else "scavengers") if not foes.is_empty() else "nothing moving"],
 		"It is dark in there: the torches light the way, and the gold arrow points to the nearest place nobody has looked. Traps show within 2 squares.",
-				("Left stick walks, LB / RB change person, A uses what is there. Start: every command." if Pad.on() else "W A S D (or hold on the floor) walks. In a fight hold the button to aim and shoot, from behind the low walls. EXIT brings everyone back."),
+				("Left stick walks, right stick aims, RB shoots, LT / RT turn the view, D-pad left and right change person, A uses what is there. Start: every command." if Pad.on() else "W A S D (or hold on the floor) walks. In a fight hold the button to aim and shoot, from behind the low walls. EXIT brings everyone back."),
 	]
 	if station:
 		lines = WarpStation.BRIEF + lines
@@ -1319,7 +1321,7 @@ func _tracker(delta: float) -> void:
 func _draw_tracker() -> void:
 	if foes.is_empty():
 		return
-	var c := Vector2(VIEW.end.x - 46, VIEW.end.y - 46)
+	var c := Vector2(VIEW.end.x - 46, VIEW.end.y - 46) if not TouchPad.active else Vector2(244, VIEW.position.y + 46)      # a phone has SHOOT there
 	var r := 38.0
 	overlay.draw_circle(c, r, Color(0.02, 0.08, 0.05, 0.8))
 	overlay.draw_arc(c, r, 0, TAU, 40, Color(0.3, 1.0, 0.5, 0.8), 1.5, true)
