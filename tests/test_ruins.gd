@@ -51,7 +51,7 @@ func _ready() -> void:
 	# phone: the TURN pair runs up the left edge (clear of the crew bars and the tracker), and the pad
 	# goes while the briefing, a history picture or the map is up; touch names buttons, not keys
 	var tc: Dictionary = rx.touch_controls()
-	check("touch: TURN buttons up the left edge, nothing over the bottom strip", tc.get("top_side", "") == "left" and (tc.get("top", []) as Array).size() == 3 and not tc.has("context"), str(tc))
+	check("touch: TURN and HEAL up the left edge, SHOOT clear of the strip along the bottom", tc.get("top_side", "") == "left" and (tc.get("top", []) as Array).size() == 3 and tc["primary"][0] == "SHOOT" and float(tc.get("lift", 0.0)) >= 360.0 - rx.VIEW.end.y, str(tc))
 	rx.map_open = true
 	check("touch: no pad while the map is open", rx.touch_controls().is_empty())
 	rx.map_open = false

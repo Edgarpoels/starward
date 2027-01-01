@@ -3,7 +3,7 @@ extends RefCounted
 ## did not know the way"). RuinExplore owns one of these.
 ##   - the left stick, the arrow keys, or a finger or mouse button held on the floor walk one person any way you point:
 ##     a gentle push walks, a full push runs; along a wall they slide, at a doorway they line up with it
-##   - LB / RB (or 1–4) change who that is; the others follow by themselves and fight for themselves
+##   - D-pad left / right (or 1–4) change who that is; the others follow by themselves and fight for themselves
 ##   - A does the sensible thing here (lift, trap, carving, statue, way out); fighting by hand is TwinStick.gd
 ##   - a gold arrow at their feet and the small map point to the nearest place nobody has looked at yet
 ## Everything is in tiles (2 m) unless it says metres.
@@ -31,13 +31,11 @@ var follow_t := 0.0
 var way: Array = []               # the tiles to the next thing worth walking to
 var way_what := ""
 var way_t := 0.0
-var turned := false               # the right stick is over: one push is one quarter turn
 var menu: Control
 var menu_paused := false
 
 var tags := false                 # the place writes STUN and GLUED over heads itself
 var arms                          # TwinStick: aiming, shooting, rolling, medkits
-var aimed := false                # the right stick was aiming: it has to come back before it turns the view
 
 func _init(r) -> void:
 	rx = r
@@ -101,6 +99,10 @@ func mods(m: Dictionary, f: Dictionary, gun: bool) -> Dictionary:
 func after_hit(_m: Dictionary, _f: Dictionary, _dmg: float, _gun: bool) -> void:
 	pass
 
+## the right stick is for aiming (not while it moves the pointer: a menu, the hall of light)
+func stick_free() -> bool:
+	return Pad.on() and Pad._menu() == null and not rx.in_hall()
+
 func wall_hit(_m: Dictionary, _every: float) -> void:
 	pass
 
@@ -127,7 +129,7 @@ func px(p: Vector2, h: float) -> Vector2:
 	return _at(p, h)
 
 func hud_at() -> Vector2:
-	return Vector2(222, rx.VIEW.end.y - 40.0)
+	return Vector2(160 if TouchPad.active else 222, rx.VIEW.end.y - 40.0)
 
 func mends_itself() -> bool:
 	return leading and not GameState.test_mode("--ruintest")
@@ -142,12 +144,17 @@ func health_of(src: Dictionary) -> Array:
 			return [maxf(0.0, float(p["m"]["hp"])), float(p["m"].get("hp_max", 100.0))]
 	return [100.0, 100.0]
 
-## Y: a find on its card goes to whoever it suits; else a blow with the hand weapon
-func strike() -> void:
+## a find on its card goes to whoever it suits. False: no card is up
+func give_card() -> bool:
 	for n in rx.get_children():
 		if n.has_meta("lootcard") and (n as Control).visible and n.give_first():
-			return
-	arms.strike()
+			return true
+	return false
+
+## R on the keyboard, STRIKE on a phone: the card first, else a blow with the hand weapon
+func strike() -> void:
+	if not give_card():
+		arms.strike()
 
 ## who is being driven
 func me() -> Dictionary:
@@ -165,7 +172,7 @@ func lead() -> int:
 static func up(p: Dictionary) -> bool:
 	return float((p["m"] as Dictionary)["hp"]) > 0.0 and not bool((p["m"] as Dictionary).get("downed", false))
 
-## LB / RB: the next one along who can walk
+## D-pad left / right: the next one along who can walk
 func switch(step: int) -> void:
 	var n: int = rx.party.size()
 	var k: int = rx.sel if rx.sel >= 0 else lead()
@@ -471,19 +478,27 @@ func button(b: int, down: bool) -> bool:
 		return swallowed.erase(b)
 	if rx.in_hall() and b in [JOY_BUTTON_DPAD_UP, JOY_BUTTON_DPAD_DOWN, JOY_BUTTON_DPAD_LEFT, JOY_BUTTON_DPAD_RIGHT]:
 		return false                                       # the statues: Pad steps the pointer between them
+	if rx.in_hall() and b in [JOY_BUTTON_LEFT_SHOULDER, JOY_BUTTON_RIGHT_SHOULDER]:
+		switch(1 if b == JOY_BUTTON_RIGHT_SHOULDER else -1)      # the D-pad is taken and there is nobody to fight: these change person
+		return true
 	if b == JOY_BUTTON_A and Pad.pointer_t > 0.0:
 		return false                                       # the pointer is out: A clicks what it is on
 	swallowed[b] = true
 	match b:
 		JOY_BUTTON_A: use()
 		JOY_BUTTON_X: rx.dodge()
-		JOY_BUTTON_Y: strike()
-		Pad.RT: arms.hands = minf(arms.hands, 5.0)           # held: TwinStick reads it
-		JOY_BUTTON_LEFT_SHOULDER: switch(-1)
-		JOY_BUTTON_RIGHT_SHOULDER: switch(1)
-		Pad.LT: grenade_near()
+		JOY_BUTTON_Y:
+			swallowed.erase(JOY_BUTTON_RIGHT_SHOULDER)          # (let go of while the screen is up, it would go on shooting)
+			if not give_card():
+				rx.open_gear()
+		JOY_BUTTON_RIGHT_SHOULDER: pass                     # held: TwinStick shoots
+		JOY_BUTTON_LEFT_SHOULDER: arms.strike()
+		Pad.LT: rx.yaw_i -= 1                                # the view is on the triggers, the right stick only aims (owner, 1 Jan)
+		Pad.RT: rx.yaw_i += 1
 		JOY_BUTTON_BACK: rx.map_open = not rx.map_open
-		JOY_BUTTON_START: open_menu()
+		JOY_BUTTON_START:
+			swallowed.erase(JOY_BUTTON_RIGHT_SHOULDER)
+			open_menu()
 		JOY_BUTTON_B:
 			if rx.map_open:
 				rx.map_open = false
@@ -492,40 +507,19 @@ func button(b: int, down: bool) -> bool:
 			else:
 				arms.heal()
 		JOY_BUTTON_LEFT_STICK: rx.zoom_to = 2.6 if rx.zoom_to < 2.0 else 1.6
-		JOY_BUTTON_RIGHT_STICK, JOY_BUTTON_DPAD_RIGHT: rx.yaw_i += 1
-		JOY_BUTTON_DPAD_LEFT: rx.yaw_i -= 1
-		JOY_BUTTON_DPAD_UP: rx.weld_nearest()
+		JOY_BUTTON_RIGHT_STICK: pass                         # pressed in by mistake while aiming: nothing
+		JOY_BUTTON_DPAD_LEFT: switch(-1)
+		JOY_BUTTON_DPAD_RIGHT: switch(1)
+		JOY_BUTTON_DPAD_UP: grenade_near()                     # (welding: the Start menu)
 		JOY_BUTTON_DPAD_DOWN: rx.deploy_sentry()
 		_: swallowed.erase(b)
 	return swallowed.has(b)
 
-## the right stick: over to a side turns the view a quarter, up and down zoom
-func look(delta: float) -> void:
-	if not Pad.on() or rx.in_hall():
-		return
-	var v := Vector2(Pad.axis(JOY_AXIS_RIGHT_X), Pad.axis(JOY_AXIS_RIGHT_Y))
-	if not may_turn(v):
-		return
-	if absf(v.x) > 0.6 and absf(v.x) > absf(v.y):
-		if not turned:
-			turned = true
-			rx.yaw_i += 1 if v.x > 0.0 else -1
-	elif absf(v.x) < 0.35:
-		turned = false
-		if absf(v.y) > 0.35:
-			rx.zoom_to = clampf(rx.zoom_to * (1.0 - v.y * delta * 1.2), 0.8, 3.0)
-
-## in a fight the right stick aims; afterwards it has to come back to the middle before it turns the view again
-func may_turn(v: Vector2) -> bool:
-	if fight() or arms.busy():
-		aimed = true
-	elif v.length() < 0.3:
-		aimed = false
-	return not aimed
-
 ## A: what there is to do where they stand. Returns what it was (the words on screen use the same list).
 func use() -> void:
 	var w := here()
+	if not fight():
+		swallowed.erase(JOY_BUTTON_RIGHT_SHOULDER)              # (a puzzle may open)
 	match w.get("what", ""):
 		"attack": attack_near()
 		"disarm": rx.disarm_nearest()
@@ -613,7 +607,7 @@ func open_menu() -> void:
 	g.columns = 3
 	for c in [["Go on", null], ["Map", func(): rx.map_open = true], ["Carvings and signs", func(): RuinSigns.open_on(rx)],
 			["Disarm a trap", rx.disarm_nearest], ["Weld the door", rx.weld_nearest], ["Set the sentry gun", rx.deploy_sentry],
-			["Take the lift", rx.take_lift], ["Everyone to me", gather], ["Gear and stats", rx.open_gear], ["Use a medkit", arms.heal],
+			["Take the lift", rx.take_lift], ["Everyone to me", gather], ["Next person", switch.bind(1)], ["Gear and stats", rx.open_gear], ["Use a medkit", arms.heal],
 			["Fight speed: %s" % GameState.pace_name(), GameState.next_pace], ["Leave the ruin", rx.exit_ruin]]:
 		var cb = c[1]
 		g.add_child(UI.button(String(c[0]), func():
@@ -622,8 +616,8 @@ func open_menu() -> void:
 				(cb as Callable).call(), 128))
 	v.add_child(g)
 	if Pad.on():
-		for l in ["Left stick: walk, push further to run.   Right stick: aim and shoot; with no enemy about it turns the view.   LB / RB: change person.",
-				"A: use what is here.   RT: shoot.   Y: strike.   X: roll.   B: medkit.   LT: grenade.   View: map.   D-pad: turn the view, weld, sentry gun."]:
+		for l in ["Left stick: walk, push further to run.   Right stick: aim.   RB (R1): shoot.   LB (L1): strike.   LT / RT (L2 / R2): turn the view.   Press the left stick: closer.",
+				"A: use what is here.   X: roll.   B: medkit.   Y: gear.   View: map.   D-pad left, right: change person.   Up: grenade.   Down: sentry gun."]:
 			var lb := UI.label(l, UI.CREAM, 8)
 			lb.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			lb.custom_minimum_size = Vector2(400, 0)
@@ -712,8 +706,9 @@ const MINI := Rect2(520, 24, 114, 92)
 func draw_mini(cv: Control, font: Font) -> void:
 	if not rx.briefed or rx.fog.seen.is_empty():
 		return
-	cv.draw_rect(MINI, Color(0.02, 0.04, 0.06, 0.72))
-	cv.draw_rect(MINI, Color(UI.GOLD, 0.5), false, 1.0)
+	var at := Rect2(Vector2(80, 24), MINI.size) if TouchPad.active else MINI      # a phone has STRIKE and SHOOT on the right
+	cv.draw_rect(at, Color(0.02, 0.04, 0.06, 0.72))
+	cv.draw_rect(at, Color(UI.GOLD, 0.5), false, 1.0)
 	var quarter: float = deg_to_rad(rx.yaw_i * 90.0)
 	var lo := Vector2(INF, INF)
 	var hi := Vector2(-INF, -INF)
@@ -721,9 +716,9 @@ func draw_mini(cv: Control, font: Font) -> void:
 		var q := Vector2(tl).rotated(quarter)
 		lo = lo.min(q)
 		hi = hi.max(q)
-	var s := minf(minf((MINI.size.x - 10) / (hi.x - lo.x + 1.0), (MINI.size.y - 10) / (hi.y - lo.y + 1.0)), 6.0)
+	var s := minf(minf((at.size.x - 10) / (hi.x - lo.x + 1.0), (at.size.y - 10) / (hi.y - lo.y + 1.0)), 6.0)
 	var mid := (lo + hi) * 0.5
-	var put := func(p: Vector2) -> Vector2: return MINI.get_center() + (p.rotated(quarter) - mid) * s
+	var put := func(p: Vector2) -> Vector2: return at.get_center() + (p.rotated(quarter) - mid) * s
 	var edges: Array = []
 	for tl in rx.fog.seen:
 		var c: Vector2 = put.call(Vector2(tl))
@@ -750,4 +745,4 @@ func draw_mini(cv: Control, font: Font) -> void:
 	var fw := Vector2(u["m"].get("face", Vector2(0, -1))).rotated(quarter).normalized()
 	cv.draw_colored_polygon(PackedVector2Array([a + fw * 5.0, a - fw * 3.0 + fw.orthogonal() * 3.0, a - fw * 3.0 - fw.orthogonal() * 3.0]), UI.GOLD)
 	if way_what != "":
-		cv.draw_string(font, Vector2(MINI.position.x + 3, MINI.end.y + 8), "next: " + way_what, HORIZONTAL_ALIGNMENT_LEFT, MINI.size.x, 6, UI.GOLD)
+		cv.draw_string(font, Vector2(at.position.x + 3, at.end.y + 8), "next: " + way_what, HORIZONTAL_ALIGNMENT_LEFT, at.size.x, 6, UI.GOLD)

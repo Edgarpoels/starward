@@ -45,11 +45,11 @@ func _process(delta: float) -> void:
 	var v := Vector2.ZERO
 	var near: bool = d.who() >= 0 and d.threat()              # one of ours has met somebody: turn and help
 	if near and (d.me().get("contact", []) as Array).is_empty() and int(d.me().get("focus", -1)) < 0 and d.foe_near() >= 0:
-		_press(JOY_BUTTON_Y)
+		_press(JOY_BUTTON_LEFT_SHOULDER)
 	fight_t = fight_t + delta if near else 0.0
 	if near and fight_t > 6.0 and swapped == 0:
 		swapped = 1
-		_press(JOY_BUTTON_RIGHT_SHOULDER)
+		_press(JOY_BUTTON_DPAD_RIGHT)
 	if not near and not d.way.is_empty():
 		var u: Dictionary = d.me()
 		var to: Vector2 = Vector2(d.way[0]) - Vector2(u["pos"])

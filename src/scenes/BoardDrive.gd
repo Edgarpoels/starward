@@ -2,7 +2,7 @@ extends "res://src/scenes/RuinDrive.gd"
 ## Walking a boarding by hand (owner, 28 Dec: "bring ruins style to boarding"). CloseCombat owns one of these; the
 ## walking itself, along walls and through doorways, is the ruins' (RuinDrive).
 ##   - the left stick, the arrow keys, the touch stick, or the mouse button held on the deck walk one person any way
-##   - LB / RB, Tab, NEXT or 1–8 change who that is; the rest come along and fight for themselves
+##   - D-pad left / right, Tab, NEXT or 1–8 change who that is; the rest come along and fight for themselves
 ##   - every order still works: HOLD keeps the others where they are, TO ME calls them, several picked and sent
 ##     somewhere go there and stay; on a controller View stops the clock and the stick moves the order pointer
 ## On our own ship the others keep their posts and answer the alarm themselves until TO ME calls them.
@@ -78,6 +78,9 @@ func mods(m: Dictionary, f: Dictionary, gun: bool) -> Dictionary:
 func after_hit(m: Dictionary, f: Dictionary, dmg: float, gun: bool) -> void:
 	rx.after_hit(m, f, dmg, gun)
 
+func stick_free() -> bool:
+	return Pad.on() and Pad._menu() == null and not rx.paused
+
 func wall_hit(m: Dictionary, every: float) -> void:
 	rx.stray(m, every)
 
@@ -97,7 +100,7 @@ func foe_of(m: Dictionary) -> Dictionary:
 	return rx.crew[fi] if fi >= 0 and fi < rx.crew.size() and float(rx.crew[fi]["hp"]) > 0.0 else {}
 
 func hud_at() -> Vector2:
-	return Vector2(222, rx.BATTLE.end.y - 40.0)
+	return Vector2(160 if TouchPad.active else 222, rx.BATTLE.end.y - 40.0)
 
 func mends_itself() -> bool:
 	return false                                 # (CloseCombat does that for everybody)
@@ -481,39 +484,31 @@ func button(b: int, down: bool) -> bool:
 	match b:
 		JOY_BUTTON_A: use()
 		JOY_BUTTON_X: arms.roll()
-		JOY_BUTTON_Y: arms.strike()
-		Pad.RT: pass                                      # held: TwinStick reads it
+		JOY_BUTTON_Y:
+			swallowed.erase(JOY_BUTTON_RIGHT_SHOULDER)          # (let go of while the screen is up, it would go on shooting)
+			if not give_card():
+				rx.open_gear()
 		JOY_BUTTON_B: arms.heal()
-		JOY_BUTTON_LEFT_SHOULDER: switch(-1)
-		JOY_BUTTON_RIGHT_SHOULDER: switch(1)
-		Pad.LT: rx._flash()
+		JOY_BUTTON_RIGHT_SHOULDER: pass                     # held: TwinStick shoots
+		JOY_BUTTON_LEFT_SHOULDER: arms.strike()
+		Pad.LT: rx.v3.turn(-1)                               # the view is on the triggers, the right stick only aims (owner, 1 Jan)
+		Pad.RT: rx.v3.turn(1)
 		JOY_BUTTON_BACK: rx._toggle_pause()
-		JOY_BUTTON_START: open_menu()
+		JOY_BUTTON_START:
+			swallowed.erase(JOY_BUTTON_RIGHT_SHOULDER)
+			open_menu()
 		JOY_BUTTON_LEFT_STICK: rx.v3.zoom_to = 1.0 if rx.v3.zoom_to > 1.3 else 1.8
-		JOY_BUTTON_RIGHT_STICK, JOY_BUTTON_DPAD_RIGHT: rx.v3.turn(1)
-		JOY_BUTTON_DPAD_LEFT: rx.v3.turn(-1)
-		JOY_BUTTON_DPAD_UP: gather()
+		JOY_BUTTON_RIGHT_STICK: pass                         # pressed in by mistake while aiming: nothing
+		JOY_BUTTON_DPAD_LEFT: switch(-1)
+		JOY_BUTTON_DPAD_RIGHT: switch(1)
+		JOY_BUTTON_DPAD_UP: rx._flash()                       # (everyone to me: A with nobody to help or fight, or the Start menu)
 		JOY_BUTTON_DPAD_DOWN: stay()
 	return true
-
-func look(delta: float) -> void:
-	var v := Vector2(Pad.axis(JOY_AXIS_RIGHT_X), Pad.axis(JOY_AXIS_RIGHT_Y))
-	if not may_turn(v):
-		return
-	if absf(v.x) > 0.6 and absf(v.x) > absf(v.y):
-		if not turned:
-			turned = true
-			rx.v3.turn(1 if v.x > 0.0 else -1)
-	elif absf(v.x) < 0.35:
-		turned = false
-		if absf(v.y) > 0.35:
-			rx.v3.zoom_to = clampf(rx.v3.zoom_to * (1.0 - v.y * delta * 1.2), 0.7, 1.8)
-			rx.cam_hold = rx.rt + 6.0
 
 func pad_hint() -> String:
 	if rx.paused:
 		return "Clock stopped · Stick: pointer · A pick · B send or attack · X add · View: go on"
-	return "Stick: walk · R-stick or RT: aim, shoot · Y strike · X roll · B medkit · LT flash · LB/RB person · View: orders · Start: gear, menu"
+	return "R-stick aim · RB shoot · LB strike · X roll · B medkit · Y gear · LT/RT view · D-pad person · View orders · Start menu"
 
 func here() -> Dictionary:
 	if who() < 0:
@@ -588,8 +583,8 @@ func open_menu() -> void:
 				(cb as Callable).call(), 128))
 	v.add_child(g)
 	if Pad.on():
-		for l in ["Left stick: walk, push further to run.   Right stick: aim and shoot; with no enemy about it turns the view.   LB / RB: change person.",
-				"RT: shoot.   Y: strike.   X: roll.   B: medkit.   LT: flash.   A: help or call everyone.   View: stop the clock and point.   D-pad up: to me.   D-pad down: the others hold."]:
+		for l in ["Left stick: walk, push further to run.   Right stick: aim.   RB (R1): shoot.   LB (L1): strike.   LT / RT (L2 / R2): turn the view.   Press the left stick: closer.",
+				"X: roll.   B: medkit.   Y: gear.   A: help or call everyone.   View: stop the clock and point.   D-pad left, right: change person.   Up: flash.   Down: the others hold."]:
 			var lb := UI.label(l, UI.CREAM, 8)
 			lb.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			lb.custom_minimum_size = Vector2(400, 0)
@@ -654,7 +649,7 @@ func draw_mini(cv, font: Font) -> void:
 	var seen: Dictionary = rx.v3.fog.seen
 	if seen.is_empty():
 		return
-	var MAP := Rect2(Vector2(4, 38), MAP_AT.size) if TouchPad.active else MAP_AT      # a phone has its buttons up the right side
+	var MAP := Rect2(Vector2(80, 38), MAP_AT.size) if TouchPad.active else MAP_AT      # a phone has its buttons up the right side
 	cv.draw_rect(MAP, Color(0.02, 0.04, 0.06, 0.72))
 	cv.draw_rect(MAP, Color(UI.GOLD, 0.5), false, 1.0)
 	var quarter := deg_to_rad(rx.v3.yaw_i * 90.0)

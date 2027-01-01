@@ -165,15 +165,18 @@ func _ready() -> void:
 		await frames(2)
 	check("following the arrow finds the whole ruin or the find", rx.drive.way_what in ["the find", "way out", "lift"], "%s after %d, %d of %d seen" % [rx.drive.way_what, hops, rx.fog.seen.size(), rx.L["walk"].size()])
 	# changing person
+	# (among the statues the D-pad picks statues, so there LB and RB do it)
+	var next_b := JOY_BUTTON_RIGHT_SHOULDER if rx.in_hall() else JOY_BUTTON_DPAD_RIGHT
+	var back_b := JOY_BUTTON_LEFT_SHOULDER if rx.in_hall() else JOY_BUTTON_DPAD_LEFT
 	var a0: int = rx.sel
-	await press(JOY_BUTTON_RIGHT_SHOULDER)
-	check("RB: the next person", rx.sel == posmod(a0 + 1, rx.party.size()), str(rx.sel))
-	await press(JOY_BUTTON_LEFT_SHOULDER)
-	check("LB: back again", rx.sel == a0)
+	await press(next_b)
+	check("the next person", rx.sel == posmod(a0 + 1, rx.party.size()), str(rx.sel))
+	await press(back_b)
+	check("back again", rx.sel == a0)
 	rx.party[1]["m"]["hp"] = 0.0
 	await frames(3)
 	rx.sel = 0
-	await press(JOY_BUTTON_RIGHT_SHOULDER)
+	await press(next_b)
 	check("somebody who is down is passed over", rx.sel == 2, str(rx.sel))
 	# walls: the same ones stay low wherever you walk
 	await frames(90)

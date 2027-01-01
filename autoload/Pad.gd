@@ -125,7 +125,7 @@ const HINTS := {
 	"RoverSurface": "Stick: drive · A jets · Y action · LB scan · RB fire · LT field guide · Start bridge · D-pad then A: the buttons",
 	"StarportDeck": "Stick: walk, push further to run · Y go in at a lit door · Start or Select: all stations · B back",
 	"OrbitalScan": "Stick: turn, steer · A burn · Start bridge",
-	"RuinExplore": "Stick: walk · R-stick or RT: aim, shoot · Y strike · X roll · B medkit · A use · LT grenade · LB/RB person · Start: gear, menu",
+	"RuinExplore": "R-stick aim · RB shoot · LB strike · X roll · B medkit · Y gear · A use · LT/RT view · D-pad person · Start menu",
 	"WarpCore": "Stick: walk · LB/RB change person · A tune the nearest coil · D-pad then A: the buttons",
 }
 const MENU_HINT := "Stick or D-pad: choose · A press · B back"

@@ -10,6 +10,8 @@ extends CanvasLayer
 ##   secondary one 56 dp button beside it
 ##   context   up to three 48 dp buttons above them
 ##   more      up to two more 48 dp buttons outside that arc
+##   lift      canvas pixels the thumb buttons stand higher, clear of a strip along the foot of the scene
+## A button whose key is "shoot" keeps the finger that slides off it: aim_vector() says which way it was pushed.
 ##   top       up to four 48 dp buttons down one edge ("top_side": "left" or "right", under COMMS)
 ## Menus, talk panels and shop screens get no pad at all.
 ## A scene or overlay can declare its own layout with func touch_controls() -> Dictionary.
@@ -69,13 +71,19 @@ const LAYOUTS := {
 		"primary": ["THRUST", "thrust"], "secondary": ["BRAKE", KEY_X],
 		"context": [["ORBIT", KEY_E], ["VIEW", KEY_V]], "top": [["MAP", KEY_M]]},
 	"StarportDeck": {"stick": "h", "primary": ["ENTER", KEY_E], "secondary": ["RUN", KEY_SHIFT]},
-	# the ruin is played by tapping tiles and the scene's own buttons; only the camera turn is added
-	"RuinExplore": {"context": [["TURN ↺", KEY_Q], ["TURN ↻", KEY_E]]},
+	# fights on foot (owner, 1 Jan): SHOOT held aims by itself at the nearest; slid off the button, the thumb aims
+	"RuinExplore": {"stick": "analog", "word": "WALK", "lift": 76.0,
+		"primary": ["SHOOT", "shoot"], "secondary": ["ROLL", KEY_N],
+		"context": [["STRIKE", KEY_R], null, ["USE", KEY_F]],
+		"top": [["TURN ↻", KEY_E], ["HEAL", KEY_H], ["NEXT ▸", KEY_TAB]], "top_side": "left"},
 	# boarding: orders are the scene's own buttons; no arrows, so the camera never pans by surprise
 	# PAUSE, STANCE and the orders are already on its bar; only FLASH and SEAL are added, up the right edge
 	# long-press = right-click: move or attack with the squad you picked; pinch zooms, two fingers pan
 	# the stick walks one person (BoardDrive), NEXT is the next one
-	"CloseCombat": {"stick": "analog", "top": [["NEXT ▸", KEY_TAB], ["ROLL", KEY_N], ["STRIKE", KEY_R], ["FLASH", KEY_F]], "long_press": true},
+	"CloseCombat": {"stick": "analog", "word": "WALK", "lift": 126.0,
+		"primary": ["SHOOT", "shoot"], "secondary": ["ROLL", KEY_N],
+		"context": [["STRIKE", KEY_R], null, ["FLASH", KEY_F]],
+		"top": [["TURN ↻", KEY_Q], ["HEAL", KEY_H]], "top_side": "left", "long_press": true},
 	# these have their own buttons or drag controls
 	"OrbitalScan": {}, "Hangar": {}, "Recruit": {}, "Armoury": {}, "Depot": {}, "TalkPanel": {}, "LockPanel": {},
 	"Title": {}, "CrewCreate": {}, "Intro": {}, "StarMap": {}, "Ending": {},
@@ -262,6 +270,7 @@ func _rebuild() -> void:
 	var P := px(PRIMARY_DP) * 0.5
 	var S := px(SECONDARY_DP) * 0.5
 	var C := px(CONTEXT_DP) * 0.5
+	H -= float(layout.get("lift", 0.0))
 	var pc := Vector2(W - m - P, H - m - P)
 	if layout.has("primary"):
 		_add(layout["primary"], pc, P)
@@ -276,7 +285,8 @@ func _rebuild() -> void:
 		spots = [Vector2(W - m - C, H - m - C), Vector2(W - m - 3 * C - gap, H - m - C), Vector2(W - m - C, H - m - 3 * C - gap)]
 	var ctx: Array = layout.get("context", [])
 	for i in mini(ctx.size(), 3):
-		_add(ctx[i], spots[i], C)
+		if ctx[i] != null:                         # null: that place stays empty, so the fight behind it can be seen
+			_add(ctx[i], spots[i], C)
 	# two more outside the arc, each just clear of the two it sits between
 	var more: Array = layout.get("more", [])
 	for i in mini(more.size(), 2):
@@ -286,6 +296,7 @@ func _rebuild() -> void:
 		var out := (b - a).orthogonal().normalized()
 		if out.dot(pc - (a + b) * 0.5) > 0.0: out = -out
 		_add(more[i], (a + b) * 0.5 + out * sqrt(maxf(far * far - a.distance_squared_to(b) * 0.25, C * C)), C)
+	H = vr.size.y
 	# the top column runs down the right edge, under the COMMS button
 	var top: Array = layout.get("top", [])
 	var tx := m * 0.5 + C if str(layout.get("top_side", "right")) == "left" else W - m * 0.5 - C
@@ -477,6 +488,10 @@ func _drag(idx: int, pos: Vector2) -> void:
 			else:
 				_stick_keys(_stick_dirs())
 	elif pad_touches.has(idx):
+		if buttons[pad_touches[idx]]["key"] is String and buttons[pad_touches[idx]]["key"] == "shoot":
+			buttons[pad_touches[idx]]["at"] = pos           # aiming: it stays pressed wherever the thumb goes
+			draw_node.queue_redraw()
+			return
 		# sliding off a button lets it go; sliding onto another presses that one
 		var hit := _button_at(pos)
 		if hit != pad_touches[idx]:
@@ -516,6 +531,14 @@ func held(id: String) -> bool:
 			return true
 	return false
 
+## which way the thumb on a button has slid off it (length 1), zero while it is still on the button
+func aim_vector(id: String) -> Vector2:
+	for b in buttons:
+		if b["key"] is String and b["key"] == id and b["down_by"] != -1:
+			var v: Vector2 = Vector2(b.get("at", b["centre"])) - b["centre"]
+			return v.normalized() if v.length() > float(b["r"]) * 0.9 else Vector2.ZERO
+	return Vector2.ZERO
+
 func _stick_dirs() -> Array:
 	var r := px(STICK_DP)
 	var v: Vector2 = (stick["pos"] - stick["origin"]) / r
@@ -545,6 +568,7 @@ func _stick_keys(now: Array) -> void:
 func _press(i: int, idx: int) -> void:
 	var b: Dictionary = buttons[i]
 	pad_touches[idx] = i
+	b["at"] = b["centre"]
 	if b["down_by"] == -1:
 		b["t"] = 0.0
 		if b["key"] is int:
@@ -674,6 +698,10 @@ func _draw_pad() -> void:
 		if b["hold"] > 0.0 and down:
 			var k := clampf(b["t"] / b["hold"], 0.0, 1.0)
 			draw_node.draw_arc(c, r - 3.0, -PI / 2, -PI / 2 + TAU * k, 40, CREAM, 3.0, true)
+		if down and b["key"] is String and aim_vector(b["key"]) != Vector2.ZERO:      # aiming by hand: an arrow off the button
+			var av := aim_vector(b["key"])
+			draw_node.draw_line(c + av * r, c + av * (r + 16.0), CREAM, 3.0, true)
+			draw_node.draw_circle(c + av * (r + 16.0), 4.0, CREAM)
 		var fs := int(clampf(r * 0.42, 8.0, 14.0))
 		var label: String = b["label"]
 		var w := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
@@ -697,7 +725,7 @@ func _draw_pad() -> void:
 		var vr := get_viewport().get_visible_rect()
 		var home := Vector2(px(EDGE_DP) + R, vr.size.y - px(EDGE_DP) - R)
 		draw_node.draw_arc(home, R, 0, TAU, 48, Color(GOLD, 0.35), 1.0, true)
-		var t: String = {"all": "MOVE", "analog": "STEER", "point": "STEER"}.get(stick_mode, "◀ TILT ▶" if scene_name == "OrbitalScan" else "◀ WALK ▶")
+		var t: String = {"all": "MOVE", "analog": str(layout.get("word", "STEER")), "point": "STEER"}.get(stick_mode, "◀ TILT ▶" if scene_name == "OrbitalScan" else "◀ WALK ▶")
 		var tw := font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, 9).x
 		draw_node.draw_string(font, home + Vector2(-tw * 0.5, 3), t, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color(CREAM, 0.45))
 		return
@@ -708,8 +736,9 @@ func _draw_pad() -> void:
 	draw_node.draw_arc(o, R, 0, TAU, 48, CREAM if rim else GOLD, 3.0 if rim else 1.5, true)
 	if rim:
 		# at the rim: a full burn, and the ring says so
-		var fw := font.get_string_size("FULL BURN", HORIZONTAL_ALIGNMENT_LEFT, -1, 8).x
-		draw_node.draw_string(font, o + Vector2(-fw * 0.5, -R - 4.0), "FULL BURN", HORIZONTAL_ALIGNMENT_LEFT, -1, 8, CREAM)
+		var word := "RUN" if layout.has("word") else "FULL BURN"
+		var fw := font.get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1, 8).x
+		draw_node.draw_string(font, o + Vector2(-fw * 0.5, -R - 4.0), word, HORIZONTAL_ALIGNMENT_LEFT, -1, 8, CREAM)
 	var k2: Vector2 = o + (p - o).limit_length(R)
 	draw_node.draw_circle(k2, R * 0.4, FILL_DOWN)
 

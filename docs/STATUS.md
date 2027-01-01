@@ -10,8 +10,17 @@ Older plans and notes in `docs/` are history; where they disagree with this page
   <https://edgarpoels.github.io/starward/>
 - Work branch: `claude/drive-and-distance`. It holds everything. `master` is the live site.
 - Live now: master `5139832` = this branch at `f407d6a` (29 December, 12:35: ground on phones, workshop batches). Checked live with a phone's limit: Io's ground, the opening up to the starport walk. To go back: `eaccfda` (boardings by hand; black ground on phones), `aae9df8` (phone fixes for the last battle), `95293db`, before that `0a0a5e3` (the PC chat's fights; it reports that one is on dnep.co.uk too, so that copy is one version behind).
+- **Built 1 January, not published yet (owner: "controls clashing with the camera", then R1 shoot, L1 melee, L2 / R2 camera, free button the inventory, touch with auto aim):**
+  - **Controller on foot (ruins and boardings):** left stick walks, right stick only aims, RB (R1) shoots, LB (L1) strikes, LT / RT (L2 / R2) turn the view,
+    Y is the gear screen (a find on its card first), X roll, B medkit, A use. D-pad left / right: change person; up: grenade (ruin) or flash (boarding);
+    down: sentry gun (ruin) or the others hold (boarding). Welding is in the Start menu. The right stick used to turn the view whenever nobody was in sight.
+  - **Touch:** SHOOT held aims by itself (`TwinStick.target`: nearest, clear line first, stays on one; a ring at their feet). A thumb slid off SHOOT aims by hand
+    (`TouchPad.aim_vector`). ROLL, STRIKE and USE (FLASH in a boarding) round it; TURN, HEAL and NEXT (ruins) on the left, always in the same places.
+    The small map and the tracker sit at the top left on a phone. Words: `touch_words.gd`.
+  - In the hall of light the D-pad picks statues, so LB / RB change person there.
+  - Tests: `test_twin_stick`, `test_touch`. All 46 suites pass. A real controller and a real phone are not tested.
 - **On the GitHub game page since 30 December, late evening (built on `claude/captains-deck`). NOT on dnep.co.uk: the owner said "Just github":**
-  - **Fights by hand** (`TwinStick.gd`, held as `drive.arms` by `RuinDrive` and `BoardDrive`): left stick walks, right stick aims and shoots (RT holds fire),
+  - **Fights by hand** (`TwinStick.gd`, held as `drive.arms` by `RuinDrive` and `BoardDrive`): (buttons changed on 1 January, see above) left stick walks, right stick aims,
     X rolls, Y strikes, B uses a medkit, Start has gear and stats. Keys: W A S D, mouse, Shift, R, H, I. Touch: stick, finger on the enemy, ROLL, STRIKE, HEAL, GEAR.
     Moved keys: weld V, sentry C, use and disarm F, exit X.
   - Low walls in ruin rooms (`RuinStone.place_cover`, `L["low"]`): seen and shot over, but not walked through. Enemies show an aim line 0.75 s before a shot;

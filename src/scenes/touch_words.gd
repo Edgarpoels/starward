@@ -16,8 +16,8 @@ const PHRASES := [
 	["press B to board", "press BOARD"], [": press B", ": press BOARD"], ["so try every key", "so try every button"],
 	["F: shields", "Shields"], ["R: power to", "Power to"], ["  (Tab / i / Esc to close)", "  (SHIP closes)"],
 	# boarding
-	["You walk one person: W A S D or the arrow keys. In a fight hold the mouse button to aim and shoot. Shift rolls, R strikes, H uses a medkit, Tab changes person.", "You walk one person with the stick (left thumb). In a fight hold a finger where you want to shoot. ROLL, STRIKE and HEAL are buttons. NEXT changes person."], ["TO ME (M)", "TO ME"],
-	["W A S D: walk · hold the button in a fight: shoot · Shift: roll · R: strike · H: medkit · Tab: change person · drag: pick a squad · right-click: send", "stick: walk · NEXT: change person · tap a person, then a spot: send · pinch: zoom"],
+	["You walk one person: W A S D or the arrow keys. In a fight hold the mouse button to aim and shoot. Shift rolls, R strikes, H uses a medkit, Tab changes person.", "You walk one person with the stick (left thumb). Hold SHOOT: it aims at the nearest enemy by itself; slide your thumb off it to aim. Tap a name to change person."], ["TO ME (M)", "TO ME"],
+	["W A S D: walk · hold the button in a fight: shoot · Shift: roll · R: strike · H: medkit · Tab: change person · drag: pick a squad · right-click: send", "SHOOT aims by itself · tap a name: change person · tap a spot: send · pinch: zoom"],
 	["Click a crew member (or press 1–5), then a room. Mouse wheel or Z zooms in. Space pauses.", "Tap a crew member, then a room. Pinch to zoom. PAUSE stops the clock."],
 	[" T: line / wedge. Q / E turn the view. Space pauses.", " TURN turns the view, pinch zooms. PAUSE stops the clock."],
 	["Orders: M to me · J hold · L retreat · V seal the room · G stance · I gear · K finisher cam.", "Orders are the buttons along the bottom."],
@@ -29,8 +29,8 @@ const PHRASES := [
 	[" · T: line · O: overview · Q/E: turn · wheel: zoom", " · pinch: zoom"], [" · T: wedge · O: overview · Q/E: turn · wheel: zoom", " · pinch: zoom"],
 	["right-click: move", "press and hold: move"], ["Right-click", "Press and hold"], ["right-click", "press and hold"],
 	# the ruins
-	["W A S D or the arrow keys walk. Hold the mouse button on an enemy to shoot. Shift: roll. R: strike. H: medkit. I: gear. Tab: change person.", "Push the stick to walk. In a fight hold a finger where you want to shoot. ROLL, STRIKE, HEAL and GEAR are buttons. NEXT changes person."],
-	["W A S D (or hold on the floor) walks. In a fight hold the button to aim and shoot, from behind the low walls.", "The stick walks. In a fight hold a finger where you want to shoot, from behind the low walls."],
+	["W A S D or the arrow keys walk. Hold the mouse button on an enemy to shoot. Shift: roll. R: strike. H: medkit. I: gear. Tab: change person.", "Push the stick to walk. Hold SHOOT: it aims at the nearest enemy by itself; slide your thumb off it to aim. ROLL, HEAL and USE are buttons. NEXT changes person."],
+	["W A S D (or hold on the floor) walks. In a fight hold the button to aim and shoot, from behind the low walls.", "The left thumb walks. Hold SHOOT: it aims by itself; slide your thumb off it to aim. Shoot from behind the low walls."],
 	["seen (M)", "seen"],
 	# the rover and its field guide
 	["Press G: field guide", "GUIDE opens the field guide"], ["Scan first (Q)", "Tap SCAN first"], ["Hold F to charge", "Hold FIRE to charge"],

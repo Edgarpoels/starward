@@ -53,6 +53,6 @@ func _process(_d: float) -> void:
 	Pad.fake_axes[JOY_AXIS_LEFT_X] = v.x
 	Pad.fake_axes[JOY_AXIS_LEFT_Y] = v.y
 	if f % 240 == 200:
-		_press(JOY_BUTTON_RIGHT_SHOULDER)
+		_press(JOY_BUTTON_DPAD_RIGHT)
 	if "--menu" in OS.get_cmdline_user_args() and f == int(_arg("menuat", "300")):
 		_press(JOY_BUTTON_START)

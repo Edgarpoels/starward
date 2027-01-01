@@ -80,7 +80,7 @@ func _process(delta: float) -> void:
 			var side := to.normalized().orthogonal() * (1.0 if (f / 70) % 2 == 0 else -1.0)
 			l = (side + to.normalized() * clampf((to.length() - 3.0) * 0.5, -1.0, 1.0)).limit_length(0.8)
 			if to.length() < 1.5 and f % 45 == 0:
-				_press(JOY_BUTTON_Y)
+				_press(JOY_BUTTON_LEFT_SHOULDER)
 			if f % 200 == 0:
 				_press(JOY_BUTTON_X)
 			if float(u["m"]["hp"]) < 45.0 and f % 60 == 0:
@@ -93,3 +93,4 @@ func _process(delta: float) -> void:
 	Pad.fake_axes[JOY_AXIS_LEFT_Y] = l.y
 	Pad.fake_axes[JOY_AXIS_RIGHT_X] = r.x
 	Pad.fake_axes[JOY_AXIS_RIGHT_Y] = r.y
+	d.swallowed[JOY_BUTTON_RIGHT_SHOULDER] = r != Vector2.ZERO

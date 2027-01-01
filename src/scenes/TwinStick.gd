@@ -1,8 +1,8 @@
 extends RefCounted
 ## Fighting by hand, two sticks (owner, 30 Dec: "make it a two stick shooter ... with cover", "slow down the game and show
 ## what everyone is doing"). One of these belongs to whoever walks people by hand (RuinDrive; BoardDrive for boardings):
-##   - the left stick (WASD, arrows) walks; the right stick aims and shoots; so does the left mouse button or a finger held down
-##   - X rolls out of the way, Y strikes with the hand weapon, B uses a medkit
+##   - the left stick (WASD, arrows) walks; the right stick aims, RB shoots; so does the left mouse button or a finger held down
+##   - X rolls out of the way, LB strikes with the hand weapon, B uses a medkit
 ##   - low walls stop shots from the far side; whoever stands right behind one shoots over it
 ##   - everybody has a word over their head for what they are doing, and a line shows where an enemy is aiming
 ## The dice still count: a shot that reaches somebody is one roll of the d20; a poor roll is a graze instead of nothing.
@@ -112,7 +112,7 @@ func step(delta: float) -> bool:
 		aim = want
 		hands = 0.0
 		d.leading = true
-		if cd <= 0.0:
+		if cd <= 0.0 and (mouse or trigger()):      # the stick only aims
 			_fire(u, m)
 	if busy():
 		pose(m)
@@ -130,14 +130,38 @@ func pose(m: Dictionary) -> void:
 	if f != null and "gun_t" in f:
 		f.gun_t = 9.0                               # (its own once-a-second shots are not these)
 
-## where the player is aiming and shooting now, or zero
+## RB (R1) or SHOOT is held
+func trigger() -> bool:
+	return bool(d.swallowed.get(JOY_BUTTON_RIGHT_SHOULDER, false)) or TouchPad.held("shoot")
+
+## who the gun picks by itself when nobody aims it (SHOOT on a phone, RB with the right stick let go): the nearest in
+## sight, those with a clear line first, and it stays on one until somebody else is a good deal nearer
+var locked: Dictionary = {}
+func target(u: Dictionary) -> Dictionary:
+	var best := {}
+	var bs := INF
+	for f in d.enemies():
+		if not d.in_view(f):
+			continue
+		var s := Vector2(d.at(f)).distance_to(d.at(u)) + (0.0 if d.clear_to(u, f) else 6.0) - (1.5 if is_same(f, locked) else 0.0)
+		if s < bs:
+			bs = s
+			best = f
+	locked = best
+	return best
+
+## where the player is aiming now, or zero
 func _reading(u: Dictionary, m: Dictionary) -> Vector2:
-	if Pad.on() and (d.fight() or busy()):
+	if d.stick_free():
 		var v := Vector2(Pad.axis(JOY_AXIS_RIGHT_X), Pad.axis(JOY_AXIS_RIGHT_Y))
 		if v.length() > 0.45:
 			return v.rotated(-deg_to_rad(d._yaw())).normalized()
-	if bool(d.swallowed.get(Pad.RT, false)):
-		var n: Dictionary = d.nearest_foe()
+	var slid: Vector2 = TouchPad.aim_vector("shoot")       # a thumb slid off SHOOT aims by hand
+	if slid != Vector2.ZERO:
+		locked = {}
+		return slid.rotated(-deg_to_rad(d._yaw())).normalized()
+	if trigger():
+		var n: Dictionary = target(u)
 		if not n.is_empty():
 			return (Vector2(d.at(n)) - Vector2(d.at(u))).normalized()
 		return Vector2(m.get("face", Vector2.RIGHT)).normalized()
@@ -482,6 +506,11 @@ func draw(cv, font: Font) -> void:
 		for k in range(1, 9):
 			var q := a + aim * (0.5 + (far - 0.5) * k / 8.0)
 			cv.draw_circle(d.px(q, 0.9), 1.1, Color(0.6, 1.0, 0.75, 0.75 - 0.06 * k))
+	if not locked.is_empty() and trigger() and d.in_view(locked) and float(d.mm(locked)["hp"]) > 0.0:      # who it is aimed at: a ring at their feet
+		var ring := PackedVector2Array()
+		for k in 25:
+			ring.append(d.px(Vector2(d.at(locked)) + Vector2.from_angle(TAU * k / 24.0) * 0.5, 0.05))
+		cv.draw_polyline(ring, Color(1.0, 0.85, 0.3, 0.9), 2.0, true)
 	for b in bolts:
 		var v := Vector2(b["v"]).normalized()
 		var tail: Vector2 = d.px(Vector2(b["p"]) - v * (0.55 if int(b["team"]) == 0 else 0.4), 1.0)
