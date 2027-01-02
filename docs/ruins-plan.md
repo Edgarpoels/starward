@@ -69,6 +69,12 @@ Our look is scanned stone with real light, so realistic beats cartoon.
 - **awesome-gpt-6-astra** (192 games): most are web-page games, no kit we can drop in. Worth a look for ideas: Bugs Be Munchin (Godot 4, swarms and a queen), Astra Floor (zombie waves), HOLLOWMARK (industrial rooms). Check each licence before using any code.
 - **vibegamer.io/guides** and its free model pages: 91 models, all from Kenney and Poly Haven, already shrunk. Handy for quick props.
 - **vibegamer.io AI auto-rigging guide**: for new monsters, Blender's own Rigify (free) has wolf, cat and horse skeletons. Mixamo: people only, and its files may not be put in our public project. Tripo's free plan is not for commercial use.
+- **Top-down starter kit by Nodragem** (the Godot forum link; github.com/Nodragem/top-down-action-adventure-starter-kit, CC0). Same engine and same kind of game: the best of the links. Now made in Godot 4.7, ours is 4.3, so nothing is copied in whole.
+  Take the ideas, and small parts rewritten: a room that locks its doors, sends enemies out of a door machine and opens when they are beaten (`switch_hub`, `door_spawner`); things that break when shot; hit, recoil and death effects (steps 3 and 4).
+  Its twin-stick scheme also turns the camera with LT / RT. Its models are clean toy-like blocks (KayKit): layout tests only.
+- **PROJECT-STRIKE-AI** (MIT): one small first-person arena, never run by its author. One idea worth a try after step 3: enemies learn in a fight whether rushing, circling or backing off works on this player. About 50 lines; would sit beside `Mind.gd`. Support tier must stay kind.
+- **gamedev-free-resources**: a 2024 list, mostly Unity and Unreal store items. New to us and worth a look: poly.pizza (free models; check each licence). The sounds it lists we have or can get (Freesound, Sonniss).
+- **MYTHICAL_DUNGEON** (Unity): different engine. Its art and sounds look like other makers' packs, so the project's own licence may not cover them: take no files. Ideas: a gate that shuts until its spawners are beaten; broken statues and stairs that give a room a shape.
 
 ## Not known yet
 How it feels on the owner's own controller and tablet; how the new rooms run on a phone; the numbers of enemies (they need playing). Helldivers and "The Descent" were not studied in depth: searches gave only general articles.

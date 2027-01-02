@@ -348,6 +348,7 @@ Screen every item first; don't paste whole lists in.
 
 ## Checked, not for us
 
+- 2 Jan 2027: **Nodragem top-down starter kit (CC0, Godot): yes, for ideas** (locked rooms with spawners, breakable things, hit effects). PROJECT-STRIKE-AI: one idea (enemies that learn). gamedev-free-resources: poly.pizza only. MYTHICAL_DUNGEON: Unity, unclear art rights, take no files. Details in `ruins-plan.md`.
 - 2 Jan 2027: awesome-gpt-6-astra, vibegamer.io guides, free models and rigging guide, Quaternius Modular Sci-Fi MegaKit, loafbrr Gothic-Like Structures, Edgar: verdicts in `ruins-plan.md`. Not for us: Mixamo files (public project), Tripo free plan (not commercial), UniRig (needs a graphics card).
 - 1 Jan 2027 (from the "8 open-source game development powerhouses" post), for Starward: Three.js, Postprocessing, Rapier, Camera Controls, Anime.js, nipplejs, vite-plugin-singlefile (all for web pages; Godot does these jobs). See the table above for other games.
 - 29 Dec 2026 (from the AI Game Dev 2027 course): Phaser, three.js, Unity and Bevy tools (other engines); Aseprite, LibreSprite, LDtk, Tiled, ComfyUI (flat pixel art or a graphics card); godot-ci (our own Actions build does this).
