@@ -348,8 +348,7 @@ Screen every item first; don't paste whole lists in.
 
 ## Checked, not for us
 
-- 2 Jan 2027: **Nodragem top-down starter kit (CC0, Godot): yes, for ideas** (locked rooms with spawners, breakable things, hit effects). PROJECT-STRIKE-AI: one idea (enemies that learn). gamedev-free-resources: poly.pizza only. MYTHICAL_DUNGEON: Unity, unclear art rights, take no files. Details in `ruins-plan.md`.
-- 2 Jan 2027: awesome-gpt-6-astra, vibegamer.io guides, free models and rigging guide, Quaternius Modular Sci-Fi MegaKit, loafbrr Gothic-Like Structures, Edgar: verdicts in `ruins-plan.md`. Not for us: Mixamo files (public project), Tripo free plan (not commercial), UniRig (needs a graphics card).
+- 2 Jan 2027, parts of the owner's links we cannot use: Mixamo files (public project), Tripo free plan (not commercial), UniRig (needs a graphics card), Unity and Unreal store items.
 - 1 Jan 2027 (from the "8 open-source game development powerhouses" post), for Starward: Three.js, Postprocessing, Rapier, Camera Controls, Anime.js, nipplejs, vite-plugin-singlefile (all for web pages; Godot does these jobs). See the table above for other games.
 - 29 Dec 2026 (from the AI Game Dev 2027 course): Phaser, three.js, Unity and Bevy tools (other engines); Aseprite, LibreSprite, LDtk, Tiled, ComfyUI (flat pixel art or a graphics card); godot-ci (our own Actions build does this).
 - 25 Dec 2026, from the 35-repo list: vibe-kanban (being shut down); paperclip, multica, claude-squad, oh-my-claudecode, ruflo, Archon, BMAD-METHOD, spec-kit, claude-task-master, beads, claude-mem, ralph-claude-code (run or steer many agents, or keep their own plans and memory: we have a coordinator, `STATUS.md` and this file, and a second system would drift from them); agency-agents, wshobson/agents, awesome-claude-code-subagents, claude-code-templates (big collections; the first two have small Godot guides at beginner level); anthropics/skills, claude-plugins-official (already offered inside Claude); context7, firecrawl, browser-use, n8n, repomix, playwright-mcp, gstack, happy, ntfy (we already have an equivalent, or they need an account, or they solve a problem we do not have).
@@ -357,6 +356,23 @@ Screen every item first; don't paste whole lists in.
 - 21 Dec 2026: OpenAI "The next generation of game development" (GPT-Ada, Voyager early access): invite-only for selected partner companies, used through OpenAI's paid API or Codex; demos were Unreal games. Not available to us, paid, and nothing for Godot. openai.com is also blocked from the cloud chats; checked through news reports (Digital Trends, iClarified, Wccftech).
 - 23 Dec 2026 (from the "16 repos" post): sloemo01/diorama, lhlGitHub/threejs-architecture-effects, gokayfem/reference-to-game (three.js, not Godot); michaelrubloff/splat-walkthrough (needs a graphics card, video only); Motionsites-AI/walk-in-skill (websites); TubeLabHQ/youtube-research-skills (needs an account and credits); jasonc00person/claude-copy-style, Butter-Creatives/wrap-anything (video editing).
 - 23 Dec 2026 (from the 20 repos list): threejs-game-skills, three.quarks, three-vrm (three.js only); Yuka (JavaScript game AI; ours is `Mind.gd`); Tone.js (browser music code; ours is `Sound.gd`); Tauri, Capacitor (wrap websites as apps; Godot makes our PC and Android versions itself); Jolt Physics (for Godot 4.3 only as an add-on that lists no web support; Godot's own physics covers us).
+
+## Ruins, fights on foot and buildings (owner's links, 2 Jan 2027)
+The owner asked for all of these to be on the list. The plan that uses them: `docs/ruins-plan.md`.
+| Tool | Link | Use it for | Mind |
+|---|---|---|---|
+| Poly Haven (CC0) | polyhaven.com (`api.polyhaven.com`, `dl.polyhaven.org` are allowed) | Scanned stone, plaster, wood; real props | Shrink to 1k or less before it goes in the game |
+| Top-down starter kit, Nodragem (CC0) | github.com/Nodragem/top-down-action-adventure-starter-kit | Ideas: rooms that lock and spawn, breakable things, hit effects, twin-stick schemes | Made in Godot 4.7, ours is 4.3: rewrite, do not paste |
+| Quaternius Modular Sci-Fi MegaKit (CC0) | quaternius.com/packs/modularscifimegakit.html | Military base, labs, derelicts: 270+ pieces | The free version is enough |
+| Gothic-Like Structures, loafbrr (CC0) | loafbrr.itch.io/gothic-like-structures | Church pieces | Not opened yet |
+| Kenney dungeon, graveyard, furniture kits (CC0) | kenney.nl/assets | Testing a layout fast | Too cartoon for the finished look |
+| VibeGamer free models (CC0) | vibegamer.io/assets | 91 Kenney and Poly Haven models, already shrunk | |
+| VibeGamer guides; rigging guide | vibegamer.io/guides; vibegamer.io/blog/ai-auto-rigging-3d-characters | New monsters: Rigify in Blender has wolf, cat and horse skeletons | Mixamo files may not go in our public project |
+| PROJECT-STRIKE-AI (MIT) | github.com/iamAdarshAnand/PROJECT-STRIKE-AI | One idea: enemies that learn what works on you | Never run by its author |
+| awesome-gpt-6-astra | github.com/MartinDelophy/awesome-gpt-6-astra | Ideas: Bugs Be Munchin (Godot 4 swarms), Astra Floor, HOLLOWMARK | Check each licence before using code |
+| gamedev-free-resources | github.com/teamgravitydev/gamedev-free-resources | A list to search; poly.pizza for free models | Mostly Unity and Unreal; from 2024 |
+| MYTHICAL_DUNGEON | github.com/Priyanksolanki9853/MYTHICAL_DUNGEON | Ideas: a gate that opens when its spawners are beaten; statues and stairs | Unity. Take no files: the art looks like other makers' packs |
+| Edgar | github.com/ondrejnepozitek/edgar-dotnet | The idea of hand-made rooms joined by rules | Not installed |
 
 ## Our own test and picture scripts (`tools/dev`, Linux)
 - `suites.sh` runs every test suite; `shot.sh` records a demo and takes stills; `sheet.py` lays stills on one sheet; `perf_station.gd` times the station.

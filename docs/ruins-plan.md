@@ -16,6 +16,10 @@ story are good. Work goes one step at a time, and the owner plays each step befo
 | Lander seems to go back down after lift-off | The climb may point the nose up to 114 degrees from upright, so below the horizon (`LaunchSequence._fly`) | Yes, from the sums |
 | SKIP beside ENTER | Not found inside a ruin. SKIP is on lift-off, landing, the intro and the tutorial card | Ask for a screenshot |
 
+## Owner's decisions, 2 January (later the same day)
+- **Light-beam (refraction) puzzles are shelved**: three levels with the same panel "got really old really quickly". The key and water puzzles were better. At most one puzzle in a ruin for now. (To do when building is asked for; not changed in the game yet.)
+- **Now: environment only, as sample pictures, not built.** First one: a ruin on Mars that used to be a church, three levels: the church and two catacomb levels under it. Full of things, alive. Map included.
+
 ## Step 1: fix what is broken
 1. L2 / R2 in the browser: read them straight from the browser (small), or move to Godot 4.4, where it is reported fixed (a big change for the whole game). Do the small one.
 2. A browser controller test that presses every button and stick in every scene, so this cannot slip through again. This is the "audit the controls everywhere".
