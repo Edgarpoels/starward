@@ -1,0 +1,1 @@
+cd /home/user/starward; . tools/dev/env.sh; timeout ${T:-110} xvfb-run -a -s "-screen 0 1280x720x24" $G --path . --rendering-driver opengl3 --audio-driver Dummy -s /tmp/claude-0/s/028556328740/scratchpad/church/shoot.gd -- "$@" 2>&1 | grep -v "leaked\|at: ~Util\|ObjectDB\|at: cleanup\|Leaked inst\|at: ~Dep\|^Godot\|^$\|OpenGL" | tail -${N:-45}

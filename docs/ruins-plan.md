@@ -82,3 +82,11 @@ Our look is scanned stone with real light, so realistic beats cartoon.
 
 ## Not known yet
 How it feels on the owner's own controller and tablet; how the new rooms run on a phone; the numbers of enemies (they need playing). Helldivers and "The Descent" were not studied in depth: searches gave only general articles.
+
+## Church samples, 2 January (pictures only, nothing in the game)
+
+- Pictures and the three-floor map: `docs/church/`. Made in the game's engine by the scripts in `tools/concept/church/` (they use a scratch folder path and Poly Haven CC0 models and textures; not game code).
+- Owner's choices: keep it in the future and at night, but light enough to see everything; style 2 of 3 (dark metal, blue and amber light lines). Style 1 (old stone with settlers' lamps) and style 3 (alien crystals) were dropped.
+- Owner's rule: it must look **finished**. No choppy blocks, stepped edges or patchy floors: smooth walls with a trim, one even floor, round pillars, whole arches, soft shadows.
+- Still wrong in the samples: crew skin looks pale blue under these lights. Not measured: speed on a phone or tablet.
+- Waiting for the owner's yes on the look before building.
