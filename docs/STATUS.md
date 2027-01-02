@@ -10,6 +10,8 @@ Older plans and notes in `docs/` are history; where they disagree with this page
   <https://edgarpoels.github.io/starward/>
 - Work branch: `claude/drive-and-distance`. It holds everything. `master` is the live site.
 - Live now: master `e515de89` (1 January, fight buttons). Before it: `a952294d` (30 December, fights by hand), `2476d1f` (bridge and main quest), `5139832` = this branch at `f407d6a` (29 December, 12:35: ground on phones, workshop batches). Checked live with a phone's limit: Io's ground, the opening up to the starport walk. To go back: `eaccfda` (boardings by hand; black ground on phones), `aae9df8` (phone fixes for the last battle), `95293db`, before that `0a0a5e3` (the PC chat's fights; it reports that one is on dnep.co.uk too, so that copy is one version behind).
+- **Next for the ruins: `docs/ruins-plan.md` (2 January, plan only; the owner picks each step).** Known fault, live now: L2 / R2 never reach the web game
+  from a standard controller (Godot 4.3 fault), in any scene.
 - **On the GitHub game page since 1 January 2027, 22:11 (master `e515de89` = this branch at `c4e0ba29`; go back to `a952294d`). NOT on dnep.co.uk (owner: "controls clashing with the camera", then R1 shoot, L1 melee, L2 / R2 camera, free button the inventory, touch with auto aim):**
   - **Controller on foot (ruins and boardings):** left stick walks, right stick only aims, RB (R1) shoots, LB (L1) strikes, LT / RT (L2 / R2) turn the view,
     Y is the gear screen (a find on its card first), X roll, B medkit, A use. D-pad left / right: change person; up: grenade (ruin) or flash (boarding);
